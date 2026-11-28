@@ -727,8 +727,9 @@ function warnTracked(root, owned, report) {
   const more = tracked.length - TRACKED_SHOWN
   const list = tracked.slice(0, TRACKED_SHOWN).join(', ') + (more > 0 ? `, and ${more} more` : '')
   const paths = owned.map(rel => `'${rel.replace(/\/$/, '')}'`).join(' ')
-  report.warnings.push(`git already tracks files kept local (${list}); ignoring does not untrack`)
-  report.commands.push(`git rm -r --cached --ignore-unmatch -- ${paths}  # then commit; files stay`)
+  const untrack = `git rm -r --cached --ignore-unmatch -- ${paths}`
+  report.warnings.push(`git already tracks files kept local (${list}); ignoring does not untrack. `
+    + `Not run: to stop tracking them, ask first, then run ${untrack}`)
 }
 
 /**
@@ -745,8 +746,12 @@ export function ensureGitignore(root, opts, report) {
   report.shareConfig = shareConfig
   const owned = ownedPaths(root, { shareConfig })
   const block = managedBlock(owned, { prefix: where.prefix, shareConfig })
+  const appendOnly = where.local && current !== '' && !findBlock(current, where.prefix)
+  // A file that already has lines keeps every one: the block is appended.
   const base = withoutBlock(current, where.prefix)
-  const next = `${base}${base ? '\n' : ''}${block}\n`
+  const next = appendOnly
+    ? `${current.replace(/\n?$/, '\n')}${current.endsWith('\n\n') ? '' : '\n'}${block}\n`
+    : `${base}${base ? '\n' : ''}${block}\n`
   if (!where.local) assertInside(root, where.file)
   writeIgnore(where.file, next, current, { opts, report })
   if (where.local) migrateGitignore(root, opts, report)
@@ -845,6 +850,23 @@ function makeThoughtDirs(dest, { opts, report }) {
  * Install the team into a project: copies into the host folders, the tools in devops-skill/kit/, the
  * project's .devops/ files and the thought folders, all kept out of git by the managed ignore block.
  */
+/**
+ * The languages to install. `auto` lists what the files suggest and installs none of them: an
+ * extension alone is a loose match (a .s file is not an assembly project). The human names the
+ * languages with --lang id,id.
+ */
+function chooseLanguages(dest, config, { lang, found, report }) {
+  const candidates = detectLanguages(dest, config, found)
+  report.candidates = candidates.map(c => c.id)
+  if (lang !== 'auto') return resolveSelected(config, lang, candidates)
+  if (candidates.length > 0) {
+    const names = report.candidates.join(', ')
+    report.warnings.push(`languages suggested by the files, none installed: ${names}; `
+      + 're-run with --lang id,id to choose')
+  }
+  return []
+}
+
 export function install(options) {
   const { dest: destInput, roots, target = 'auto', lang = 'auto', services = 'auto' } = options
   const { sandbox = true, skipRules = [], force = false, dryRun = false, shareConfig } = options
@@ -858,7 +880,7 @@ export function install(options) {
   const config = loadLanguages(dest)
   const servicesConfig = loadServices(dest)
   const found = walk(dest)
-  const selected = resolveSelected(config, lang, detectLanguages(dest, config, found))
+  const selected = chooseLanguages(dest, config, { lang, found, report })
   const detected = detectServices(dest, servicesConfig, found)
   const chosen = resolveServices(servicesConfig, services, detected)
   report.languages = selected.map(l => l.id)

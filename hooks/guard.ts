@@ -91,6 +91,29 @@ const HIDDEN_CONFIG = /(?:^|\s)(?:-c\s*alias\.|--config-env|(?:GIT_\w*|HOME|XDG_
 const isReadOnly = (command: string): boolean =>
   READ_COMMAND.test(command.trim()) && isSingleCommand(command)
 
+/** Each part of a chain that only reads: git log/status/ls-files, or ls, echo, cat, head, tail, wc, grep. */
+const READ_GIT = /^git (?:log|status|ls-files)(?=\s|$)/
+const READ_TOOL = /^(?:ls|echo|printf|cat|head|tail|wc|grep|pwd)(?=\s|$)/
+const CHAIN_JOIN = /\s*(?:&&|\|\||[;|])\s*/
+
+/**
+ * A chain (`&&`, `||`, `;`, `|`) whose every part only reads. A word that
+ * appears as data, such as a grep pattern, is not a push; a git part must
+ * still pass the settings and expansion checks. `diff` and `show` are not
+ * here: their diff drivers can run a program.
+ */
+export function isReadOnlyChain(command: string): boolean {
+  const text = withoutLiteralText(command)
+  if (/[<>`\n]|\$\(/.test(text)) return false
+  return text.split(CHAIN_JOIN).every(part => {
+    const segment = part.trim()
+    if (GIT_WORD.test(segment) && /^git\s/.test(segment)) {
+      return READ_GIT.test(segment) && !HIDDEN_CONFIG.test(segment) && !/[$`]/.test(segment)
+    }
+    return READ_TOOL.test(segment)
+  })
+}
+
 /** The reason a git command could hide a push from the check, or undefined. */
 function hiddenPushProblem(command: string): string | undefined {
   const text = unquoted(command)
@@ -107,6 +130,7 @@ function hiddenPushProblem(command: string): string | undefined {
 
 /** The push this command makes, if any: the allowed form, or a push with the reason it is refused. */
 function pushAction(command: string): Action | undefined {
+  if (isReadOnlyChain(command)) return undefined
   const hidden = hiddenPushProblem(command)
   if (hidden !== undefined) return { kind: 'publish', what: 'git push', problem: hidden }
   if (!PUSH_WORD.test(unquoted(command)) || isReadOnly(command)) return undefined

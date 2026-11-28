@@ -125,7 +125,7 @@ const untracked = dir => git(dir, 'status', '--porcelain', '--untracked-files=al
 
 test('in a git repository nothing the install writes shows up; no tracked file changes', () => {
   const dir = gitProject({ 'main.py': 'print(1)\n', '.gitignore': 'node_modules/\n' })
-  const report = initProject({ dest: dir, target: 'both' })
+  const report = initProject({ dest: dir, target: 'both', lang: 'python' })
   assert.equal(untracked(dir), '', 'git status stays clean')
   assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'node_modules/\n')
   const exclude = fs.readFileSync(path.join(dir, '.git/info/exclude'), 'utf8')
@@ -167,6 +167,24 @@ test('--share-config keeps .devops/ committable while the tools and copies stay 
   assert.ok(!ignored(dir, '.devops/project.md'), 'the mode is remembered')
 })
 
+test('auto lists suggested languages and installs none of them', () => {
+  const dir = project({ 'a.s': '', 'index.html': '' })
+  const report = install({ dest: dir, target: 'claude', services: 'none', dryRun: true })
+  assert.deepEqual(report.languages, [])
+  assert.ok(report.candidates.includes('asm') && report.candidates.includes('html'))
+  assert.ok(report.warnings.some(w => /none installed/.test(w)))
+})
+
+test('an existing exclude file keeps its lines; the block is appended', () => {
+  const dir = gitProject({ 'a.py': '' })
+  const exclude = path.join(dir, '.git/info/exclude')
+  fs.writeFileSync(exclude, '# my own rule\nmine/\n')
+  install({ dest: dir, target: 'claude', services: 'none' })
+  const text = fs.readFileSync(exclude, 'utf8')
+  assert.ok(text.startsWith('# my own rule\nmine/\n'), 'existing lines unchanged at the top')
+  assert.ok(text.includes('devops-multi-agent-team'), 'block present')
+})
+
 test('an earlier install is cleaned up: its block goes, tracked copies get a command', () => {
   const dir = gitProject({
     'a.py': '',
@@ -178,7 +196,9 @@ test('an earlier install is cleaned up: its block goes, tracked copies get a com
   assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'build/\n')
   assert.ok(report.warnings.some(w => /removed the old .* block from \.gitignore/.test(w)))
   assert.ok(report.warnings.some(w => /git already tracks/.test(w)))
-  assert.ok(report.commands.some(c => c.startsWith('git rm -r --cached')))
+  assert.ok(report.warnings.some(w => w.includes('Not run: to stop tracking')))
+  const untracks = report.commands.some(c => c.startsWith('git rm -r --cached'))
+  assert.ok(!untracks, 'nothing is untracked for the human')
   const prefix = path.join(dir, '.claude/skills/devops-multi-agent-team/SKILL.md')
   assert.ok(fs.existsSync(prefix), 'nothing is deleted from disk')
 })

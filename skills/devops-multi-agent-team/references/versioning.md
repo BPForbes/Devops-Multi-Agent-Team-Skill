@@ -16,3 +16,22 @@ Read this file. Do not paste it into seat prompts.
 
 Pushing a tag (`git push origin refs/tags/...`) needs QA PASS and the human's go,
 as any push does.
+
+## Reinstalling after a change
+
+- **An update needs a new version.** `claude plugin update` compares version
+  strings only. Merged code under the same version is reported as "already at
+  latest" and the installed copy does not change. Release (bump the version)
+  before asking anyone to update.
+- **Check the in-use directory before uninstalling.** Claude Code keeps
+  `.in_use/` inside the installed version's folder while a session runs it.
+  Before `claude plugin uninstall` or a reinstall, confirm it is empty; if not,
+  end the session that holds it first, or the running session loses its tools.
+- **Restart the session** after an install or update. Tools and `/devops`
+  routing load when a session starts.
+- **Languages are named, not guessed.** `install` with `lang: auto` lists the
+  languages the files suggest and installs none of them; name the ones to
+  install with `--lang id,id`.
+- **Git tracking is not changed by install.** A file git already tracks keeps
+  being tracked. The install only names the command that would stop tracking
+  it; it does not run it.
