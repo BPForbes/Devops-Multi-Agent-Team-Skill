@@ -131,7 +131,7 @@ test('ghas plan: files for the detected languages and ecosystems, kept when pres
 
 test('install ships the reuse and comment rules for both hosts and the docs section in the profile', () => {
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'both' })
+  install({ dest: dir, target: 'both', lang: 'python' })
   assert.match(fs.readFileSync(path.join(dir, '.cursor/rules/reuse-before-implement.mdc'), 'utf8'), /alwaysApply: true/)
   assert.ok(fs.existsSync(path.join(dir, '.claude/rules/comments.md')))
   assert.ok(fs.existsSync(path.join(dir, '.claude/agents/devops-coder.md')))
@@ -318,7 +318,7 @@ test('Lean 4 is a language entry and an optional formal check with a review-roun
   assert.match(read('skills/devops-cleanup/SKILL.md'), /## Lean \(optional\)/)
   assert.match(read('templates/project.md'), /Formal check rounds/)
   const dir = project({ 'lean-toolchain': 'leanprover/lean4:v4.9.0\n', 'Foo.lean': 'def x := 1\n' })
-  install({ dest: dir, target: 'claude' })
+  install({ dest: dir, target: 'claude', lang: 'lean' })
   assert.match(fs.readFileSync(path.join(dir, '.devops/project.md'), 'utf8'), /Lean 4/)
   assert.ok(fs.existsSync(path.join(dir, '.claude/skills/devops-multi-agent-team/references/formal-check.md')))
 })

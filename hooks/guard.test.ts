@@ -1,9 +1,30 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
-  branchNameOf, chatAuthorizesPush, classify, commitInfo, interpretDevopsIntent, isSingleCommand,
-  namesPush, shellWords, splitArgs, treeOf, verdictOf,
+  branchNameOf, chatAuthorizesPush, classify, commitInfo, interpretDevopsIntent,
+  isReadOnlyChain, isSingleCommand, namesPush, shellWords, splitArgs, treeOf,
+  verdictOf,
 } from './guard'
+
+test('a chain of plain reads is allowed; a push or a hidden git setting in one is not', () => {
+  for (const ok of [
+    'git status && git log --oneline',
+    'git log --oneline | grep push',
+    'ls $DIR && git status',
+    'echo $HOME; git status',
+    'git log --oneline | head -3',
+  ]) {
+    expect(classify(ok)).toEqual([])
+    expect(isReadOnlyChain(ok)).toBe(true)
+  }
+  expect(classify('git status && git push origin HEAD')).toMatchObject([{ kind: 'publish' }])
+  expect(classify('git status & git push origin HEAD')).toMatchObject([{ kind: 'publish' }])
+  expect(isReadOnlyChain('git status & git push origin HEAD')).toBe(false)
+  expect(classify('git log -1 && echo $HOME && git $X')[0]).toMatchObject({ kind: 'publish' })
+  expect(isReadOnlyChain('HOME=/x git status && git log')).toBe(false)
+  expect(isReadOnlyChain('git log > out.txt')).toBe(false)
+  expect(isReadOnlyChain('git diff && git status')).toBe(false)
+})
 
 test('git push and gh pr publishing are found, however they are spelled', () => {
   expect(classify('git push origin HEAD')).toEqual([{ kind: 'publish', what: 'git push' }])

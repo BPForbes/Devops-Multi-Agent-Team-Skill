@@ -839,9 +839,16 @@ test('with no checkout under the root, the refusal says to cd into it', async ($
 test('a $ expansion near git is refused for the expansion, not as a push', async ($, on) => {
   engine(on, PASS_NOTE, { security: CLEAR_NOTE })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const refused = await $.tool.call({ tool: 'Bash', command: 'git status; echo "exit=$?"' })
+  const refused = await $.tool.call({ tool: 'Bash', command: 'git status; git log "$X"' })
   expect(refused.deny).toContain('expansion')
   expect(refused.deny).not.toContain('run the push as a command of its own')
+})
+
+test('a harmless read chain with an echo of $? runs without a refusal', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'git status; echo "exit=$?"' })
+  expect(ran.deny).toBeUndefined()
 })
 
 /** The devops-loop.mjs runs among the fake session's process calls, without --dest. */
