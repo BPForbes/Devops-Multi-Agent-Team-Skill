@@ -38,7 +38,9 @@ import {
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS, mintId,
 } from '../scripts/devops-board.mjs'
-import { tagCreate, tagHistory, tagPlan } from '../scripts/devops-tags.mjs'
+import {
+  SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
+} from '../scripts/devops-tags.mjs'
 import { isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
@@ -106,6 +108,8 @@ const BOUND_TEAM = process.env.DEVOPS_TEAM
 
 /** Limits on what allocation research and meetings may send: a task, not a document. */
 const MAX_TASK_TEXT = 4000
+/** The longest tag message the tag tools take (the tag module refuses more). */
+const TAG_MESSAGE_MAX = 500
 /** The BA's reason for signing over an open reported bug (a big matter). */
 const OVERRIDE = {
   type: 'string', maxLength: MAX_TASK_TEXT,
@@ -655,13 +659,96 @@ const TOOLS = [
   },
   {
     name: 'tag_create',
-    description: 'Create one annotated LOCAL tag at a commit (apply=true). Refuses an existing name, a non-semver name and any move or delete; never pushes.',
-    inputSchema: { type: 'object', properties: { dest, version: { type: 'string' }, message: { type: 'string', maxLength: 500 }, ref: { type: 'string' }, apply: { type: 'boolean' } }, required: ['version'], additionalProperties: false },
+    description: [
+      'Create one annotated LOCAL tag at a commit (apply=true). Refuses an existing name, a',
+      'non-semver name and any move or delete; never pushes. With release=true, the version',
+      'files at the commit must already say this version.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        version: { type: 'string' },
+        message: { type: 'string', maxLength: TAG_MESSAGE_MAX },
+        ref: { type: 'string' },
+        apply: { type: 'boolean' },
+        release: { type: 'boolean' },
+      },
+      required: ['version'],
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     run: args => {
       gitAllowed()
-      return tagCreate(projectDir(args), { version: args.version, message: args.message, ref: args.ref, apply: optionalBool(args, 'apply', false), roots: allowedRoots() })
+      return tagCreate(projectDir(args), {
+        version: args.version,
+        message: args.message,
+        ref: args.ref,
+        apply: optionalBool(args, 'apply', false),
+        release: optionalBool(args, 'release', false),
+        roots: allowedRoots(),
+      })
     },
+  },
+  {
+    name: 'tag_pr',
+    description: [
+      'Tag a pull request: an annotated local tag pr-<number> on its commit (apply=true).',
+      'Tags are never moved or deleted; pushing one needs the human\'s go.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        number: { type: 'integer', minimum: 1 },
+        ref: { type: 'string' },
+        apply: { type: 'boolean' },
+      },
+      required: ['number'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    run: args => {
+      gitAllowed()
+      return tagPr(projectDir(args), {
+        number: args.number,
+        ref: args.ref,
+        apply: optionalBool(args, 'apply', false),
+        roots: allowedRoots(),
+      })
+    },
+  },
+  {
+    name: 'release_version',
+    description: [
+      'Set the version in the plugin manifest and package.json (the version the plugin update',
+      'reads). Changes files only; commit them, then tag_create with release=true makes the',
+      'release tag.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, version: { type: 'string' } },
+      required: ['version'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => setVersion(projectDir(args), { version: args.version, roots: allowedRoots() }),
+  },
+  {
+    name: 'version_check',
+    description: [
+      'Is there a new version of the DevOps skill since the one this project last saw? With',
+      'mark=true, records the current version as seen, so the notice is given once.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, mark: { type: 'boolean' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => versionSeen(boardFile(args, SEEN_FILE), PKG.version, {
+      mark: optionalBool(args, 'mark', false),
+    }),
   },
   {
     name: 'comment_audit',

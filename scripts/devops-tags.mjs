@@ -183,10 +183,20 @@ export function tagPlan(destInput, { bump, version, ref = 'HEAD', roots } = {}) 
   }
 }
 
-export function tagCreate(destInput, { version, message, ref = 'HEAD', apply = false, roots } = {}) {
+export function tagCreate(destInput, {
+  version, message, ref = 'HEAD', apply = false, release = false, roots,
+} = {}) {
   const dest = resolveDest(destInput, roots)
   const parsed = parseSemver(version ?? '')
   if (!parsed) throw new Error(`not a semantic version: ${version}`)
+  if (release) {
+    const carried = releaseCarries(dest, version, ref)
+    if (!carried.ok) {
+      const wrong = carried.wrong.join(', ')
+      const fix = 'set the version and commit it first'
+      throw new Error(`the version files at ${ref} do not say ${carried.wanted} (${wrong}); ${fix}`)
+    }
+  }
   const text = message ?? `Release ${version}`
   if (typeof text !== 'string' || text.length > 500 || text.includes('\0')) throw new Error('message must be text under 500 characters')
   if (git(dest, ['rev-parse', '--verify', '--quiet', `refs/tags/${version}`]).ok) throw new Error(`tag ${version} already exists; tags are never moved`)
@@ -211,4 +221,92 @@ if (isMain(import.meta.url)) {
     console.error(`devops-tags: ${error.message}`)
     process.exitCode = 1
   }
+}
+
+/** The version this project last saw, beside the board (relative to the project folder). */
+export const SEEN_FILE = path.join('devops-skill', 'thoughts', 'non-final', 'version.json')
+
+/** The version fields the plugin system reads: the plugin manifest and package.json. */
+export const VERSION_FILES = Object.freeze(['.claude-plugin/plugin.json', 'package.json'])
+
+/** The version recorded in each version file at `ref`: { file: version or null }. */
+export function versionsAt(dest, ref) {
+  return Object.fromEntries(VERSION_FILES.map(file => {
+    const shown = git(dest, ['show', `${ref}:${file}`])
+    if (!shown.ok) return [file, null]
+    try { return [file, JSON.parse(shown.out).version ?? null] } catch { return [file, null] }
+  }))
+}
+
+/**
+ * A PR's tag: `pr-<number>`, an annotated local tag on the PR's commit. Tags
+ * are never moved or deleted; pushing one is the human's go.
+ */
+export function tagPr(destInput, { number, ref = 'HEAD', apply = false, roots } = {}) {
+  const dest = resolveDest(destInput, roots)
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error('a pull request number is a whole number from 1')
+  }
+  const name = `pr-${number}`
+  const exists = git(dest, ['rev-parse', '--verify', '--quiet', `refs/tags/${name}`]).ok
+  if (exists) throw new Error(`tag ${name} already exists; tags are never moved`)
+  const commit = resolveCommit(dest, ref)
+  if (!apply) {
+    const note = 'plan only; pass apply=true to create the local tag'
+    return { dest, tag: name, commit, applied: false, note }
+  }
+  must(dest, ['tag', '-a', name, '-m', `Pull request #${number}`, commit], { identity: true })
+  const next = `git push origin refs/tags/${name}   # the human's go first`
+  return { dest, tag: name, commit, applied: true, next }
+}
+
+/**
+ * Sets the version in every version file to `version` (no leading v), and
+ * reports which files changed. The change is committed by the person or the
+ * PR; a release tag is refused until the commit carries it.
+ */
+export function setVersion(destInput, { version, roots } = {}) {
+  const dest = resolveDest(destInput, roots)
+  const parsed = parseSemver(version ?? '')
+  if (!parsed || parsed.pre !== null) throw new Error(`not a release version: ${version}`)
+  const plain = version.replace(/^v/, '')
+  const changed = []
+  for (const file of VERSION_FILES) {
+    const full = path.join(dest, file)
+    if (!fs.existsSync(full)) continue
+    const json = JSON.parse(fs.readFileSync(full, 'utf8'))
+    if (json.version === plain) continue
+    json.version = plain
+    fs.writeFileSync(full, `${JSON.stringify(json, null, 2)}\n`)
+    changed.push(file)
+  }
+  return { dest, version: plain, changed }
+}
+
+/**
+ * Whether the version files at `ref` carry the release `tag`. The check that
+ * ties a tag to a version the plugin system can see.
+ */
+export function releaseCarries(dest, tag, ref) {
+  const plain = tag.replace(/^v/, '')
+  const found = versionsAt(dest, ref)
+  const wrong = Object.entries(found).filter(([, v]) => v !== plain)
+  return { ok: wrong.length === 0, found, wanted: plain, wrong: wrong.map(([file]) => file) }
+}
+
+/**
+ * The version this project last saw, against the plugin's current one. Marks
+ * it seen when `mark` is set, so the same change is reported once.
+ */
+export function versionSeen(file, current, { mark = false } = {}) {
+  const seen = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).version : null
+  const newer = seen !== current
+  if (mark && newer) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    const record = { version: current, at: new Date().toISOString() }
+    fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`)
+  }
+  const was = seen ?? 'not recorded'
+  const notice = `new version ${current} of the DevOps skill (was ${was})`
+  return { current, seen, newer, notice: newer ? notice : null }
 }
