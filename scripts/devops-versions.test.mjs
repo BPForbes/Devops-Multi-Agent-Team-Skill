@@ -60,7 +60,8 @@ test('a release version is set in the files, and its tag waits for the commit', 
 
 test('release_version refuses a non-plugin root and a symlinked version file', () => {
   const consumer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-consumer-')))
-  fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0' }))
+  const app = JSON.stringify({ name: 'app', version: '1.0.0' })
+  fs.writeFileSync(path.join(consumer, 'package.json'), app)
   assert.throws(() => setVersion(consumer, { version: '0.2.0' }), /plugin package/)
 
   const { dir } = repo()
