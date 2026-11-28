@@ -277,18 +277,26 @@ export function tagPr(destInput, { number, ref = 'HEAD', apply = false, roots } 
 
 /**
  * Sets the version in every version file to `version` (no leading v), and
- * reports which files changed. The change is committed by the person or the
- * PR; a release tag is refused until the commit carries it.
+ * reports which files changed. Only a plugin package (one with
+ * `.claude-plugin/plugin.json`) is accepted, so a consumer project's
+ * package.json is never rewritten. Symlinks are refused. The change is
+ * committed by the person or the PR; a release tag is refused until the
+ * commit carries it.
  */
 export function setVersion(destInput, { version, roots } = {}) {
   const dest = resolveDest(destInput, roots)
   const parsed = parseSemver(version ?? '')
   if (!parsed || parsed.pre !== null) throw new Error(`not a release version: ${version}`)
   const plain = version.replace(/^v/, '')
+  const manifest = path.join(dest, '.claude-plugin', 'plugin.json')
+  if (!fs.existsSync(manifest)) {
+    throw new Error('release_version only applies to a plugin package (.claude-plugin/plugin.json)')
+  }
   const changed = []
   for (const file of VERSION_FILES) {
     const full = path.join(dest, file)
     if (!fs.existsSync(full)) continue
+    assertInside(dest, full)
     const json = JSON.parse(fs.readFileSync(full, 'utf8'))
     if (json.version === plain) continue
     json.version = plain

@@ -6,9 +6,10 @@ Read this file. Do not paste it into seat prompts.
   PR's commit. Tags are never moved or deleted. Pushing a tag is the human's go.
 - **Releases.** A release is a version in the plugin manifest and `package.json`
   (the version `claude plugin update` reads), plus a tag. `release_version`
-  sets the version; commit it; then `tag_create` with `release` makes the tag.
-  The tag is refused until the commit carries that version, so a tag always
-  names a version the plugin system can see. The bump is suggested by
+  sets the version on a plugin package only (one with `.claude-plugin/plugin.json`);
+  a consumer project is refused. Commit it; then `tag_create` with `release`
+  makes the tag. The tag is refused until the commit carries that version, so a
+  tag always names a version the plugin system can see. The bump is suggested by
   `tag_plan` from the commit messages.
 - **The version agents see.** `version_check` compares the plugin's version
   with the one this project last saw, and `mark` records it. A new version is

@@ -58,6 +58,20 @@ test('a release version is set in the files, and its tag waits for the commit', 
   assert.throws(() => setVersion(dir, { version: '0.3.0-rc.1' }), /not a release version/)
 })
 
+test('release_version refuses a non-plugin root and a symlinked version file', () => {
+  const consumer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-consumer-')))
+  fs.writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'app', version: '1.0.0' }))
+  assert.throws(() => setVersion(consumer, { version: '0.2.0' }), /plugin package/)
+
+  const { dir } = repo()
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-outside-')))
+  const escape = path.join(outside, 'package.json')
+  fs.writeFileSync(escape, JSON.stringify({ name: 'x', version: '0.1.0' }))
+  fs.rmSync(path.join(dir, 'package.json'))
+  fs.symlinkSync(escape, path.join(dir, 'package.json'))
+  assert.throws(() => setVersion(dir, { version: '0.2.0' }), /symbolic link/)
+})
+
 test('the version seen is recorded once, so a new version is reported once', () => {
   const { dir } = repo()
   const file = path.join(dir, SEEN_FILE)

@@ -94,12 +94,14 @@ const isReadOnly = (command: string): boolean =>
 /** Each part of a chain that only reads: git log/status/ls-files, or ls, echo, cat, head, tail, wc, grep. */
 const READ_GIT = /^git (?:log|status|ls-files)(?=\s|$)/
 const READ_TOOL = /^(?:ls|echo|printf|cat|head|tail|wc|grep|pwd)(?=\s|$)/
-const CHAIN_JOIN = /\s*(?:&&|\|\||[;|])\s*/
+/** `&&` / `||` before single `&` / `|`, so a background `&` is still a join. */
+const CHAIN_JOIN = /\s*(?:&&|\|\||[;&|])\s*/
 
 /**
- * A chain (`&&`, `||`, `;`, `|`) whose every part only reads. A word that
+ * A chain (`&&`, `||`, `;`, `|`, `&`) whose every part only reads. A word that
  * appears as data, such as a grep pattern, is not a push; a git part must
- * still pass the settings and expansion checks. `diff` and `show` are not
+ * still pass the settings and expansion checks. A lone `&` is split so a
+ * backgrounded push cannot hide behind a read. `diff` and `show` are not
  * here: their diff drivers can run a program.
  */
 export function isReadOnlyChain(command: string): boolean {
@@ -107,6 +109,7 @@ export function isReadOnlyChain(command: string): boolean {
   if (/[<>`\n]|\$\(/.test(text)) return false
   return text.split(CHAIN_JOIN).every(part => {
     const segment = part.trim()
+    if (segment === '') return false
     if (GIT_WORD.test(segment) && /^git\s/.test(segment)) {
       return READ_GIT.test(segment) && !HIDDEN_CONFIG.test(segment) && !/[$`]/.test(segment)
     }

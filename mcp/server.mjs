@@ -722,8 +722,9 @@ const TOOLS = [
     name: 'release_version',
     description: [
       'Set the version in the plugin manifest and package.json (the version the plugin update',
-      'reads). Changes files only; commit them, then tag_create with release=true makes the',
-      'release tag.',
+      'reads). Only a plugin package root (one with .claude-plugin/plugin.json) is accepted;',
+      'a consumer project is refused. Changes files only; commit them, then tag_create with',
+      'release=true makes the release tag.',
     ].join(' '),
     inputSchema: {
       type: 'object',

@@ -18,6 +18,8 @@ test('a chain of plain reads is allowed; a push or a hidden git setting in one i
     expect(isReadOnlyChain(ok)).toBe(true)
   }
   expect(classify('git status && git push origin HEAD')).toMatchObject([{ kind: 'publish' }])
+  expect(classify('git status & git push origin HEAD')).toMatchObject([{ kind: 'publish' }])
+  expect(isReadOnlyChain('git status & git push origin HEAD')).toBe(false)
   expect(classify('git log -1 && echo $HOME && git $X')[0]).toMatchObject({ kind: 'publish' })
   expect(isReadOnlyChain('HOME=/x git status && git log')).toBe(false)
   expect(isReadOnlyChain('git log > out.txt')).toBe(false)
