@@ -10,9 +10,24 @@ export const REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?:[~^]\d{0,3})*$/
 const CONTAINERS = new Set(['src', 'packages', 'crates', 'apps', 'services', 'lib', 'libs', 'internal', 'cmd', 'modules', 'projects'])
 
 /** Hooks, fsmonitor and external diff are off and the environment is bare, so a repository's own config cannot run anything. HOME is passed only when a tag needs an identity. */
+const IDENTITY_VARS = [
+  'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL',
+]
+
+/**
+ * The home folder (for the user's git identity) and any identity variables set
+ * for this process. A tag needs a tagger; a runner with no global identity
+ * supplies one through these variables.
+ */
+function identityFromEnv() {
+  const env = process.env.HOME ? { HOME: process.env.HOME } : {}
+  for (const name of IDENTITY_VARS) if (process.env[name]) env[name] = process.env[name]
+  return env
+}
+
 export function git(dest, args, { identity = false } = {}) {
   const env = { PATH: process.env.PATH ?? '', GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' }
-  if (identity && process.env.HOME) env.HOME = process.env.HOME
+  if (identity) Object.assign(env, identityFromEnv())
   const ran = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'diff.external=', '--no-pager', '-C', dest, ...args], { env, encoding: 'utf8', timeout: 20000, maxBuffer: 8 * 1024 * 1024, shell: false })
   if (ran.error) throw new Error(`git could not run: ${ran.error.message}`)
   return { ok: ran.status === 0, out: ran.stdout ?? '', err: (ran.stderr ?? '').trim() }

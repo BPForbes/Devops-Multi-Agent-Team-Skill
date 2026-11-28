@@ -10,6 +10,12 @@ import {
 } from './devops-tags.mjs'
 
 const who = { NAME: 'T', EMAIL: 't@example.com' }
+// Tag creation reads its tagger from the process environment, so a runner with
+// no global git identity still makes the tags.
+Object.assign(process.env, {
+  GIT_AUTHOR_NAME: who.NAME, GIT_AUTHOR_EMAIL: who.EMAIL,
+  GIT_COMMITTER_NAME: who.NAME, GIT_COMMITTER_EMAIL: who.EMAIL,
+})
 const ENV = {
   ...process.env,
   GIT_AUTHOR_NAME: who.NAME, GIT_AUTHOR_EMAIL: who.EMAIL,
