@@ -159,9 +159,31 @@ function treesOn(root, base) {
   return new Set(out.split('\n').filter(Boolean))
 }
 
+/** A side branch (`side/<dept>-<topic>`): agents' work, removed from origin once merged. */
+const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
+
+/** The publication branch marked with `devops.publication`, or undefined. */
+function publicationName(git) {
+  try {
+    return git(['config', '--get', 'devops.publication']).trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether `name` exists as a branch of `remote`; false when the remote cannot be reached. */
+function onRemote(git, remote, name) {
+  try {
+    return git(['ls-remote', '--heads', remote, name]).trim() !== ''
+  } catch {
+    return false
+  }
+}
+
 /**
  * Deletes the temporary virtual-git branches of a merged PR: local refs
- * (`local/...`) and side worktrees git lists, never the main worktree.
+ * (`local/...`), side branches (`side/...`, also on origin) and side
+ * worktrees git lists, never the main worktree or the publication branch.
  * Anything else is left alone and named. Returns one line per branch.
  */
 function deleteSide(root, side) {
@@ -169,16 +191,25 @@ function deleteSide(root, side) {
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   const worktrees = git(['worktree', 'list', '--porcelain']).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
+  const publication = publicationName(git)
   return side.map(name => {
     if (LOCAL_REF.test(name)) {
       git(['branch', '-D', name])
       return `deleted ${name}`
     }
+    if (SIDE_REF.test(name) && name !== publication) {
+      const local = git(['branch', '--list', name]).trim() !== ''
+      if (local) git(['branch', '-D', name])
+      const remote = onRemote(git, 'origin', name)
+      if (remote) git(['push', 'origin', '--delete', name])
+      return `deleted ${name}${remote ? ' (and on origin)' : ''}`
+    }
     if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
       git(['worktree', 'remove', '--force', name])
       return `removed ${name}`
     }
-    return `left ${name}: not a local/ ref or a side worktree`
+    return `left ${name}: not a local/ or side/ ref, a side worktree, `
+      + 'or the publication branch'
   })
 }
 

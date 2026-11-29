@@ -51,9 +51,33 @@ export function emptyBoard() {
 export function normalizeBoard(board) {
   return {
     blame: [], threads: {}, exceptions: [], assignments: {}, reads: {},
-    meetings: {}, allocations: {}, reports: {}, signatures: {},
+    meetings: {}, allocations: {}, reports: {}, signatures: {}, seatRoles: {},
+    publications: {}, documents: {}, documentRequest: null,
     ...board,
   }
+}
+
+/**
+ * The stage a seat moves to once its work on a task is done: research hands
+ * to coding, coding to review, review to QA, QA to security. Other jobs stay.
+ */
+export const NEXT_JOB = Object.freeze({
+  researcher: 'coder', coder: 'reviewer', reviewer: 'qa', qa: 'security',
+})
+
+/** The seat's role record: `primary` is the first job it was given, `current` the job it acts in now. */
+function setSeatRole(board, agent, patch) {
+  const before = board.seatRoles[agent] ?? {}
+  board.seatRoles[agent] = {
+    primary: before.primary ?? patch.current, history: before.history ?? [], ...before, ...patch,
+  }
+}
+
+/** Every seat that has held work, with its primary and current role, what it is doing, and its promotions. */
+export function roleView(board) {
+  return Object.entries(normalizeBoard(board).seatRoles)
+    .map(([agent, role]) => ({ agent, ...role, promotions: role.history.length }))
+    .sort((a, b) => a.agent.localeCompare(b.agent))
 }
 
 const MINT_TRIES = 16
@@ -482,6 +506,7 @@ export function assignWork(board, { goal, job, agent, team, description, by, at,
     assigned_by: by, assigned_at: at, accepted_at: null, done_at: null,
     ...(held ? { held: { open, limit: OPEN_WORK_LIMIT, at } } : {}),
   }
+  if (!held) setSeatRole(next, agent, { current: job, doing: description.trim(), since: at })
   return { id, board: next, held }
 }
 
@@ -543,5 +568,11 @@ export function completeWork(board, { id, agent, at }) {
   const next = normalizeBoard(structuredClone(board))
   next.assignments[id].state = 'done'
   next.assignments[id].done_at = at
+  // The seat is promoted to the next stage of this task. It does nothing
+  // until its next work is given.
+  const history = next.seatRoles[agent]?.history ?? []
+  const to = NEXT_JOB[row.job] ?? row.job
+  const step = { from: row.job, to, goal: row.goal, at }
+  setSeatRole(next, agent, { current: to, doing: null, since: at, history: [...history, step] })
   return next
 }
