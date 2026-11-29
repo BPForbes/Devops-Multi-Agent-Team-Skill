@@ -138,9 +138,41 @@ test('merged needs the pushed tree on the base, then deletes the side branches',
   boardAt(root, board)
   assert.equal(merged(), [
     'Merge recorded on report-aaaaa0', `deleted ${side}`,
-    'left /x: not a local/ ref or a side worktree',
+    'left /x: not a local/ or side/ ref, a side worktree, or the publication branch',
   ].join('\n'))
   assert.equal(git(['branch', '--list', side]), '')
+})
+
+test('a side/ branch leaves local and origin once merged; publication stays', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-origin-'))
+  const origin = path.join(base, 'origin.git')
+  const root = path.join(base, 'work')
+  const git = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  git(base, ['init', '-q', '--bare', '-b', 'main', origin])
+  git(base, ['init', '-q', '-b', 'main', root])
+  git(root, ['remote', 'add', 'origin', origin])
+  git(root, [
+    '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x',
+  ])
+  git(root, ['config', 'devops.publication', 'feat/indepen-side-push'])
+  git(root, ['branch', 'feat/indepen-side-push'])
+  git(root, ['branch', 'side/dev-login'])
+  git(root, ['push', '-q', 'origin', 'main', 'side/dev-login', 'feat/indepen-side-push'])
+  const board = waiting()
+  Object.assign(board.reports['report-aaaaa0'], {
+    state: 'approved', pushed_at: AT, pushed_tree: git(root, ['rev-parse', 'HEAD^{tree}']),
+    merge: { side: ['side/dev-login', 'feat/indepen-side-push'] },
+  })
+  boardAt(root, board)
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  assert.match(out, /deleted side\/dev-login \(and on origin\)/)
+  assert.match(out, /left feat\/indepen-side-push/)
+  assert.equal(git(root, ['branch', '--list', 'side/dev-login']), '')
+  assert.equal(git(origin, ['branch', '--list', 'side/dev-login']), '')
+  assert.match(
+    git(origin, ['branch', '--list', 'feat/indepen-side-push']),
+    /feat\/indepen-side-push/,
+  )
 })
 
 test('the client answers a bug report: fine, a proposal, or its own alternative', () => {

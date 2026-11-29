@@ -22,6 +22,7 @@ import {
   replyThread,
   unreadThreads,
   resolveThread,
+  roleView,
   routeHandoff,
   sendHandoff,
   sprintView,
@@ -549,4 +550,39 @@ test('a goal signed off as done cannot be blocked, so it cannot be stranded', ()
   const board = addGoal(emptyBoard(), { goal: GOAL, title: 'Lint gate', at: AT })
   board.goals[GOAL].state = 'done'
   assert.throws(() => moveGoal(board, { goal: GOAL, state: 'blocked', at: AT }), /is done/)
+})
+
+test('a seat is promoted to the next stage when its work is done', () => {
+  const { board } = withGoal()
+  const given = assignWork(board, {
+    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
+    description: 'Fix the lint gate', by: QA, at: AT, mint: () => '777777',
+  })
+  const doing = given.board
+  assert.deepEqual(roleView(doing)[0], {
+    agent: CODER, primary: 'coder', current: 'coder', doing: 'Fix the lint gate',
+    since: AT, history: [], promotions: 0,
+  })
+  const accepted = acceptWork(doing, { id: given.id, agent: CODER, at: AT })
+  const done = completeWork(accepted, { id: given.id, agent: CODER, at: AT })
+  const after = roleView(done)[0]
+  assert.equal(after.primary, 'coder')
+  assert.equal(after.current, 'reviewer')
+  assert.equal(after.doing, null)
+  assert.equal(after.promotions, 1)
+  assert.deepEqual(after.history, [{ from: 'coder', to: 'reviewer', goal: GOAL, at: AT }])
+})
+
+test('a researcher whose work is done is promoted to coder for that task', () => {
+  const { board } = withGoal()
+  const given = assignWork(board, {
+    goal: GOAL, job: 'researcher', agent: CODER, team: T_CODER,
+    description: 'Look at the parser', by: QA, at: AT, mint: () => '888888',
+  })
+  const done = completeWork(acceptWork(given.board, { id: given.id, agent: CODER, at: AT }), {
+    id: given.id, agent: CODER, at: AT,
+  })
+  const role = roleView(done)[0]
+  assert.equal(role.primary, 'researcher')
+  assert.equal(role.current, 'coder')
 })

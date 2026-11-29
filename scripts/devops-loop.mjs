@@ -148,3 +148,23 @@ export function nextStep(loop, board) {
 export function pauseLoop(loop, reason) {
   return { ...loop, pause: { reason, sprint: loop.sprints.at(-1) } }
 }
+
+const OPEN_STATES = new Set(['assigned', 'accepted', 'held'])
+
+/**
+ * Whether the finished work may be published to the publication branch. It
+ * needs the board cleared (no open work, no backlog goal) and the client's
+ * signature (the loop satisfied). Each blocker is named. The person's push-ok
+ * is still needed for the publish itself (the git hook checks it).
+ */
+export function publicationReady(loop, board) {
+  const blockers = []
+  if (loop?.state !== 'satisfied') {
+    blockers.push('the client has not signed off (the loop is not satisfied)')
+  }
+  const open = Object.values(board.assignments ?? {}).filter(w => OPEN_STATES.has(w.state))
+  if (open.length > 0) blockers.push(`${open.length} work item(s) still open`)
+  const backlog = Object.values(board.goals).filter(g => g.state === 'backlog' && !g.sprint)
+  if (backlog.length > 0) blockers.push(`${backlog.length} backlog goal(s) left`)
+  return { ready: blockers.length === 0, blockers }
+}
