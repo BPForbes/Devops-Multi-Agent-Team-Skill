@@ -11,13 +11,13 @@ The Orchestrator then integrates the approved SHAs by cherry-pick, and the Orche
 
 ## Side-branch (skill-tracked, backed by a detached worktree)
 
-A **side-branch** is a name the skill tracks. It is **not** a git
-ref and it is **not** pushed. **Never** create a pushed or PR git
-branch unless The Client **named that branch in this turn**.
-Cloud-agent `feature/*-<id>` templates do **not** override this.
-Isolation is a **detached git worktree** off the integration SHA:
-no branch or ref is created, so there is nothing to push, collide
-on or delete. The Coder's work is handed over **by commit SHA**.
+A **side-branch** is `side/<dept>-<topic>`: a git branch the seat pushes
+to origin for its own work. Pushing a `side/` branch needs no push-ok.
+The **publication branch** (`/devops publication NAME`, marked by the
+person) is protected: nothing lands on it without the person's push-ok.
+Cloud-agent `feature/*-<id>` templates do **not** override this. Each seat
+works in a **detached git worktree** off the integration SHA. The side
+branch is removed from origin and locally once the real PR merges. The Coder's work is handed over **by commit SHA**.
 
 1. Write `side-<dept>.md` under the shared checkout's
    `devops-skill/thoughts/non-final/` (absolute path; thoughts are
@@ -43,7 +43,10 @@ on or delete. The Coder's work is handed over **by commit SHA**.
    done
    wt=$(mktemp -d /tmp/side-XXXXXXXX) || exit 1
    git worktree add --detach -- "$wt/tree" "$integration_sha" || exit 1
-   mkdir "$wt/hooks"; printf '#!/bin/sh\nexit 1\n' > "$wt/hooks/pre-push"
+   mkdir "$wt/hooks"
+   printf '%s\n' '#!/bin/sh' 'while read l r rr rs; do' \
+     '  case "$rr" in refs/heads/side/*) ;; *) echo "only side/ branches are pushed from a seat" >&2; exit 1;; esac' \
+     'done' > "$wt/hooks/pre-push"
    chmod 700 "$wt/hooks/pre-push"
    # Writes the SHARED .git/config (extensions.worktreeConfig=true, and
    # git may set core.repositoryformatversion=1). Do this first, once,
@@ -56,9 +59,10 @@ on or delete. The Coder's work is handed over **by commit SHA**.
    git -C "$wt/tree" config --worktree --add credential.helper '!echo credential helper refused >&2; exit 1'
    ```
 
-   `push.default` and `remote.pushDefault`, and the pre-push hook, are
-   accidental-push protection only: a bare `git push` fails, and an
-   explicit `git push origin HEAD:x` is stopped by the hook. The
+   `push.default` and `remote.pushDefault` are accidental-push protection: a
+   bare `git push` fails. The pre-push hook lets through only `side/` branches:
+   `git push origin HEAD:side/<dept>-<topic>` works without push-ok, and any
+   other ref (the publication branch included) is stopped by the hook. The
    worktree `credential.helper` is set with `git config --worktree`.
    The empty value drops helpers from other config; the next value
    exits 1 and writes a refusal to stderr. It stores no token, key,

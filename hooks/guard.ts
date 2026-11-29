@@ -145,6 +145,36 @@ function pushAction(command: string): Action | undefined {
   return { kind: 'publish', what: 'git push', problem }
 }
 
+/** Prefix of the side branches agents work on. The publication branch is never one of them. */
+export const SIDE_PREFIX = 'side/'
+
+/**
+ * A side branch: a `side/` name other than the publication branch. Only these
+ * pushes skip the person's push-ok. With no publication branch marked, none do.
+ */
+export function isSideBranch(name: string, publication: string | undefined): boolean {
+  return publication !== undefined && name.startsWith(SIDE_PREFIX) && name !== publication
+}
+
+/** The branch an allowed push names (`HEAD:<branch>`); undefined for a bare `HEAD`, the current branch. */
+export function pushTarget(command: string): string | undefined {
+  const last = unquoted(command).trim().split(/\s+/).at(-1) ?? ''
+  const colon = last.indexOf(':')
+  return colon === -1 ? undefined : last.slice(colon + 1).replace(/^refs\/heads\//, '')
+}
+
+const MERGE_COMMAND = /(?:^|[;&|]\s*)git\s+(?:-C\s+\S+\s+)?merge(?=\s|$)/
+const CHECKOUT_COMMAND =
+  /(?:^|[;&|]\s*)git\s+(?:-C\s+\S+\s+)?(?:checkout|switch)\s+(?:-\S+\s+)*(\S+)/g
+
+/** True when the command runs `git merge` (quoted text, such as a commit message, does not count). */
+export const isMerge = (command: string): boolean => MERGE_COMMAND.test(withoutLiteralText(command))
+
+/** The branches a command checks out or switches to, so a merge after one can be told apart. */
+export function checkoutTargets(command: string): string[] {
+  return [...withoutLiteralText(command).matchAll(CHECKOUT_COMMAND)].map(m => m[1])
+}
+
 /** gh's own command groups; any other first word is an alias or an extension. */
 const GH_GROUPS = new Set([
   'alias', 'api', 'attestation', 'auth', 'browse', 'cache', 'codespace', 'completion', 'config',
