@@ -18,11 +18,21 @@ import {
 import { writeDashboard } from './devops-dashboard.mjs'
 import { batchItems, messagePolicy, MESSAGES_FILE } from './devops-messages.mjs'
 import {
-  LOOP_FILE, addReport, clientDecision, nextStep, pauseLoop, recordAllocation, signReport,
-  sprintReport, startLoop,
+  LOOP_FILE, addReport, clientDecision, nextStep, pauseLoop, publicationReady, recordAllocation,
+  signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
+import {
+  ensurePublication, publicationOf, pushScopeOf, setPublication, setPushScope, treeOf,
+} from './devops-publication.mjs'
+import {
+  approveChain, chainGate, denyChain, signChain,
+} from './devops-signatures.mjs'
+import {
+  addDocument, documentsView, passDocuments, requestDocuments,
+} from './devops-documents.mjs'
 import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
 import { projectPath, readJson, updateJson, UNFENCED } from './devops-store.mjs'
+import { readLog, recordLog } from './devops-log.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
@@ -60,6 +70,14 @@ export function stateChange(dest, rel, fallback, change) {
 }
 
 export const readBoard = dest => normalizeBoard(readState(dest, BOARD_FILE, emptyBoard()))
+/** The tree HEAD points at, or undefined outside a repository. */
+const treeNow = dest => {
+  try {
+    return treeOf(dest)
+  } catch {
+    return undefined
+  }
+}
 export const boardChange = (dest, change) => stateChange(
   dest, BOARD_FILE, emptyBoard(), current => {
     const { board, ...rest } = change(normalizeBoard(current))
@@ -217,6 +235,8 @@ function updateTeamMembers(dest, updates) {
 function allocateDraft(dest, roots, by) {
   const draft = readDraft(dest)
   if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
+  // The first sprint makes the publication branch unless the person named one.
+  if (readLoop(dest) === undefined) ensurePublication(dest, { title: draft.title })
   const versions = { node: process.versions.node, schema: '1' }
   const carry = readLoop(dest)?.carry
   const out = boardChange(dest, board => allocateAutopilot(board, draft, {
@@ -325,6 +345,98 @@ const WORDS = {
   status({ dest }) {
     const draft = readDraft(dest)
     return draft === undefined ? { state: 'none' } : draftView(draft)
+  },
+  // Marking the publication branch is the person's; reading it is open.
+  publication({ dest, input }) {
+    if (input.branch !== undefined) return { branch: setPublication(dest, input.branch) }
+    const loop = readLoop(dest)
+    const board = readBoard(dest)
+    return {
+      branch: publicationOf(dest) ?? null,
+      ...publicationReady(loop, board),
+      gate: chainGate(board, loop?.sprints.at(-1), treeNow(dest)),
+    }
+  },
+  'push-scope'({ dest, input }) {
+    if (input.scope !== undefined) return { scope: setPushScope(dest, input.scope) }
+    return { scope: pushScopeOf(dest) }
+  },
+  // A role signs the tree in chain order; the seat must hold the role.
+  'publish-sign'({ dest, input }) {
+    const loop = readLoop(dest)
+    need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
+    const sprint = loop.sprints.at(-1)
+    const tree = treeOf(dest)
+    boardChange(dest, board => ({
+      board: signChain(board, {
+        sprint, role: input.role, by: input.caller, tree, at: now(), ba: loop.ba,
+      }),
+    }))
+    return chainGate(readBoard(dest), sprint, tree)
+  },
+  // A role sends the work back: its signature and later ones go.
+  'publish-deny'({ dest, input }) {
+    const loop = readLoop(dest)
+    need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
+    const sprint = loop.sprints.at(-1)
+    const tree = treeOf(dest)
+    boardChange(dest, board => ({
+      board: denyChain(board, {
+        sprint, role: input.role, by: input.caller, reason: input.reason, tree, at: now(),
+        ba: loop.ba,
+      }),
+    }))
+    return chainGate(readBoard(dest), sprint, tree)
+  },
+  // The client's approval. The hook keeps this word to the person.
+  'publish-approve'({ dest }) {
+    const loop = readLoop(dest)
+    need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
+    const sprint = loop.sprints.at(-1)
+    const tree = treeOf(dest)
+    boardChange(dest, board => ({ board: approveChain(board, { sprint, tree, at: now() }) }))
+    return chainGate(readBoard(dest), sprint, tree)
+  },
+  // The newest entries of the recent log, oldest first.
+  log({ dest, input }) {
+    return { entries: readLog(dest, { limit: input.limit }) }
+  },
+  // The person asks for the BA's documents, and the BA passes them on.
+  // Only the BA writes them.
+  documents({ dest, input }) {
+    if (input.request === true) {
+      boardChange(dest, board => ({ board: requestDocuments(board, { by: 'person', at: now() }) }))
+    }
+    const board = readBoard(dest)
+    return { request: board.documentRequest, documents: documentsView(board) }
+  },
+  'ba-document'({ dest, input }) {
+    const loop = readLoop(dest)
+    need(
+      loop !== undefined && loop.ba === input.caller,
+      'only the Business Analyst writes documents',
+    )
+    const sprint = loop.sprints.at(-1)
+    const made = boardChange(dest, board => {
+      const out = addDocument(board, {
+        by: input.caller, kind: input.kind, title: input.title, body: input.body,
+        meeting: input.meeting ?? null, sprint, at: now(), mint: mintFresh,
+      })
+      return { board: out.board, id: out.id }
+    })
+    return { id: made.id }
+  },
+  'ba-pass'({ dest, input }) {
+    const loop = readLoop(dest)
+    need(
+      loop !== undefined && loop.ba === input.caller,
+      'only the Business Analyst passes documents',
+    )
+    const out = boardChange(dest, board => {
+      const passed = passDocuments(board, { by: input.caller, at: now() })
+      return { board: passed.board, passed: passed.passed }
+    })
+    return { passed: out.passed }
   },
   'loop-status'({ dest }) {
     const loop = readLoop(dest)
@@ -444,7 +556,32 @@ function loopSignOff(dest, decision, input) {
  * The input a /devops word takes from what is typed after it. Words with a
  * structured input (draft, steer) read it from --input FILE instead.
  */
+/** Inputs of the publication and document words; undefined for any other word. */
+function governanceInput(word, words) {
+  const [first, ...rest] = words
+  switch (word) {
+    case 'publication': return { branch: first }
+    case 'push-scope': return { scope: first }
+    case 'publish-sign': return { role: first }
+    case 'publish-deny': return { role: first, reason: rest.join(' ') }
+    case 'publish-approve': return {}
+    case 'documents': return { request: first === 'request' }
+    case 'ba-document': {
+      // Usage: ba-document KIND TITLE -- BODY.
+      const split = words.indexOf('--')
+      const head = split === -1 ? words : words.slice(0, split)
+      const body = split === -1 ? '' : words.slice(split + 1).join(' ')
+      return { kind: head[0], title: head.slice(1).join(' '), body }
+    }
+    case 'ba-pass': return {}
+    case 'log': return { limit: first === undefined ? undefined : Number(first) }
+    default: return undefined
+  }
+}
+
 export function wordInput(word, words) {
+  const governed = governanceInput(word, words)
+  if (governed !== undefined) return governed
   const [first, ...rest] = words
   switch (word) {
     case 'vision': return { goal: first, text: rest.join(' ') }
@@ -511,5 +648,13 @@ if (isMain(import.meta.url)) {
 export function runWord(dest, word, input = {}, roots) {
   const run = WORDS[word]
   need(run !== undefined, `unknown /devops word: ${word}`)
-  return run({ dest, roots, input })
+  const caller = input.caller ?? null
+  try {
+    const result = run({ dest, roots, input })
+    recordLog(dest, { word, caller, ok: true })
+    return result
+  } catch (error) {
+    recordLog(dest, { word, caller, ok: false, error: error.message })
+    throw error
+  }
 }

@@ -2,8 +2,9 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
 import {
-  branchNameOf, chatAuthorizesPush, classify, classifySegments, commitInfo, interpretDevopsIntent,
-  isSingleCommand, namesPush, securityVerdictOf, shellWords, splitArgs, treeOf, verdictOf,
+  branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
+  interpretDevopsIntent, isMerge, isSideBranch, isSingleCommand, namesPush, pushTarget,
+  securityVerdictOf, shellWords, splitArgs, treeOf, verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
@@ -22,13 +23,22 @@ const GATES_REF = { plugin: 'devops-multi-agent-team', key: 'gates' } as const
 const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
-  'satisfied', 'continue', 'answer', 'vision', 'messages',
+  'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
+  'documents', 'publish-approve',
 ])
-/** Words only the person types: the client's own voice and the sign-offs. */
-const PERSON_WORDS = new Set(['vision', 'answer', 'satisfied', 'continue', 'messages'])
+/**
+ * Words only the person types: the client's own voice, the sign-offs, the
+ * choice of the publication branch and of the push scope, and the request for
+ * the BA's documents.
+ */
+const PERSON_WORDS = new Set([
+  'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
+  'documents', 'publish-approve',
+])
 /** Orchestration words: anyone may type them; the BA and lead checks are in the word itself. */
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
+  'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -472,6 +482,62 @@ async function headTree($: EngineInterface): Promise<string | undefined> {
   if (checkout === undefined) return undefined
   const hash = await gitOut($, checkout, ['rev-parse', 'HEAD^{tree}']) ?? ''
   return /^[0-9a-f]{40}$/.test(hash) ? hash : undefined
+}
+
+/** The publication branch the person marked (`devops.publication` in git config), or undefined. */
+async function publicationOf($: EngineInterface): Promise<string | undefined> {
+  const checkout = await checkoutRoot($)
+  if (checkout === undefined) return undefined
+  const name = await gitOut($, checkout, ['config', '--get', 'devops.publication'])
+  return name === undefined || name === '' ? undefined : name
+}
+
+/** The branch checked out now, or undefined when HEAD is detached or git cannot say. */
+async function currentBranch($: EngineInterface): Promise<string | undefined> {
+  const checkout = await checkoutRoot($)
+  if (checkout === undefined) return undefined
+  const name = await gitOut($, checkout, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  return name === undefined || name === 'HEAD' ? undefined : name
+}
+
+/**
+ * True when the push lands on a side branch only: no push-ok is needed. An
+ * unknown target (a detached HEAD) is not a side branch, so it still needs one.
+ */
+async function sidePush($: EngineInterface, command: string): Promise<boolean> {
+  const publication = await publicationOf($)
+  const target = pushTarget(command) ?? await currentBranch($)
+  if (target === undefined || !isSideBranch(target, publication)) return false
+  return await pushScopeSetting($) !== 'all'
+}
+
+/** The push scope the person set (`devops.pushScope`): `publication` by default, or `all`. */
+async function pushScopeSetting($: EngineInterface): Promise<string> {
+  const checkout = await checkoutRoot($)
+  if (checkout === undefined) return 'publication'
+  return await gitOut($, checkout, ['config', '--get', 'devops.pushScope']) ?? 'publication'
+}
+
+/**
+ * The publication gate, read from the orchestrator's `publication` word. Work
+ * lands on the publication branch only when every signature is recorded.
+ * Returns the refusal, or undefined.
+ */
+async function gateDenial($: EngineInterface): Promise<string | undefined> {
+  const { out, ok } = await runPluginScript($, ORCHESTRATE_SCRIPT, ['publication'])
+  let gate: { complete?: unknown; next?: unknown } | undefined
+  try {
+    gate = JSON.parse((out ?? '').split('\n').at(-1) ?? '').gate
+  } catch {
+    gate = undefined
+  }
+  if (!ok || gate === undefined) {
+    return `${PLUGIN}: publication is refused: the publication gate cannot be read.`
+  }
+  if (gate.complete === true) return undefined
+  return `${PLUGIN}: publication is refused until the gate is signed; the next signature is `
+    + `${String(gate.next ?? 'none')} `
+    + '(order: researcher, coder, reviewer, qa, security, ba, client, then push-ok).'
 }
 
 /** Settings that make `git push <remote> HEAD` send tags, submodules or every ref as well. */
@@ -922,6 +988,21 @@ export const register: Register = on => {
       const names = aliases.join(', ')
       return { deny: `${PLUGIN}: git alias ${names} is refused: it pushes or runs a shell.` }
     }
+    // A merge into the publication branch publishes: it needs the person's
+    // push-ok like a push. A merge into a side branch is ordinary side work.
+    const publication = isMerge(e.command) ? await publicationOf($) : undefined
+    if (publication !== undefined) {
+      const landing = checkoutTargets(e.command).at(-1) ?? await currentBranch($)
+      if (landing === publication) {
+        const gated = await gateDenial($)
+        if (gated !== undefined) return { deny: gated }
+        const denied = await publishDenial(
+          $, `git merge into the publication branch ${publication}`,
+        )
+        if (denied !== undefined) return { deny: denied }
+        consumeAuthorization = true
+      }
+    }
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
       // The specific reason goes first: a read-only command with a `$`
@@ -940,11 +1021,20 @@ export const register: Register = on => {
       const first = publish[0].kind === 'publish' ? publish[0] : undefined
       const what = first?.what ?? 'push'
       const target = first?.repo
+      // A side-branch push is the agents' own work: setup and repo checks
+      // still apply, the person's push-ok does not.
+      const side = await sidePush($, e.command)
+      const publicationTarget = await publicationOf($)
+      if (publicationTarget !== undefined
+        && (pushTarget(e.command) ?? await currentBranch($)) === publicationTarget) {
+        const gated = await gateDenial($)
+        if (gated !== undefined) return { deny: gated }
+      }
       const denied = await pushSetupDenial($, what)
         ?? (target === undefined ? undefined : await repoDenial($, what, target))
-        ?? await publishDenial($, what)
+        ?? (side ? undefined : await publishDenial($, what))
       if (denied !== undefined) return { deny: denied }
-      consumeAuthorization = true
+      consumeAuthorization = !side
     }
 
     const commit = commitInfo(e.command)

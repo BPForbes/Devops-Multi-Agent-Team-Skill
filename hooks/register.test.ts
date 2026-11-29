@@ -55,10 +55,11 @@ interface Setup {
   runs?: string[][]
   chainRefuses?: string
   chainWaiting?: string
+  gate?: string
 }
 
 function engine(on: any, note: string | undefined, setup: Setup = {}) {
-  const { security, git = {}, cwd = '/work', runs, chainRefuses, chainWaiting } = setup
+  const { security, git = {}, cwd = '/work', runs, chainRefuses, chainWaiting, gate } = setup
   const state = new Map<string, unknown>()
   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
@@ -78,6 +79,10 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
     const argv = e.argv ?? []
     runs?.push(argv)
     if (argv[0] === 'git') return { value: fakeGit(argv, git) }
+    if (argv.some(a => a.endsWith('devops-orchestrate.mjs')) && argv[2] === 'publication') {
+      const stdout = gate === undefined ? undefined : `${gate}\n`
+      return { value: stdout === undefined ? undefined : { exitCode: 0, stdout, stderr: '' } }
+    }
     if (argv.some(a => a.endsWith('devops-chain.mjs'))) {
       const refused = chainRefuses !== undefined
       if (argv[2] === 'waiting' && chainWaiting !== undefined) {
@@ -890,4 +895,73 @@ test('the person adds the client\'s vision and answers the BA; a seat may not', 
     ['vision', 'goal-3c9e41', 'Slugs', 'keep', 'unicode'],
     ['answer', 'deadlock-0a1b2c', 'yes', 'keep', 'it'],
   ])
+})
+
+const PUBLICATION = 'feat/indepen-side-push'
+const GATE_DONE = '{"gate":{"complete":true,"next":null}}'
+const publicationGit = (branch: string) => ({
+  'config --get devops.publication': PUBLICATION,
+  'rev-parse --abbrev-ref HEAD': branch,
+})
+
+test('a side-branch push needs no push-ok, even with no QA note', async ($, on) => {
+  engine(on, undefined, { git: publicationGit('side/dev-login') })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const pushed = await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD:side/dev-login' })
+  expect(pushed.deny).toBeUndefined()
+})
+
+test('a push to the publication branch still needs the person push-ok', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const refused = await $.tool.call({
+    tool: 'Bash', command: `git push origin HEAD:${PUBLICATION}`,
+  })
+  expect(refused.deny).toContain('push-ok')
+})
+
+test('a merge into the publication branch is refused without push-ok', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
+  expect(merged.deny).toContain('publication branch')
+})
+
+test('a merge on a side branch is ordinary side work', async ($, on) => {
+  engine(on, undefined, { git: publicationGit('side/dev-login') })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-ui' })
+  expect(merged.deny).toBeUndefined()
+})
+
+test('with no publication branch marked, a side push is refused like any push', async ($, on) => {
+  engine(on, undefined, { git: { 'rev-parse --abbrev-ref HEAD': 'side/dev-login' } })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const refused = await $.tool.call({
+    tool: 'Bash', command: 'git push origin HEAD:side/dev-login',
+  })
+  expect(refused.deny).toBeTruthy()
+})
+
+test('an unfinished gate refuses the merge and names the next signature', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit(PUBLICATION),
+    gate: '{"gate":{"complete":false,"next":"qa"}}',
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
+  expect(merged.deny).toContain('next signature is qa')
+})
+
+test('the push scope "all" makes side-branch pushes need the person push-ok', async ($, on) => {
+  engine(on, undefined, {
+    git: { ...publicationGit('side/dev-login'), 'config --get devops.pushScope': 'all' },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const refused = await $.tool.call({
+    tool: 'Bash', command: 'git push origin HEAD:side/dev-login',
+  })
+  expect(refused.deny).toContain('push-ok')
 })
