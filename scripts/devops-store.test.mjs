@@ -204,7 +204,7 @@ test('contenders racing for a dead writer lock never overlap and none is lost', 
   assert.equal(total, '20', 'every increment survived: no two holders overlapped')
 })
 
-test('a dead takeover file is cleared, and a live guard that replaces it mid-clear survives', () => {
+test('a dead takeover file is cleared; a live guard that replaces it mid-clear stays', () => {
   const guard = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')), 'x.lock.takeover')
   fs.writeFileSync(guard, JSON.stringify({ pid: 2 ** 22 + 7, at: 0, id: 'dead' }))
   clearDeadGuard(guard)
