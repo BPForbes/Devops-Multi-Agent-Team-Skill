@@ -3,7 +3,12 @@
 // it once, within a minute, for the word and arguments it was issued for.
 // `issue` also needs the hook's session key (DEVOPS_HOOK_KEY, in the child's
 // environment only), registered once per live hook by `register`.
-// This raises the bar; the boundary is the OS user (references/permissions.md).
+// A second sealed file (hook-key.seen) outlives the key file, so a deleted key
+// file is not a free slot while the registering hook is alive.
+// This raises the bar; the boundary is the OS user (references/permissions.md):
+// code a same-user seat runs (python building the script path, /proc/PID/environ
+// of the issue child) defeats the text guards. Not verified here: that the
+// engine's process.run honours `env`, and which ppid `register` sees.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,6 +21,7 @@ export const TOKEN_FLAG = '--person-token'
 export const TOKEN_FILE = path.join(path.dirname(BOARD_FILE), 'person-token.json')
 export const TOKEN_TTL_MS = 60000
 export const HOOK_KEY_FILE = path.join(path.dirname(BOARD_FILE), 'hook-key.json')
+export const HOOK_SEEN_FILE = path.join(path.dirname(BOARD_FILE), 'hook-key.seen')
 export const HOOK_KEY_ENV = 'DEVOPS_HOOK_KEY'
 const TOKEN_BYTES = 24
 const OWNER_ONLY = 0o600
@@ -34,6 +40,8 @@ const fileOf = dest => projectPath(dest, TOKEN_FILE)
 const LOCK_STALE_MS = 5000
 
 const keyFileOf = dest => projectPath(dest, HOOK_KEY_FILE)
+const seenFileOf = dest => projectPath(dest, HOOK_SEEN_FILE)
+const checkOf = keyHash => hashOf(keyHash)
 
 /** True when the process `pid` is running. */
 function alive(pid) {
@@ -46,23 +54,44 @@ function alive(pid) {
 }
 
 /**
+ * The refusal for a registration, or undefined. The key file may be taken over
+ * only when its registering process is dead and the tombstone matches it; a
+ * key file that vanished while the tombstone's process lives is not a free slot.
+ */
+function registerRefusal(held, seen) {
+  if (held !== null) {
+    if (alive(held.pid)) return 'a hook key is already registered'
+    return seen !== null && seen.check !== checkOf(held.hash)
+      ? 'the hook key file does not match its tombstone' : undefined
+  }
+  const vanished = seen !== null && alive(seen.pid)
+  return vanished ? 'the hook key file vanished while its hook lives' : undefined
+}
+
+/**
  * Registers the hook's session key (only its hash is kept, with the hook's
- * process id). Refused while a registration by a live process stands.
+ * process id) and writes the tombstone beside it.
  */
 export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
   need(typeof key === 'string' && key.length >= TOKEN_BYTES, 'the hook key is too short')
   const file = keyFileOf(dest)
   withLock(file, () => {
-    const held = readJson(file, null)
-    need(held === null || !alive(held.pid), 'a hook key is already registered')
-    writeOwnerOnly(file, `${JSON.stringify({ hash: hashOf(key), pid })}\n`)
+    const seen = readJson(seenFileOf(dest), null)
+    const refusal = registerRefusal(readJson(file, null), seen)
+    need(refusal === undefined, refusal)
+    const hash = hashOf(key)
+    writeOwnerOnly(file, `${JSON.stringify({ hash, pid })}\n`)
+    const first = seen?.first ?? new Date().toISOString()
+    writeOwnerOnly(seenFileOf(dest), `${JSON.stringify({ first, check: checkOf(hash), pid })}\n`)
   }, { staleMs: LOCK_STALE_MS })
 }
 
-/** True when `key` is the registered hook key. */
+/** True when `key` is the registered hook key and the tombstone agrees with the key file. */
 function hookKeyOk(dest, key) {
   const held = readJson(keyFileOf(dest), null)
+  const seen = readJson(seenFileOf(dest), null)
   if (typeof key !== 'string' || key === '' || held === null) return false
+  if (seen !== null && seen.check !== checkOf(held.hash)) return false
   const a = Buffer.from(held.hash)
   const b = Buffer.from(hashOf(key))
   return a.length === b.length && crypto.timingSafeEqual(a, b)

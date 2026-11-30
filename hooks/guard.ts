@@ -449,14 +449,26 @@ const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/exclude|hooks
   + '|devops-skill/thoughts/non-final/'
   + '(?:board|person-token|hook-key|messages|recent-log|version)\\.json)')
 
+/** State files a seat must not touch whatever directory a command stands in. */
+const SEALED_NAMES = new Set([
+  'hook-key.json', 'hook-key.seen', 'person-token.json', 'board.json', 'messages.json',
+  'recent-log.json', 'version.json', 'loop.json', 'autopilot.json', 'catalogs.json',
+  'standards.json',
+])
+/** The state directory and its parents: removing or moving one removes what it holds. */
+const SEALED_DIRS = /(?:^|\/)(?:devops-skill|thoughts|non-final)$/
+
 /** Whether `path` names a protected file, however it is spelled (`./`, `a/../`, `\\`). */
 export function isProtectedPath(path: string): boolean {
   const parts = path.replace(/\\/g, '/').split('/').filter(part => part !== '.' && part !== '')
-  return PROTECTED_PATH.test(parts.join('/'))
+  const joined = parts.join('/')
+  return PROTECTED_PATH.test(joined) || SEALED_NAMES.has(parts.at(-1) ?? '')
+    || SEALED_DIRS.test(joined)
 }
 
 const FILE_WRITERS = new Set([
-  'tee', 'cp', 'mv', 'rm', 'truncate', 'install', 'ln', 'dd', 'chmod', 'touch',
+  'tee', 'cp', 'mv', 'rm', 'truncate', 'install', 'ln', 'dd', 'chmod', 'touch', 'unlink',
+  'rmdir', 'shred',
 ])
 const DD_OUTPUT = 'of='
 const REDIRECT = /^\d*>>?(.*)$/
@@ -489,6 +501,7 @@ function copyDestinations(words: string[]): string[] {
 function writesProtected(words: string[]): boolean {
   if (targetsOf(words).some(isProtectedPath)) return true
   const cmd = baseName(words[0] ?? '')
+  if (cmd === 'find' && words.includes('-delete') && words.some(isProtectedPath)) return true
   if (COPIERS.has(cmd)) return copyDestinations(words).some(isProtectedPath)
   const named = words.slice(1).some(isProtectedPath)
   if (cmd === 'sed') return named && words.some(editsInPlace)

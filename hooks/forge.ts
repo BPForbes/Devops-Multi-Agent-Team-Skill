@@ -184,6 +184,28 @@ function allowListProblem(command: string, orchestrate: ReadonlySet<string>): st
 const LOADS_CALL = /\b(?:import|require)\s*\(/
 const NEAR_SCRIPTS = /devops-|\bscripts\//
 
+const SERVER_NAME = 'server.mjs'
+const SERVER_REFUSAL = 'a command may not start the MCP server (mcp/server.mjs): a server of '
+  + 'its own has no seat bound and would trust any caller it is told.'
+
+/** True when a word names, or globs to, mcp/server.mjs (a bare server.mjs counts beside `mcp`). */
+function namesServer(word: string, line: string): boolean {
+  return braces(word).some(form => {
+    const [last = '', dir = ''] = form.split('/').reverse()
+    const matches = (part: string, name: string): boolean =>
+      part === name || (/[*?[]/.test(part) && globOf(part).test(name))
+    return matches(last, SERVER_NAME) && (matches(dir, 'mcp') || /\bmcp\b/.test(line))
+  })
+}
+
+/** The refusal for any program other than a reader that is handed the MCP server file. */
+function serverProblem(command: string): string | undefined {
+  const named = (simple: Simple): boolean => [...simple.words, ...simple.reads]
+    .some(word => word.split(/[\s;&|()<>`'"=:]+/).some(piece => namesServer(piece, command)))
+  const runs = tokenize(command).filter(simple => named(simple) && !BENIGN.has(headOf(simple).name))
+  return runs.length > 0 ? SERVER_REFUSAL : undefined
+}
+
 /** The refusal for code that loads a devops script instead of running it by name. */
 function loadProblem(command: string): string | undefined {
   const loads = LOADS_CALL.test(command) && NEAR_SCRIPTS.test(command)
@@ -276,6 +298,6 @@ export function scriptProblem(
       ?? copyRunProblem(cmd, orchestrate)
     if (problem !== undefined) return problem
   }
-  return allowListProblem(command, orchestrate) ?? loadProblem(command) ?? copyProblem(cmds)
-    ?? seatProblem(command, cmds)
+  return allowListProblem(command, orchestrate) ?? serverProblem(command)
+    ?? loadProblem(command) ?? copyProblem(cmds) ?? seatProblem(command, cmds)
 }
