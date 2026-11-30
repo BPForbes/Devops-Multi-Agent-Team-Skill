@@ -783,13 +783,22 @@ function sprintAnalyst(next, sprint, team) {
   return analystFor(next, team, { sprint })
 }
 
+/** The seats the board's own allocation puts on `team`: its lead and every seat it assigned work. */
+function allocatedMembers(next, row) {
+  const seats = Object.values(next.assignments ?? {}).filter(w => w.team === row.team)
+  return new Set([row.lead, ...seats.map(w => w.agent)].filter(Boolean))
+}
+
 /**
- * A member of the building team acting at the peer or lead step: the team
- * hash it acts under is the building team's, it is on the team's member list
- * when the team board has one, and it wrote none of the goal.
+ * A member of the building team acting at the peer or lead step. Membership
+ * comes from the board's allocation (the lead, or a seat assigned work on
+ * that team), never from the team a caller names; a team file, when there is
+ * one, must list the seat too. It wrote none of the goal.
  */
 function checkMember(next, row, goal, { by, team, members }) {
-  need(isAgentId(by) && team === row.team, `${by} acts here as a seat of ${row.team}`)
+  need(isAgentId(by) && (team === undefined || team === row.team),
+    `${by} acts here as a seat of ${row.team}`)
+  need(allocatedMembers(next, row).has(by), `${by} holds no assignment on ${row.team}`)
   need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
   need(!goalAuthors(next, goal).has(by), `${by} wrote ${goal}; another member looks at it`)
 }
