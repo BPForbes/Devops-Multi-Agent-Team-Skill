@@ -7,7 +7,7 @@ import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
 import { assertAllowed } from './devops-permissions.mjs'
-import { placeAt } from './devops-publication.mjs'
+import { placeAt, publicationOf } from './devops-publication.mjs'
 import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
@@ -155,17 +155,19 @@ function treesOn(root, base) {
 
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
-/** The tip SHA of name on remote, '' when absent, undefined when it cannot be asked. */
-function remoteTip(git, remote, name) {
+/** Whether `name` exists as a branch of `remote`; undefined when the remote cannot be asked. */
+function onRemote(git, remote, name) {
   try {
-    const args = ['config', '--local', '--no-includes', '--get', 'devops.publication']
-    return git(args).trim() || undefined
+    return git(['ls-remote', '--heads', remote, name]).trim() !== ''
   } catch {
     return undefined
   }
 }
 
-/** Whether name is a ref git accepts, by its characters and ending. */
+/**
+ * Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing
+ * dot or slash.
+ */
 const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
 
 /** Whether the tip of name is already on into; false when git cannot tell. */
