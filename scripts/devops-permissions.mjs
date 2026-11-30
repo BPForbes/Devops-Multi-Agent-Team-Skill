@@ -2,6 +2,7 @@
 import { isExempt, normalizeBoard } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
+import { standardRoles } from './devops-roles.mjs'
 import { roleMayUse } from './devops-identity.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { teamOfGoal } from './devops-vision.mjs'
@@ -166,6 +167,7 @@ export function holdsRole(board, by, role, { ba, mayJudge } = {}) {
   if (role === 'orchestration') return by === 'orchestration'
   if (role === 'client') return by === 'client'
   if (role === 'ba') return by === ba
+  if (!standardRoles().includes(role)) return false
   const normal = normalizeBoard(board)
   const given = worksOn(normal, by).filter(w => w.job === role && HOLDING.has(w.state))
   if (JOB_ROLES.includes(role)) {
