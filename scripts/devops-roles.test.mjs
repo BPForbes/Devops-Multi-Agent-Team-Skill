@@ -10,7 +10,7 @@ import { emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { VERBS, authorize, rolesFor } from './devops-permissions.mjs'
 import { denyChain, holdsRole, signChain } from './devops-signatures.mjs'
 import {
-  AGENTS_DIR, discoverRoles, frontmatterField, standardRoles,
+  AGENTS_DIR, discoverRoles, frontmatterField, isRole, standardRoles,
 } from './devops-roles.mjs'
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
@@ -24,7 +24,7 @@ const AT = '2026-11-29T00:00:00Z'
 const TREE = 'a'.repeat(40)
 const ALLOW = () => true
 
-/** A board where `AGENT` holds an accepted `SCOUT` row on `GOAL`. */
+/** A board where the seat holds an accepted scout row on the goal. */
 function scoutBoard() {
   const board = normalizeBoard(emptyBoard())
   board.goals[GOAL] = { state: 'in_progress', history: [] }
@@ -57,6 +57,8 @@ test('a fixed role has no authority to hold, sign or judge', () => {
 })
 
 test('a discovered role gets no permission row and no role in rolesFor', () => {
+  assert.equal(isRole('qa'), true)
+  assert.equal(isRole(SCOUT), false)
   const board = scoutBoard()
   const roles = rolesFor(board, { kind: 'seat', seat: AGENT }, { goal: GOAL, mayJudge: ALLOW })
   assert.equal(roles.has(SCOUT), false)
@@ -72,7 +74,7 @@ test('a new agent file is discovered as a non-standard role', () => {
   assert.equal(standardRoles().includes(SCOUT), false)
 })
 
-/** The role each agent file must declare, written out apart from the discovery mapping. */
+/** The role each file must declare, written out apart from the discovery mapping. */
 const EXPECTED_ROLE = {
   'devops-business-analyst.md': 'business-analyst', 'devops-ci-engineer.md': 'ci',
   'devops-cleaner.md': 'cleaner', 'devops-coder.md': 'coder',
@@ -152,7 +154,10 @@ try {
 }
 out.holds = holdsRole(board, AGENT, 'scout', { mayJudge: ALLOW })
 try {
-  signChain(board, { sprint: 'sprint-000001', role: 'scout', by: AGENT, tree: '${TREE}', at: '${AT}', mayJudge: ALLOW })
+  signChain(board, {
+    sprint: 'sprint-000001', role: 'scout', by: AGENT, tree: '${TREE}', at: '${AT}',
+    mayJudge: ALLOW,
+  })
   out.signed = true
 } catch (err) {
   out.signed = false
@@ -189,7 +194,7 @@ const BACKTICKED = /`([a-z-]+)`/g
 /** The role ids named in a route phrase, in the order written. */
 const idsIn = phrase => [...phrase.matchAll(BACKTICKED)].map(match => match[1])
 
-/** Each agent's `sends` and `receives` routes, read from its Feedback-to line. */
+/** Each role's `sends` and `receives` routes, read from its Feedback-to line. */
 function routesOf() {
   return new Map(Object.entries(EXPECTED_ROLE).map(([name, role]) => {
     const match = FEEDBACK_RE.exec(docText(path.join('agents', name)))
