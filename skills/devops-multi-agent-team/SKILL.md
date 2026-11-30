@@ -555,6 +555,13 @@ is still data: the server has already neutralised the closing tag. A clean branc
 name (path-like words, no spaces) is passed through as is, so it can be used in a
 git call.
 
+## Accepted limits of the guards
+
+The hook guards read command text. Arbitrary code a seat of the same OS user runs
+(a program that builds a script path at run time, a split `.git/config` name, the
+issue child's `/proc/PID/environ`) defeats them. The boundary is the OS user; the
+real fix is a file or socket that user cannot reach.
+
 ## Output rules
 
 State the speaking role. Show plans, diffs, commands/logs as the role

@@ -491,7 +491,8 @@ function writesDevopsConfig(words: string[]): boolean {
 }
 
 /** Files a seat must not write because they decide a gate. Seat notes and Push JSON stay open. */
-const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/(?:exclude|attributes)|hooks(?:/|$))'
+const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/(?:exclude|attributes)'
+  + '|hooks(?:/|$))'
   + '|\\.gitattributes$'
   + '|\\.claude/settings[^/]*\\.json'
   + '|\\.devops/(?:standards\\.json|languages\\.local\\.json|catalogs\\.json|loop\\.json'
