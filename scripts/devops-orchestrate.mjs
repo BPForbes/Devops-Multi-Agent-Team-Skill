@@ -29,7 +29,7 @@ import {
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import {
-  dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed,
+  dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed, roleBalance,
 } from './devops-duty.mjs'
 import { isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
@@ -537,6 +537,11 @@ const WORDS = {
     const out = lendSeats(dest, { limit: Infinity })
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
+  },
+  roles({ dest }) {
+    const board = readBoard(dest)
+    const { seats: known, skipped: registry } = knownSeats(dest, board)
+    return { balance: roleBalance(board, { known }), registry }
   },
   // Read-only: reports the caller's identity and changes nothing.
   identity({ dest, input }) {

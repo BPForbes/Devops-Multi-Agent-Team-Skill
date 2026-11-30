@@ -41,7 +41,7 @@ export const VERBS = Object.freeze({
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
-  close: row('none', 'orch'), duty: row('none', 'orch'),
+  close: row('none', 'orch'), duty: row('none', 'orch'), roles: row('none', 'orch'),
   'chain.approve': row('none', 'client'), 'chain.deny': row('none', 'client'),
   'chain.bug': row('none', 'client'), 'chain.load': row('none', 'client'),
   'chain.pushed': row('none', 'orch', 'client'),
@@ -90,7 +90,7 @@ export const TOOL_VERB = Object.freeze({
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
-  closure_show: 'closure', goal_close: 'close', duty_run: 'duty',
+  closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
 })
 
 export const SETTERS = Object.freeze({
