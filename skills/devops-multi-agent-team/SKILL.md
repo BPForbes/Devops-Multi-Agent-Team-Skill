@@ -330,8 +330,10 @@ another role (`duty`), through Orchestration's `duty assign` or `loop-advance`.
 `loop-advance` lends at most 4 seats per advance; `duty assign` has no such
 limit. When the work ends the seat returns to its previous role;
 a loan never promotes it. Promotion along researcher, coder, reviewer, QA,
-security happens only when a seat finishes its own stage work. A seat never
-judges a goal it coded or researched, a loan included.
+security happens only when a seat finishes its own stage work, unless its own
+team is short of another standard role it may take: then it moves there
+(`roles` shows the balance). A seat never judges a goal it coded or
+researched, a loan included.
 
 ### More rules every seat reads
 

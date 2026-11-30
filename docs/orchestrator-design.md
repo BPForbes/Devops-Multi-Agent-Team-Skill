@@ -1188,3 +1188,27 @@ nothing, or leaves persistence to the caller.
   Typed by the person, they answer the merge report.
 - The enforcement-reasons pointer that opened `hooks/guard.ts` and
   `hooks/register.ts` is removed. Section 16.19 covers the enforcement design.
+
+## 16.30 Demand-driven role switching
+
+When a seat finishes its last open work, `completeWork` asks an optional
+`nextRole` for its next standing role; the MCP `work_complete` tool passes
+`demandedRole` from `scripts/devops-duty.mjs`. `roleBalance` counts, per team
+and role, demand (open work rows plus goals waiting for a job nobody holds,
+under the team allocated to build or judge them) against supply (seats whose
+current or registered role it is, leads left out). The seat moves to the most
+short-handed role on its own team only when all of these hold:
+
+- the role is standard, and so is the job the seat just finished;
+- the team has fewer than `CEILING` (3) seats in that role;
+- a waiting goal of that team needs the role and `canTake` accepts the seat
+  for it, so `mayJudge` and the author-team check refuse a judge that coded the
+  goal or whose team authored it;
+- the seat is not on a temporary loan.
+
+Otherwise `NEXT_JOB` applies as before. Each history step records `reason:
+'demand'` or `reason: 'next'`. A switch changes only the standing role; it
+assigns no work and never crosses teams. Holding a judging job still needs an
+assigned row (`holdsRole`), so a switch into reviewer, QA or security grants no
+judging rights by itself. `roles` (MCP `roles_balance`, Orchestration only)
+shows the balance; the dashboard shows logged effort by team and role.
