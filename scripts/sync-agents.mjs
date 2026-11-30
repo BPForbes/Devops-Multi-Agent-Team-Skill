@@ -71,7 +71,7 @@ export function renderCursorAgent(role, body) {
 const unicodeEscape = char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
 
 /** A TOML basic string; with `multiline`, newlines stay as written. */
-function tomlBasic(text, { multiline = false } = {}) {
+export function tomlString(text, { multiline = false } = {}) {
   const escaped = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(TOML_CONTROL, unicodeEscape)
   return multiline ? `"""\n${escaped}"""` : `"${escaped.replace(/\n/g, '\\n')}"`
 }
@@ -84,15 +84,15 @@ function tomlBasic(text, { multiline = false } = {}) {
 export function tomlMultiline(text) {
   const literal = !text.includes(TOML_LITERAL) && !text.endsWith("'")
     && !HAS_TOML_CONTROL.test(text)
-  return literal ? `${TOML_LITERAL}\n${text}${TOML_LITERAL}` : tomlBasic(text, { multiline: true })
+  return literal ? `${TOML_LITERAL}\n${text}${TOML_LITERAL}` : tomlString(text, { multiline: true })
 }
 
 /** The Codex subagent file: .codex/agents/<name>.toml. */
 export function renderCodexAgent(role, body) {
   const lines = [
-    `name = ${tomlBasic(agentNameOf(role.id))}`,
-    `description = ${tomlBasic(role.description)}`,
-    ...(role.model === INHERIT ? [] : [`model = ${tomlBasic(role.model)}`]),
+    `name = ${tomlString(agentNameOf(role.id))}`,
+    `description = ${tomlString(role.description)}`,
+    ...(role.model === INHERIT ? [] : [`model = ${tomlString(role.model)}`]),
     `developer_instructions = ${tomlMultiline(body)}`,
   ]
   return `${lines.join('\n')}\n`

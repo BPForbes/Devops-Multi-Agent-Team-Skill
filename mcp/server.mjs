@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   PACKAGE_ROOT, addLocalLanguage, checkToolchain, detectLanguages, detectServices, ensureGitignore, install,
-  loadLanguages, loadServices, renderProfile, resolveDest, sandboxArgv, status,
+  loadLanguages, loadServices, renderProfile, resolveDest, sandboxArgv, status, TARGET_NAMES,
 } from '../scripts/devops-setup.mjs'
 import { commentAudit } from '../scripts/devops-comments.mjs'
 import { parseStatement, scanProject, snapshot } from '../scripts/devops-cleanup.mjs'
@@ -259,7 +259,6 @@ function idList(value, name, { allow = ['auto'] } = {}) {
   if (Array.isArray(value) && value.length <= 64 && value.every(v => typeof v === 'string' && ID.test(v))) return value
   throw new Error(`${name} must be ${allow.map(a => `"${a}"`).join(', ')} or a list of ids`)
 }
-const TARGETS = ['auto', 'cursor', 'claude', 'both', 'none']
 const MAX_LISTED_COMMENTS = 500
 const MAX_LISTED_DOCS = 200
 /** A JSON schema for a list of objects that each name a file. */
@@ -481,8 +480,9 @@ const TOOLS = [
   {
     name: 'status',
     description: [
-      'What is installed in the project: skill for Cursor/Claude, profile, sandbox doc, the tools',
-      'in devops-skill/kit/, and the ignore block (gitignoreOk, ignoreFile).',
+      'What is installed in the project: skill for Cursor/Claude, Codex agents, the Claude Code',
+      'agent-teams flag (agentTeams), profile, sandbox doc, the tools in devops-skill/kit/, and',
+      'the ignore block (gitignoreOk, ignoreFile).',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -491,12 +491,15 @@ const TOOLS = [
   {
     name: 'install_devops_team',
     description: [
-      'Install the DevOps multi-agent team into a project: skill, agents and commands (Cursor',
-      'and/or Claude), the tools in devops-skill/kit/ (MCP server, lint, config), the profile, the',
+      'Install the DevOps multi-agent team into a project: the agents rendered from',
+      'roles/roles.json for Claude Code, Cursor and Codex, the skill and commands, the tools in',
+      'devops-skill/kit/ (MCP server, lint, config), the profile, the',
       'sandbox doc and the standards file. Nothing it writes is committed: it all goes into',
       '.git/info/exclude. shareConfig=true keeps .devops/ committable so a team shares the profile',
       'and standards. With apply=false (default) it only reports the plan. Existing files that',
-      'differ are kept unless force=true.',
+      'differ are kept unless force=true. Claude Code (and target none) also gets',
+      'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 in .claude/settings.local.json; Codex gets',
+      '.codex/agents/*.toml and a team block in AGENTS.md. A file git tracks is left alone.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -504,9 +507,10 @@ const TOOLS = [
         dest,
         target: {
           type: 'string',
-          enum: ['auto', 'cursor', 'claude', 'both', 'none'],
-          description: 'Host folders to copy into (default auto: those the project has, else both).'
-            + ' none: the Claude Code plugin supplies them; only .devops/ is written.',
+          enum: TARGET_NAMES,
+          description: 'Host folders to write (default auto: those the project has, else claude'
+            + ' and cursor). both = claude + cursor; all = claude + cursor + codex.'
+            + ' none: the Claude Code plugin supplies them; only .devops/ and the teams flag.',
         },
         languages: langs,
         services: svcs,
@@ -522,8 +526,8 @@ const TOOLS = [
     run: args => install({
       shareConfig: args.shareConfig === undefined ? undefined : args.shareConfig === true,
       dest: projectDir(args), roots: allowedRoots(),
-      target: TARGETS.includes(args.target) ? args.target : 'auto',
-      kit: args.target !== 'none',
+      target: TARGET_NAMES.includes(args.target) ? args.target : 'auto',
+      kit: args.target !== 'none', plugin: args.target === 'none',
       lang: idList(args.languages, 'languages'),
       services: idList(args.services, 'services', { allow: ['auto', 'none'] }),
       sandbox: optionalBool(args, 'sandbox', true), skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }), force: optionalBool(args, 'force', false), dryRun: !optionalBool(args, 'apply', false),
