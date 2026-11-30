@@ -1180,3 +1180,11 @@ nothing, or leaves persistence to the caller.
   own board.
 - `devops-ticks.mjs`: the server's tick counter (sections 1, 9 and 16.6).
 - `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).
+
+## 16.29 Comments moved out of hooks
+
+- `hooks/register.ts`, the Done chain words: seats type these for their own
+  step, and the hook runs them on the board as the seat bound in `DEVOPS_SEAT`.
+  Typed by the person, they answer the merge report.
+- The enforcement-reasons pointer that opened `hooks/guard.ts` and
+  `hooks/register.ts` is removed. Section 16.19 covers the enforcement design.
