@@ -1,5 +1,3 @@
-// The dashboard report (references/dashboard.md): renders the state, and
-// writeDashboard puts it beside the board.
 import fs from 'node:fs'
 import path from 'node:path'
 

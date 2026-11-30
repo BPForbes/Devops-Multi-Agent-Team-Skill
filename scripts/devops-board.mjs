@@ -1,4 +1,3 @@
-// Goal board and handoff server state (see references/board.md).
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'

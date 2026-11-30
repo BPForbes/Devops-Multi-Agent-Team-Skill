@@ -1,6 +1,3 @@
-// Typed seat envelopes: validates a message against the schema in
-// docs/schemas/envelopes.schema.json (see docs/orchestrator-design.md).
-// Pure: reads the schema file once, validates the value it is given.
 import fs from 'node:fs'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'

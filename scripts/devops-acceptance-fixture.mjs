@@ -1,5 +1,3 @@
-// A project folder with a sprint, goals, a lead, a BA and assigned seats,
-// built through the board's exported functions.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'

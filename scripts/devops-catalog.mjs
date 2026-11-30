@@ -1,6 +1,4 @@
-// Context catalogs: the slice of the mind map one seat needs for one piece of
-// work, instead of the whole map (references/context-catalogs.md). Pure rules:
-// the server builds the map and persists the ledger.
+// Pure rules: the server builds the map and persists the ledger.
 import { moduleHash } from './devops-mindmap.mjs'
 
 /** The catalog ledger, relative to the project folder. */
