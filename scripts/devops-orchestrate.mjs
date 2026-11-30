@@ -32,7 +32,7 @@ import {
   dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed, roleBalance,
 } from './devops-duty.mjs'
 import { isGoalId } from './devops-ids.mjs'
-import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
+import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
 import { commentOn, logHours } from './devops-scrum.mjs'
@@ -167,6 +167,9 @@ export function currentMap(dest, roots) {
   return loadSaved(dest) ?? buildMindMap(dest, { roots }).map
 }
 
+/** Whether the saved mind map is missing or behind the files: the draft and allocate gate. */
+const mapStaleAt = (dest, roots) => mindMapStatus(dest, { roots }).stale
+
 export const goalOf = (board, goal) => ({ id: goal, title: board.goals[goal]?.title ?? goal })
 
 export function workRow(dest, work) {
@@ -275,25 +278,19 @@ function updateTeamMembers(dest, updates) {
   }
 }
 
-const MAX_LOGGED_ERROR = 200
-const boundedMessage = error => String(error.message ?? error).slice(0, MAX_LOGGED_ERROR)
-
-/** The log's error text: a parser's quote of the input is never kept. */
-const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
-  : boundedMessage(error))
-
-/** The publication branch, or the failure, so a git error does not stop allocation. */
-function openPublication(repo, title) {
-  try {
-    return ensurePublication(repo, { title })
-  } catch (error) {
-    return { branch: null, created: false, reason: boundedMessage(error) }
-  }
-}
-
-/** Writes the sprint the allocation just opened, while the loop lock is already held. */
-function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }) {
-  const publication = first ? openPublication(repo, draft.title) : undefined
+/** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
+function allocateDraft(dest, roots, by, repo = dest) {
+  const draft = readDraft(dest)
+  if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
+  const first = readLoop(dest) === undefined
+  const versions = { node: process.versions.node, schema: '1' }
+  const carry = readLoop(dest)?.carry
+  const mapStale = mapStaleAt(dest, roots)
+  const out = boardChange(dest, board => allocateAutopilot(board, draft, {
+    by, at: now(), versions, carry, mapStale,
+  }))
+// The first sprint makes the publication branch after acceptance.
+  if (first) ensurePublication(repo, { title: draft.title })
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -401,7 +398,7 @@ function advanceLoop(dest, roots, repo = dest) {
   if (step.action !== 'draft') return step
   const weeks = readDraft(dest)?.weeks
   const draft = draftAutopilot(currentMap(dest, roots), {
-    title: step.title, tasks: step.tasks, weeks, ba: loop.ba,
+    title: step.title, tasks: step.tasks, weeks, ba: loop.ba, mapStale: mapStaleAt(dest, roots),
   })
   draftChange(dest, () => ({ draft: { ...draft, sprintLimit: loop.limit } }))
   if (draft.questions.length > 0) {
@@ -432,12 +429,13 @@ export const reportClosed = (dest, meeting) => {
 const WORDS = {
   draft({ dest, roots, input }) {
     const map = currentMap(dest, roots)
+    const mapStale = mapStaleAt(dest, roots)
     return draftChange(dest, current => {
       if (current !== null && (current.state !== 'steering' || !input.replace)) {
         throw new Error(`a draft is already ${current.state}; pass replace while it is steering`)
       }
       const drafted = draftAutopilot(map, {
-        title: input.title, tasks: input.tasks, weeks: input.weeks, ba: input.ba,
+        title: input.title, tasks: input.tasks, weeks: input.weeks, ba: input.ba, mapStale,
       })
       const limit = input.sprintLimit === undefined ? {} : { sprintLimit: input.sprintLimit }
       const draft = { ...drafted, ...limit }

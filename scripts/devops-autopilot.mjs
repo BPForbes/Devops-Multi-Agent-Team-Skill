@@ -175,10 +175,17 @@ export function planDraft(draft) {
   return plan
 }
 
+/** Refuses to measure or allocate from a mind map that mindMapStatus calls stale. */
+function checkMap(mapStale) {
+  need(mapStale === false, 'the mind map is stale or unsaved: refresh it with mindmap_build '
+    + 'save=true (node scripts/devops-mindmap.mjs build --save), then retry')
+}
+
 /** A draft: the tasks measured and an id each, the plan, and what the BA still has to answer. */
-export function draftAutopilot(map, { title, tasks, weeks = DEFAULT_WEEKS, ba, mint }) {
+export function draftAutopilot(map, { title, tasks, weeks = DEFAULT_WEEKS, ba, mint, mapStale }) {
   need(Array.isArray(tasks) && tasks.length > 0, 'autopilot needs one task or more')
   need(isAgentId(ba), `the Business Analyst is an agent hash: ${ba}`)
+  checkMap(mapStale)
   const taken = {}
   const measured = tasks.map(task => {
     need(String(task.title ?? '').trim() !== '', 'every task needs a title')
@@ -380,8 +387,9 @@ function recordSpecs(board, { draft, plan, goals, teams }) {
  * board, the team boards to open, the work given (with each task's scope, for
  * its catalog), the overflow per team and the launch list.
  */
-export function allocateAutopilot(board, draft, { by, at, mint, versions, carry }) {
+export function allocateAutopilot(board, draft, { by, at, mint, versions, carry, mapStale }) {
   need(by === draft.ba, `only the Business Analyst (${draft.ba}) allocates`)
+  checkMap(mapStale)
   need(draft.state === 'steering', `the draft is already ${draft.state}`)
   need(draft.questions.length === 0,
     `answer first: ${draft.questions.map(q => `${q.task} (${q.ask})`).join(', ')}`)

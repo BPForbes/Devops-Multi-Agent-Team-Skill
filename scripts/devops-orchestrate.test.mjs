@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { buildMindMap } from './devops-mindmap.mjs'
 import { runWord, wordInput } from './devops-orchestrate.mjs'
 import { startLoop } from './devops-loop.mjs'
 
@@ -65,4 +66,19 @@ test('the typed words map onto each word\'s input', () => {
 test('an unknown word is refused', () => {
   const dir = projectWith()
   assert.throws(() => runWord(dir, 'nosuch', {}), /unknown \/devops word/)
+})
+
+test('the draft word reads the saved mind map\'s status: unsaved or stale is refused', () => {
+  const dir = projectWith()
+  fs.mkdirSync(path.join(dir, 'core'))
+  fs.writeFileSync(path.join(dir, 'core', 'util.ts'), 'export function slugify() {}\n')
+  const draft = () => runWord(dir, 'draft', {
+    caller: 'orchestration', ba: 'agent-0b0b0b', tasks: [{ title: 'slugify safely' }],
+    replace: true,
+  })
+  assert.throws(draft, /mind map is stale or unsaved/)
+  buildMindMap(dir, { save: true })
+  assert.equal(draft().state, 'steering')
+  fs.appendFileSync(path.join(dir, 'core', 'util.ts'), 'export const MAX = 1\n')
+  assert.throws(draft, /mind map is stale/)
 })
