@@ -1053,7 +1053,9 @@ test('the role-checked words reach the script for a seat, without --as', async (
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const agent = { command: 'devops', origin: { kind: 'agent' } }
-  const words = ['comment', 'hours', 'budget', 'reassign', 'concern', 'close', 'duty', 'roles', 'open']
+  const words = [
+    'comment', 'hours', 'budget', 'reassign', 'concern', 'close', 'duty', 'roles', 'open',
+  ]
   for (const word of words) {
     await $.command.run({ ...agent, args: `${word} goal-111111 --as agent-0b0b0b` })
   }

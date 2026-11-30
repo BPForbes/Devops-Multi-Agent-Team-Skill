@@ -557,9 +557,9 @@ export function releaseWork(board, { id, agent, team, by, at }) {
 }
 
 /**
- * The assigned seat reports the work done. `nextRole(board, { agent, row })`
- * may name the seat's next role; without it, or when it returns undefined,
- * NEXT_JOB applies.
+ * Marks the seat's accepted work done. The optional `nextRole` picks the
+ * seat's next role from the board, the seat and the finished row; NEXT_JOB
+ * applies when it is absent or returns undefined.
  */
 export function completeWork(board, { id, agent, at, nextRole }) {
   const row = ownWork(board, id, agent)
