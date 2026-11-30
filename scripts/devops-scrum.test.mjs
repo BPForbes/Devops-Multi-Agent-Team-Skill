@@ -6,6 +6,7 @@ import {
   unreadThreads, workInbox,
 } from './devops-board.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
+import { addWaiver } from './devops-gates.mjs'
 import {
   baScan, bugIssue, clientSignOff, decideBug, decideHeldWork, decideLoad, fileBugReport,
   forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
@@ -82,12 +83,13 @@ const nextHex = () => {
 function meet(state, kind, options = {}) {
   const {
     minutes, attendees = [LEAD, DEV, BA], record, by = LEAD, team = TEAM, lead = LEAD, at = AT,
+    waivers,
   } = options
   const made = scheduleMeeting(state.board, {
     sprint: state.sprint, team, kind, lead, at, mint: nextHex,
   })
   const board = holdMeeting(made.board, {
-    id: made.id, by, minutes: minutes ?? timebox(kind, 1), attendees, record, at,
+    id: made.id, by, minutes: minutes ?? timebox(kind, 1), attendees, record, at, waivers,
   })
   return { ...state, board, id: made.id }
 }
@@ -406,6 +408,24 @@ test('a team\'s retrospective waits for the joint Sprint Review', () => {
   const closed = meet(reviewed, 'retro', RETRO)
   assert.equal(closed.board.sprints[closed.sprint].status, 'closed')
   assert.throws(() => meet(closed, 'retro', RETRO), /is closed/)
+})
+
+const ELSEWHEN = 'sprint-0000ff'
+/** The client's waiver of `gate` for `team` in `sprint`, as the loop stores it. */
+const waiverFor = (sprint, team, gate) => addWaiver({ sprints: [sprint, ELSEWHEN] }, {
+  by: 'client', team, sprint, gate, reason: 'the client accepts it', at: AT,
+}).waivers
+
+test('the client\'s meetings waiver closes one team\'s sprint out of order, that team only', () => {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  assert.throws(() => meet(planned, 'retro', RETRO),
+    /or the client waives it: \/devops sprint-waive team-a1a1a1 sprint-aaaaaa meetings REASON/)
+  const retro = waivers => meet(planned, 'retro', { ...RETRO, waivers })
+  const closed = retro(waiverFor(planned.sprint, TEAM, 'meetings'))
+  assert.equal(closed.board.sprints[closed.sprint].status, 'closed')
+  assert.throws(() => retro(waiverFor(planned.sprint, OTHER_TEAM, 'meetings')), /cannot close/)
+  assert.throws(() => retro(waiverFor(ELSEWHEN, TEAM, 'meetings')), /cannot close/)
+  assert.throws(() => retro(waiverFor(planned.sprint, TEAM, 'seats')), /cannot close/)
 })
 
 test('a closed sprint holds no more meetings, even ones scheduled before it closed', () => {
@@ -874,6 +894,19 @@ test('a goal is not done while a send-back on it is open', () => {
     state: 'done',
   }
   assert.equal(sign(passedSecurity(board)).board.goals[GOAL].state, 'done')
+})
+
+test('the client\'s send-back waiver lets that team\'s goal be done, that team only', () => {
+  const { sprint, board } = sentBackBoard()
+  const passed = passedSecurity(board)
+  const sign = waivers => leadSignOff(passed, { sprint, goal: GOAL, lead: LEAD, at: AT, waivers })
+  assert.throws(() => sign(), /sprint-waive team-a1a1a1 sprint-aaaaaa sendback REASON/)
+  assert.equal(sign(waiverFor(sprint, TEAM, 'sendback')).board.goals[GOAL].state, 'done')
+  assert.throws(() => sign(waiverFor(sprint, JUDGE_TEAM, 'sendback')), /open send-back/)
+  assert.throws(() => sign(waiverFor(ELSEWHEN, TEAM, 'sendback')), /open send-back/)
+  const done = goalDone(passed, { goal: GOAL, by: LEAD, at: AT,
+    waivers: waiverFor(sprint, TEAM, 'sendback') })
+  assert.equal(done.board.goals[GOAL].state, 'done', 'goal_done passes the waiver on')
 })
 
 test('a goal returned from a closed sprint is judged again: old verdicts do not count', () => {

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
+import { isWaived, waiverHint } from './devops-gates.mjs'
 import { HANDOFF_KINDS, validateHandoff } from './devops-handoff.mjs'
 
 export const BOARD_FILE = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
@@ -238,14 +239,19 @@ export function openSendBacks(board, goal) {
 }
 
 /** Refuses a judge's non-pass verdict that sent nothing back to the coder (16.31). */
-function checkSentBack(board, payload) {
+function checkSentBack(board, payload, waivers) {
   if (payload.kind !== 'security-signoff' || payload.result !== 'blocked') return
-  need(openSendBacks(board, payload.goal).length > 0,
-    `a blocked Security sign-off on ${payload.goal} needs a security-send-back to the coder first`)
+  const { goal } = payload
+  const sprint = board.goals[goal].sprint
+  const team = board.allocations?.[sprint]?.teams?.find(t => (t.goals ?? []).includes(goal))?.team
+  if (isWaived(waivers, { sprint, teams: team, gate: 'sendback' })) return
+  need(openSendBacks(board, goal).length > 0,
+    `a blocked Security sign-off on ${goal} needs a security-send-back to the coder first`
+      + waiverHint(team ?? 'TEAM', sprint || 'SPRINT', 'sendback'))
 }
 
 /** Accepts a handoff from the seat that signed it. */
-export function sendHandoff(board, { payload, caller, at, mint }) {
+export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
   need(
     !JUDGING.has(payload.kind) || payload.to.agent !== payload.from.agent,
@@ -256,7 +262,7 @@ export function sendHandoff(board, { payload, caller, at, mint }) {
   assertIndependent(board, payload, judge)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
-  checkSentBack(board, payload)
+  checkSentBack(board, payload, waivers)
   const next = normalizeBoard(structuredClone(board))
   if (AUTHORING.has(payload.kind)) {
     const goal = next.goals[payload.goal]

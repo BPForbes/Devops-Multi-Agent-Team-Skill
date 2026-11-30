@@ -82,3 +82,27 @@ test('the draft word reads the saved mind map\'s status: unsaved or stale is ref
   fs.appendFileSync(path.join(dir, 'core', 'util.ts'), 'export const MAX = 1\n')
   assert.throws(draft, /mind map is stale/)
 })
+
+test('sprint-waive is the client\'s word: a seat and Orchestration are refused', () => {
+  const loop = { ...startLoop({ ba: 'agent-0b0b0b', at: AT }), sprints: ['sprint-000001'] }
+  const dir = projectWith({ '.devops/loop.json': loop })
+  const waive = { team: 'team-0000a1', sprint: 'sprint-000001', gate: 'meetings', reason: 'demo' }
+  assert.throws(() => runWord(dir, 'sprint-waive', { ...waive, caller: 'orchestration' }),
+    /sprint-waive: needs client/)
+  assert.throws(() => runWord(dir, 'sprint-waive', { ...waive, caller: 'agent-0c0c0c' }),
+    /sprint-waive: needs client/)
+  assert.deepEqual(readJsonFile(dir, '.devops/loop.json').waivers, {})
+  const out = runWord(dir, 'sprint-waive', waive, PERSON)
+  assert.deepEqual(out.waived.gates, ['meetings'])
+  const row = readJsonFile(dir, '.devops/loop.json').waivers['sprint-000001']['team-0000a1']
+  assert.equal(row.who, 'client')
+  assert.equal(row.reason, 'demo')
+  assert.deepEqual(wordInput('sprint-waive', ['team-0000a1', 'next', 'seats', 'on', 'leave']),
+    { team: 'team-0000a1', sprint: 'next', gate: 'seats', reason: 'on leave' })
+})
+
+test('sprint-waive needs a running loop', () => {
+  const dir = projectWith()
+  const waive = { team: 'team-0000a1', sprint: 'next', gate: 'mindmap', reason: 'demo' }
+  assert.throws(() => runWord(dir, 'sprint-waive', waive, PERSON), /no sprint loop yet/)
+})
