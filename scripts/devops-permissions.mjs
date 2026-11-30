@@ -42,7 +42,8 @@ export const VERBS = Object.freeze({
   'loop-status': open(), 'loop-sign': row('none', 'ba'), 'loop-advance': row('none', 'orch'),
   'deadlock-scan': open(), 'deadlock-raise': row('goal', 'lead'),
   'deadlock-resolve': row('goal', 'ba'), 'deadlock-forward': row('goal', 'lead'),
-  'goal-vision': row('none', 'seat', 'orch'), open: open(),
+  'goal-vision.ba': row('goal', 'ba', 'orch'), 'goal-vision.lead': row('goal', 'lead', 'orch'),
+  open: open(),
   vision: row('none', 'client'), answer: row('none', 'client'),
   satisfied: row('none', 'client'), continue: row('none', 'client'),
   messages: open(), 'messages.set': row('none', 'client'),
@@ -117,9 +118,14 @@ const JUDGE_KINDS = Object.freeze([
   'security-send-back', 'research-send-back', 'triage',
 ])
 
-/** The verb a word or tool runs with this input (`closure` shows, `closure.set` sets). */
+/**
+ * The verb a word or tool runs with this input (`closure` shows, `closure.set`
+ * sets; a vision note's source names its verb, so only a source's own role may
+ * write it and the client's source is not reachable by a seat).
+ */
 export function verbOf(name, input = {}) {
   const word = TOOL_VERB[name] ?? name
+  if (word === 'goal-vision') return `${word}.${input.source}`
   if (word === 'handoff_send') {
     return JUDGE_KINDS.includes(input.payload?.kind) ? 'handoff_send.judge' : word
   }

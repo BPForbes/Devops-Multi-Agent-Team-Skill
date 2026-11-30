@@ -56,7 +56,7 @@ const can = (verb, caller, extra = {}, b = board()) =>
 
 /** The intended roles per verb, written out apart from the table so a widened row fails. */
 const CONTRACT = {
-  'ba,orch': ['draft'],
+  'ba,orch': ['draft', 'goal-vision.ba'],
   ba: ['steer', 'allocate', 'ba-document', 'ba-pass', 'loop-sign', 'deadlock-resolve', 'goal_scan',
     'report_new_approach', 'bug_report', 'work_decide'],
   anyone: ['status', 'identity', 'publication', 'push-scope', 'log', 'documents', 'loop-status',
@@ -65,7 +65,7 @@ const CONTRACT = {
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
     'answer', 'satisfied', 'continue', 'messages.set', 'closure.set', 'chain.approve',
     'chain.deny', 'chain.bug', 'chain.load', 'config_set.set'],
-  'orch,seat': ['publish-sign', 'publish-deny', 'goal-vision'],
+  'orch,seat': ['publish-sign', 'publish-deny'],
   'orch,researcher': ['mindmap_note', 'story_new', 'story_link'],
   orch: ['loop-advance', 'concern', 'close', 'duty', 'board_create_sprint', 'board_add_goal',
     'board_move_goal', 'handoff_route', 'board_spin_up', 'report_prepare', 'report_forward',
@@ -77,7 +77,7 @@ const CONTRACT = {
   'assignee,ba,client,lead,orch,qa,reviewer,security': ['comment', 'thread_open', 'thread_reply',
     'thread_resolve', 'thread_mark_read'],
   assignee: ['hours', 'work_accept', 'work_complete'],
-  'lead,orch': ['budget'],
+  'lead,orch': ['budget', 'goal-vision.lead'],
   'client,orch': ['chain.pushed', 'chain.merged'],
   sender: ['handoff_send.judge'],
   party: ['handoff_ack', 'handoff_close'],
@@ -223,12 +223,13 @@ test('every /devops word, chain word and tool without readOnlyHint true has a ro
   const words = table.split('\n}\n')[0]
   const names = [...words.matchAll(/^ {2}(?:'([a-z-]+)'|([a-z]+))\(/gm)].map(m => m[1] ?? m[2])
   assert.ok(names.length > 20)
-  assert.deepEqual(names.filter(n => VERBS[n] === undefined), [])
+  const rowOf = n => VERBS[n] ?? VERBS[verbOf(n, { source: 'ba' })]
+  assert.deepEqual(names.filter(n => rowOf(n) === undefined), [])
   const toolList = source('mcp/server.mjs').split('\nconst RESOURCES = [')[0]
   const tools = toolList.split("\n    name: '").slice(1)
     .filter(block => !block.includes('readOnlyHint: true') && block.includes('inputSchema'))
     .map(block => block.split("'")[0])
-  const missing = tools.filter(t => VERBS[TOOL_VERB[t] ?? t] === undefined)
+  const missing = tools.filter(t => rowOf(TOOL_VERB[t] ?? t) === undefined)
   assert.deepEqual(missing, [])
   for (const word of ['approve', 'deny', 'bug', 'load', 'pushed', 'merged', 'merge-ok',
     'merge-deny', 'done', 'raise', 'waiting']) assert.ok(VERBS[`chain.${word}`], word)
@@ -292,4 +293,22 @@ test('only the lead of the meeting\'s own team holds it; the team comes from the
   const claimed = { caller: OTHER_LEAD, id: 'meeting-aaaaaa', team: OTHER_TEAM }
   assert.throws(() => guard(board(), 'meeting_hold', claimed, {}), /needs lead/)
   assert.equal(contextOf(board(), 'meeting_hold', { id: 'meeting-aaaaaa' }).team, TEAM)
+})
+
+test('a vision note is written by the role its source names, never by any seat or as the client', () => {
+  const note = (caller, source, person) => authorize(
+    verbOf('goal_vision', { source }), caller, board(), { ...ctx, person },
+  )
+  assert.equal(note(BA, 'ba').ok, true)
+  assert.equal(note(LEAD, 'lead').ok, true)
+  assert.equal(note('orchestration', 'ba').ok, true)
+  for (const caller of [STRANGER, CODER, RES, QA]) {
+    assert.equal(note(caller, 'ba').ok, false, `${caller} as ba`)
+    assert.equal(note(caller, 'lead').ok, false, `${caller} as lead`)
+  }
+  assert.equal(note(BA, 'lead').ok, false, 'the BA is not the lead')
+  for (const caller of [BA, LEAD, STRANGER, 'orchestration']) {
+    assert.equal(note(caller, 'client').ok, false, `${caller} as client`)
+  }
+  assert.equal(note(undefined, 'client', true).ok, false, 'the person uses the vision word')
 })
