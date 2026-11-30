@@ -676,9 +676,9 @@ function hostFiles(host) {
 }
 
 /** Shared rules for AGENTS.md: whole rule files while they fit the budget, then pointers. */
-function agentsBlock(skipRules) {
+function agentsBlock(omittedRules) {
   const rules = fs.readdirSync(path.join(PACKAGE_ROOT, 'rules')).filter(f => f.endsWith('.md'))
-    .filter(rule => !skipRules.includes(rule.replace(/\.md$/, '')))
+    .filter(rule => !omittedRules.includes(rule.replace(/\.md$/, '')))
   const head = [
     AGENTS_BEGIN, '## DevOps multi-agent team', '',
     `Role agents: \`.codex/agents/\`. Skill and tools: \`${KIT_DIR}/\`. The human is the`,
