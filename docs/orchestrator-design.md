@@ -789,8 +789,10 @@ same change.
    online lookup, at every step of the ladder, not only step 3. Each
    `HelpRequest` records the precise query it used (`online_query`). The
    online step is no longer a separate rung; it accompanies each rung.
-2. **Points only.** Capacity, estimates and budgets are in points. There are no
-   hours. A point is an arbitrary, agreed unit of virtual time.
+2. **Points by default.** Capacity, estimates and budgets are in points; a point
+   is an arbitrary, agreed unit of virtual time. A team lead may set one row's
+   budget in hours instead, and the assignee then logs hours
+   ([work-items.md](../skills/devops-multi-agent-team/references/work-items.md)).
 3. **Cycles and turns.** A **cycle** runs research to security, once through
    the whole chain. A **turn** is one hand-off hop, for example coder to
    reviewer. Every send-back adds one turn to the count, because it sends work
