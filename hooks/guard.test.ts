@@ -349,3 +349,18 @@ test('a copy is refused by its destination, not by a protected source it only re
   }
   expect(seatSealDenial('cp .git/config /tmp/config-backup')).toBeUndefined()
 })
+
+/** The files the identity diagnostic lists as sealed (SEALED_FILES in scripts/devops-whoami.mjs). */
+const SEALED = [
+  'devops-skill/thoughts/non-final/board.json', 'devops-skill/thoughts/non-final/person-token.json',
+  '.devops/loop.json', '.devops/autopilot.json', '.devops/catalogs.json',
+  'devops-skill/thoughts/non-final/messages.json', 'devops-skill/thoughts/non-final/recent-log.json',
+  'devops-skill/thoughts/non-final/version.json', '.devops/teams/team-000000.json',
+  '.devops/standards.json', '.claude/settings.json', '.claude/settings.local.json',
+]
+
+test('every sealed file the diagnostic lists is one the guard refuses to a seat', () => {
+  for (const file of SEALED) expect(isProtectedPath(file), file).toBe(true)
+  expect(isProtectedPath('devops-skill/thoughts/non-final/push-agent-0a0a0a.json')).toBe(false)
+  expect(isProtectedPath('.devops/stories/DM-1.md')).toBe(false)
+})

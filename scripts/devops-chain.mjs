@@ -184,40 +184,70 @@ function onRemote(git, remote, name) {
   }
 }
 
+/** Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing dot or slash. */
+const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
+
+/** Whether the tip of `name` is already on `into`; false when git cannot tell. */
+function mergedInto(git, name, into) {
+  if (into === undefined) return false
+  try {
+    git(['merge-base', '--is-ancestor', name, into])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The reason a branch stays, or undefined when it may go (merged, with a clean ref name). */
+function keepReason(git, name, into) {
+  if (!isCleanRef(name)) return 'not a clean ref name'
+  return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
+}
+
+/** Deletes the local copy and the origin copy of a `side/` branch; one line about it. */
+function deleteSideRef(git, name) {
+  if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
+  const remote = onRemote(git, 'origin', name)
+  if (remote) git(['push', 'origin', '--delete', '--', name])
+  if (remote === undefined) {
+    return `deleted ${name} locally; origin could not be asked, so delete it there again later`
+  }
+  return `deleted ${name}${remote ? ' (and on origin)' : ''}`
+}
+
+/** The line for one name: deleted, removed (a side worktree) or left with the reason. */
+function deleteOne(git, name, { publication, into, worktrees }) {
+  const isRef = (LOCAL_REF.test(name) || SIDE_REF.test(name)) && name !== publication
+  if (isRef) {
+    const why = keepReason(git, name, into)
+    if (why !== undefined) return `left ${name}: ${why}`
+    if (LOCAL_REF.test(name)) git(['branch', '-D', '--', name])
+    return LOCAL_REF.test(name) ? `deleted ${name}` : deleteSideRef(git, name)
+  }
+  if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
+    git(['worktree', 'remove', '--force', name])
+    return `removed ${name}`
+  }
+  return `left ${name}: not a local/ or side/ ref, a side worktree, `
+    + 'or the publication branch'
+}
+
 /**
  * Deletes the temporary virtual-git branches of a merged PR: local refs
  * (`local/...`), side branches (`side/...`, also on origin) and side
- * worktrees git lists, never the main worktree or the publication branch.
- * Anything else is left alone and named. Returns one line per branch.
+ * worktrees git lists. A branch goes only when its tip is already on the
+ * publication branch (or on `base` when none is marked); the publication
+ * branch itself, an unmerged branch and anything else is left alone and
+ * named. Returns one line per branch.
  */
-function deleteSide(root, side) {
+function deleteSide(root, side, base) {
   if (side.length === 0) return []
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   const worktrees = git(['worktree', 'list', '--porcelain']).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
   const publication = publicationName(git)
-  return side.map(name => {
-    if (LOCAL_REF.test(name) && name !== publication) {
-      git(['branch', '-D', name])
-      return `deleted ${name}`
-    }
-    if (SIDE_REF.test(name) && name !== publication) {
-      const local = git(['branch', '--list', name]).trim() !== ''
-      if (local) git(['branch', '-D', name])
-      const remote = onRemote(git, 'origin', name)
-      if (remote) git(['push', 'origin', '--delete', name])
-      if (remote === undefined) {
-        return `deleted ${name} locally; origin could not be asked, so delete it there again later`
-      }
-      return `deleted ${name}${remote ? ' (and on origin)' : ''}`
-    }
-    if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
-      git(['worktree', 'remove', '--force', name])
-      return `removed ${name}`
-    }
-    return `left ${name}: not a local/ or side/ ref, a side worktree, `
-      + 'or the publication branch'
-  })
+  const own = { publication, into: publication ?? base, worktrees }
+  return side.map(name => deleteOne(git, name, own))
 }
 
 function parse(argv) {
@@ -297,7 +327,7 @@ export function main(argv, { person = false } = {}) {
     })
     return done.board
   }, UNFENCED)
-  console.log([done.text, ...deleteSide(root, done.side ?? [])].join('\n'))
+  console.log([done.text, ...deleteSide(root, done.side ?? [], base)].join('\n'))
   return 0
 }
 

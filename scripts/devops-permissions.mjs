@@ -157,6 +157,9 @@ function placeOf(board, ctx) {
   return { work, goal, team }
 }
 
+/** The states in which a seat holds the work it was given: taken up, or finished. */
+const HOLDING = new Set(['accepted', 'done'])
+
 const worksOn = (board, id) => Object.values(board.assignments ?? {})
   .filter(w => w.agent === id && w.state !== 'released' && w.state !== 'declined')
 
@@ -191,7 +194,7 @@ export function holdsRole(board, by, role, { ba, mayJudge } = {}) {
   if (role === 'client') return by === 'client'
   if (role === 'ba') return by === ba
   const normal = normalizeBoard(board)
-  const given = worksOn(normal, by).filter(w => w.job === role)
+  const given = worksOn(normal, by).filter(w => w.job === role && HOLDING.has(w.state))
   if (JOB_ROLES.includes(role)) {
     const judges = w => judgesGoal(normal, { id: by, role, team: w.team }, w.goal, mayJudge)
     return given.length > 0 && given.every(judges)

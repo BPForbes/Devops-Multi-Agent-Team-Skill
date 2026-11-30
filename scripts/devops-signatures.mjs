@@ -29,6 +29,12 @@ function saved(board, sprint, cache, denials) {
 
 export { holdsRole }
 
+/** Whether `by` already signed another role on `tree`: a seat signs once per tree. */
+const signedTree = (cache, by, tree) => CHAIN.some(role => {
+  const sig = cache.index.get(`${tree}:${role}`)?.value
+  return sig !== undefined && sig.by === by && by !== 'orchestration'
+})
+
 /**
  * Where the chain stands for `tree`: complete, or the next role it waits for.
  * `signs` lists the signatures for this tree, in chain order.
@@ -57,6 +63,7 @@ export function signChain(board, { sprint, role, by, tree, at, ba, mayJudge }) {
   need(gate.next === role, `the next signature is ${gate.next}, not ${role}`)
   const record = recordOf(board, sprint)
   const cache = cacheOf(record)
+  need(!signedTree(cache, by, tree), `${by} already signed this tree: a seat signs once`)
   cache.put(`${tree}:${role}`, { role, by, tree, at })
   return saved(board, sprint, cache, record.denials)
 }

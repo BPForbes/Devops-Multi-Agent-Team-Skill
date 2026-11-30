@@ -1051,9 +1051,12 @@ test('a bound seat cannot run the scripts or write devops git config', async ($,
   for (const command of [script, config]) {
     seat.value = 'agent-0b0b0b'
     expect((await $.tool.call({ tool: 'Bash', command })).deny).toContain('a seat does not')
+    // Orchestration and an unbound caller are refused too: the person's words
+    // and the devops settings are typed by the person, never through Bash.
     for (const other of ['orchestration', undefined]) {
       seat.value = other
-      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
+      expect((await $.tool.call({ tool: 'Bash', command })).deny, `${other}: ${command}`)
+        .toMatch(/the person's|devops\./)
     }
   }
   seat.value = 'agent-0b0b0b'
@@ -1375,5 +1378,197 @@ test('a merge strategy cannot commit a tree the gate did not check', async ($, o
     'git merge -X theirs side/dev-ui', 'git merge --strategy=ours side/dev-ui']) {
     const strategic = await $.tool.call({ tool: 'Bash', command })
     expect(strategic.deny, command).toContain('default strategy')
+  }
+})
+
+test('an expansion near the orchestrator script is refused, not guessed at', async ($, on) => {
+  engine(on, undefined, {})
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const run = await $.tool.call({
+    tool: 'Bash', command: 'node scripts/devops-orchestrate.mjs publish-$(printf approve) --dest .',
+  })
+  expect(run.deny).toContain('expansion')
+})
+
+const MERGE_ON_PUBLICATION = 'git merge side/dev-login'
+
+test('every spelling of a merge near the publication branch is refused', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const spellings = [
+    `echo x\n${MERGE_ON_PUBLICATION}`, `if true; then ${MERGE_ON_PUBLICATION}; fi`,
+    `time ${MERGE_ON_PUBLICATION}`, `env ${MERGE_ON_PUBLICATION}`, `(${MERGE_ON_PUBLICATION})`,
+    'git --no-pager merge side/dev-login', 'git -P merge side/dev-login',
+    'git --git-dir=.git merge side/dev-login', 'git --work-tree=. merge side/dev-login',
+    'bash -c "git merge side/dev-login"', "sh -c 'git merge side/dev-login'",
+    'eval "git merge side/dev-login"', 'echo side/dev-login | xargs git merge',
+    'sudo git merge side/dev-login', 'git-merge side/dev-login',
+  ]
+  for (const command of spellings) {
+    const merged = await $.tool.call({ tool: 'Bash', command })
+    expect(merged.deny, command).toContain('publication branch')
+  }
+})
+
+test('git -C is folded, read as typed, and an unreadable folder is refused', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: {
+      '-C a -C /work/pub#1?x%20 rev-parse --abbrev-ref HEAD': PUBLICATION,
+      '-C /nowhere rev-parse --abbrev-ref HEAD': undefined,
+      ...publicationGit('side/dev-login'),
+    },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const folded = await $.tool.call({
+    tool: 'Bash', command: "git -C a -C '/work/pub#1?x%20' merge side/dev-ui",
+  })
+  expect(folded.deny).toContain('publication branch')
+  const lost = await $.tool.call({ tool: 'Bash', command: 'git -C /nowhere merge side/dev-ui' })
+  expect(lost.deny).toContain('cannot be read')
+  const other = await $.tool.call({ tool: 'Bash', command: 'git -C /work/side merge side/dev-ui' })
+  expect(other.deny).toBeUndefined()
+})
+
+test('a command the gate cannot read is refused near the publication branch', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const unreadable = ['git $SUB side/dev-ui', 'git -C "$D" merge side/dev-ui',
+    'sh -c "$CMD"; git status']
+  for (const command of unreadable) {
+    const unread = await $.tool.call({ tool: 'Bash', command })
+    expect(unread.deny, command).toContain('cannot be read')
+  }
+})
+
+test('pull, rebase, reset and other branch movers are refused near publication', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const movers = ['git pull', 'git cherry-pick abc', 'git rebase main', 'git reset --hard HEAD~1',
+    `git fetch . x:${PUBLICATION}`, `git branch -f ${PUBLICATION} x`,
+    `git update-ref refs/heads/${PUBLICATION} abc`, `git push . x:${PUBLICATION}`]
+  for (const command of movers) {
+    const moved = await $.tool.call({ tool: 'Bash', command })
+    expect(moved.deny, command).toContain('publication branch')
+  }
+  for (const command of ['git rebase --abort', 'git fetch origin', 'git reset HEAD']) {
+    const harmless = await $.tool.call({ tool: 'Bash', command })
+    expect(harmless.deny, command).toBeUndefined()
+  }
+})
+
+test('a branch mover on a side branch is allowed unless it names publication', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const side = await $.tool.call({ tool: 'Bash', command: 'git rebase main' })
+  expect(side.deny).toBeUndefined()
+  const named = await $.tool.call({ tool: 'Bash', command: `git fetch . x:${PUBLICATION}` })
+  expect(named.deny).toContain('publication branch')
+})
+
+test('an agent may not set devops.* settings, directly, by -c, alias or file', async ($, on) => {
+  const aliased = { 'config --get-regexp': 'alias.pc config devops.publication evil' }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: aliased, gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const refused = ['git config devops.publication feat/x',
+    'git config --global devops.pushScope all',
+    'git config --unset devops.publication', 'git -c devops.pushScope=all status', 'git pc',
+    'git config --file .git/config devops.publication x', 'echo "[devops]" >> .git/config']
+  for (const command of refused) {
+    const set = await $.tool.call({ tool: 'Bash', command })
+    expect(set.deny, command).toContain("person's")
+  }
+  const reads = ['git config --get devops.publication', 'git config --list', 'cat .git/config']
+  for (const command of reads) {
+    const read = await $.tool.call({ tool: 'Bash', command })
+    expect(read.deny, command).toBeUndefined()
+  }
+})
+
+const MERGE_SETTINGS = [
+  ['branch.feat/indepen-side-push.mergeoptions -s ours', 'mergeoptions'],
+  ['merge.renormalize true', 'merge.renormalize'], ['merge.mine.driver x', 'merge.mine.driver'],
+]
+
+for (const [config, name] of MERGE_SETTINGS) {
+  test(`the setting ${name} refuses a merge into publication and is named`, async ($, on) => {
+    engine(on, PASS_NOTE, {
+      security: CLEAR_NOTE, gate: GATE_DONE,
+      git: { 'config --get-regexp': config, ...publicationGit(PUBLICATION) },
+    })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    const merged = await $.tool.call({ tool: 'Bash', command: MERGE_ON_PUBLICATION })
+    expect(merged.deny).toContain(name)
+  })
+}
+
+test('a -c option or GIT_ variable on a merge into publication is refused', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, gate: GATE_DONE, git: publicationGit(PUBLICATION) })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  for (const command of ['git -c merge.renormalize=true merge side/dev-login',
+    'GIT_CONFIG_COUNT=1 git merge side/dev-login']) {
+    const inline = await $.tool.call({ tool: 'Bash', command })
+    expect(inline.deny, command).toContain('can change what the merge commits')
+  }
+})
+
+test('another branch\'s mergeOptions does not refuse a merge that has push-ok', async ($, on) => {
+  const state = engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: {
+      'config --get-regexp': 'branch.other.mergeoptions -s ours', ...publicationGit(PUBLICATION),
+    },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  const merged = await $.tool.call({ tool: 'Bash', command: MERGE_ON_PUBLICATION })
+  expect(merged.deny).toBeUndefined()
+})
+
+test('a person word cannot reach the scripts by glob, eval, copy or seat', async ($, on) => {
+  engine(on, undefined, {})
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const forged = ['node scripts/devops-orch*.mjs publish-approve --dest .',
+    'node scripts/devops-orchestrate.m?s vision x',
+    'node -e "import(\'./scripts/devops-orchestrate.mjs\')"',
+    'cp scripts/devops-orchestrate.mjs /tmp/o.mjs',
+    'env -u DEVOPS_SEAT node scripts/devops-orchestrate.mjs status',
+    'node scripts/devops-orchestrate.mjs status --as agent-0b0b0b --dest .']
+  for (const command of forged) {
+    const run = await $.tool.call({ tool: 'Bash', command })
+    expect(run.deny, command).toBeTruthy()
+  }
+  const status = await $.tool.call({
+    tool: 'Bash', command: 'node scripts/devops-orchestrate.mjs status --dest .',
+  })
+  expect(status.deny).toBeUndefined()
+})
+
+test('the tree a merge is checked on is the one merge-tree computed', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE, runs,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git -C /work merge --no-ff side/dev-login' })
+  const computed = runs.find(argv => argv.includes('merge-tree')) ?? []
+  expect(computed.slice(-4)).toEqual(['merge-tree', '--write-tree', 'HEAD', 'side/dev-login'])
+  const asked = runs.filter(argv => argv[2] === 'publication').at(-1) ?? []
+  expect(asked[asked.indexOf('--tree') + 1]).toBe('c'.repeat(40))
+})
+
+test('no caller runs the token script: only the hook mints the person token', async ($, on) => {
+  const seat: { value?: string } = {}
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const issue = 'node scripts/devops-token.mjs issue --dest . --word satisfied'
+  for (const who of ['agent-0b0b0b', 'orchestration', undefined]) {
+    seat.value = who
+    expect((await $.tool.call({ tool: 'Bash', command: issue })).deny, String(who))
+      .toBeDefined()
   }
 })
