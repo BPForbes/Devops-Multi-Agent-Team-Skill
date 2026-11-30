@@ -45,7 +45,6 @@ import {
 import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
-import Ajv2020 from 'ajv/dist/2020.js'
 import { TOOL_VERB, VERBS, guard } from '../scripts/devops-permissions.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
@@ -2793,11 +2792,15 @@ function initializeMethod(id, params) {
   handle.clientHasRoots = params.capabilities?.roots !== undefined
 }
 
-const ajv = new Ajv2020({ strict: false, multipleOfPrecision: 2 })
+// The plugin copy has no node_modules, so ajv is optional: argument checks run
+// when it is installed. The permission guard never depends on it.
+const Ajv2020 = await import('ajv/dist/2020.js').then(m => m.default, () => null)
+const ajv = Ajv2020 && new Ajv2020({ strict: false, multipleOfPrecision: 2 })
 const validators = new Map()
 
 /** Refuses arguments that do not fit the tool's schema, naming the first problem. */
 function checkArguments(tool, args) {
+  if (!ajv) return
   if (!validators.has(tool.name)) validators.set(tool.name, ajv.compile(tool.inputSchema))
   const validate = validators.get(tool.name)
   if (validate(args)) return

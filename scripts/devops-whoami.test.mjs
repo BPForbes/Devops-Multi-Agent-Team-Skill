@@ -99,8 +99,11 @@ test('a folder that is not a repository still answers, saying what it cannot kno
   assert.ok(facts.unverified.every(line => line.includes('(unverified)')))
 })
 
-test('every sealed file the diagnostic lists is one the hook guard refuses to a seat', async () => {
-  const { isProtectedPath } = await import('../hooks/guard.ts')
+test('every sealed file the diagnostic lists is one the hook guard refuses to a seat', async t => {
+  // Node 18 cannot load .ts files; the plugin runner covers the hooks there.
+  const guard = await import('../hooks/guard.ts').catch(e => e)
+  if (guard.code === 'ERR_UNKNOWN_FILE_EXTENSION') return t.skip('this Node cannot load .ts')
+  const { isProtectedPath } = guard
   const { SEALED_FILES } = await import('./devops-whoami.mjs')
   for (const file of SEALED_FILES) {
     assert.equal(isProtectedPath(file), true, `${file} is protected in hooks/guard.ts`)
