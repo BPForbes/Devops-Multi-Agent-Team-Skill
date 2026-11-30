@@ -18,7 +18,10 @@ const cacheOf = (record) => LruCache.from(
   CHAIN.length,
 )
 
-/** Stores the cache back on the board: signatures most recent first, the denials kept. */
+/**
+ * Stores the cache back on the board: signatures most recent first, the denials
+ * kept.
+ */
 function saved(board, sprint, cache, denials) {
   const next = normalizeBoard(structuredClone(board))
   next.publications[sprint] = {
@@ -30,7 +33,10 @@ function saved(board, sprint, cache, denials) {
 
 export { holdsRole }
 
-/** Whether `by` already signed another role on `tree`: a seat signs once per tree. */
+/**
+ * Whether `by` already signed another role on `tree`: a seat signs once per
+ * tree.
+ */
 const signedTree = (cache, by, tree) => CHAIN.some(role => {
   const sig = cache.index.get(`${tree}:${role}`)?.value
   return sig !== undefined && sig.by === by && by !== 'orchestration'
@@ -70,7 +76,10 @@ export function signChain(board, { sprint, role, by, tree, at, ba, mayJudge }) {
   return saved(board, sprint, cache, record.denials)
 }
 
-/** The client's approval: the person's signature on the chain's last step. Only the person's word records it. */
+/**
+ * The client's approval: the person's signature on the chain's last step. Only
+ * the person's word records it.
+ */
 export function approveChain(board, { sprint, tree, at }) {
   need(typeof tree === 'string' && tree !== '', 'an approval names the tree it approves')
   const gate = chainGate(board, sprint, tree)

@@ -1,7 +1,10 @@
 import { isReadOnlyChain, isSingleCommand, MESSAGE_COMMAND } from './guard'
 import { gitCallOf, read, tokenize, type Cmd, type Simple } from './shell'
 
-/** The scripts that carry the person's words, and the words only the person types. */
+/**
+ * The scripts that carry the person's words, and the words only the person
+ * types.
+ */
 const CHAIN_PERSON_WORDS = new Set(['approve', 'deny', 'load', 'bug', 'pushed'])
 
 /** The node family by name pattern: node, nodejs, node18, nodejs22. */
@@ -34,7 +37,9 @@ const SCRIPT_NAME = /devops-[\w-]*\.(?:mjs|js|ts)/
 
 const MAX_BRACES = 64
 
-/** Shell brace expansion of one word: `a.{b,c}` gives `a.b`, `a.c` (bounded). */
+/**
+ * Shell brace expansion of one word: `a.{b,c}` gives `a.b`, `a.c` (bounded).
+ */
 function braces(word: string): string[] {
   const open = /\{([^{}]*,[^{}]*)\}/.exec(word)
   if (open === null) return [word]
@@ -58,7 +63,10 @@ function globOf(pattern: string): RegExp {
   }
 }
 
-/** The script a word names or could name (a glob, a brace set, a path), or undefined. */
+/**
+ * The script a word names or could name (a glob, a brace set, a path), or
+ * undefined.
+ */
 function scriptNamed(word: string, names: string[]): string | undefined {
   for (const form of braces(word)) {
     const last = form.split('/').pop() ?? ''
@@ -210,12 +218,18 @@ function loadProblem(command: string): string | undefined {
 const namesScript = (word: string): boolean => SCRIPT_NAME.test(word)
   || scriptNamed(word, SCRIPTS) !== undefined
 
-/** Programs that pass a file's text through unchanged enough to make a copy of it. */
+/**
+ * Programs that pass a file's text through unchanged enough to make a copy of
+ * it.
+ */
 const CONTENT_READERS = new Set([
   'cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl',
 ])
 
-/** True when the command is a copy or write whose source or text is a devops script. */
+/**
+ * True when the command is a copy or write whose source or text is a devops
+ * script.
+ */
 function copyProblem(cmds: Cmd[]): string | undefined {
   const sources = cmds.filter(cmd => cmd.args.some(namesScript) && copyable(cmd))
   const writing = cmds.some(cmd => COPIERS.has(cmd.head) && !cmd.args.some(namesScript))
@@ -227,13 +241,19 @@ function copyProblem(cmds: Cmd[]): string | undefined {
     : undefined
 }
 
-/** True when a command reads file text out (so a redirect or tee after it makes a copy). */
+/**
+ * True when a command reads file text out (so a redirect or tee after it makes
+ * a copy).
+ */
 function copyable(cmd: Cmd): boolean {
   if (cmd.head === 'git') return GIT_READERS.has(gitCallOf(cmd)?.sub ?? '')
   return COPIERS.has(cmd.head) || CONTENT_READERS.has(cmd.head)
 }
 
-/** True when a copy keeps a devops script name (the last word), or goes into a folder. */
+/**
+ * True when a copy keeps a devops script name (the last word), or goes into a
+ * folder.
+ */
 const toScriptName = (cmd: Cmd): boolean => {
   const last = cmd.args.at(-1) ?? ''
   return last.endsWith('/') || SCRIPT_NAME.test(last.split('/').pop() ?? '')
@@ -244,7 +264,10 @@ const SEAT_NAME = /^DEVOPS_(?:SEAT|TEAM)(?:=|$)/
 const SEAT_UNSET = /(?:-u|--unset)[\s=]+DEVOPS_(?:SEAT|TEAM)/
 const SEAT_BUILTINS = new Set(['unset', 'export', 'readonly', 'declare', 'typeset', 'local'])
 
-/** The refusal for a command that sets, unsets or overrides the seat the shell is bound to. */
+/**
+ * The refusal for a command that sets, unsets or overrides the seat the shell
+ * is bound to.
+ */
 function seatProblem(command: string, cmds: Cmd[]): string | undefined {
   const sets = cmds.some(cmd => cmd.env.some(word => SEAT_ASSIGN.test(word))
     || (SEAT_BUILTINS.has(cmd.head) && cmd.args.some(word => SEAT_NAME.test(word))))
@@ -254,7 +277,10 @@ function seatProblem(command: string, cmds: Cmd[]): string | undefined {
     : undefined
 }
 
-/** A git message command (`git commit -m "…"`) is data: what its text mentions runs nothing. */
+/**
+ * A git message command (`git commit -m "…"`) is data: what its text mentions
+ * runs nothing.
+ */
 const isMessageData = (command: string): boolean =>
   MESSAGE_COMMAND.test(command.trim()) && isSingleCommand(command)
 

@@ -8,7 +8,9 @@ type Action =
 
 const GIT_OPTIONS_WITH_ARGUMENT = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace'])
 
-/** Quoted text is data: a commit message that says "git push" publishes nothing. */
+/**
+ * Quoted text is data: a commit message that says "git push" publishes nothing.
+ */
 const blankQuotes = (command: string): string =>
   command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''")
 
@@ -25,13 +27,22 @@ const valueAfter = (rest: string[], flags: string[]): string | undefined => {
   return at === -1 ? undefined : rest[at + 1]
 }
 
-/** The text with quote marks and backslashes removed, so `git "pu"sh` and `p\ush` read as push. */
+/**
+ * The text with quote marks and backslashes removed, so `git "pu"sh` and
+ * `p\ush` read as push.
+ */
 const unquoted = (command: string): string => command.replace(/[\\'"]/g, '')
 
-/** `push` or `send-pack` as a word, also as `git-push` or `http-push`: what names a push to git. */
+/**
+ * `push` or `send-pack` as a word, also as `git-push` or `http-push`: what
+ * names a push to git.
+ */
 const PUSH_WORD = /(?:^|[^\w.])(?:push|send-pack)(?![\w.-])/
 
-/** True when the text names a push (an alias body, a command), however it is quoted. */
+/**
+ * True when the text names a push (an alias body, a command), however it is
+ * quoted.
+ */
 export const namesPush = (text: string): boolean => PUSH_WORD.test(unquoted(text))
 
 /**
@@ -46,7 +57,10 @@ const ALLOWED_PUSH = new RegExp('^git push(?: +(?:-u|--set-upstream|-q|--quiet|-
 const PUSH_FORM = 'type it exactly as git push <remote> HEAD[:<branch>], as a command of its own, '
   + 'with no wrapper, prefix, quoting, alias, -c option or flag that widens it'
 
-/** Git commands that take a message, whose literal text is data when nothing else runs. */
+/**
+ * Git commands that take a message, whose literal text is data when nothing
+ * else runs.
+ */
 export const MESSAGE_COMMAND = /^git (?:commit|tag|notes|stash|merge|revert|cherry-pick)\s/
 
 /**
@@ -91,7 +105,10 @@ const HIDDEN_CONFIG = /(?:^|\s)(?:-c\s*alias\.|--config-env|(?:GIT_\w*|HOME|XDG_
 const isReadOnly = (command: string): boolean =>
   READ_COMMAND.test(command.trim()) && isSingleCommand(command)
 
-/** Each part of a chain that only reads: git log/status/ls-files, or ls, echo, cat, head, tail, wc, grep. */
+/**
+ * Each part of a chain that only reads: git log/status/ls-files, or ls, echo,
+ * cat, head, tail, wc, grep.
+ */
 const READ_GIT = /^git (?:log|status|ls-files)(?=\s|$)/
 const READ_TOOL = /^(?:ls|echo|printf|cat|head|tail|wc|grep|pwd)(?=\s|$)/
 /** `&&` / `||` before single `&` / `|`, so a background `&` is still a join. */
@@ -131,7 +148,10 @@ function hiddenPushProblem(command: string): string | undefined {
   return undefined
 }
 
-/** The push this command makes, if any: the allowed form, or a push with the reason it is refused. */
+/**
+ * The push this command makes, if any: the allowed form, or a push with the
+ * reason it is refused.
+ */
 function pushAction(command: string): Action | undefined {
   if (isReadOnlyChain(command)) return undefined
   const hidden = hiddenPushProblem(command)
@@ -145,7 +165,10 @@ function pushAction(command: string): Action | undefined {
   return { kind: 'publish', what: 'git push', problem }
 }
 
-/** Prefix of the side branches agents work on. The publication branch is never one of them. */
+/**
+ * Prefix of the side branches agents work on. The publication branch is never
+ * one of them.
+ */
 export const SIDE_PREFIX = 'side/'
 
 /**
@@ -157,14 +180,19 @@ export function isSideBranch(name: string, publication: string | undefined): boo
   return publication !== undefined && name.startsWith(SIDE_PREFIX) && name !== publication
 }
 
-/** The branch an allowed push names (`HEAD:<branch>`); undefined for a bare `HEAD`, the current branch. */
+/**
+ * The branch an allowed push names (`HEAD:<branch>`); undefined for a bare
+ * `HEAD`, the current branch.
+ */
 export function pushTarget(command: string): string | undefined {
   const last = unquoted(command).trim().split(/\s+/).at(-1) ?? ''
   const colon = last.indexOf(':')
   return colon === -1 ? undefined : last.slice(colon + 1).replace(/^refs\/heads\//, '')
 }
 
-/** gh's own command groups; any other first word is an alias or an extension. */
+/**
+ * gh's own command groups; any other first word is an alias or an extension.
+ */
 const GH_GROUPS = new Set([
   'alias', 'api', 'attestation', 'auth', 'browse', 'cache', 'codespace', 'completion', 'config',
   'extension', 'gist', 'gpg-key', 'help', 'issue', 'label', 'org', 'pr', 'project', 'release',
@@ -182,7 +210,10 @@ const GH_API_VALUE_FLAGS = new Set([
 ])
 const GH_API_SHORT_VALUES = 'XFfHpqt'
 
-/** gh api's options as [name, value] pairs, short ones by letter, and its first positional word. */
+/**
+ * gh api's options as [name, value] pairs, short ones by letter, and its first
+ * positional word.
+ */
 function ghApiOptions(args: string[]): { options: [string, string][]; path: string } {
   const options: [string, string][] = []
   let path = ''
@@ -206,7 +237,10 @@ function ghApiOptions(args: string[]): { options: [string, string][]; path: stri
 
 interface GhApiCall { methods: string[]; fields: boolean; path: string; host: boolean }
 
-/** A `gh api` call's methods, whether it sends fields, its path, and whether it names a host. */
+/**
+ * A `gh api` call's methods, whether it sends fields, its path, and whether it
+ * names a host.
+ */
 function parseGhApi(args: string[]): GhApiCall {
   const { options, path } = ghApiOptions(args)
   const names = options.map(([name]) => name)
@@ -219,12 +253,18 @@ function parseGhApi(args: string[]): GhApiCall {
   }
 }
 
-/** A `gh api` call writes unless every method it names is GET; with none, sending fields makes it a POST. */
+/**
+ * A `gh api` call writes unless every method it names is GET; with none,
+ * sending fields makes it a POST.
+ */
 function isGhApiWrite(api: GhApiCall): boolean {
   return api.methods.length > 0 ? api.methods.some(m => m !== 'GET') : api.fields
 }
 
-/** gh api paths that merge or update a pull request's branch, which only the person does. */
+/**
+ * gh api paths that merge or update a pull request's branch, which only the
+ * person does.
+ */
 const GH_API_MERGE = /\/pulls\/\d+\/(?:merge|update-branch)\/?$|\/merges\/?$/i
 
 /** The reasons a gh command is refused outright, by case. */
@@ -237,7 +277,10 @@ const GH_PROBLEMS = {
   wrapped: 'run gh as the command itself, not through a wrapper',
 }
 
-/** gh's global flags from `words[from]`: where the command starts, and the -R/--repo it names. */
+/**
+ * gh's global flags from `words[from]`: where the command starts, and the
+ * -R/--repo it names.
+ */
 function ghFlags(words: string[], from: number): { at: number; repo: string | undefined } {
   let at = from
   let repo: string | undefined
@@ -251,7 +294,10 @@ function ghFlags(words: string[], from: number): { at: number; repo: string | un
   return { at, repo }
 }
 
-/** A `gh api` call's write, with the repository its path names, or undefined for a read. */
+/**
+ * A `gh api` call's write, with the repository its path names, or undefined for
+ * a read.
+ */
 function ghApiAction(args: string[]): Action | undefined {
   const api = parseGhApi(args)
   if (!isGhApiWrite(api)) return undefined
@@ -264,7 +310,9 @@ function ghApiAction(args: string[]): Action | undefined {
   return repo === undefined ? refused(GH_PROBLEMS.api) : { kind: 'publish', what: 'gh api', repo }
 }
 
-/** The gh write at `words[at]` (the word `gh`), or undefined when it only reads. */
+/**
+ * The gh write at `words[at]` (the word `gh`), or undefined when it only reads.
+ */
 function ghAction(words: string[], at: number): Action | undefined {
   const { at: i, repo } = ghFlags(words, at + 1)
   const [group = '', verb = ''] = [words[i], words[i + 1]]
@@ -282,7 +330,10 @@ function ghAction(words: string[], at: number): Action | undefined {
   return repo === undefined ? { kind: 'publish', what } : { kind: 'publish', what, repo }
 }
 
-/** gh writes, found wherever `gh` appears (after wrappers, past -R/--repo), quotes removed. */
+/**
+ * gh writes, found wherever `gh` appears (after wrappers, past -R/--repo),
+ * quotes removed.
+ */
 function ghActions(command: string): Action[] {
   if (isReadOnly(command) && !command.trim().startsWith('gh ')) return []
   const words = unquoted(command).split(/[\s;&|()`{}<>]+/).filter(Boolean)
@@ -298,15 +349,24 @@ function ghActions(command: string): Action[] {
 
 const WRAPPERS = ['sudo', 'command', 'exec', 'time', 'env', 'nohup', 'nice', 'xargs', 'timeout']
 
-/** Shell wrappers whose quoted argument is itself a command: their inner text is classified too. */
+/**
+ * Shell wrappers whose quoted argument is itself a command: their inner text is
+ * classified too.
+ */
 const INNER = /\b(?:(?:ba|z|da|k)?sh\s+-c|eval)\s+(["'])((?:(?!\1).)*)\1/g
 
-/** Words that may precede the real command: wrappers, assignments and wrapper flags. */
+/**
+ * Words that may precede the real command: wrappers, assignments and wrapper
+ * flags.
+ */
 function isPrefix(word: string): boolean {
   return isAssignment(word) || WRAPPERS.includes(word) || (word !== 'git' && word.startsWith('-'))
 }
 
-/** Git subcommands that create a branch with a flag: the flags, and how the refusal names it. */
+/**
+ * Git subcommands that create a branch with a flag: the flags, and how the
+ * refusal names it.
+ */
 const BRANCH_FLAGS: [string, string[], string][] = [
   ['checkout', ['-b', '-B'], 'git checkout -b'],
   ['switch', ['-c', '-C', '--create', '--force-create'], 'git switch -c'],
@@ -351,7 +411,9 @@ export function verdictOf(note: string): 'PASS' | 'BLOCKED' | undefined {
   return all.length === 0 ? undefined : (all[all.length - 1][1] as 'PASS' | 'BLOCKED')
 }
 
-/** The latest "Security: CLEAR" or "Security: BLOCKED" line in a security note. */
+/**
+ * The latest "Security: CLEAR" or "Security: BLOCKED" line in a security note.
+ */
 export function securityVerdictOf(note: string): 'CLEAR' | 'BLOCKED' | undefined {
   const all = [...note.matchAll(/^Security:\s*(CLEAR|BLOCKED)\b/gm)]
   return all.length === 0 ? undefined : (all[all.length - 1][1] as 'CLEAR' | 'BLOCKED')
@@ -363,7 +425,9 @@ export function splitArgs(args: string): { word: string; rest: string } {
   return space === -1 ? { word: trimmed, rest: '' } : { word: trimmed.slice(0, space), rest: trimmed.slice(space).trim() }
 }
 
-/** Words the person can type in chat to authorize one push on the current tree. */
+/**
+ * Words the person can type in chat to authorize one push on the current tree.
+ */
 const CHAT_PUSH_WORDS = new Set(['push', 'push it', 'push now'])
 
 /**
@@ -409,12 +473,17 @@ export function interpretDevopsIntent(args: string): { word: string; rest: strin
   return undefined
 }
 
-/** The tree hash a QA note approved: the 40-hex value on a line that names the tree. */
+/**
+ * The tree hash a QA note approved: the 40-hex value on a line that names the
+ * tree.
+ */
 export function treeOf(text: string): string | undefined {
   return /\btree\b[^\n0-9a-f]*([0-9a-f]{40})\b/i.exec(text)?.[1]?.toLowerCase()
 }
 
-/** Words as a shell splits them: "a b" and 'a b' stay one word, quotes removed. */
+/**
+ * Words as a shell splits them: "a b" and 'a b' stay one word, quotes removed.
+ */
 export function shellWords(text: string): string[] {
   const words = [...text.matchAll(/"(?<double>(?:[^"\\]|\\.)*)"|'(?<single>[^']*)'|(?<bare>\S+)/g)]
   return words.map(({ groups = {} }) => (groups.double !== undefined
@@ -426,7 +495,10 @@ export function branchNameOf(text: string): string | undefined {
   return /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,99}$/.test(text) && !text.includes('..') ? text : undefined
 }
 
-/** The simple commands of a shell line, quotes blanked, trimmed, empties dropped. */
+/**
+ * The simple commands of a shell line, quotes blanked, trimmed, empties
+ * dropped.
+ */
 export function classifySegments(command: string): string[] {
   return blankQuotes(command).split(SEPARATORS).map(part => part.trim()).filter(part => part !== '')
 }

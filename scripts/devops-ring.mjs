@@ -15,7 +15,9 @@ export class RingBuffer {
     return this.count
   }
 
-  /** Adds an entry as the newest. Returns the entry it overwrote, or undefined. */
+  /**
+   * Adds an entry as the newest. Returns the entry it overwrote, or undefined.
+   */
   push(entry) {
     if (this.count < this.capacity) {
       this.slots[(this.first + this.count) % this.capacity] = entry
@@ -35,7 +37,10 @@ export class RingBuffer {
     })
   }
 
-  /** A buffer holding `entries` (oldest first), trimmed to the newest `capacity`. */
+  /**
+   * A buffer holding `entries` (oldest first), trimmed to the newest
+   * `capacity`.
+   */
   static from(entries, capacity) {
     const ring = new RingBuffer(capacity)
     for (const entry of entries) ring.push(entry)

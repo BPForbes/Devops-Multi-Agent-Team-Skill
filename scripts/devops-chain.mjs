@@ -66,7 +66,9 @@ const PERSON_WORDS = Object.freeze({
   },
 })
 
-/** The client denies the named merge reports, or all waiting when none is named. */
+/**
+ * The client denies the named merge reports, or all waiting when none is named.
+ */
 function denyReports(board, { ids, reason, at }) {
   const named = ids.length > 0 ? ids : reportsFor(board, { state: 'to_person' }).map(r => r.id)
   let next = board
@@ -123,7 +125,9 @@ export function decide(board, options) {
   return seatWord(board, options)
 }
 
-/** A seat's own Done-chain step: merge-ok, merge-deny, done, or a lead's raise. */
+/**
+ * A seat's own Done-chain step: merge-ok, merge-deny, done, or a lead's raise.
+ */
 function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   if (command === 'raise') {
     const next = raiseToAnalyst(board, { goal, lead: who.seat, reason, at })
@@ -163,7 +167,10 @@ function treesOn(root, base) {
   return new Set(out.split('\n').filter(Boolean))
 }
 
-/** A side branch (`side/<dept>-<topic>`): agents' work, removed from origin once merged. */
+/**
+ * A side branch (`side/<dept>-<topic>`): agents' work, removed from origin once
+ * merged.
+ */
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
 /** The publication branch marked with `devops.publication`, or undefined. */
@@ -185,10 +192,15 @@ function onRemote(git, remote, name) {
   }
 }
 
-/** Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing dot or slash. */
+/**
+ * Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing
+ * dot or slash.
+ */
 const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
 
-/** Whether the tip of `name` is already on `into`; false when git cannot tell. */
+/**
+ * Whether the tip of `name` is already on `into`; false when git cannot tell.
+ */
 function mergedInto(git, name, into) {
   if (into === undefined) return false
   try {
@@ -199,13 +211,19 @@ function mergedInto(git, name, into) {
   }
 }
 
-/** The reason a branch stays, or undefined when it may go (merged, with a clean ref name). */
+/**
+ * The reason a branch stays, or undefined when it may go (merged, with a clean
+ * ref name).
+ */
 function keepReason(git, name, into) {
   if (!isCleanRef(name)) return 'not a clean ref name'
   return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
 }
 
-/** Deletes the local copy and the origin copy of a `side/` branch; one line about it. */
+/**
+ * Deletes the local copy and the origin copy of a `side/` branch; one line
+ * about it.
+ */
 function deleteSideRef(git, name) {
   if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
   const remote = onRemote(git, 'origin', name)
@@ -216,7 +234,10 @@ function deleteSideRef(git, name) {
   return `deleted ${name}${remote ? ' (and on origin)' : ''}`
 }
 
-/** The line for one name: deleted, removed (a side worktree) or left with the reason. */
+/**
+ * The line for one name: deleted, removed (a side worktree) or left with the
+ * reason.
+ */
 function deleteOne(git, name, { publication, into, worktrees }) {
   const isRef = (LOCAL_REF.test(name) || SIDE_REF.test(name)) && name !== publication
   if (isRef) {
@@ -246,7 +267,7 @@ function deleteSide(root, side, base) {
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   const worktrees = git(['worktree', 'list', '--porcelain']).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
-  const publication = publicationName(git)
+  const publication = publicationOf(root)
   const own = { publication, into: publication ?? base, worktrees }
   return side.map(name => deleteOne(git, name, own))
 }
