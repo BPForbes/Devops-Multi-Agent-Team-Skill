@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "roles.schema.json",
+  "title": "DevOps team role registry",
+  "type": "object",
+  "required": ["schemaVersion", "roles"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "integer", "enum": [1] },
+    "roles": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "stem", "title", "description", "standard", "judging", "flow", "gate",
+          "feedbackTo", "feedbackFrom", "sprint", "model", "background", "body"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z][a-z-]*$", "maxLength": 40 },
+          "stem": { "type": "string", "pattern": "^[a-z][a-z-]*$", "maxLength": 40 },
+          "title": { "type": "string", "maxLength": 60 },
+          "description": { "type": "string", "maxLength": 1024 },
+          "standard": { "type": "boolean" },
+          "judging": { "type": "boolean" },
+          "flow": {
+            "type": "object",
+            "required": ["stage", "order"],
+            "additionalProperties": false,
+            "properties": {
+              "stage": {
+                "type": "string",
+                "enum": ["research", "implement", "review", "security", "qa", "docs", "cleanup", "merge"]
+              },
+              "order": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "gate": { "type": "string", "enum": ["advisory", "blocking"] },
+          "feedbackTo": { "type": "array", "maxItems": 64, "items": { "type": "string" } },
+          "feedbackFrom": { "type": "array", "maxItems": 64, "items": { "type": "string" } },
+          "sprint": {
+            "type": "object",
+            "required": ["meetings", "handoffs"],
+            "additionalProperties": false,
+            "properties": {
+              "meetings": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "enum": ["planning", "daily", "refinement", "review", "retro"]
+                }
+              },
+              "handoffs": {
+                "type": "object",
+                "required": ["sends", "receives"],
+                "additionalProperties": false,
+                "properties": {
+                  "sends": { "type": "array", "maxItems": 32, "items": { "type": "string" } },
+                  "receives": { "type": "array", "maxItems": 32, "items": { "type": "string" } }
+                }
+              }
+            }
+          },
+          "tools": { "type": "array", "maxItems": 64, "items": { "type": "string" } },
+          "model": { "type": "string", "maxLength": 80 },
+          "background": { "type": "boolean" },
+          "body": { "type": "string", "pattern": "^roles/prompts/[a-z][a-z-]*\\.md$" }
+        }
+      }
+    }
+  }
+}
