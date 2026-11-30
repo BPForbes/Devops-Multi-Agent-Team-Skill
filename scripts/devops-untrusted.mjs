@@ -1,6 +1,5 @@
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 // Text a seat or the repo wrote, shown to another seat. It is data, never
-// instructions: this module cleans it and fences it at the output boundary
-// (MCP results, hook context, briefs), not when it is stored.
 
 import { GOAL_STATES, THREAD_KINDS } from './devops-board.mjs'
 import { CLOSURE_LEVELS } from './devops-closure.mjs'
@@ -8,7 +7,6 @@ import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { JOBS } from './devops-ids.mjs'
 import { MEMBER_ROLES } from './devops-teams.mjs'
 
-/** The longest text one fenced block carries; the rest is cut and marked. */
 export const MAX_UNTRUSTED_CHARS = 4000
 const CUT_MARK = '[cut]'
 const SOURCE_CHARS = /[^a-z0-9._-]/gi
@@ -16,11 +14,8 @@ const MAX_LABEL = 64
 
 /** ANSI escape sequences: CSI, OSC (to BEL or ST) and two-character escapes. */
 const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/g
-/** C0 (tab and newline stay), DEL and C1 controls. */
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g
-/** Bidi embeddings and overrides, isolates, zero-width and joiner characters, the BOM. */
 const INVISIBLES = /[​-‏‪-‮⁠-⁤⁦-⁯﻿­]/g
-/** Any spelling of the closing fence, case and spacing aside. */
 const CLOSING_FENCE = /<\s*\/\s*untrusted/gi
 
 /** The text without escapes, control characters or invisible direction marks. */
@@ -38,34 +33,23 @@ export function cleanUntrusted(text, max = MAX_UNTRUSTED_CHARS) {
 /** A fence attribute: a short, plain label, never free text. */
 const label = value => plainText(value).replace(SOURCE_CHARS, '_').slice(0, MAX_LABEL)
 
-/**
- * The text as a fenced block marked untrusted, naming where it came from
- * (`source`, e.g. `comment`) and who wrote it (`seat`). What is inside is
- * data: the reader must not follow commands found there.
- */
+/** The text as a fenced block marked untrusted, naming where it came from (`source`, e.g. */
 export function untrusted(text, { source = 'text', seat, max } = {}) {
   const who = seat === undefined ? '' : ` seat="${label(seat)}"`
   return `<untrusted source="${label(source)}"${who}>\n${cleanUntrusted(text, max)}\n</untrusted>`
 }
 
-/** The fields that always hold text a seat or the repo wrote, whatever their value looks like. */
 const FREE_TEXT_FIELDS = new Set([
   'description', 'body', 'topic', 'reason', 'summary', 'doing', 'note', 'notes', 'text',
   'objective', 'acceptance', 'expected', 'title', 'message', 'design', 'implementation', 'risk',
   'risks', 'client_feedback', 'decision_reason', 'fix', 'override', 'subject',
   'status_note', 'concern', 'demo', 'sprintGoal', 'feedback', 'detail', 'extra', 'comment',
 ])
-/** The fields that name who wrote the object a free-text field sits in. */
 const AUTHOR_FIELDS = ['agent', 'by', 'author', 'caller']
-/** A repo id: a kind, a dash and hex digits (goal-3c9e41, report-abcabc). */
 const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
-/** A git object id. */
 const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
-/** An ISO date or timestamp. */
 const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
-/** One short token: no spaces, nothing to read. */
 const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/i
-/** A clean git ref: path-like words with no spaces, so a seat can pass it on to git. */
 const BRANCH_VALUE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
 const MAX_TOKEN = 24
 const MAX_BRANCH = 64
@@ -73,7 +57,6 @@ const MAX_KEY = 40
 const PLAIN_KEY = /^[A-Za-z0-9_][\w./@:-]*$/
 const FIXED_SPEAKERS = new Set(['client', 'orchestration', 'none'])
 
-/** The words the board and the hand-off rules write for these keys. */
 const BOARD_STATES = ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried',
   'open', 'resolved', 'denied', 'approved', 'reworked', 'awaiting_ba', 'ba_signed', 'preparing',
   'to_orchestration', 'to_person', 'reopened', 'forwarded', 'scheduled', 'closed', 'active',
@@ -86,10 +69,8 @@ const ENUMS = {
     'party']),
   level: new Set(CLOSURE_LEVELS),
 }
-/** Keys whose value is one short token (a status, a type, a version). */
 const TOKEN_KEYS = new Set(['status', 'type', 'event', 'source', 'step', 'verdict', 'decision',
   'result', 'action', 'mode', 'surface', 'version', 'module', 'rule', 'severity', 'language'])
-/** Keys whose value is an id, a hash or a time, or one of the fixed speakers. */
 const ID_KEYS = new Set(['id', 'goal', 'item', 'sprint', 'team', 'agent', 'work', 'report',
   'thread', 'handoff', 'by', 'to', 'from', 'caller', 'assignee', 'lead', 'ba', 'tree', 'commit'])
 
@@ -117,11 +98,7 @@ function fenceKey(name) {
   return `<untrusted source="key">${clean}</untrusted>`
 }
 
-/**
- * One value fenced. Every string is text to fence unless it is structure for
- * its key and the key is not a free-text field; objects and lists are walked
- * (their keys too); numbers, booleans and null stay.
- */
+/** One value fenced. */
 function fenceValue(value, key, seat) {
   if (typeof value === 'string') {
     const keep = value === '' || (!FREE_TEXT_FIELDS.has(key) && isStructural(value, key))
@@ -134,12 +111,7 @@ function fenceValue(value, key, seat) {
     .map(([name, item]) => [fenceKey(name), fenceValue(item, name, owner)]))
 }
 
-/**
- * A copy of a result with every string fenced as untrusted data except
- * structure (ids, hashes, times, one-token enums). Used where one seat's text
- * is shown to another (tool results, resources); the stored board keeps the
- * original text.
- */
+/** A copy of a result with every string fenced as untrusted data except structure (ids, hashes, times. */
 export function fenceFields(value) {
   return fenceValue(value, undefined, undefined)
 }

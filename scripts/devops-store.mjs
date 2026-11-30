@@ -1,3 +1,4 @@
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 // Atomic writes, locks and an idempotent event log (design: sections 4.3, 9).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -12,10 +13,7 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(INT32_BYTES)), 0, 0, ms)
 }
 
-/**
- * The path of `rel` inside the project folder `root`. Refuses a symbolic link
- * on the way, so a read or write cannot be redirected outside the project.
- */
+/** The path of `rel` inside the project folder `root`. */
 export function projectPath(root, rel) {
   let at = fs.realpathSync(root)
   for (const part of rel.split(path.sep)) {
@@ -44,13 +42,7 @@ export function readJson(file, fallback) {
   }
 }
 
-/**
- * Takes the lock by exclusive create. By default a lock is never broken
- * automatically: a second writer waits, and if the lock is still held after
- * LOCK_WAIT_MS it fails with the lock path, so a person can remove it once no
- * writer runs. With `staleMs`, a lock older than that whose writer process is
- * gone is taken over, so a crashed writer cannot block everyone.
- */
+/** Takes the lock by exclusive create. */
 function acquire(lock, file, staleMs, id) {
   const deadline = Date.now() + LOCK_WAIT_MS
   while (!tryCreate(lock, id)) {
@@ -80,14 +72,7 @@ export function guardPath(lock, raw, n) {
   return `${lock}.takeover.${key}.${n}`
 }
 
-/**
- * Removes a stale lock and says whether it did. A contender first claims a
- * takeover file named for that exact stale lock. A claim is never removed by
- * anyone else: a contender that finds one held by a live process waits, and
- * one that finds it held by a dead process claims the next attempt number. So
- * at most one live contender holds a claim on a given stale lock, and only
- * that one removes it; a fresh lock has different content and other names.
- */
+/** Removes a stale lock and says whether it did. */
 function takeOverIfStale(lock, staleMs) {
   let raw
   try {
@@ -159,11 +144,7 @@ export function withLock(file, fn, { staleMs } = {}) {
   }
 }
 
-/**
- * The fence for a write that is not a leader's, so no epoch applies. Every
- * write must name its fence; a write without one is refused, so an unchecked
- * leader write cannot happen by omission.
- */
+/** The fence for a write that is not a leader's, so no epoch applies. */
 /** Throws `message` unless `ok` holds. */
 export function need(ok, message) {
   if (!ok) throw new Error(message)
@@ -181,12 +162,7 @@ function requireFence(fence) {
   return fence
 }
 
-/**
- * Runs fn under a fence: the leader file's lock is held across fn, and fn runs
- * only while that file's epoch is still `fence.epoch`. A takeover takes the
- * same lock, so it cannot land between the check and the write. With no fence,
- * fn just runs.
- */
+/** Runs fn under a fence: the leader file's lock is held across fn. */
 export function withFence(fence, fn) {
   if (fence === UNFENCED) return fn()
   return withLock(fence.leaderFile, () => {
@@ -200,11 +176,7 @@ export function withFence(fence, fn) {
   })
 }
 
-/**
- * Reads a JSON file (or `fallback` when it does not exist), passes a copy to
- * `change`, and writes the result back under the lock. If `change` throws,
- * nothing is written. With `fence`, the write is refused unless the fence holds.
- */
+/** Reads a JSON file (or `fallback` when it does not exist), passes a copy to `change`. */
 export function updateJson(file, fallback, change, fence) {
   return withFence(requireFence(fence), () => withLock(file, () => {
     const current = fs.existsSync(file)
@@ -234,12 +206,7 @@ const keyOf = event => `${event.from?.agent}/${event.id}`
 const bare = ({ chain, ...rest }) => rest
 const lastLink = events => (events.length === 0 ? 'genesis' : events.at(-1).chain ?? 'genesis')
 
-/**
- * Appends an event unless the log already holds it. With `link`, the stored
- * event is link(previousLink, event): the link is computed under the lock,
- * from the last stored link, so concurrent writers cannot fork a chain.
- * Returns { appended }.
- */
+/** Appends an event unless the log already holds it. */
 export function appendEvent(logFile, event, { link = null, fence } = {}) {
   return withFence(requireFence(fence), () => withLock(logFile, () => {
     const key = keyOf(event)

@@ -64,7 +64,7 @@ const PERSON_WORDS = Object.freeze({
   },
 })
 
-/** The client denies the named merge reports, or all waiting ones. */
+/** The client denies the named merge reports, or all waiting when none is named. */
 function denyReports(board, { ids, reason, at }) {
   const named = ids.length > 0 ? ids : reportsFor(board, { state: 'to_person' }).map(r => r.id)
   let next = board
@@ -92,7 +92,7 @@ function statedRisk(risk) {
   return reason
 }
 
-/** Applies one decision to the board, returning { board, text }. */
+/** Applies one decision to the board. */
 export function decide(board, options) {
   const { command, ids, goals = [], tree, place, who, at, onBase } = options
   const risk = statedRisk(options.risk)
@@ -117,7 +117,7 @@ export function decide(board, options) {
   return seatWord(board, options)
 }
 
-/** Applies a seat's Done-chain step: merge-ok, merge-deny, done or raise. */
+/** A seat's own Done-chain step: merge-ok, merge-deny, done, or a lead's raise. */
 function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   if (command === 'raise') {
     const next = raiseToAnalyst(board, { goal, lead: who.seat, reason, at })
@@ -132,7 +132,7 @@ function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   return { board: next, text: `${goal}: ${denied}` }
 }
 
-/** Records the merge of pushed reports, once each tree is on the base. */
+/** Records the merge of the real PR for pushed reports. */
 function merged(board, { ids, who, at, onBase }) {
   for (const id of ids) {
     const tree = board.reports[id]?.pushed_tree
@@ -164,13 +164,10 @@ function onRemote(git, remote, name) {
   }
 }
 
-/**
- * Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing
- * dot or slash.
- */
+/** Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing dot or slash. */
 const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
 
-/** Whether the tip of name is already on into; false when git cannot tell. */
+/** Whether the tip of `name` is already on `into`; false when git cannot tell. */
 function mergedInto(git, name, into) {
   if (into === undefined) return false
   try {
@@ -181,14 +178,14 @@ function mergedInto(git, name, into) {
   }
 }
 
-/** The reason a branch stays, or undefined when it may go. */
+/** The reason a branch stays, or undefined when it may go (merged, with a clean ref name). */
 function keepReason(git, name, into) {
   if (!isCleanRef(name)) return 'not a clean ref name'
   return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
 }
 
-/** Deletes a side/ branch locally and on origin, and reports it. */
-function deleteSideRef(git, name, into) {
+/** Deletes the local copy and the origin copy of a `side/` branch; one line about it. */
+function deleteSideRef(git, name) {
   if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
   const tip = remoteTip(git, 'origin', name)
   if (tip === undefined) {
@@ -207,7 +204,7 @@ function deleteSideRef(git, name, into) {
   return `deleted ${name} (and on origin)`
 }
 
-/** The report line for one name: deleted, removed, or left with a reason. */
+/** The line for one name: deleted, removed (a side worktree) or left with the reason. */
 function deleteOne(git, name, { publication, into, worktrees }) {
   const isRef = (LOCAL_REF.test(name) || SIDE_REF.test(name)) && name !== publication
   if (isRef) {
@@ -235,7 +232,7 @@ function deleteOne(git, name, { publication, into, worktrees }) {
     + 'or the publication branch'
 }
 
-/** Deletes the temporary branches and worktrees of a merged PR. */
+/** Deletes the temporary virtual-git branches of a merged PR: local refs (`local/...`), side branches. */
 function deleteSide(root, side, base) {
   if (side.length === 0) return []
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
@@ -272,10 +269,7 @@ function waitingText(file) {
   return ids.length === 0 ? 'No merge report waits for you.' : `waiting: ${ids.join(' ')}`
 }
 
-/**
- * Who acts: the bound seat (a hash, or `orchestration`); the person's name
- * (`client`) for a word they proved with the token; nobody when unbound.
- */
+/** Who acts: the bound seat (a hash, or `orchestration`); the person's name. */
 function actor(root, command, proven) {
   const team = process.env.DEVOPS_TEAM
   const seat = process.env.DEVOPS_SEAT
@@ -294,12 +288,7 @@ function riskText(present, value) {
   return value
 }
 
-/**
- * Runs one command line. `person` is true only when the caller verified the
- * person's token; the absence of DEVOPS_SEAT is never proof of the person.
- * The command line's own token counts only for an unbound caller (a bound
- * seat never proves the person) and is spent once, before the board is read.
- */
+/** Runs one command line. */
 export function main(argv, { person = false } = {}) {
   const { command, positional, one, all, flag } = parse(argv)
   const known = [...Object.keys(PERSON_WORDS), 'pushed', 'waiting', 'merged', ...SEAT_WORDS]

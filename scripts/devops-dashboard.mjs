@@ -11,7 +11,6 @@ import { LOOP_FILE } from './devops-loop.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
 
-/** The dashboard file, beside the board (relative to the project folder). */
 export const DASHBOARD_FILE = path.join(path.dirname(BOARD_FILE), 'DASHBOARD.md')
 const FILES_SHOWN = 20
 const NOTES_SHOWN = 3
@@ -127,11 +126,7 @@ function sprintSection(board, loop) {
   return `## Sprints\n\n${table(['Sprint', 'Name', 'Status', 'Weeks', 'Goals'], rows)}${next}\n`
 }
 
-/**
- * The dashboard text for the board. `ledger` supplies each work item's files
- * and hashes; `loop` the sprint loop's pause; `project` the project's name;
- * `known` the seats registered on the team boards (knownSeats).
- */
+/** The dashboard text for the board. */
 export function renderDashboard({ board, ledger, loop, project = 'project', known = [] }) {
   return [
     `# Dashboard: ${project}\n`,
@@ -148,11 +143,7 @@ export function renderDashboard({ board, ledger, loop, project = 'project', know
   ].join('\n')
 }
 
-/**
- * Rewrites the dashboard of the project at `dest` from what is on disk: the
- * board, the catalog ledger and the sprint loop. Every writer calls it, so the
- * report is never behind the state.
- */
+/** Rewrites the dashboard of the project at `dest` from what is on disk: the board. */
 export function writeDashboard(dest) {
   const board = normalizeBoard(readJson(projectPath(dest, BOARD_FILE), emptyBoard()))
   const ledger = readJson(projectPath(dest, CATALOG_FILE), emptyLedger())

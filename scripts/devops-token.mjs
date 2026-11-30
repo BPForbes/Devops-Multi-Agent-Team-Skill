@@ -1,9 +1,6 @@
 #!/usr/bin/env node
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 // The person token: issued by the hook, spent once for the word and arguments
-// it was issued for. `issue` needs the hook's session key (DEVOPS_HOOK_KEY);
-// the sealed hook-key.seen outlives the key file.
-// The boundary is the OS user (Accepted limits, references/permissions.md).
-// Unverified on a host: process.run honouring `env`; the ppid `register` sees.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,10 +20,7 @@ const OWNER_ONLY = 0o600
 
 const hashOf = token => crypto.createHash('sha256').update(token).digest('hex')
 
-/**
- * A hash of a word's arguments: the stable JSON of the argument list, without
- * the token flag and its value. Issuing and spending compute it the same way.
- */
+/** A hash of a word's arguments: the stable JSON of the argument list. */
 export function argsHash(args) {
   const list = args.filter((a, i) => a !== TOKEN_FLAG && args[i - 1] !== TOKEN_FLAG).map(String)
   return hashOf(JSON.stringify(list))
@@ -48,12 +42,7 @@ function alive(pid) {
   }
 }
 
-/**
- * The refusal for a registration, or undefined. The key file may be taken over
- * only when its registering process is dead and the tombstone matches it; a
- * key file that vanished while the tombstone's process lives is not a free
- * slot.
- */
+/** The refusal for a registration, or undefined. */
 function registerRefusal(held, seen) {
   if (held !== null) {
     if (alive(held.pid)) return 'a hook key is already registered'
@@ -64,10 +53,7 @@ function registerRefusal(held, seen) {
   return vanished ? 'the hook key file vanished while its hook lives' : undefined
 }
 
-/**
- * Registers the hook's session key (only its hash is kept, with the hook's
- * process id) and writes the tombstone beside it.
- */
+/** Registers the hook's session key (only its hash is kept. */
 export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
   need(typeof key === 'string' && key.length >= TOKEN_BYTES, 'the hook key is too short')
   const file = keyFileOf(dest)
@@ -111,12 +97,7 @@ function changeRecord(file, change) {
     { staleMs: LOCK_STALE_MS })
 }
 
-/**
- * Mints a token for the person's next word and stores its hash; any earlier
- * one is void. The token is for `word` and, when `args` (the argument list) is
- * given, for those arguments only. A process bound to a seat cannot
- * mint one: the person is the unbound terminal.
- */
+/** Mints a token for the person's next word and stores its hash; any earlier one is void. */
 export function issueToken(dest, options = {}) {
   const { now = Date.now(), word = null, args = null, env = process.env } = options
   need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot issue the person token')
@@ -134,11 +115,7 @@ export function issueToken(dest, options = {}) {
 const argsMatch = (bound, args) => (bound ?? null) === null
   || (args !== null && bound === argsHash(args))
 
-/**
- * True and the token is spent when `token` is the live one issued for `word`
- * (and for `args`, when it was issued for an argument list). A mismatch
- * refuses and leaves the token live.
- */
+/** True and the token is spent when `token` is the live one issued for `word` (and for `args`. */
 export function consumeToken(dest, token, { now, word = null, args = null } = {}) {
   if (typeof token !== 'string' || token === '') return false
   const file = fileOf(dest)
@@ -156,12 +133,7 @@ export function consumeToken(dest, token, { now, word = null, args = null } = {}
   return accepted
 }
 
-/**
- * Whether the command line carries the live person token (it is spent when
- * so). A process bound to a seat, `orchestration` included, is never the
- * person: its token is neither honoured nor spent. Person words are the
- * unbound terminal's.
- */
+/** Whether the command line carries the live person token (it is spent when so). */
 export function personProof(argv, dest, env = process.env, after = []) {
   if ((env.DEVOPS_SEAT ?? '') !== '') return false
   const args = [...argv.slice(1), ...after]

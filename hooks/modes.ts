@@ -361,7 +361,6 @@ export function interpretSkillIntent(args: string): SkillMode | undefined {
   return parseSkillMode(first.word, first.rest)
 }
 
-/** Command lines for /devops help --mode gates and the chat fallback (non-skill commands). */
 const COMMAND_HELP: string[] = [
   '/devops              status: languages, gates, QA verdict',
   '/devops on|off | enable|disable  (you) turn the whole skill on or off; writes',

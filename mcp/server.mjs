@@ -1,10 +1,5 @@
 #!/usr/bin/env node
 // The server's own sandbox: it touches only folders it is allowed
-// (DEVOPS_MCP_ROOTS, else the client's roots, else its working directory),
-// writes only what a tool names and only after a plan, runs only fixed
-// `<tool> --version` and read-only `git` lists (no shell, bare environment;
-// DEVOPS_MCP_NO_GIT=1 disables git), makes no network request, returns no
-// secret.
 
 import fs from 'node:fs'
 import { UNFENCED, now, projectPath, readJson, updateJson } from '../scripts/devops-store.mjs'
@@ -80,11 +75,8 @@ const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
 const ID = /^[a-z][a-z0-9-]*$/
 
-/** Mind map wording lives in mindmap-text.json; tool lists are sent before a project is known, so the package defaults apply here. */
 const MINDMAP_TEXT = loadText()
-/** The longest text a mind-map reply carries inline; the saved files hold the rest. */
 const MAX_REPLY_CHARS = 6000
-/** The largest entry a local-language write accepts, as JSON text. */
 const MAX_ENTRY_JSON = 64 * 1024
 /** Cuts long text to the reply limit and says where the rest is. */
 const capReply = (text = '') => {
@@ -112,8 +104,6 @@ const INSTRUCTIONS = [
 
 let clientRoots = []
 
-// When DEVOPS_SEAT is set, this server acts only for that seat; with
-// DEVOPS_TEAM too, only under that team hash.
 const BOUND_SEAT = process.env.DEVOPS_SEAT
 const BOUND_TEAM = process.env.DEVOPS_TEAM
 
@@ -134,7 +124,6 @@ function onlyOrchestration(what) {
   }
 }
 
-/** Limits the work-item tools put in their schemas. */
 const MAX_COMMENT_TEXT = 10000
 const MAX_HOURS_ENTRY = 24
 const MAX_POINTS_ENTRY = 1000
@@ -147,7 +136,6 @@ const MAX_EVIDENCE_REF = 100
 const MAX_CLOSE_PATHS = 500
 const MAX_PATH_TEXT = 500
 /** A full git object id: 40 hex digits (sha1) or 64 (sha256). */
-/** A positive amount with at most two decimals. */
 const AMOUNT = { type: 'number', exclusiveMinimum: 0, multipleOf: 0.01 }
 const FULL_HASH = '^([0-9a-f]{40}|[0-9a-f]{64})$'
 
@@ -174,11 +162,9 @@ function titledThread({ board, thread }, { topic, item }) {
   return board
 }
 
-/** Limits on what allocation research and meetings may send: a task, not a document. */
 const MAX_TASK_TEXT = 4000
 /** The longest tag message the tag tools take (the tag module refuses more). */
 const TAG_MESSAGE_MAX = 500
-/** The BA's reason for signing over an open reported bug (a big matter). */
 const OVERRIDE = {
   type: 'string', maxLength: MAX_TASK_TEXT,
   description: 'BA only: sign over an open reported bug for a big matter; the reason.',
@@ -188,7 +174,6 @@ const MAX_STREAM_NAME = 80
 const MAX_ATTENDEES = 64
 const WEEKS = { type: 'integer', minimum: 1, maximum: MAX_SPRINT_WEEKS }
 
-/** Allocation research: the task, split into the streams a research seat measured. */
 const RESEARCH_SCHEMA = {
   type: 'object',
   properties: {
@@ -358,10 +343,7 @@ function readTeam(args) {
 
 
 
-/**
- * The modules an item touched: those of the files its hand-offs changed (in
- * the new map, or the saved one for a deleted file) and those its works held.
- */
+/** The modules an item touched: those of the files its hand-offs changed (in the new map. */
 function touchedModules(trail, works, { built, before, ledger }) {
   const ofFile = rel => built.files[rel]?.module ?? before?.files?.[rel]?.module
   const fromFiles = trail.files.map(ofFile).filter(Boolean)
@@ -369,13 +351,7 @@ function touchedModules(trail, works, { built, before, ledger }) {
   return [...new Set([...fromFiles, ...fromWorks])].filter(name => built.modules[name]).sort()
 }
 
-/**
- * Finalizes an item once the Business Analyst signed it a second time (after
- * QA): the map is updated and saved first, then the modules the item changed
- * are rehashed, the other seats holding them are told an update is
- * available, and the item's seats drop what they held. Undefined when the
- * item is not final yet or was finalized before.
- */
+/** Finalizes an item once the Business Analyst signed it a second time (after QA). */
 function finalizeGoal(args, goal) {
   const board = readBoard(args)
   const trail = goalTrail(board, goal)
@@ -2624,9 +2600,6 @@ const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ..
 const reply = (id, result) => send({ id, result })
 const fail = (id, code, message) => send({ id, error: { code, message: errorText(message) } })
 
-// A seat's inbox is a resource. A subscribed seat is pushed a
-// notifications/resources/updated message when its inbox changes. The check
-// re-reads the board, because another seat's server may have written it.
 const INBOX_URI = /^devops:\/\/inbox\/(agent-[0-9a-f]{6})$/
 const INBOX_POLL_MS = 2000
 const INVALID_PARAMS = -32602
@@ -2686,12 +2659,7 @@ const GOAL_RESOURCE = /^devops:\/\/(?:threads|blame)\/(goal-[0-9a-f]{6})$/
 /** True when this server is bound to a seat that is not Orchestration. */
 const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
 
-/**
- * The refusal for a bound seat that may not read this resource, or undefined
- * when it may: an inbox or work list is its owner's alone, and a goal's
- * threads and blame go to a seat that may comment on the goal. Orchestration
- * reads any.
- */
+/** The refusal for a bound seat that may not read this resource, or undefined when it may. */
 function resourceRefusal(uri) {
   if (!boundToSeat()) return undefined
   const owner = OWNED_RESOURCE.exec(uri ?? '')?.[1]
@@ -2853,10 +2821,7 @@ const Ajv2020 = await import('ajv/dist/2020.js').then(m => m.default, () => null
 const ajv = Ajv2020 && new Ajv2020({ strict: false, multipleOfPrecision: 2 })
 const validators = new Map()
 
-/**
- * The rules a tool keeps off its advertised schema (a root anyOf or oneOf
- * makes some clients drop the tool), enforced here when ajv is not installed.
- */
+/** The rules a tool keeps off its advertised schema. */
 function checkRules(tool, args) {
   const { anyOf, oneOf } = tool.argumentRules ?? {}
   const has = rule => rule.required.every(key => args[key] !== undefined)
@@ -2894,12 +2859,7 @@ function onlyOrch(tool) {
   return who?.length === 1 && who[0] === 'orch'
 }
 
-/**
- * Refuses a bound seat that names a team the board's allocation does not put
- * it on, or (for a read-only tool the table does not open to anyone) a goal it
- * has no part in. The board decides,
- * never the typed argument. Orchestration and an unbound server are not bound.
- */
+/** Refuses a bound seat that names a team the board's allocation does not put it on, or. */
 function refuseOutOfScope(tool, args, board, ctx) {
   if (!boundToSeat() || onlyOrch(tool)) return
   if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
@@ -2911,12 +2871,7 @@ function refuseOutOfScope(tool, args, board, ctx) {
   if (!verdict.ok) throw new Error(`${tool.name}: ${BOUND_SEAT} has no part in ${args.goal}`)
 }
 
-/**
- * Asks the permission table whether the caller may run this tool; returns the
- * role that allowed it. A read-only tool needs no role but is held to the
- * bound seat's own team and goals. Person and the loop's BA are set here,
- * never taken from the arguments; the person is never reachable over MCP.
- */
+/** Asks the permission table whether the caller may run this tool; returns the role that allowed it. */
 function authorizeCall(tool, args) {
   if (tool.annotations?.readOnlyHint && !boundToSeat()) return {}
   const dir = dirOf(args)
@@ -2933,11 +2888,7 @@ function authorizeCall(tool, args) {
   }
 }
 
-/**
- * The tools whose results are structure the plugin itself computes (language
- * and service tables, toolchain facts, plans): shown as they are. Every other
- * result is fenced as untrusted data at this one choke point.
- */
+/** The tools whose results are structure the plugin itself computes (language and service tables. */
 const STRUCTURAL_RESULT_TOOLS = new Set([
   'list_languages', 'get_language', 'list_services', 'get_service', 'detect_project',
   'check_toolchain', 'sandbox_plan', 'lint_commands', 'allocation_plan', 'install_devops_team',

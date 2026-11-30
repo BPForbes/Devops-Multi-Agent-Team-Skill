@@ -4,11 +4,8 @@ import { mintId, teamRowOf } from './devops-board.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
 
-/** Standups (daily or refinement) a goal may go unchanged across before it is stalled. */
 export const STALL_STANDUPS = 2
-/** The meetings that carry the BA's feedback to the members. */
 export const FEEDBACK_MEETINGS = ['daily', 'refinement']
-/** Send-backs a goal may take before it is stalled. */
 export const SEND_BACKS = 2
 export const VISION_SOURCES = Object.freeze(['client', 'ba', 'lead'])
 
@@ -45,11 +42,7 @@ function standupsAfter(board, team, at) {
   return heldMeetings(board, { team, kinds }).filter(m => timeOf(m.held_at) > timeOf(at)).length
 }
 
-/**
- * The goals that have stopped moving: unchanged across `standups` held
- * standups of their team, or sent back `sendBacks` times. A goal with an
- * open deadlock is not listed again.
- */
+/** The goals that have stopped moving: unchanged across `standups` held standups of their team. */
 export function stalledGoals(board, { standups = STALL_STANDUPS, sendBacks = SEND_BACKS } = {}) {
   const open = new Set(Object.values(board.deadlocks ?? {})
     .filter(d => d.state !== 'forwarded').map(d => d.goal))
@@ -69,10 +62,7 @@ export function stalledGoals(board, { standups = STALL_STANDUPS, sendBacks = SEN
   return found
 }
 
-/**
- * The team lead raises a stalled goal. The lead notes whether the goal already
- * has a vision the lead can read; the BA decides from it.
- */
+/** The team lead raises a stalled goal. */
 export function raiseDeadlock(board, { goal, team, lead, reason, at, mint }) {
   const next = structuredClone(board)
   need(next.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
@@ -101,11 +91,7 @@ function stepDeadlock(board, id, { from, to, event, by, at, extra = {} }) {
   return next
 }
 
-/**
- * The BA reads the vision and either gives it (`vision`), which goes back to
- * the lead as feedback, or asks the client (`question`), which pauses the item
- * until the person answers.
- */
+/** The BA reads the vision and either gives it (`vision`), which goes back to the lead as feedback. */
 export function resolveDeadlock(board, { id, ba, analyst, vision, question, at }) {
   need(ba === analyst, `only the Business Analyst (${analyst}) resolves a deadlock`)
   const from = ['raised']
@@ -135,10 +121,7 @@ export function answerDeadlock(board, { id, answer, at }) {
   })
 }
 
-/**
- * The team lead forwards the BA's feedback to the members, at standup or
- * refinement (`meeting`). Closes the deadlock.
- */
+/** The team lead forwards the BA's feedback to the members, at standup or refinement (`meeting`). */
 export function forwardDeadlock(board, { id, lead, teamLead, members, meeting, at }) {
   need(lead === teamLead, `only the team lead (${teamLead}) forwards feedback`)
   need(Array.isArray(members) && members.length > 0, 'forward to at least one member')

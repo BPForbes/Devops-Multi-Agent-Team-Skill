@@ -1,3 +1,4 @@
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 // Scrum meetings on the goal board (see references/scrum-meetings.md).
 // Pure functions over the board.
 import {
@@ -10,14 +11,11 @@ import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 
-/** Minutes per sprint week each kind may take at most; a daily scrum is 15 minutes flat. */
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
 const DAILY_MINUTES = 15
-/** Story points a refined item may carry: the planning scale. */
 const POINTS_MAX = 13
 const MEETING_RE = /^meeting-[0-9a-f]{6}$/
 
-/** The meeting kinds, in the order a sprint holds them. */
 export const MEETING_KINDS = Object.freeze(['planning', 'daily', 'refinement', 'review', 'retro'])
 
 const filled = value => String(value ?? '').trim() !== ''
@@ -76,11 +74,7 @@ function openSprint(next, sprint) {
   need(next.sprints[sprint].status !== 'closed', `sprint ${sprint} is closed`)
 }
 
-/**
- * Puts a meeting on the board for one allocated team in one sprint. `lead`
- * must be the lead the allocation recorded for that team. Returns { id, board
- * }.
- */
+/** Puts a meeting on the board for one allocated team in one sprint. */
 export function scheduleMeeting(board, { sprint, team, kind, lead, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   openSprint(next, sprint)
@@ -137,10 +131,7 @@ function planning(next, meeting, record) {
   return { board, record: { sprintGoal, goals: [...chosen], tasks, ...baField(record) } }
 }
 
-/**
- * Asserts the Business Analyst attends: always when `required` (Planning,
- * Refinement, Review), otherwise only when the record names one (Daily).
- */
+/** Asserts the Business Analyst attends: always when `required` (Planning, Refinement, Review). */
 function requireBa(meeting, record, what, { required = true } = {}) {
   const ba = record.businessAnalyst
   need(filled(ba) || !required, `${what} needs the Business Analyst (businessAnalyst)`)
@@ -211,12 +202,7 @@ function parseReallocations(reallocations, attendees) {
   }))
 }
 
-/**
- * Puts the lead's reallocations onto the board: a move that names a goal and a
- * job becomes assigned work for the moved seat (assignWork), and the open work
- * it leaves (`from`, a work id) is released. Free-text moves stay on the
- * record only. Returns the board and the moves with their new work ids.
- */
+/** Puts the lead's reallocations onto the board. */
 function applyReallocations(board, meeting, moves) {
   const { lead: by, held_at: at, team } = meeting
   let next = board
@@ -233,11 +219,7 @@ function applyReallocations(board, meeting, moves) {
   return { board: next, reallocations: applied }
 }
 
-/**
- * Bugs raised at the Daily Scrum by the seat that found them, as the team
- * discussed them: how the code behaves now, how it should behave, the
- * possible solutions and code snippets.
- */
+/** Bugs raised at the Daily Scrum by the seat that found them, as the team discussed them. */
 function parseBugs(bugs, attendees) {
   const rows = Array.isArray(bugs) ? bugs : []
   for (const b of rows) {
@@ -276,10 +258,7 @@ function daily(next, meeting, record) {
   }
 }
 
-/**
- * Refuses a refinement item that is not an upcoming goal with points and a
- * priority. Returns the goal row and the item's checked client fields.
- */
+/** Refuses a refinement item that is not an upcoming goal with points and a priority. */
 function checkItem(next, meeting, item) {
   const row = next.goals[item.goal]
   need(row !== undefined, `goal is not on the board: ${item.goal}`)
@@ -298,13 +277,7 @@ function requireReviewFields(item) {
   need(item.owner !== undefined, 'a Sprint Review goal names its owner team')
 }
 
-/**
- * The client-facing fields a backlog goal may carry, checked: the client
- * `objective` it serves (the BA's link from chat to board), its
- * `acceptance` criteria, its `priority` (1 is first), an `owner` team, the
- * goals it depends on (`dependsOn`) and its open bug issues (`bugIssues`).
- * `required` demands the four Sprint Review fields; other callers leave it off.
- */
+/** The client-facing fields a backlog goal may carry, checked: the client `objective` it serves. */
 export function clientFields(item, { required = false } = {}) {
   if (required) requireReviewFields(item)
   const out = {}
@@ -407,12 +380,7 @@ function parseQuestions(questions) {
   }))
 }
 
-/**
- * Adds backlog goals. Pass `required` from the Sprint Review so objective,
- * acceptance, priority and owner are mandatory. The new-approach path does
- * not: it already requires objective and acceptance, and priority and owner
- * stay optional there.
- */
+/** Adds backlog goals. */
 function addReviewGoals(board, added, at, { required = false } = {}) {
   const fields = added.map(g => {
     need(isGoalId(g.goal) && board.goals[g.goal] === undefined, `${g.goal} is not a new goal`)
@@ -426,10 +394,7 @@ function addReviewGoals(board, added, at, { required = false } = {}) {
   return next
 }
 
-/**
- * Joint Sprint Review (once per sprint): BA roster, feature demos,
- * recorded follow-ups, feedback and new backlog goals.
- */
+/** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
 function review(next, meeting, record) {
   requireBa(meeting, record, 'Sprint Review')
   const attendance = record.attendance ?? meeting.attendees
@@ -460,11 +425,7 @@ function allRetrosHeld(next, meeting) {
     .every(t => t.team === meeting.team || held(next, meeting.sprint, t.team).includes('retro'))
 }
 
-/**
- * Closes a sprint: its unfinished goals go back to the backlog, in the backlog
- * state so the next sprint judges them from the start, and its allocation no
- * longer holds them, so a later sprint can plan them.
- */
+/** Closes a sprint: its unfinished goals go back to the backlog. */
 function closeSprint(next, sprint, at) {
   const row = next.sprints[sprint]
   const unfinished = row.goals.filter(g => next.goals[g]?.state !== 'done')
@@ -476,7 +437,6 @@ function closeSprint(next, sprint, at) {
 function returnToBacklog(next, goal, { at, from }) {
   const target = next.goals[goal]
   const was = target.state
-  // A return starts the review over: verdicts before it no longer count.
   const judgedFrom = Object.keys(next.handoffs).length
   Object.assign(target, { sprint: '', state: 'backlog', judged_from: judgedFrom })
   delete target.blocked_from
@@ -511,10 +471,7 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
     `${meeting.kind} is timeboxed to ${most} minutes`)
 }
 
-/**
- * The lead holds a scheduled meeting: who attended, how long it took (within
- * its timebox), and what it decided. Returns the new board.
- */
+/** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
 export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at }) {
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
@@ -531,10 +488,7 @@ export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at
 }
 
 /** A sprint's meetings, or one team's, oldest first. */
-/**
- * The held meetings matching the filters (a sprint, a team, kinds: any of),
- * oldest first by when they were held. The record the BA and the loop read.
- */
+/** The held meetings matching the filters (a sprint, a team, kinds: any of). */
 export function heldMeetings(board, { sprint, team, kinds } = {}) {
   return Object.entries(normalizeBoard(board).meetings)
     .filter(([, m]) => m.state === 'held'
@@ -552,12 +506,7 @@ export function meetingsFor(board, { sprint, team }) {
     .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)))
 }
 
-/**
- * The sprint's joint schedule by team hash: what each team does as a whole
- * (the goals it builds and judges, the tasks it planned, its demos) for the
- * Daily Scrum, the Sprint Review and the other meetings. Each demo names
- * its demoer by seat hash.
- */
+/** The sprint's joint schedule by team hash: what each team does as a whole. */
 export function teamSchedule(board, { sprint }) {
   const next = normalizeBoard(board)
   const planned = team => Object.values(next.meetings).find(m => m.sprint === sprint
@@ -578,19 +527,13 @@ function lastAt(list, kind, ok, after) {
   return index > after ? index : -1
 }
 
-/** Hand-offs that send work back for rework: verdicts before the last one no longer count. */
 const SEND_BACKS = new Set([
   'triage', 'review-send-back', 'security-send-back', 'research-send-back',
 ])
 
-/** Hand-offs that mark authors of the goal's work (the sender; for research, the coder too). */
 const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
 
-/**
- * The seats that wrote a goal's work, in any sprint: the sender of each
- * authoring hand-off and, for research, the coder that received it. Authors
- * stay authors across a return; only verdicts start over.
- */
+/** The seats that wrote a goal's work, in any sprint: the sender of each authoring hand-off and. */
 function goalAuthors(next, goal) {
   const ever = Object.values(next.handoffs ?? {}).filter(h => h.payload.goal === goal)
   return new Set(ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
@@ -669,11 +612,7 @@ function riskCovers(row, skipped) {
   return skipped.every(item => have.has(item.check))
 }
 
-/**
- * The client's risk record for checks or a dependency it skipped.
- * Verdict is `skipped`, never a pass. The record is on the goal, on the
- * merge report when `report` is set, and in a chain.signature envelope.
- */
+/** The client's risk record for checks or a dependency it skipped. */
 function writeRisk(next, goal, { at, reason, skipped, report }) {
   const risk = {
     who: 'client',
@@ -696,14 +635,7 @@ function writeRisk(next, goal, { at, reason, skipped, report }) {
   return risk
 }
 
-/**
- * Refuses the lead's sign-off unless Review, QA and Security handed the goal
- * on, in order, since its last send-back. A client risk (`who: 'client'`)
- * records the missing checks and lets the sign-off proceed; those checks are
- * not stored as passes. No verdict counts from an author or the team lead.
- * Returns the risk the sign-off relied on, or undefined when nothing was
- * missing.
- */
+/** Refuses the lead's sign-off unless Review, QA and Security handed the goal on, in order. */
 function checkVerdicts(next, sprint, goal, client) {
   const skipped = verdictGaps(next, sprint, goal)
   if (skipped.length === 0) return undefined
@@ -714,14 +646,7 @@ function checkVerdicts(next, sprint, goal, client) {
   return writeRisk(next, goal, { at: client.at, reason: client.reason, skipped })
 }
 
-/**
- * The Done chain on a goal, in order: a team member who neither wrote the
- * goal nor leads the team (`peer`), the team lead, or another member when
- * the lead wrote it (`lead`), the Business Analyst when the goal goes on the
- * scheduled Sprint Review's demo list (`ba`) and again when Orchestration
- * prepares the merge presentation (`ba_final`), and last the client
- * (`client`), whose push-ok approves Orchestration's merge report.
- */
+/** The Done chain on a goal, in order: a team member who neither wrote the goal nor leads the team. */
 export const SIGNOFF_STEPS = Object.freeze(['peer', 'lead', 'ba', 'ba_final', 'client'])
 
 /** The step of the Done chain the goal waits for, or undefined once the client signed. */
@@ -730,13 +655,7 @@ function nextStep(target) {
   return SIGNOFF_STEPS[last === undefined ? 0 : SIGNOFF_STEPS.indexOf(last) + 1]
 }
 
-/**
- * Records one signature item as a `chain.signature` envelope
- * (docs/schemas/envelopes.schema.json) in the board's `signatures`: a
- * merge-ok or merge-deny (`ok`, `deny`), a done (`signed`), the BA's scan
- * (step `scan`), Orchestration's merge report (step `report`) and the
- * client's decision. Returns the envelope id.
- */
+/** Records one signature item as a `chain.signature` envelope. */
 function recordSignature(next, goal, { step, by, verdict, at, ...detail }) {
   const id = mintId('sig', next.signatures)
   const body = Object.fromEntries(Object.entries({ goal, step, verdict, at, ...detail })
@@ -745,11 +664,7 @@ function recordSignature(next, goal, { step, by, verdict, at, ...detail }) {
   return id
 }
 
-/**
- * Records one signature ("done") of the Done chain on the goal, in its
- * history and as a signature envelope: only the step the goal waits for, and
- * only after the same signer ran merge-ok on that step (goalVerdict).
- */
+/** Records one signature ("done") of the Done chain on the goal. */
 function sign(next, goal, { step, by, at, ...extra }) {
   const target = next.goals[goal]
   const waiting = nextStep(target)
@@ -775,7 +690,6 @@ function liveReport(next, goal) {
     .find(([, r]) => r.goal === goal && LIVE_REPORTS.has(r.state))
 }
 
-/** Report states on the way to the client; the others are decided or reopened. */
 const LIVE_REPORTS = new Set([
   'awaiting_ba', 'ba_signed', 'preparing', 'to_orchestration', 'to_person',
 ])
@@ -785,12 +699,7 @@ function sprintAnalyst(next, sprint, team) {
   return analystFor(next, team, { sprint })
 }
 
-/**
- * A member of the building team acting at the peer or lead step. Membership
- * comes from the board's allocation (the lead, or a seat assigned work on
- * that team), never from the team a caller names; a team file, when there is
- * one, must list the seat too. It wrote none of the goal.
- */
+/** A member of the building team acting at the peer or lead step. */
 function checkMember(next, row, goal, { by, team, members }) {
   need(isAgentId(by) && (team === undefined || team === row.team),
     `${by} acts here as a seat of ${row.team}`)
@@ -799,12 +708,7 @@ function checkMember(next, row, goal, { by, team, members }) {
   need(!goalAuthors(next, goal).has(by), `${by} wrote ${goal}; another member looks at it`)
 }
 
-/**
- * Refuses `by` as the signer of `step` on the goal. Peer: a member other
- * than the lead. Lead: the team lead, or, when the lead wrote the goal,
- * another member than the peer. BA steps: the building team's BA. Client:
- * the person. Returns the building team row and the live report.
- */
+/** Refuses `by` as the signer of `step` on the goal. */
 function checkSigner(next, goal, step, { by, team, members }) {
   const target = next.goals[goal]
   need(target !== undefined, `goal is not on the board: ${goal}`)
@@ -832,17 +736,7 @@ function checkSigner(next, goal, step, { by, team, members }) {
   return { id, report }
 }
 
-/**
- * merge-ok or merge-deny on the step a goal waits for, by that step's
- * signer (checkSigner). merge-ok lets the same signer run done (sign). It
- * pings the goal's BA (recorded in `pings`) and goes ahead without a scan;
- * only a BA scan on the step that holds or denies it blocks it (baScan). A
- * denial needs a reason and reopens the goal (reopenGoal). The BA's merge-ok
- * on a goal with a reported bug is recorded as a denial (denyForBug), unless
- * the BA signs over it for a big matter (`override`, a reason). The goal's BA
- * and the client may also deny, to reopen a goal on feedback. A client
- * denial of the merge report sends the report back to the BA (`denied`).
- */
+/** merge-ok or merge-deny on the step a goal waits for, by that step's signer (checkSigner). */
 export function goalVerdict(board, { goal, by, team, members, decision, reason, override, at }) {
   const next = normalizeBoard(structuredClone(board))
   need(decision === 'ok' || decision === 'deny', 'the verdict is merge-ok or merge-deny')
@@ -897,11 +791,7 @@ function checkScan(target, step) {
       + ` step: ${scan?.reason}; merge-ok waits for the BA's ok`)
 }
 
-/**
- * Records that merge-ok pinged the goal's BA to scan the step as needed
- * (`pings`, and a `ba_pinged` history event). A BA signing its own step
- * pings no one. Returns the board.
- */
+/** Records that merge-ok pinged the goal's BA to scan the step as needed (`pings`. */
 function pingAnalyst(next, goal, { step, by, at }) {
   const ba = goalAnalyst(next, goal)
   if (ba === undefined || ba === by) return next
@@ -911,11 +801,7 @@ function pingAnalyst(next, goal, { step, by, at }) {
   return next
 }
 
-/**
- * The BA's scan of the step a goal waits for, as needed: `ok`, or `hold` or
- * `deny` with a reason. A hold or a denial blocks merge-ok on that step until
- * the BA's next scan is ok; it does not reopen the goal (merge-deny does).
- */
+/** The BA's scan of the step a goal waits for, as needed: `ok`, or `hold` or `deny` with a reason. */
 export function baScan(board, { goal, ba, verdict, reason, at }) {
   const next = normalizeBoard(structuredClone(board))
   const target = next.goals[goal]
@@ -946,10 +832,7 @@ export function pingsFor(board, { ba } = {}) {
   return [...goals, ...heldPings(next, ba)]
 }
 
-/**
- * Work held past a seat's open-work limit, as pings for its team's BA
- * (step `load`), until the BA or the client decides it.
- */
+/** Work held past a seat's open-work limit, as pings for its team's BA (step `load`). */
 function heldPings(next, ba) {
   return Object.entries(next.assignments)
     .filter(([, w]) => w.state === 'held')
@@ -965,13 +848,7 @@ function teamAnalyst(next, team) {
   return analystFor(next, team)
 }
 
-/**
- * Sends a goal back to work after a denial: it returns to `in_progress`,
- * its verdicts and signatures start over, and its live report is
- * `reopened`. A goal that was Done is flagged for the client's review of
- * the recommendations (the BA asks Orchestration), so the client's latest
- * feedback stays in force.
- */
+/** Sends a goal back to work after a denial: it returns to `in_progress`. */
 function reopenGoal(next, goal, { by, step, reason, at }) {
   const target = next.goals[goal]
   const was = target.state
@@ -1010,12 +887,7 @@ function checkPeer(next, goal) {
   need(current, `${goal} needs a team member's peer verification since its last send-back`)
 }
 
-/**
- * The lead step's "done": the team lead (another member when the lead
- * wrote the goal) signs it done for the team, once it has passed security
- * and a member verified it. Moves the goal to done and files a done report
- * that waits for the Business Analyst (`awaiting_ba`).
- */
+/** The lead step's "done": the team lead. */
 export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   need(next.goals[goal]?.sprint === sprint, `${goal} is not in this sprint`)
@@ -1060,19 +932,12 @@ function reviewScheduled(next, sprint) {
     .some(m => m.sprint === sprint && m.kind === 'review' && m.state === 'scheduled')
 }
 
-/** The BA signature a report waits for, by report state, and where it goes next. */
 const BA_STEPS = Object.freeze({
   awaiting_ba: { step: 'ba', then: 'ba_signed' },
   preparing: { step: 'ba_final', then: 'to_orchestration' },
 })
 
-/**
- * The BA steps' "done". A goal with an open reported bug is not signed: it
- * is denied as needing a bug fix (denyForBug), unless the BA signs over it
- * for a big matter (`override`). First (`ba`): see firstSignature. Second
- * (`ba_final`): once Orchestration prepares the merge presentation
- * (prepareMerge); it promotes the report to Orchestration. Returns the board.
- */
+/** The BA steps' "done". */
 export function baSignOff(board, {
   goal, ba, kind = 'feature', surface, demoer, meets, override, at,
 }) {
@@ -1094,13 +959,7 @@ export function baSignOff(board, {
 
 const BA_STEP_NAMES = new Set(Object.values(BA_STEPS).map(row => row.step))
 
-/**
- * What the BA's first signature records. A feature or improvement meets the
- * client's expectations and goes on the scheduled Sprint Review's demo list.
- * A bug is signed when fixing it is a client objective (expectationsMet), or,
- * when it was found during development, once the seat that signed the lead
- * step raised it to the BA (raiseToAnalyst). A bug is listed without a demo.
- */
+/** What the BA's first signature records. */
 function firstSignature(next, goal, report, { kind, surface, demoer, meets }) {
   const target = next.goals[goal]
   if (kind !== 'bug' && target.kind !== 'bug') {
@@ -1113,11 +972,7 @@ function firstSignature(next, goal, report, { kind, surface, demoer, meets }) {
   return { raised: { ...target.raised } }
 }
 
-/**
- * The lead step's signer raises a bug found during development (no client
- * objective) to the goal's BA, who may then sign it. The raise is recorded
- * and pings the BA. Returns the board.
- */
+/** The lead step's signer raises a bug found during development. */
 export function raiseToAnalyst(board, { goal, lead, reason, at }) {
   const next = normalizeBoard(structuredClone(board))
   const target = next.goals[goal]
@@ -1131,11 +986,7 @@ export function raiseToAnalyst(board, { goal, lead, reason, at }) {
   return pingAnalyst(next, goal, { step: 'ba', by: lead, at })
 }
 
-/**
- * The BA's merge-ok or done on a goal with an open reported bug is denied
- * as needing a bug fix, unless the BA signs over it for a big matter
- * (`override`, BA steps only). Returns the denied board, or undefined.
- */
+/** The BA's merge-ok or done on a goal with an open reported bug is denied as needing a bug fix. */
 function bugDenial(next, goal, { step, by, at, override, decision }) {
   need(!filled(override) || BA_STEP_NAMES.has(step),
     'only the Business Analyst signs over a reported bug (override)')
@@ -1149,13 +1000,7 @@ function overrideOf(next, goal, override) {
   return { override: { reason: String(override).trim(), bugs: reportedBugs(next, goal) } }
 }
 
-/**
- * The reported bugs open on a goal: issues in the project's repo it lists
- * (`bug_issues`), and bugs found in discovery (QA's triage hand-offs on the
- * goal that are not done, and bug reports on the goal the client had fixed
- * whose bug goal is not done). A listed issue stops counting once its bug
- * goal is done; a filed bug report counts as its issue.
- */
+/** The reported bugs open on a goal: issues in the project's repo it lists (`bug_issues`). */
 export function reportedBugs(next, goal) {
   const fixed = n => Object.values(next.goals)
     .some(g => g.kind === 'bug' && g.issue === n && g.state === 'done')
@@ -1171,12 +1016,7 @@ export function reportedBugs(next, goal) {
   return [...issues, ...triage, ...found]
 }
 
-/**
- * The BA does not sign a goal that needs a bug fix: its merge-ok or done is
- * recorded as merge-deny ("bug fix needed"), the goal reopens and goes back
- * to the backlog until the bug is fixed, and the coders are told
- * (bugFixNeeded). Returns the board.
- */
+/** The BA does not sign a goal that needs a bug fix: its merge-ok or done is recorded as merge-deny. */
 function denyForBug(next, goal, { step, by, at }) {
   const bugs = reportedBugs(next, goal)
   const reason = `bug fix needed${bugs.length > 0 ? `: ${bugs.join(', ')}` : ''}`
@@ -1188,12 +1028,7 @@ function denyForBug(next, goal, { step, by, at }) {
   return bugFixNeeded(reopened, goal, { by, team: report?.team, bugs, reason, at })
 }
 
-/**
- * Records that a goal needs a bug fix, which is planned like other work
- * rather than made at once: a draft for a real issue in the project's repo
- * (filed by a person or the Ticket Lead, never by the board) and a
- * `bug fix needed` thread that reaches the goal's coders in their inbox.
- */
+/** Records that a goal needs a bug fix, which is planned like other work rather than made at once. */
 function bugFixNeeded(next, goal, { by, team, bugs, reason, at }) {
   const target = next.goals[goal]
   const criteria = (target.acceptance ?? []).map(a => `- [ ] ${a}`)
@@ -1207,11 +1042,7 @@ function bugFixNeeded(next, goal, { by, team, bugs, reason, at }) {
   return openThread(next, { goal, item, topic, agent: by, team, body: reason, at }).board
 }
 
-/**
- * The client's expectations the BA checked at its first signature, by
- * task: the goal states its objective and acceptance criteria, and the BA
- * confirms the goal meets them (`meets`). Refused otherwise.
- */
+/** The client's expectations the BA checked at its first signature, by task. */
 function expectationsMet(target, meets) {
   need(filled(target.objective) && nonEmpty(target.acceptance),
     'the BA signs a goal against its objective and acceptance criteria; set them first')
@@ -1229,12 +1060,7 @@ function demoEntry(next, sprint, { kind, surface, demoer }) {
   return { demo: { kind, agent: demoer, ...(surface === undefined ? {} : { surface }) } }
 }
 
-/**
- * The "done" of the step a goal waits for, run by that step's signer:
- * peer, lead, or one of the BA's two signatures. The client's step is its
- * push-ok (clientSignOff). Returns { board } (and the report id on the
- * lead step, or `bugFixNeeded` when the BA's step was denied for a bug).
- */
+/** The "done" of the step a goal waits for, run by that step's signer: peer, lead. */
 export function goalDone(board, {
   goal, by, team, members, kind, surface, demoer, meets, override, at, mint,
 }) {
@@ -1252,11 +1078,7 @@ export function goalDone(board, {
   return { board: after, ...(fix?.at === at && fix.by === by ? { bugFixNeeded: fix } : {}) }
 }
 
-/**
- * Done reports by where they stand: `awaiting_ba`, `ba_signed`, `preparing`,
- * `to_orchestration`, `to_person`, then `approved` or `denied` by the
- * client, `reworked` once the BA filed the new approach, or `reopened`.
- */
+/** Done reports by where they stand: `awaiting_ba`, `ba_signed`, `preparing`, `to_orchestration`. */
 export function reportsFor(board, { state } = {}) {
   return Object.entries(normalizeBoard(board).reports)
     .filter(([, r]) => state === undefined || r.state === state)
@@ -1274,11 +1096,7 @@ function reportsIn(next, ids, state, what) {
   })
 }
 
-/**
- * Orchestration starts preparing the merge presentation for reports the BA
- * signed once: they become `preparing`, which opens the BA's second
- * signature. Returns the new board.
- */
+/** Orchestration starts preparing the merge presentation for reports the BA signed once. */
 export function prepareMerge(board, { ids, at }) {
   const next = normalizeBoard(structuredClone(board))
   for (const row of reportsIn(next, ids, 'ba_signed', 'prepare')) {
@@ -1292,11 +1110,7 @@ function reportId(next, row) {
   return Object.keys(next.reports).find(id => next.reports[id] === row)
 }
 
-/**
- * The big-picture merge plan Orchestration attaches to the reports it
- * forwards; `side` lists the temporary virtual-git branches (local refs
- * and side worktrees) to delete once the real PR is merged (recordMerged).
- */
+/** The big-picture merge plan Orchestration attaches to the reports it forwards. */
 function mergePlan(merge) {
   const plan = merge ?? {}
   need(filled(plan.branch) && filled(plan.design) && filled(plan.implementation),
@@ -1309,12 +1123,7 @@ function mergePlan(merge) {
   }
 }
 
-/**
- * Orchestration delivers the merge report to the client for reports the BA
- * signed twice: a summary and the big-picture merge plan (the real branch,
- * the design fit, the implementation, the risks). The client answers with
- * push-ok (clientSignOff) or merge-deny (goalVerdict).
- */
+/** Orchestration delivers the merge report to the client for reports the BA signed twice. */
 export function forwardReports(board, { sprint, ids, summary, merge, at }) {
   const next = normalizeBoard(structuredClone(board))
   need(next.sprints[sprint] !== undefined, `unknown sprint: ${sprint}`)
@@ -1369,10 +1178,7 @@ function approveOne(next, id, at, client) {
   return blocker === undefined ? 0 : 1
 }
 
-/**
- * Approves every named report. A dependency still in this call is approved
- * first. Anything else blocking needs the client's risk reason.
- */
+/** Approves every named report. */
 function approveReports(next, ids, at, client) {
   for (const id of ids) {
     need(next.reports[id]?.state === 'to_person', `report ${id} is not waiting for the client`)
@@ -1407,13 +1213,7 @@ function waiveVerdicts(next, goals, client) {
   return wrote
 }
 
-/**
- * The client's last signature: push-ok approves the named merge reports.
- * `risk` (a reason) records a skipped dependency instead of refusing, and
- * does not mark that goal approved. `goals` records missing Review, QA or
- * Security checks the same way, so the lead can sign; those checks are not
- * passes. Returns { board, approved, risks }.
- */
+/** The client's last signature: push-ok approves the named merge reports. */
 export function clientSignOff(board, { ids = [], goals = [], at, risk }) {
   const next = normalizeBoard(structuredClone(board))
   if (risk !== undefined && !filled(risk)) need(false, 'a risk override needs a reason')
@@ -1426,10 +1226,7 @@ export function clientSignOff(board, { ids = [], goals = [], at, risk }) {
   return { board: next, approved: ids, risks: fromGoals + approveReports(next, ids, at, client) }
 }
 
-/**
- * The first goal `goal` depends on that is denied or not signed off by the
- * client yet, described; undefined when every dependency is approved.
- */
+/** The first goal `goal` depends on that is denied or not signed off by the client yet, described. */
 function blockingDependency(next, goal) {
   for (const dep of next.goals[goal].depends_on ?? []) {
     const row = next.goals[dep]
@@ -1441,11 +1238,7 @@ function blockingDependency(next, goal) {
   return undefined
 }
 
-/**
- * Records the push of approved merge reports: who ran it (`by`), the tree
- * and when, on each report and in its goal's history. With `branch` and
- * `commit` it also sets the goal's fixed-in place. Returns the board.
- */
+/** Records the push of approved merge reports: who ran it (`by`), the tree and when. */
 export function recordPush(board, { ids, by, tree, branch, commit, at }) {
   const next = normalizeBoard(structuredClone(board))
   for (const id of ids) {
@@ -1460,13 +1253,7 @@ export function recordPush(board, { ids, by, tree, branch, commit, at }) {
   return next
 }
 
-/**
- * Records that the real PR carrying pushed reports was merged (by the
- * person, on the forge). Each report keeps the first merge (`merged_at`,
- * `merged_by`); the temporary virtual-git branches its merge plan listed
- * are returned for deletion, which happens only after the merge.
- * Returns { board, side }.
- */
+/** Records that the real PR carrying pushed reports was merged (by the person, on the forge). */
 export function recordMerged(board, { ids, by, at }) {
   const next = normalizeBoard(structuredClone(board))
   const side = []
@@ -1482,13 +1269,7 @@ export function recordMerged(board, { ids, by, at }) {
   return { board: next, side: [...new Set(side)] }
 }
 
-/**
- * After the client denies a merge report, the BA turns the client's
- * feedback into the new approach: new backlog goals through the Sprint
- * Review `newGoals` path, each with the objective it answers and its
- * acceptance criteria, carrying the client's reason (`client_feedback`, which
- * wins over a conflicting AI recommendation), linked back to the report.
- */
+/** After the client denies a merge report, the BA turns the client's feedback into the new approach. */
 export function newApproach(board, { report: id, ba, goals, at }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.reports[id]
@@ -1508,14 +1289,9 @@ export function newApproach(board, { report: id, ba, goals, at }) {
   return added
 }
 
-/** Bug report states once the client had the bug fixed, until its bug goal is done. */
 const BUG_TO_FIX = new Set(['bug_fix', 'issue_drafted'])
 
-/**
- * The BA files a bug the team raised at a held Daily Scrum (`index` in its
- * record's `bugs`) as a `bug.report` for the client through Orchestration.
- * The report row waits in `bug_to_person`. Returns { id, board }.
- */
+/** The BA files a bug the team raised at a held Daily Scrum. */
 export function fileBugReport(board, { meeting: mid, index, ba, report, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[mid]
@@ -1541,11 +1317,7 @@ export function fileBugReport(board, { meeting: mid, index, ba, report, at, mint
   return { id, board: next }
 }
 
-/**
- * What a bug report tells the client: the issue, why it is reported, the
- * proposed solutions, the files, lines and code snippets, an easy-to-read
- * explanation and the plan of attack. Refused when one is missing.
- */
+/** What a bug report tells the client: the issue, why it is reported, the proposed solutions. */
 function bugReportFields(report) {
   const row = report ?? {}
   const words = ['issue', 'reason', 'explanation', 'plan']
@@ -1560,14 +1332,9 @@ function bugReportFields(report) {
   }
 }
 
-/** The client's answers to a bug report, and the report state each leads to. */
 const BUG_DECISIONS = Object.freeze({ fine: 'bug_fine', fix: 'bug_fix' })
 
-/**
- * The client's answer to a bug report: the behavior is fine, or it is fixed
- * with one of the proposals (`proposal`, from 1) or the client's own
- * `alternative`. Returns the new board.
- */
+/** The client's answer to a bug report: the behavior is fine. */
 export function decideBug(board, { id, decision, proposal, alternative, at }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.reports[id]
@@ -1593,14 +1360,7 @@ function fixChoice(proposals, proposal, alternative) {
   return { fix: proposals[proposal - 1], proposal }
 }
 
-/**
- * The team lead makes the issue from the BA's report and the client's
- * choice: a backlog goal of kind bug carrying the issue draft, which the
- * lead files in the project's repo; the board files nothing. `found` (branch,
- * commit, tree) is where the bug was seen. The optional
- * `assign` (the seat hash, its job and a description) goes through assignWork, which
- * refuses a seat holding OPEN_WORK_LIMIT open pieces. Returns { board, work }.
- */
+/** The team lead makes the issue from the BA's report and the client's choice. */
 export function bugIssue(board, { id, lead, goal, title, assign, found, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.reports[id]
@@ -1630,10 +1390,7 @@ function checkReportLead(next, row, lead) {
   need(lead === owner, `only ${row.team}'s team lead (${owner}) makes the issue`)
 }
 
-/**
- * The issue text the team lead files: the work item (the bug goal's hash,
- * kind bug), the report and the client's chosen fix.
- */
+/** The issue text the team lead files: the work item (the bug goal's hash, kind bug). */
 function bugIssueDraft(body, { goal, fix, title }) {
   const lines = [
     `Work item: ${goal} (bug)`, '', body.explanation, '',
@@ -1645,7 +1402,6 @@ function bugIssueDraft(body, { goal, fix, title }) {
   return { title: filled(title) ? String(title).trim() : body.title, body: lines.join('\n') }
 }
 
-/** A real issue's title: `#<number> <description>`. */
 const ISSUE_TITLE = /^#[1-9][0-9]* \S/
 const ISSUE_PREFIX = /^#[0-9]+ /
 
@@ -1664,12 +1420,7 @@ function checkIssue(draft, goal) {
     `the issue names its work item: Work item: ${goal} (bug)`)
 }
 
-/**
- * The team lead records the real issue it filed for a bug goal: the goal and
- * its draft are titled `#<number> <description>`, the goal keeps the number
- * (`issue`), and the goal the bug touches lists it (`bug_issues`). Returns
- * the new board.
- */
+/** The team lead records the real issue it filed for a bug goal. */
 export function recordIssue(board, { goal, lead, number, at }) {
   const next = normalizeBoard(structuredClone(board))
   const target = next.goals[goal]
@@ -1688,15 +1439,9 @@ export function recordIssue(board, { goal, lead, number, at }) {
   return next
 }
 
-/** The BA's or the client's answers on held work, and the work state each leads to. */
 const HELD_DECISIONS = Object.freeze({ approve: 'assigned', decline: 'declined' })
 
-/**
- * The team's BA decides work held past a seat's open-work limit against the
- * client's objectives: approve gives it to the seat, decline drops it (with
- * a reason), and `ask` sends the client a load report through Orchestration
- * when the BA cannot decide. Returns { board, report }; report only on ask.
- */
+/** The team's BA decides work held past a seat's open-work limit against the client's objectives. */
 export function decideHeldWork(board, { id, ba, decision, reason, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.assignments[id]
@@ -1735,14 +1480,8 @@ function settleHeld(next, id, { by, decision, reason, at }) {
   return next
 }
 
-/** The most characters one comment may carry. */
 export const MAX_COMMENT = 10000
 
-/**
- * The thread kinds each role may write, keyed by the permission table's role
- * names (devops-permissions.mjs `comment` row). The role itself is decided
- * once, by the guard, and handed in.
- */
 const ROLE_KINDS = Object.freeze({
   assignee: ['discussion', 'checkin', 'bug', 'repro'],
   lead: THREAD_KINDS,
@@ -1754,7 +1493,6 @@ const ROLE_KINDS = Object.freeze({
   client: THREAD_KINDS,
 })
 
-/** The roles a comment may be written in: the permission guard's names (its `comment` row). */
 export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
 
 /** The team a speaker writes under: its own work row's team, else the goal's building team. */
@@ -1781,10 +1519,7 @@ function checkinBody(checkin) {
   return { status: checkin.status, needs: checkin.needs, summary: checkin.summary.trim() }
 }
 
-/**
- * The lead, the BA and the open assignees of a goal: who a check-in must
- * reach. A goal on no sprint has no allocation, so no lead and no BA.
- */
+/** The lead, the BA and the open assignees of a goal: who a check-in must reach. */
 function interested(next, goal) {
   const seats = Object.values(next.assignments)
     .filter(w => w.goal === goal && OPEN_WORK_STATES.has(w.state)).map(w => w.agent)
@@ -1804,15 +1539,7 @@ const TOPIC_CHARS = 60
 /** One line for a thread title: no control characters, one space between words. */
 const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, TOPIC_CHARS)}`
 
-/**
- * The one gate in front of openThread and replyThread, after the permission
- * guard has said who may comment: `role` is the guard's answer and is stamped
- * on the message, so it is never typed by the writer. Here only the thread
- * kinds the role may write are checked. With `thread` it replies, otherwise
- * it opens a thread on `goal`. A message of kind `checkin` carries `checkin`
- * ({ status, needs, summary }); the text then defaults to the summary.
- * Returns { board, thread, message }.
- */
+/** The one gate in front of openThread and replyThread. */
 export function commentOn(board, args) {
   const { goal, thread, kind, role, caller, text, checkin, work, at, mint } = args
   need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
@@ -1856,12 +1583,7 @@ function overrunCheckIn(board, work, { at, mint }) {
     kind: 'checkin', checkin, work, at, mint }).board
 }
 
-/**
- * The assignee logs hours or points on its work. Past the budget it also
- * opens one check-in thread to the lead from Orchestration (a new one only
- * after the lead or Orchestration resolves the old one), and the lead may then
- * reassign the work (reassignWork). Returns { board, ...budgetOf }.
- */
+/** The assignee logs hours or points on its work. */
 export function logHours(board, { work, agent, hours, points, note, at, mint }) {
   const logged = logWork(board, { work, agent, hours, points, note, at })
   const spent = budgetOf(logged, work)
@@ -1869,11 +1591,7 @@ export function logHours(board, { work, agent, hours, points, note, at, mint }) 
   return { board: overrunCheckIn(normalizeBoard(logged), work, { at, mint }), ...spent }
 }
 
-/**
- * Work over its budget, as pings for its team's lead (step `budget`), until
- * the lead reassigns it or the log stops exceeding the budget. Derived, like
- * the held-work pings (heldPings).
- */
+/** Work over its budget, as pings for its team's lead (step `budget`). */
 export function budgetPings(board, { lead } = {}) {
   const next = normalizeBoard(board)
   return Object.entries(next.assignments)

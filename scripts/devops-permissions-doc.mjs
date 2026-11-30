@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 // Renders the permission table (VERBS in devops-permissions.mjs) as the
-// reference page, so the page cannot disagree with the code. `--check` fails
-// when the committed page differs, like sync-rules.mjs does for the rules.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,7 +30,6 @@ const GROUPS = Object.freeze([
   ['MCP tools that do not run a word', isTool],
 ])
 
-/** What a seat does with text another seat or the repo wrote. */
 const UNTRUSTED_NOTE = Object.freeze([
   '## Untrusted text',
   '',

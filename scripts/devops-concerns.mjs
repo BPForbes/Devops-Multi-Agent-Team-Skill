@@ -1,13 +1,9 @@
 // Where a goal was found and where it was fixed: `goal.concerns` holds a
-// `found` and a `fixed` place, each overwritten as the goal moves. Only
-// orchestration writes them; `concerns.log` is a ring of what was replaced.
 import { need, normalizeBoard } from './devops-board.mjs'
 import { isBranchName } from './devops-publication.mjs'
 import { RingBuffer } from './devops-ring.mjs'
 
-/** The two sets a goal carries. */
 export const CONCERN_KINDS = Object.freeze(['found', 'fixed'])
-/** How many overwrites the audit ring keeps per goal. */
 export const CONCERN_LOG_CAPACITY = 20
 
 /** A commit or tree id as git prints it: 40 hex digits (sha1) or 64 (sha256), never abbreviated. */
@@ -28,11 +24,7 @@ export function placeOf({ branch, commit, tree }) {
   return commit === undefined ? undefined : { branch, commit, tree }
 }
 
-/**
- * Sets `kind` on the goal row to `where` (branch, commit, optional tree) and
- * logs the place it replaced. An undefined `where` changes nothing, so call
- * sites without a place pass theirs straight through. Mutates the row.
- */
+/** Sets `kind` on the goal row to `where` (branch, commit. */
 export function writeConcern(target, kind, where, { at, by = 'orchestration' }) {
   if (where === undefined) return target
   need(CONCERN_KINDS.includes(kind), `a concern kind must be ${CONCERN_KINDS.join(' or ')}`)

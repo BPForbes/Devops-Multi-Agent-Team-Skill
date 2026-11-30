@@ -142,7 +142,6 @@ export const call = (dest, word, caller, input = {}) => runWord(dest, word, { ..
 const HERE = process.env.ACCEPTANCE_SCRIPTS ?? path.dirname(fileURLToPath(import.meta.url))
 const scriptOf = name => path.join(HERE, name)
 
-/** The hook key the tests register; a real hook makes a random one per session. */
 export const TEST_HOOK_KEY = 'k'.repeat(48)
 
 /** Registers the test hook key for `dest` (once) and returns the env that carries it. */
@@ -155,12 +154,7 @@ export function hookKeyEnv(dest) {
   return { [HOOK_KEY_ENV]: TEST_HOOK_KEY }
 }
 
-/**
- * Runs a word as the person, the way the hook does: the real command line with
- * a fresh person token. The token proof lives in the command line, not in
- * `runWord`, so this is the only faithful path. Returns the parsed result or
- * throws the script's message.
- */
+/** Runs a word as the person, the way the hook does: the real command line with a fresh person token. */
 export function personCall(dest, word, input = {}) {
   const hook = hookKeyEnv(dest)
   const issueArgs = [scriptOf('devops-token.mjs'), 'issue', '--word', word, '--dest', dest]
@@ -189,10 +183,7 @@ const ROLE_NAMES = 'orch|lead|client|assignee|ba|qa|reviewer|security|party|send
 export const PERMISSION = new RegExp(`needs (?:${ROLE_NAMES})|may not use|only Orchestration`
   + "|the person's|bound to|cannot act as", 'i')
 
-/**
- * Asserts the call is refused for a reason of its own: never because the word
- * is missing and never because of a crash. `reason` pins the message further.
- */
+/** Asserts the call is refused for a reason of its own. */
 export function refuses(run, reason = DENIAL) {
   let failure
   try {
@@ -282,11 +273,7 @@ function judgeRow(goal, job, agent, team) {
   return { goal, job, agent, team, description: `${job} of ${goal}`, state: 'accepted' }
 }
 
-/**
- * The judging teams, their work rows and the hand-offs a policy close reads:
- * review, QA, and a clear Security, each made on the fixed tree by a seat that
- * holds the job on the goal.
- */
+/** The judging teams, their work rows and the hand-offs a policy close reads: review, QA. */
 function judged(dest, goal, { security, tree }) {
   const [review, qa, clear] = handoffIds(goal)
   boardChange(dest, board => {
@@ -318,12 +305,7 @@ function pushed(dest, goal, tree) {
   })
 }
 
-/**
- * A goal ready to close: the BA's final signature, review, QA and Security
- * hand-offs, and a real fix on a side branch. found-in is main's tree,
- * fixed-in the side branch's, so git can say which files the goal changed.
- * Returns the places and the id of the QA check record.
- */
+/** A goal ready to close: the BA's final signature, review, QA and Security hand-offs. */
 export function closableGoal(dest, goal, { kind, files, security = true }) {
   reachBaFinal(dest, goal, kind)
   const found = { branch: 'main', commit: git(dest, ['rev-parse', 'HEAD']),

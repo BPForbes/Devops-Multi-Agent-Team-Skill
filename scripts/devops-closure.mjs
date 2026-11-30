@@ -1,6 +1,5 @@
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 // When a goal is closed: by the person's client sign-off, or by policy when
-// the `devops.closure` level allows it. A policy close never grants a push
-// or publish and never covers sensitive paths, overrides or recorded risks.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -10,7 +9,6 @@ import {
 } from './devops-publication.mjs'
 import { reportedBugs, verdictGaps } from './devops-scrum.mjs'
 
-/** The config key for the closure level. */
 export const CLOSURE_KEY = 'devops.closure'
 /** The levels, strictest first: what may close without the person grows to the right. */
 export const CLOSURE_LEVELS = Object.freeze([
@@ -23,35 +21,25 @@ export const CLOSURE_LADDER = Object.freeze({
   'basic-evidenced': 'a bug or docs-only goal with evidence',
   'all-but-risky': 'any goal with evidence except sensitive paths, overrides or risks',
 })
-/**
- * Paths no policy close covers even when the allowlist names them: the guards,
- * the chain, the identity, this setting, and the tests of those modules.
- */
 const SENSITIVE_PATHS = Object.freeze([
   /^hooks\//i, /^mcp\//i, /^\.github\//i, /^\.devops\//i, /^\.claude(-plugin)?\//i,
   /^(agents|commands|rules|skills)\//i, /^package(-lock)?\.json$/i, /^standards\.json$/i,
   /^scripts\/devops-(signatures|chain|identity|permissions|token|closure|publication|concerns)/i,
 ])
-/** The only paths a policy close may cover: test files, docs/ and the root README and CHANGELOG. */
 const ALLOWED_PATHS = Object.freeze([
   /\.test\.(mjs|js|ts)$/i, /^docs\//i, /^(README|CHANGELOG)[^/]*\.md$/i,
 ])
 const DOCS_PATH = /^docs\/|^(README|CHANGELOG)[^/]*\.md$/i
-/** Patterns and paths longer than this are not evaluated: a long path is sensitive. */
 const MAX_PATH_LENGTH = 512
 const MAX_PATTERN_LENGTH = 200
 const MAX_PROFILE_LINE = 2000
-/** A profile larger than this is not read: every path is then sensitive. */
 const MAX_PROFILE_BYTES = 65536
 const QUANTIFIERS = new Set(['*', '+', '?', '{'])
 const LAZY_AFTER = new Set(['*', '+', '?', '}'])
 const MAX_QUANTIFIERS = 2
 const CLOSURE_SETTING = { key: CLOSURE_KEY, choices: CLOSURE_LEVELS, label: 'closure level' }
 const FALLBACK = 'all'
-/**
- * The integration base a change is measured against when the goal has no
- * recorded base. It is the remote's branch, never the mutable local one.
- */
+/** The integration base a change is measured against when the goal has no recorded base. */
 export const INTEGRATION_BASE = 'origin/main'
 const PROFILE = '.devops/project.md'
 const PROFILE_LINE = /sensitive paths/i
@@ -72,11 +60,7 @@ export function closureView(dest) {
   return { level: closureOf(dest), levels: CLOSURE_LADDER }
 }
 
-/**
- * The profile's text: undefined when there is none, EVERYTHING's refusal
- * (null) when the path is a symlink, not a regular file or over the cap. The
- * path is repo-controlled, so it is never followed or read unchecked.
- */
+/** The profile's text: undefined when there is none, EVERYTHING's refusal. */
 function profileText(dest) {
   const file = path.join(dest, PROFILE)
   let stat
@@ -93,14 +77,7 @@ function profileText(dest) {
   }
 }
 
-/**
- * The patterns the project profile adds on its "Sensitive paths" line (each
- * in backticks, a regular expression). A profile that is a symlink, not a
- * regular file or over 64 KiB, a line over 2000 characters, a pattern over
- * 200, one that does not compile or one that repeats a group holding a
- * quantifier makes every path sensitive, so the profile cannot loosen the
- * floor or stall the board lock with a backtracking pattern.
- */
+/** The patterns the project profile adds on its "Sensitive paths" line (each in backticks. */
 export function profileSensitive(dest) {
   const text = profileText(dest)
   if (text === undefined) return []
@@ -112,12 +89,7 @@ export function profileSensitive(dest) {
 
 const EVERYTHING = /./
 
-/**
- * True when a pattern cannot backtrack for long on a path. A scan of the
- * pattern (escapes and character classes skipped) allows at most two
- * quantifiers (`*`, `+`, `?`, `{`) and refuses any quantifier on a group that
- * itself holds a quantifier or an alternation, so nothing nests or multiplies.
- */
+/** True when a pattern cannot backtrack for long on a path. */
 function boundedWork(source) {
   const scan = { groups: [], count: 0, inClass: false, last: '' }
   for (let at = 0; at < source.length; at += 1) {
@@ -186,12 +158,7 @@ function normalPath(candidate) {
   return normal
 }
 
-/**
- * The server's own base, never a claim: the commit recorded on the goal when
- * its work was first accepted (`base_commit`), else the commit where the fix
- * left the publication branch, else the remote integration branch. The local
- * `main` is never read.
- */
+/** The server's own base, never a claim. */
 function serverBase(dest, goal, fixed) {
   if (typeof goal?.base_commit === 'string') return goal.base_commit
   const publication = publicationOf(dest)
@@ -213,13 +180,7 @@ export function baseCommitOf(dest) {
   return undefined
 }
 
-/**
- * The paths a policy close rests on, from git: what differs between the goal's
- * server base and its fixed tree, plus what differs from the claimed found
- * commit (a claim only adds paths, never removes one). A supplied list may
- * only name paths inside that difference. Undefined when the goal has no fixed
- * tree; a base git cannot compare refuses, naming the base (fail closed).
- */
+/** The paths a policy close rests on, from git. */
 export function derivedPaths(dest, row, supplied) {
   const { found, fixed } = row?.concerns ?? {}
   if (fixed?.tree === undefined) return undefined
@@ -242,15 +203,10 @@ const CHECK_RECORDS = Object.freeze({
   'qa-to-security': () => true,
   'security-signoff': payload => payload.result === 'clear',
 })
-/** The hand-offs that carry the Done chain's judgement, in order. */
 const GATE_KINDS = Object.freeze(['review-to-qa', 'qa-to-security', 'security-signoff'])
 const HOLDING_STATES = Object.freeze(['accepted', 'done'])
 
-/**
- * A hand-off's claims are only claims: its sender must hold (or have held) the
- * job it names, on this goal, with its own team, and not have authored the
- * goal.
- */
+/** A hand-off's claims are only claims: its sender must hold (or have held) the job it names. */
 function senderHolds(board, goal, payload) {
   const { agent, job, team } = payload.from ?? {}
   const held = Object.values(board.assignments ?? {}).some(w => w.agent === agent
@@ -327,10 +283,7 @@ function checkGaps(board, goal) {
   }
 }
 
-/**
- * The fixed tree must be the one the person's push-ok covered (recordPush
- * keeps it on the merge report, from the hook), never a lead's claim.
- */
+/** The fixed tree must be the one the person's push-ok covered. */
 function pushedGaps(board, goal) {
   const pushed = Object.values(board.reports)
     .filter(r => r.goal === goal && r.pushed_tree !== undefined)
@@ -377,13 +330,7 @@ function staleGaps(row, current) {
   return ['the evidence is stale: the fix branch moved after it was recorded']
 }
 
-/**
- * What the policy finds against closing `goal` at `level` with `evidence` and
- * the `paths` its change touches and the `current` tree of its fix branch
- * (`sensitive` adds profile patterns). No
- * paths, or a bad one, fails closed. Returns { reasons, evidence }; the goal
- * closes by policy when `reasons` is empty.
- */
+/** What the policy finds against closing `goal` at `level` with `evidence` and the `paths` its chang... */
 export function policyCheck(board, { goal, level, evidence, paths, current, sensitive = [] }) {
   const row = board.goals[goal]
   const rule = KINDS_BY_LEVEL[level]
@@ -410,13 +357,7 @@ function liveReportOf(board, goal) {
   return id === undefined ? {} : { report: id, report_state: report.state, awaits_push_ok: true }
 }
 
-/**
- * Closes a goal: with the person's client sign-off (`by: 'client'`), or by
- * policy when `level` allows it (`by: 'policy'`, with the evidence). Records
- * `closed = { at, by, level, evidence }`; a policy close also names the
- * merge report it leaves waiting for the person's push-ok. Changes nothing
- * else: no push grant, no signature. Returns the board.
- */
+/** Closes a goal: with the person's client sign-off (`by: 'client'`). */
 export function closeGoal(board, { goal, level, evidence, paths, current, sensitive, at }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.goals[goal]
@@ -435,11 +376,7 @@ export function closeGoal(board, { goal, level, evidence, paths, current, sensit
   return next
 }
 
-/**
- * The `close` word's board change. The level is read from git config and
- * the paths from git (the goal's found and fixed trees), never from input;
- * a supplied path list only narrows what git reports.
- */
+/** The `close` word's board change. */
 export function closeFor(dest, board, { goal, evidence, paths, at }) {
   const level = closureOf(dest)
   const row = board.goals[goal]
