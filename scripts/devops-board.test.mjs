@@ -587,3 +587,19 @@ test('a researcher whose work is done is promoted to coder for that task', () =>
   assert.equal(role.primary, 'researcher')
   assert.equal(role.current, 'coder')
 })
+
+test('teamSeats counts a seat only while its work on the team stands', async () => {
+  const { teamSeats } = await import('./devops-board.mjs')
+  const board = { allocations: {}, assignments: {} }
+  const row = state => ({ team: 'team-aaaaaa', agent: `agent-${state.padEnd(6, '0').slice(0, 6)}`, state })
+  for (const state of ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried']) {
+    board.assignments[`work-${state}`] = row(state)
+  }
+  const seats = teamSeats(board, 'team-aaaaaa')
+  for (const state of ['assigned', 'accepted', 'held', 'done']) {
+    assert.ok(seats.has(row(state).agent), state)
+  }
+  for (const state of ['released', 'declined', 'carried']) {
+    assert.ok(!seats.has(row(state).agent), state)
+  }
+})

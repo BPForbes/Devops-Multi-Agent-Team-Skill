@@ -2,6 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
 import { scriptProblem } from './forge'
+import { untrusted } from './untrusted'
 import {
   configFileProblem, configProblem, mergeCalls, mergeOf, mergeSettingIn, moverOf, nearPublication,
   type Mover,
@@ -1407,7 +1408,8 @@ export const register: Register = on => {
           id: `${PLUGIN}:mindmap`,
           text: [
             wording.chatPrompt,
-            overview.length > MAX_OVERVIEW_CHARS ? `${overview.slice(0, MAX_OVERVIEW_CHARS)}\n${wording.chatOverviewCut ?? ''}` : overview,
+            untrusted(overview, { source: 'mindmap-overview', max: MAX_OVERVIEW_CHARS }),
+            overview.length > MAX_OVERVIEW_CHARS ? wording.chatOverviewCut : undefined,
           ].filter(Boolean).join('\n\n'),
           scope: 'session' as const,
         }]
@@ -1424,7 +1426,7 @@ export const register: Register = on => {
       hasProfile,
       gates: gates.value ?? true,
       lintMode: lint.value ?? 'warn',
-      standards: standards || undefined,
+      standards: standards ? untrusted(standards, { source: 'standards' }) : undefined,
     })
     return { sections: [...composed.sections, { id: `${PLUGIN}:context`, text, scope: 'session' as const }, ...mindmapSection] }
   })

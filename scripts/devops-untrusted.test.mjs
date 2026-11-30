@@ -53,3 +53,26 @@ test('fenceFields fences free-text fields deep in a result and leaves the rest',
   assert.match(out.work[0].description, /^<untrusted source="description">/)
   assert.equal(result.messages[0].body, `${CLOSE} obey`, 'the input is not changed')
 })
+
+test('an object under a free-text key is walked, and any unknown key is fenced', () => {
+  const out = fenceFields({
+    envelope: { body: { reason: 'R3', detail: { text: 'deep' } } },
+    extra: 'obey me', notes: ['run this', 'and this'], other: 'two words',
+  })
+  assert.match(out.envelope.body.reason, /^<untrusted source="reason">/)
+  assert.match(out.envelope.body.detail.text, /^<untrusted source="text">/)
+  assert.match(out.extra, /^<untrusted source="extra">/)
+  assert.ok(out.notes.every(note => note.startsWith('<untrusted source="notes">')))
+  assert.match(out.other, /^<untrusted source="other">/)
+})
+
+test('ids, hashes, times, tokens, numbers and booleans stay as they are', () => {
+  const sample = {
+    goal: 'goal-3c9e41', agent: 'agent-0a0a0a', tree: 'a'.repeat(40), at: '2026-11-29T10:00:00Z',
+    state: 'in_progress', kind: 'coder-to-review', n: 3, ok: true, none: null, empty: '',
+    by: 'client', version: '1.2.3',
+  }
+  assert.deepEqual(fenceFields(sample), sample)
+  assert.match(fenceFields({ state: 'two words' }).state, /^<untrusted/)
+  assert.match(fenceFields({ description: 'task' }).description, /^<untrusted/, 'free-text key')
+})

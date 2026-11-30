@@ -2921,14 +2921,14 @@ function authorizeCall(tool, args) {
 }
 
 /**
- * The tools whose results carry text other seats wrote (threads, hand-offs,
- * work, comments, reports, goal records): fenced as untrusted data.
+ * The tools whose results are structure the plugin itself computes (language
+ * and service tables, toolchain facts, plans): shown as they are. Every other
+ * result is fenced as untrusted data at this one choke point.
  */
-const UNTRUSTED_RESULT_TOOLS = new Set([
-  'handoff_send', 'handoff_route', 'handoff_ack', 'handoff_close', 'thread_open', 'thread_reply',
-  'thread_resolve', 'thread_mark_read', 'work_assign', 'work_comment', 'goal_status', 'goal_trail',
-  'needs_attention', 'bug_report', 'bug_issue', 'bug_filed', 'deadlock_scan', 'report_prepare',
-  'report_forward', 'report_new_approach', 'goal_concern', 'work_decide', 'goal_vision',
+const STRUCTURAL_RESULT_TOOLS = new Set([
+  'list_languages', 'get_language', 'list_services', 'get_service', 'detect_project',
+  'check_toolchain', 'sandbox_plan', 'lint_commands', 'allocation_plan', 'install_devops_team',
+  'ensure_gitignore', 'setup_project',
 ])
 
 function callTool(id, params) {
@@ -2941,7 +2941,7 @@ function callTool(id, params) {
     }
     checkArguments(tool, args)
     const result = tool.run(args, authorizeCall(tool, args))
-    reply(id, text(UNTRUSTED_RESULT_TOOLS.has(tool.name) ? fenceFields(result) : result))
+    reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
   } catch (error) {
     reply(id, { isError: true, content: [{ type: 'text', text: error.message }] })
   }
