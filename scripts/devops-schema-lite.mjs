@@ -1,4 +1,3 @@
-
 const KIND_OF = Object.freeze({
   object: v => v !== null && typeof v === 'object' && !Array.isArray(v),
   array: v => Array.isArray(v),

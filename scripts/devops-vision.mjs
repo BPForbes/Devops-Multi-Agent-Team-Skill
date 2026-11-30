@@ -1,5 +1,4 @@
-// Client vision and deadlocks (references/deadlock.md). Pure rules; the server
-// and the mod persist the board.
+// Pure rules; the server and the mod persist the board.
 import { mintId, teamRowOf } from './devops-board.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
