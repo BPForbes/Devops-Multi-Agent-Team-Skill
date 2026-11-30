@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// The Done chain's typed words, run by the /devops hook for a seat (as
-// DEVOPS_SEAT) or the person, through the server's board functions and lock.
+// The Done chain's typed words, run for a seat or for the person.
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'

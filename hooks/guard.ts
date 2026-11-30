@@ -189,7 +189,6 @@ function isGhApiWrite(api: GhApiCall): boolean {
 /** gh api paths that merge or update a pull request's branch, which only the person does. */
 const GH_API_MERGE = /\/pulls\/\d+\/(?:merge|update-branch)\/?$|\/merges\/?$/i
 
-/** The reasons a gh command is refused outright, by case. */
 const GH_PROBLEMS = {
   alias: 'gh aliases and extensions can run anything',
   api: 'a gh api write must name repos/<owner>/<repo>',

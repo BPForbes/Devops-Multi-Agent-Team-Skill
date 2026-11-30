@@ -1,5 +1,4 @@
-// The sprint loop (references/sprint-loop.md): sprints follow one another
-// until the client is satisfied. Pure rules; the words persist them.
+// The sprint loop rules: pure functions, persisted by the words.
 import path from 'node:path'
 
 import { heldMeetings } from './devops-scrum.mjs'

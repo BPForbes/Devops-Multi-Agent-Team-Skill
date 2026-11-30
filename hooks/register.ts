@@ -27,8 +27,6 @@ const THOUGHT_DIRS = ['devops-skill/thoughts/non-final', 'devops-skill/thoughts/
 const LANGUAGES_REF = { plugin: 'devops-multi-agent-team', key: 'languages' } as const
 const GATES_REF = { plugin: 'devops-multi-agent-team', key: 'gates' } as const
 
-// Words that change what may be pushed, or switch a check off. Only the
-// person may run them.
 const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
@@ -357,6 +355,7 @@ const MINDMAP_OVERVIEW = '.devops/mindmap/OVERVIEW.md'
 const MINDMAP_TEXT_OVERRIDE = '.devops/mindmap/text.json'
 const MAX_OVERVIEW_CHARS = 4000
 
+/** The mind-map wording: package defaults, overridden key by key. */
 async function mindmapText($: EngineInterface, root: string): Promise<Record<string, string>> {
   const parse = (raw: unknown): Record<string, string> => {
     try {
@@ -580,7 +579,6 @@ async function sidePush($: EngineInterface, command: string): Promise<boolean> {
   return await pushScopeSetting($) !== 'all'
 }
 
-/** What the gate says of a command it cannot read. */
 const UNREADABLE = `${PLUGIN}: a git command near the publication branch is refused: part of the `
   + 'command (an expansion, a variable or a quoted program text) cannot be read, so the branch '
   + 'it moves cannot be told. Type the git command out on its own.'
@@ -731,6 +729,7 @@ type Gate = {
   gate?: { complete?: unknown; next?: unknown }; ready?: unknown; blockers?: unknown
 }
 
+/** The publication gate's refusal, read from the orchestrator's word. */
 async function gateDenial(
   $: EngineInterface, { tree }: { tree?: string } = {},
 ): Promise<string | undefined> {
@@ -958,8 +957,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The person's chat message "push" (or "push it") authorizes one push on
-  // the current tree, as /devops push-ok does. Other messages pass unchanged.
+// A chat "push" grants one push, as /devops push-ok does.
   on('prompt.submit', async ($, e, next) => {
     const message = e as { text?: unknown; origin?: { kind?: unknown } }
     const kind = typeof message.origin?.kind === 'string' ? message.origin.kind : undefined
@@ -1263,8 +1261,7 @@ export const register: Register = on => {
     const reading = read(e.command, aliasBodies)
     const settings = configProblem(reading) ?? configFileProblem(reading)
     if (settings !== undefined) return { deny: `${PLUGIN}: ${settings}.` }
-    // A merge into the publication branch publishes: it needs the person's
-    // push-ok like a push. A merge into a side branch is ordinary side work.
+// A merge onto the publication branch needs the person's push-ok.
     const merged = await mergeGate($, e.command, reading)
     if (merged.deny !== undefined) return { deny: merged.deny }
     if (merged.consume) consumeAuthorization = true
@@ -1286,8 +1283,7 @@ export const register: Register = on => {
       const first = publish[0].kind === 'publish' ? publish[0] : undefined
       const what = first?.what ?? 'push'
       const target = first?.repo
-      // A side-branch push is the agents' own work: setup and repo checks
-      // still apply, the person's push-ok does not.
+// A side-branch push skips the push-ok, but not the setup and repo checks.
       const side = await sidePush($, e.command)
       const publicationTarget = await publicationOf($)
       if (publicationTarget !== undefined

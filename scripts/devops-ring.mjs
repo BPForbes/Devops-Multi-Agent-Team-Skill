@@ -1,5 +1,4 @@
-// A ring buffer: a fixed number of slots, written in turn. A push when the
-// buffer is full overwrites the oldest entry. Push and read are O(1) per entry.
+// A fixed-size ring buffer: a push over capacity overwrites the oldest.
 import { need } from './devops-board.mjs'
 
 export class RingBuffer {
@@ -15,9 +14,7 @@ export class RingBuffer {
     return this.count
   }
 
-  /**
-   * Adds an entry as the newest. Returns the entry it overwrote, or undefined.
-   */
+/** Adds an entry as the newest; returns the entry it overwrote, if any. */
   push(entry) {
     if (this.count < this.capacity) {
       this.slots[(this.first + this.count) % this.capacity] = entry
@@ -37,10 +34,7 @@ export class RingBuffer {
     })
   }
 
-  /**
-   * A buffer holding `entries` (oldest first), trimmed to the newest
-   * `capacity`.
-   */
+/** A buffer of the newest entries, trimmed to capacity. */
   static from(entries, capacity) {
     const ring = new RingBuffer(capacity)
     for (const entry of entries) ring.push(entry)

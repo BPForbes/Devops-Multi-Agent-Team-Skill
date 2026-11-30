@@ -48,10 +48,12 @@ const refspecTargets = (args: string[]): string[] => positional(args)
   .filter(word => word.includes(':')).map(word => branchOf(word.split(':').pop() ?? ''))
 
 const LOCAL_REMOTE = /^(?:\.\.?(?:\/.*)?|\/.*|file:.*)$/
+/** True when a push names this repository, not a configured remote. */
 const localRemote = (args: string[]): boolean => LOCAL_REMOTE.test(positional(args)[0] ?? '')
 
 /** `git reset` that only unstages (no mode, no commit but HEAD) cannot move the branch. */
 const RESET_MODES = ['--hard', '--soft', '--keep', '--merge']
+/** True for a git reset that only unstages, so it cannot move a branch. */
 const resetHarmless = (args: string[]): boolean => !has(args, ...RESET_MODES)
   && positional(args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--')))
     .every(word => word === 'HEAD')
@@ -168,7 +170,6 @@ export function configProblem(reading: Reading): string | undefined {
   return undefined
 }
 
-/** A command word that reads a file and cannot change it. */
 const READERS = new Set([
   'cat', 'grep', 'rg', 'head', 'tail', 'less', 'more', 'ls', 'wc', 'stat', 'diff',
 ])

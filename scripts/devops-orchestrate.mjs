@@ -277,8 +277,7 @@ function allocateDraft(dest, roots, by, repo = dest) {
   const out = boardChange(dest, board => allocateAutopilot(board, draft, {
     by, at: now(), versions, carry,
   }))
-  // The first sprint makes the publication branch unless the person named one;
-  // it is made only once the allocation has been accepted.
+// The first sprint makes the publication branch after acceptance.
   if (first) ensurePublication(repo, { title: draft.title })
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
@@ -554,8 +553,7 @@ const WORDS = {
   log({ dest, input }) {
     return { entries: readLog(dest, { limit: input.limit }) }
   },
-  // The person asks for the BA's documents, and the BA passes them on.
-  // Only the BA writes them.
+// The person requests documents; only the BA writes or passes them.
   documents({ dest, input }) {
     if (input.request === true) {
       boardChange(dest, board => ({ board: requestDocuments(board, { by: 'person', at: now() }) }))

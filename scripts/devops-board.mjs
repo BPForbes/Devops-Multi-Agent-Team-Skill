@@ -118,6 +118,7 @@ export function everAllocated(board, goal) {
   return Object.values(board.allocations ?? {}).some(allocation => listsGoal(allocation, goal))
 }
 
+/** Puts a goal on the board, in its sprint or in the backlog. */
 export function addGoal(board, { goal, title, sprint = '', state = 'backlog', at }) {
   need(isGoalId(goal), `not a goal hash: ${goal}`)
   const starts = STATE_SET.has(state) && state !== 'blocked' && state !== 'done'
