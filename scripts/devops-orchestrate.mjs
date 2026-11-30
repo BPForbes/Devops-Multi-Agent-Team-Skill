@@ -1,4 +1,9 @@
-// Orchestration logic behind /devops. Each word the person types and each
+// Orchestration logic behind /devops.
+// Each word the person types and each orchestration tool the MCP server offers
+// runs one function here, so the behaviour lives in one place.
+// The server's tools and the mod's /devops words both call runWord.
+// State is kept beside the board in the thought folder.
+// Every write rewrites the dashboard.
 import fs from 'node:fs'
 import path from 'node:path'
 
