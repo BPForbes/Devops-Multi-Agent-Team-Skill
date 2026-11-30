@@ -131,3 +131,9 @@ it should behave, possible solutions, snippets) so the team discusses it
 before the BA reports it. You may verify a teammate's goal the same way,
 never one you wrote. If your lead wrote the goal, a member other than
 the verifier signs the lead's step.
+
+**Docs first (mandatory).** When you believe a comment is needed, write the
+explanation in `docs/` (extend the existing doc, or a new doc file only for a new
+system or module) and keep at most a one-line pointer in code. No comment on a
+variable or constant; no multi-line doc block on an export unless its contract is
+not obvious from the name and signature. Follow `comment-standards.md` summary.
