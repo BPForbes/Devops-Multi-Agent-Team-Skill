@@ -13,7 +13,9 @@ import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import {
   GOAL, ORCHESTRATION, SEAT, call, makeProject, readBoard, readLog, refuses,
 } from './devops-acceptance-fixture.mjs'
-import { boardChange, inputFor, runWord, wordInput } from './devops-orchestrate.mjs'
+import {
+  boardChange, draftChange, inputFor, readDraft, runWord, wordInput,
+} from './devops-orchestrate.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ORCHESTRATE = path.join(HERE, 'devops-orchestrate.mjs')
@@ -259,4 +261,18 @@ test('only the loop-advance word lends seats from the loop; lendSeats is the one
   assert.match(advance, /keepSeatsBusy\(dest\)/)
   const lenders = source.match(/lendIdle\(/g) ?? []
   assert.equal(lenders.length, 1, 'duty and the advance share lendSeats')
+})
+
+test('a satisfied loop does not allocate a waiting steering draft on advance', () => {
+  const { dest } = makeProject()
+  startLoopFile(dest)
+  const file = path.join(dest, LOOP_FILE)
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')),
+    state: 'satisfied' }))
+  draftChange(dest, () => ({ draft: { state: 'steering', questions: [], ba: SEAT.ba, tasks: [] } }))
+  const sprints = Object.keys(readBoard(dest).sprints).length
+  const out = call(dest, 'advance', ORCHESTRATION, {})
+  assert.equal(out.action, 'none')
+  assert.equal(Object.keys(readBoard(dest).sprints).length, sprints, 'no sprint was allocated')
+  assert.equal(readDraft(dest).state, 'steering')
 })

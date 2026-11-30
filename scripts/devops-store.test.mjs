@@ -179,3 +179,27 @@ test('a takeover file held by a live paused contender is never cleared', () => {
   assert.throws(() => withLock(file, () => 'ran', { staleMs: 1000 }), /is held/)
   assert.equal(fs.existsSync(`${file}.lock.takeover`), true, 'the live contender keeps its guard')
 })
+
+test('contenders racing for a dead writer lock never overlap and none is lost', async () => {
+  const file = path.join(scratch(), 'state.json')
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
+  fs.writeFileSync(file, '0')
+  const script = `
+    import fs from 'node:fs'
+    import { withLock } from ${JSON.stringify(STORE)}
+    const [file] = process.argv.slice(1)
+    for (let n = 0; n < 5; n += 1) {
+      withLock(file, () => {
+        const before = Number(fs.readFileSync(file, 'utf8'))
+        const until = Date.now() + 5
+        while (Date.now() < until) { /* hold the lock a moment */ }
+        fs.writeFileSync(file, String(before + 1))
+      }, { staleMs: 1 })
+    }`
+  await Promise.all([1, 2, 3, 4].map(() => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script, file])
+    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`child exited ${code}`))))
+  })))
+  const total = fs.readFileSync(file, 'utf8')
+  assert.equal(total, '20', 'every increment survived: no two holders overlapped')
+})
