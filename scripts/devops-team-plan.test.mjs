@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import {
   MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan,
@@ -11,6 +13,7 @@ import { assignWork, emptyBoard } from './devops-board.mjs'
 import { roleBalance } from './devops-duty.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { roleEntry } from './devops-roles.mjs'
+import { decide, idsOf, parseInput } from './devops-team-gate.mjs'
 
 const BA = 'agent-0b0b0b'
 const AT = '2026-11-30T00:00:00Z'
@@ -65,6 +68,24 @@ test('a team plan holds at most five teammates and defers the rest with their st
   assert.equal(plan(fixture, { cap: 2 }).teammates.length, 2)
 })
 
+/** Gives `job` work on the first `count` goals to the first seat of `team` holding it. */
+function judgeAll(fixture, { job, team, count }) {
+  const seat = fixture.known.find(each => each.team === team && each.roles.includes(job))
+  let { board } = fixture
+  const ids = []
+  for (const goal of Object.keys(board.goals).slice(0, count)) {
+    const made = assignWork(board, {
+      goal, job, agent: seat.agent, team, description: job, by: 'orchestration', at: AT,
+      mint: fixture.mint,
+    })
+    board = made.board
+    ids.push(made.id)
+  }
+  return { ...fixture, board, ids }
+}
+
+const teamOf = (fixture, role) => fixture.known.find(seat => seat.roles.includes(role)).team
+
 test('the role whose stage a goal is in comes first, then the largest demand gap', () => {
   const fixture = allocated()
   const [first, second] = fixture.board.allocations[fixture.sprint].teams.map(row => row.team)
@@ -103,4 +124,68 @@ test('with agent teams off the plan is the subagent launch list', () => {
   assert.deepEqual(out, { mode: 'subagents', ...fixture.launch })
   assert.deepEqual(Object.keys(out).sort(),
     ['ba', 'briefs', 'mode', 'retired', 'seats', 'sprint'])
+})
+
+/** The fixture with its goals in the sprint and every team's Sprint Planning held. */
+function planned() {
+  const fixture = allocated()
+  const board = structuredClone(fixture.board)
+  for (const goal of Object.values(board.goals)) goal.sprint = fixture.sprint
+  for (const meeting of Object.values(board.meetings)) {
+    Object.assign(meeting, { state: 'held', held_at: AT })
+  }
+  return { ...fixture, board }
+}
+
+const gate = (fixture, event, input) => decide(event, JSON.stringify(input), () => fixture)
+
+test('the team gate keeps a goal task open while a send-back on it is open', () => {
+  const fixture = planned()
+  const goal = Object.keys(fixture.board.goals)[0]
+  const clean = gate(fixture, 'TaskCompleted', { task_id: '1', task_subject: `Done ${goal}` })
+  assert.equal(clean, undefined)
+  fixture.board.handoffs['handoff-0000aa'] = {
+    state: 'sent', payload: { goal, kind: 'review-send-back' },
+  }
+  const refused = gate(fixture, 'TaskCompleted', { task_id: '1', task_subject: `Done ${goal}` })
+  assert.match(refused, /open send-back \(handoff-0000aa\)/)
+})
+
+test('the team gate allows what it cannot read', () => {
+  const fixture = planned()
+  assert.equal(decide('TaskCompleted', 'not json', () => fixture), undefined)
+  assert.equal(gate(fixture, 'TaskCompleted', { task_subject: 'no ids here' }), undefined)
+  assert.equal(gate(fixture, 'Unknown', { task_subject: 'goal-000011' }), undefined)
+  assert.equal(decide('TaskCompleted', '{}', () => {
+    throw new Error('no board')
+  }), undefined)
+  assert.equal(parseInput('[]'), undefined)
+  const script = fileURLToPath(new URL('./devops-team-gate.mjs', import.meta.url))
+  const run = spawnSync(process.execPath, [script, 'TaskCompleted'], { input: 'garbage' })
+  assert.equal(run.status, 0, 'the hook itself fails open')
+  assert.deepEqual(idsOf({ task: { subject: 'work-00abcd for goal-00ef12' } }),
+    { goal: 'goal-00ef12', work: 'work-00abcd' })
+})
+
+test('the team gate rolls back a task for a role no teammate holds', () => {
+  const busy = judgeAll(planned(), { job: 'security', team: teamOf(planned(), 'security') })
+  const judged = judgeAll(busy, { job: 'qa', team: teamOf(busy, 'qa'), count: 1 })
+  const { deferred } = plan(judged)
+  assert.ok(deferred.some(entry => entry.role === 'qa'), 'five larger needs push QA out')
+  const work = judged.ids[0]
+  const refused = gate(judged, 'TaskCreated', { task_id: '2', task_subject: `${work} qa` })
+  assert.match(refused, /no teammate in this sprint's team plan holds qa on team-/)
+  const security = busy.ids[0]
+  assert.equal(gate(judged, 'TaskCreated', { task_subject: `${security} scan` }), undefined)
+})
+
+test('the team gate keeps a teammate working while it holds accepted work', () => {
+  const fixture = planned()
+  const coder = plan(fixture).teammates.find(each => each.role === 'coder')
+  const row = Object.entries(fixture.board.assignments)
+    .find(([, each]) => each.agent === coder.seat)
+  assert.equal(gate(fixture, 'TeammateIdle', { teammate_name: coder.name }), undefined)
+  fixture.board.assignments[row[0]].state = 'accepted'
+  const kept = gate(fixture, 'TeammateIdle', { teammate_name: coder.name })
+  assert.match(kept, new RegExp(`still holds accepted work: ${row[0]}`))
 })

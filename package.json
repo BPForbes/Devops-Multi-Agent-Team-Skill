@@ -85,6 +85,7 @@
     "scripts/devops-teams.mjs",
     "scripts/devops-allocation.mjs",
     "scripts/devops-scrum.mjs",
+    "scripts/devops-team-gate.mjs",
     "scripts/devops-chain.mjs",
     "standards.json",
     "services.json",
