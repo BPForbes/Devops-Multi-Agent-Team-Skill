@@ -392,7 +392,8 @@ test('a subscribed seat is pushed on new work, and can read its inbox', async ()
   const readBack = await c.rpc('resources/read', { uri })
   const read = JSON.parse(readBack.result.contents[0].text)
   assert.equal(read.work.length, 1)
-  assert.equal(read.work[0].description, 'Fix the parser')
+  assert.equal(read.work[0].description,
+    '<untrusted source="description" seat="agent-0a0a0a">\nFix the parser\n</untrusted>')
   c.close()
 })
 
@@ -449,7 +450,8 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
   const inbox = await c.rpc('resources/read', { uri: inboxUri })
   assert.equal(JSON.parse(inbox.result.contents[0].text).threads.length, 1)
   const threads = await c.rpc('resources/read', { uri: 'devops://threads/goal-3c9e41' })
-  assert.equal(JSON.parse(threads.result.contents[0].text).threads[0].topic, 'Repro fails')
+  assert.match(JSON.parse(threads.result.contents[0].text).threads[0].topic,
+    /^<untrusted source="topic">\nRepro fails\n<\/untrusted>$/)
   c.close()
 })
 
@@ -730,7 +732,7 @@ test('a seat bound to a team hash cannot act under another team', async () => {
   const foreign = await c.call('goal_merge', { ...merge, team: 'team-b2b2b2' })
   assert.match(foreign.text, /bound to team-a1a1a1; it cannot act for team-b2b2b2/)
   const own = await c.call('goal_merge', { ...merge, team: 'team-a1a1a1' })
-  assert.match(own.text, /goal is not on the board/)
+  assert.match(own.text, /not on team-a1a1a1 by the board's allocation/)
   c.close()
 })
 
