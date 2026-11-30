@@ -128,9 +128,9 @@ function sprintSection(board, loop) {
 }
 
 /**
- * The dashboard text for the board. `ledger` supplies each work item's files and
- * hashes; `loop` the sprint loop's pause; `project` the project's name; `known`
- * the seats registered on the team boards (knownSeats).
+ * The dashboard text for the board. `ledger` supplies each work item's files
+ * and hashes; `loop` the sprint loop's pause; `project` the project's name;
+ * `known` the seats registered on the team boards (knownSeats).
  */
 export function renderDashboard({ board, ledger, loop, project = 'project', known = [] }) {
   return [

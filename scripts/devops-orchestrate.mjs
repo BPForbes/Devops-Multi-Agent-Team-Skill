@@ -78,7 +78,11 @@ export function stateChange(dest, rel, fallback, change) {
 }
 
 export const readBoard = dest => normalizeBoard(readState(dest, BOARD_FILE, emptyBoard()))
-/** The checkout a publication word reads: --repo, if inside the project. */
+/**
+ * The checkout the publication words read: `input.repo` when given (a session
+ * root above its repository), which must lie inside the project, else the
+ * project.
+ */
 function repoOf(dest, input) {
   if (input.repo === undefined) return dest
   const real = realOrRefuse(input.repo)
@@ -589,7 +593,8 @@ const WORDS = {
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
   },
-  // Who the caller of this word is, as a process would see it; changes nothing.
+  // Who the caller of this word is, as a process would see it; changes
+  // nothing.
   identity({ dest, input }) {
     return whoami({ ...process.env, DEVOPS_SEAT: input.caller ?? '' }, dest)
   },

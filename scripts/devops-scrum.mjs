@@ -78,7 +78,8 @@ function openSprint(next, sprint) {
 
 /**
  * Puts a meeting on the board for one allocated team in one sprint. `lead`
- * must be the lead the allocation recorded for that team. Returns { id, board }.
+ * must be the lead the allocation recorded for that team. Returns { id, board
+ * }.
  */
 export function scheduleMeeting(board, { sprint, team, kind, lead, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
@@ -211,8 +212,8 @@ function parseReallocations(reallocations, attendees) {
 }
 
 /**
- * Puts the lead's reallocations onto the board: a move that names a goal and
- * a job becomes assigned work for the moved seat (assignWork), and the open work
+ * Puts the lead's reallocations onto the board: a move that names a goal and a
+ * job becomes assigned work for the moved seat (assignWork), and the open work
  * it leaves (`from`, a work id) is released. Free-text moves stay on the
  * record only. Returns the board and the moves with their new work ids.
  */
@@ -700,7 +701,8 @@ function writeRisk(next, goal, { at, reason, skipped, report }) {
  * on, in order, since its last send-back. A client risk (`who: 'client'`)
  * records the missing checks and lets the sign-off proceed; those checks are
  * not stored as passes. No verdict counts from an author or the team lead.
- * Returns the risk the sign-off relied on, or undefined when nothing was missing.
+ * Returns the risk the sign-off relied on, or undefined when nothing was
+ * missing.
  */
 function checkVerdicts(next, sprint, goal, client) {
   const skipped = verdictGaps(next, sprint, goal)
@@ -1738,8 +1740,8 @@ export const MAX_COMMENT = 10000
 
 /**
  * The thread kinds each role may write, keyed by the permission table's role
- * names (devops-permissions.mjs `comment` row). The role itself is decided once,
- * by the guard, and handed in.
+ * names (devops-permissions.mjs `comment` row). The role itself is decided
+ * once, by the guard, and handed in.
  */
 const ROLE_KINDS = Object.freeze({
   assignee: ['discussion', 'checkin', 'bug', 'repro'],
@@ -1867,9 +1869,9 @@ export function logHours(board, { work, agent, hours, points, note, at, mint }) 
 }
 
 /**
- * Work over its budget, as pings for its team's lead (step `budget`), until the
- * lead reassigns it or the log stops exceeding the budget. Derived, like the
- * held-work pings (heldPings).
+ * Work over its budget, as pings for its team's lead (step `budget`), until
+ * the lead reassigns it or the log stops exceeding the budget. Derived, like
+ * the held-work pings (heldPings).
  */
 export function budgetPings(board, { lead } = {}) {
   const next = normalizeBoard(board)

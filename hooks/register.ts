@@ -329,7 +329,8 @@ const seatWord = ($: EngineInterface, word: string, rest: string): Promise<strin
 
 /**
  * The token for the person's word, as the flag to append, or undefined when it
- * could not be issued. Only the composer path calls this; a seat never gets one.
+ * could not be issued. Only the composer path calls this; a seat never gets
+ * one.
  */
 async function personProof($: EngineInterface, word: string): Promise<string[] | undefined> {
   const issued = await runPluginScript($, TOKEN_SCRIPT, ['issue', '--word', word], HOOK_KEY_ENV)
@@ -662,7 +663,11 @@ async function currentBranch($: EngineInterface): Promise<string | undefined> {
   return name === undefined || name === 'HEAD' ? undefined : name
 }
 
-/** True when a push lands on a side branch only, so it needs no push-ok. */
+/**
+ * True when the push lands on a side branch only: no push-ok is needed. An
+ * unknown target (a detached HEAD) is not a side branch, so it still needs
+ * one.
+ */
 async function sidePush($: EngineInterface, command: string): Promise<boolean> {
   // Only a git push is the seat's own work; a PR still needs push-ok.
   if (!/(?:^|[;&|]\s*)git\s/.test(command) || !namesPush(command)) return false
@@ -738,7 +743,15 @@ async function mergeSettingDenial(
       + 'tree that lands. Remove the setting (the person may), then merge.'
 }
 
-/** The gate for the git calls of a command that move or merge a branch. */
+/**
+ * What a `git merge` needs when it lands on the publication branch: every
+ * signature on the tree the merge will make, then the person's push-ok. A
+ * merge into any other branch is ordinary side work. A merge in a longer
+ * command, or one in another worktree, is matched to its branch here, or
+ * refused when that cannot be told. Other commands that move a branch (pull,
+ * rebase, reset, fetch into it, update-ref …) are refused on or at the
+ * publication branch.
+ */
 async function mergeGate(
   $: EngineInterface, command: string, reading: Reading,
 ): Promise<{ deny?: string; consume?: boolean }> {

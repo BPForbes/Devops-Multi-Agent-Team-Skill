@@ -210,7 +210,13 @@ export function isExempt(board, goal, judge) {
   return exceptionFor(board, goal, judge) !== undefined
 }
 
-/** Binds the goal's exception to the one review that first uses it. */
+/**
+ * Binds the exception, in `next`, to one review: the first seat of the
+ * authoring team that judges through it, in that job, on that item. That seat
+ * may finish the review (receive the work, pass it on or send it back); any
+ * other seat, job or item needs a new allowance. An unrouted hand-off names no
+ * seat yet, so it uses nothing.
+ */
 function useException(next, goal, judge, { at, by }) {
   if (judge.agent === '' || !(next.goals[goal]?.authors ?? []).includes(judge.team)) return
   const row = exceptionFor(next, goal, judge)
@@ -603,7 +609,8 @@ export function teamLead(board, team) {
 /**
  * The seats the board's own allocation puts on `team`: its lead and every seat
  * given work for it that it still holds or finished (a released, declined or
- * carried row does not count). Typed text never adds one; no allocation means none.
+ * carried row does not count). Typed text never adds one; no allocation means
+ * none.
  */
 export function teamSeats(board, team) {
   const stays = new Set(['assigned', 'accepted', 'held', 'done'])

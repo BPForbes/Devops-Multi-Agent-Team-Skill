@@ -214,11 +214,11 @@ export function baseCommitOf(dest) {
 }
 
 /**
- * The paths a policy close rests on, from git: what differs between the
- * goal's server base and its fixed tree, plus what differs from the claimed
- * found commit (a claim only adds paths, never removes one). A supplied list
- * may only name paths inside that difference. Undefined when the goal has no
- * fixed tree; a base git cannot compare refuses, naming the base (fail closed).
+ * The paths a policy close rests on, from git: what differs between the goal's
+ * server base and its fixed tree, plus what differs from the claimed found
+ * commit (a claim only adds paths, never removes one). A supplied list may
+ * only name paths inside that difference. Undefined when the goal has no fixed
+ * tree; a base git cannot compare refuses, naming the base (fail closed).
  */
 export function derivedPaths(dest, row, supplied) {
   const { found, fixed } = row?.concerns ?? {}
@@ -247,8 +247,9 @@ const GATE_KINDS = Object.freeze(['review-to-qa', 'qa-to-security', 'security-si
 const HOLDING_STATES = Object.freeze(['accepted', 'done'])
 
 /**
- * A hand-off's claims are only claims: its sender must hold (or have held)
- * the job it names, on this goal, with its own team, and not have authored the goal.
+ * A hand-off's claims are only claims: its sender must hold (or have held) the
+ * job it names, on this goal, with its own team, and not have authored the
+ * goal.
  */
 function senderHolds(board, goal, payload) {
   const { agent, job, team } = payload.from ?? {}

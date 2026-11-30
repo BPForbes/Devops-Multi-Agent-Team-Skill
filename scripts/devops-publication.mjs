@@ -16,9 +16,10 @@ const git = (dest, args) => execFileSync('git', dest === undefined ? args : ['-C
 }).trim()
 
 /**
- * The values of `key` in the repository's own config. System and global
- * config are never read: a seat can write those without touching a path the
- * hook protects, so a setting that guards something is read from `.git/config` only.
+ * The values of `key` in the repository's own config. System and global config
+ * are never read: a seat can write those without touching a path the hook
+ * protects, so a setting that guards something is read from `.git/config`
+ * only.
  */
 export function localValues(dest, key) {
   try {

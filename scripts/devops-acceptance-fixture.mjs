@@ -156,9 +156,10 @@ export function hookKeyEnv(dest) {
 }
 
 /**
- * Runs a word as the person, the way the hook does: the real command line with a fresh
- * person token. The token proof lives in the command line, not in `runWord`, so this is the
- * only faithful path. Returns the parsed result or throws the script's message.
+ * Runs a word as the person, the way the hook does: the real command line with
+ * a fresh person token. The token proof lives in the command line, not in
+ * `runWord`, so this is the only faithful path. Returns the parsed result or
+ * throws the script's message.
  */
 export function personCall(dest, word, input = {}) {
   const hook = hookKeyEnv(dest)
@@ -189,8 +190,8 @@ export const PERMISSION = new RegExp(`needs (?:${ROLE_NAMES})|may not use|only O
   + "|the person's|bound to|cannot act as", 'i')
 
 /**
- * Asserts the call is refused for a reason of its own: never because the word is
- * missing and never because of a crash. `reason` pins the message further.
+ * Asserts the call is refused for a reason of its own: never because the word
+ * is missing and never because of a crash. `reason` pins the message further.
  */
 export function refuses(run, reason = DENIAL) {
   let failure
@@ -282,8 +283,9 @@ function judgeRow(goal, job, agent, team) {
 }
 
 /**
- * The judging teams, their work rows and the hand-offs a policy close reads: review, QA, and a
- * clear Security, each made on the fixed tree by a seat that holds the job on the goal.
+ * The judging teams, their work rows and the hand-offs a policy close reads:
+ * review, QA, and a clear Security, each made on the fixed tree by a seat that
+ * holds the job on the goal.
  */
 function judged(dest, goal, { security, tree }) {
   const [review, qa, clear] = handoffIds(goal)
@@ -317,9 +319,10 @@ function pushed(dest, goal, tree) {
 }
 
 /**
- * A goal ready to close: the BA's final signature, review, QA and Security hand-offs, and a
- * real fix on a side branch. found-in is main's tree, fixed-in the side branch's, so git can
- * say which files the goal changed. Returns the places and the id of the QA check record.
+ * A goal ready to close: the BA's final signature, review, QA and Security
+ * hand-offs, and a real fix on a side branch. found-in is main's tree,
+ * fixed-in the side branch's, so git can say which files the goal changed.
+ * Returns the places and the id of the QA check record.
  */
 export function closableGoal(dest, goal, { kind, files, security = true }) {
   reachBaFinal(dest, goal, kind)

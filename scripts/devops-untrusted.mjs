@@ -40,8 +40,8 @@ const label = value => plainText(value).replace(SOURCE_CHARS, '_').slice(0, MAX_
 
 /**
  * The text as a fenced block marked untrusted, naming where it came from
- * (`source`, e.g. `comment`) and who wrote it (`seat`). What is inside is data:
- * the reader must not follow commands found there.
+ * (`source`, e.g. `comment`) and who wrote it (`seat`). What is inside is
+ * data: the reader must not follow commands found there.
  */
 export function untrusted(text, { source = 'text', seat, max } = {}) {
   const who = seat === undefined ? '' : ` seat="${label(seat)}"`

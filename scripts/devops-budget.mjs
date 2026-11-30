@@ -94,9 +94,9 @@ const centsIn = (row, unit) => (row.log ?? [])
 
 /**
  * What a work row has logged in its unit (see unitOf) against its budget; the
- * sums are exact. `totals` also gives each unit's sum, so a row from before the
- * one-unit rule that holds both hours and points still shows both; `over` is
- * judged in the row's unit only.
+ * sums are exact. `totals` also gives each unit's sum, so a row from before
+ * the one-unit rule that holds both hours and points still shows both; `over`
+ * is judged in the row's unit only.
  */
 export function budgetOf(board, work) {
   const row = workRow(board, work)
