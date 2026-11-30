@@ -56,6 +56,15 @@ const UNTRUSTED_NOTE = Object.freeze([
   'caller. This raises the bar but the boundary is the OS user: a process of the same',
   'user that can read another process\'s environment or run arbitrary code can still',
   'defeat it.',
+  '',
+  '## What a signature needs',
+  '',
+  'A role signs only while it holds work in that role that was taken up (`accepted`',
+  'or `done`), the independence check passes, and the seat has not signed that tree.',
+  'Work only assigned, held, released or carried gives no role. The hook also refuses,',
+  'for every caller, a merge or branch move onto the publication branch it cannot',
+  'read, a write to `devops.*` git settings or to a git include, hooks path or alias,',
+  'and a person word typed through a script.',
 ])
 
 /** How a word's setting form reads: which input field turns `word` into `word.set`. */
