@@ -1,4 +1,5 @@
-// Runs every /devops word and orchestration tool; see docs/orchestrator-design.md.
+// Runs every /devops word and orchestration tool.
+// See docs/orchestrator-design.md.
 import fs from 'node:fs'
 import path from 'node:path'
 
