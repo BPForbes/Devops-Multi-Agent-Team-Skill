@@ -39,6 +39,8 @@ export function setPublication(dest, branch) {
   }
   const name = branch.trim()
   try {
+    // Git expands `@{-1}` to a branch name, so a name with `@{` is refused.
+    if (name.includes('@{')) throw new Error('shorthand')
     git(dest, ['check-ref-format', '--branch', name])
   } catch {
     throw new Error(`not a valid branch name: ${name}`)
@@ -66,14 +68,13 @@ export function firstPublicationName(title) {
 
 /**
  * The publication branch the first sprint uses. A name the person gave wins;
- * otherwise one is made from the sprint title. An existing mark is kept. The
- * branch is created locally from HEAD if it does not exist (never pushed here).
+ * otherwise one is made from the sprint title. An existing mark is kept, and
+ * its branch is created locally from HEAD whenever it is missing (never pushed
+ * here), so a mark made before the first commit is completed by a later call.
  */
 export function ensurePublication(dest, { name, title }) {
-  const current = publicationOf(dest)
-  if (current !== undefined) return { branch: current, created: false }
   if (!isRepository(dest)) return { branch: null, created: false, reason: 'not a git repository' }
-  const branch = setPublication(dest, name ?? firstPublicationName(title))
+  const branch = publicationOf(dest) ?? setPublication(dest, name ?? firstPublicationName(title))
   if (branchExists(dest, branch)) return { branch, created: false }
   if (!hasCommit(dest)) {
     return { branch, created: false, reason: 'no commit yet: made with the first one' }

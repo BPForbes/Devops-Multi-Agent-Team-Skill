@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+
+import {
+  acceptWork, addGoal, assignWork, completeWork, emptyBoard, roleView,
+} from './devops-board.mjs'
+import { readLog, recordLog, LOG_FILE } from './devops-log.mjs'
+import { inputFor, runWord } from './devops-orchestrate.mjs'
+import { projectPath } from './devops-store.mjs'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'review33-'))
+const AT = '2026-11-29T10:00:00Z'
+const A = 'agent-00000a'
+const TEAM = 'team-00000a'
+const ORCH = 'orchestration'
+let counter = 0
+const mint = () => (counter += 1).toString(16).padStart(6, '0')
+
+test('a damaged recent log is set aside and logging continues', () => {
+  const dest = tmp()
+  const file = projectPath(dest, LOG_FILE)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, '{"entries": [{"word": ')
+  assert.deepEqual(readLog(dest), [])
+  recordLog(dest, { word: 'status', ok: true })
+  assert.equal(readLog(dest).length, 1)
+  assert.equal(fs.existsSync(`${file}.damaged`), true)
+})
+
+test('a log limit of zero returns nothing, not everything', () => {
+  const dest = tmp()
+  recordLog(dest, { word: 'status', ok: true })
+  assert.deepEqual(readLog(dest, { limit: 0 }), [])
+  assert.equal(readLog(dest, { limit: 1 }).length, 1)
+})
+
+test('words after -- stay a document body and are not read as options', () => {
+  const argv = ['ba-document', 'note', 'Guide', '--dest', '/p', '--', 'Use', '--as', 'agent-0c0c0c']
+  const { input } = inputFor(argv, { DEVOPS_SEAT: 'agent-0b0b0b' })
+  assert.equal(input.body, 'Use --as agent-0c0c0c')
+  assert.equal(input.caller, 'agent-0b0b0b')
+})
+
+test('--repo and --tree are read; a repo outside the project is refused', () => {
+  const dest = tmp()
+  const inside = path.join(dest, 'repo')
+  fs.mkdirSync(inside)
+  const one = inputFor(['publication', '--dest', dest, '--repo', inside], {})
+  assert.equal(one.input.repo, inside)
+  const outside = { repo: os.tmpdir(), caller: ORCH }
+  assert.throws(() => runWord(dest, 'publication', outside), /outside the project/)
+  const bad = { tree: 'nope', caller: ORCH }
+  assert.throws(() => runWord(dest, 'publication', bad), /not a tree hash/)
+})
+
+function seatWithTwo(accept) {
+  let board = addGoal(addGoal(emptyBoard(), { goal: 'goal-000001', title: 'a', at: AT }),
+    { goal: 'goal-000002', title: 'b', at: AT })
+  const give = (from, goal, job, description) => assignWork(from, {
+    goal, job, agent: A, team: TEAM, description, by: ORCH, at: AT, mint,
+  })
+  const one = give(board, 'goal-000001', 'coder', 'first')
+  const two = give(one.board, 'goal-000002', 'researcher', 'second')
+  board = two.board
+  for (const id of [one.id, two.id]) board = acceptWork(board, { id, agent: A, at: AT })
+  return { board: accept(board), first: one.id, second: two.id }
+}
+
+test('finishing one of two open pieces of work leaves the seat on the other', () => {
+  const { board, first } = seatWithTwo(b => b)
+  const done = completeWork(board, { id: first, agent: A, at: AT })
+  const role = roleView(done)[0]
+  assert.equal(role.current, 'researcher')
+  assert.equal(role.doing, 'second')
+  assert.equal(role.promotions, 0)
+})
+
+test('the last finished work promotes the seat; an old board keeps its primary', () => {
+  const { board, first, second } = seatWithTwo(b => b)
+  const one = completeWork(board, { id: first, agent: A, at: AT })
+  const both = completeWork(one, { id: second, agent: A, at: AT })
+  assert.equal(roleView(both)[0].current, 'coder')
+  const legacy = structuredClone(board)
+  legacy.seatRoles = {}
+  const role = roleView(completeWork(legacy, { id: first, agent: A, at: AT }))[0]
+  assert.equal(role.primary, 'coder')
+})

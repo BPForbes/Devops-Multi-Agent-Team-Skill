@@ -112,11 +112,16 @@ current tree (while the skill is on; `/devops off` lifts the checks).
   person's push-ok only on pushes to the publication branch. `/devops push-scope
   all` asks for it on every push, side branches included.
 - **Publication gate.** Work lands on the publication branch in this order:
-  `orchestration` (the proposal), `qa`, `reviewer`, `ba` and `ba_final` (the
-  Business Analyst signs twice), then the person's `/devops push-ok` on the
-  tree. `/devops publish-sign STEP` records each signature; `/devops
-  publication` shows the next one still waited for. A merge or push to the
-  publication branch is refused until the gate is complete.
+  `orchestration` (the proposal), `researcher`, `coder`, `reviewer`, `qa`,
+  `security`, `ba`, then `client`: the person's `/devops publish-approve`, which
+  is the client's signature. After the gate is complete the person's
+  `/devops push-ok` on the tree still authorizes the push. `/devops
+  publish-sign ROLE` records each of the other signatures (`ba_final` belongs
+  to the goal's Done chain, not to this gate); `/devops publication` shows the
+  next signature still waited for and whether the work is ready (loop satisfied,
+  nothing open or in the backlog). A merge or push to the publication branch is
+  refused until the gate is complete and the work is ready; a merge is checked
+  on the tree it would make.
 - **BA documents.** The Business Analyst writes what they saw in meetings with
   `/devops ba-document KIND TITLE -- BODY`. The person asks for them with
   `/devops documents request`, and the BA passes the drafted documents on with

@@ -36,6 +36,7 @@ const GIT_OUTPUT: Record<string, string | undefined> = {
   'rev-parse HEAD^{tree}': TREE,
   'rev-parse --show-toplevel': '/work',
   'remote get-url origin': 'https://github.com/o/r.git',
+  'merge-tree --write-tree': 'c'.repeat(40),
   'config --get-regexp': undefined,
 }
 
@@ -898,7 +899,7 @@ test('the person adds the client\'s vision and answers the BA; a seat may not', 
 })
 
 const PUBLICATION = 'feat/indepen-side-push'
-const GATE_DONE = '{"gate":{"complete":true,"next":null}}'
+const GATE_DONE = '{"gate":{"complete":true,"next":null},"ready":true,"blockers":[]}'
 const publicationGit = (branch: string) => ({
   'config --get devops.publication': PUBLICATION,
   'rev-parse --abbrev-ref HEAD': branch,
@@ -977,4 +978,117 @@ test('a seat cannot name another caller or folder; the person may', async ($, on
     ['advance'],
     ['advance', '--as', 'agent-0b0b0b'],
   ])
+})
+
+const publicationRuns = (runs: string[][]) => runs.filter(a => a[2] === 'publication')
+
+test('signed but unfinished work does not publish: readiness is checked too', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit(PUBLICATION),
+    gate: '{"gate":{"complete":true,"next":null},"ready":false,'
+      + '"blockers":["1 work item(s) still open"]}',
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
+  expect(merged.deny).toContain('not ready')
+  expect(merged.deny).toContain('still open')
+})
+
+test('a quoted merge word does not hide a merge from the gate', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const spellings = ['git "merge" side/dev-login', "git 'merge' side/dev-login",
+    'git me"rge" side/dev-login']
+  for (const command of spellings) {
+    const merged = await $.tool.call({ tool: 'Bash', command })
+    expect(merged.deny, command).toContain('publication branch')
+  }
+  const message = 'git commit -m "git merge the side branch"'
+  const commit = await $.tool.call({ tool: 'Bash', command: message })
+  expect(commit.deny).toBeUndefined()
+})
+
+test('a merge in a longer command near publication must be its own command', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const first = await $.tool.call({
+    tool: 'Bash', command: 'git merge side/dev-login && git checkout side/dev-ui',
+  })
+  expect(first.deny).toContain('command of its own')
+})
+
+test('a merge followed by a checkout of the publication branch is refused', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const chained = await $.tool.call({
+    tool: 'Bash', command: `git merge side/dev-ui && git checkout ${PUBLICATION}`,
+  })
+  expect(chained.deny).toContain('command of its own')
+})
+
+test('the gate reads the tree a merge would make, in the session checkout', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE, runs,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
+  const asked = publicationRuns(runs).at(-1) ?? []
+  expect(asked).toContain('--repo')
+  expect(asked[asked.indexOf('--tree') + 1]).toBe('c'.repeat(40))
+})
+
+test('a merge whose tree cannot be computed is refused, not waved through', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: { ...publicationGit(PUBLICATION), 'merge-tree --write-tree': undefined },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
+  expect(merged.deny).toContain('cannot be computed')
+})
+
+test('a merge in another worktree is judged by that worktree\'s branch', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: {
+      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
+      ...publicationGit('side/dev-login'),
+    },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const merged = await $.tool.call({
+    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui',
+  })
+  expect(merged.deny).toContain('publication branch')
+})
+
+test('the side-branch exception covers a git push only, not opening a PR', async ($, on) => {
+  engine(on, undefined, { git: publicationGit('side/dev-login') })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const pr = await $.tool.call({ tool: 'Bash', command: 'gh -R o/r pr create --title t' })
+  expect(pr.deny).toBeTruthy()
+})
+
+test('a seat cannot run a person word through the script from its shell', async ($, on) => {
+  engine(on, undefined, {})
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const run = await $.tool.call({
+    tool: 'Bash', command: 'node scripts/devops-orchestrate.mjs publish-approve --dest .',
+  })
+  expect(run.deny).toContain("the person's")
+})
+
+test('the gate reads the repository checkout when the session root is above it', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE, runs, cwd: '/work/repo',
+    git: { ...ABOVE_REPO, ...publicationGit(PUBLICATION) },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
+  const asked = publicationRuns(runs).at(-1) ?? []
+  expect(asked[asked.indexOf('--repo') + 1]).toBe('/work/repo')
 })
