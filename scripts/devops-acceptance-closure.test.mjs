@@ -274,9 +274,9 @@ test('only orchestration proposes a close', () => {
   closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
   clientSigns(dest, GOAL)
   for (const who of ROLES) {
-    refuses(() => call(dest, 'close', SEAT[who], { goal: GOAL }))
+    refuses(() => call(dest, 'close', SEAT[who], { goal: GOAL }), PERMISSION)
   }
-  refuses(() => call(dest, 'close', PERSON, { goal: GOAL }))
+  refuses(() => call(dest, 'close', PERSON, { goal: GOAL }), PERMISSION)
   assert.equal(readBoard(dest).goals[GOAL].closed, undefined)
 })
 
