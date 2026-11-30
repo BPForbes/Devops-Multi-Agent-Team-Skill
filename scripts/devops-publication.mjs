@@ -8,11 +8,17 @@ import { need } from './devops-board.mjs'
 
 /** The config key that names the publication branch. */
 export const PUBLICATION_KEY = 'devops.publication'
-/** The config key for which pushes need the person's push-ok: `publication` or `all`. */
+/**
+ * The config key for which pushes need the person's push-ok: `publication` or
+ * `all`.
+ */
 export const PUSH_SCOPE_KEY = 'devops.pushScope'
 /** Prefix of agents' side branches (see hooks/guard.ts). */
 export const SIDE_PREFIX = 'side/'
-/** Pushes that need the person's push-ok: only the publication branch (default), or every push. */
+/**
+ * Pushes that need the person's push-ok: only the publication branch (default),
+ * or every push.
+ */
 export const PUSH_SCOPES = Object.freeze(['publication', 'all'])
 
 const SEGMENT = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -32,7 +38,10 @@ export function publicationOf(dest) {
   }
 }
 
-/** Marks `branch` as the publication branch. git decides whether the name is valid. */
+/**
+ * Marks `branch` as the publication branch. git decides whether the name is
+ * valid.
+ */
 export function setPublication(dest, branch) {
   if (typeof branch !== 'string' || branch.trim() === '') {
     throw new Error('name the publication branch')
@@ -100,7 +109,10 @@ function hasCommit(dest) {
   }
 }
 
-/** The push scope: which pushes the person's push-ok covers. Default: the publication branch only. */
+/**
+ * The push scope: which pushes the person's push-ok covers. Default: the
+ * publication branch only.
+ */
 export function pushScopeOf(dest) {
   try {
     return git(dest, ['config', '--get', PUSH_SCOPE_KEY]) || 'publication'
