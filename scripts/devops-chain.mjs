@@ -158,10 +158,8 @@ const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 /** The tip SHA of name on remote, '' when absent, undefined when it cannot be asked. */
 function remoteTip(git, remote, name) {
   try {
-    const line = git(['ls-remote', '--heads', remote, name]).trim().split('\n')[0] ?? ''
-    if (line === '') return ''
-    const sha = line.split(/[\t ]/)[0] ?? ''
-    return /^[0-9a-f]{40}$/.test(sha) ? sha : undefined
+    const args = ['config', '--local', '--no-includes', '--get', 'devops.publication']
+    return git(args).trim() || undefined
   } catch {
     return undefined
   }

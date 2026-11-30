@@ -22,7 +22,8 @@ const git = (dest, args) => execFileSync('git', dest === undefined ? args : ['-C
  */
 export function localValues(dest, key) {
   try {
-    return git(dest, ['config', '--local', '--get-all', key]).split('\n').filter(Boolean)
+    const args = ['config', '--local', '--no-includes', '--get-all', key]
+    return git(dest, args).split('\n').filter(Boolean)
   } catch {
     return []
   }
