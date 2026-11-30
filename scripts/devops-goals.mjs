@@ -1,4 +1,3 @@
-// Goal hashes and the goal memory file (see references/goal-hashes.md).
 // Pure functions over a plain object: callers read and write the JSON file.
 import { isTeamId, mintGoalId } from './devops-ids.mjs'
 
