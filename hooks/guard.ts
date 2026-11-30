@@ -178,7 +178,7 @@ const CHECKOUT_COMMAND =
  */
 export function asGitSeesIt(command: string): string {
   const masked = (text: string, p: RegExp): string => text.replace(p, ' TEXT ')
-  const docs = LITERAL_TEXT.slice(0, -1).reduce(masked, command.trim())
+  const docs = LITERAL_TEXT.slice(0, -1).reduce(masked, command.trim()).replace(/\\\n/g, '')
   const spaced = docs.replace(/'[^']*\s[^']*'|"[^"\\$`]*\s[^"\\$`]*"/g, ' TEXT ')
   return spaced.replace(/["']/g, '').replace(/\\(\S)/g, '$1')
 }
@@ -197,29 +197,37 @@ export function mergeSegments(command: string): string[] {
     .filter(piece => MERGE_SEGMENT.test(piece))
 }
 
-export type MergeOf = { branch?: string; dir?: string; noop: boolean; deferred: boolean }
+export type MergeOf = {
+  branch?: string; dir?: string; noop: boolean; deferred: boolean; strategy: boolean
+}
 
 const DEFERRING = ['--no-commit', '--squash', '--continue']
+const VALUE_FLAGS = ['-m', '-F', '-s', '-X', '--into-name', '--file', '--message']
+const STRATEGY_FLAG = /^(?:-[sX]\S*|--strategy(?:-option)?(?:=.*)?)$/
 
 /**
  * What one `git merge` command brings in and where it runs: the one non-option
- * word after `merge` (a flag that takes a value skips it), and `-C DIR` when
- * given. `branch` is undefined when it names none or more than one. `noop` is
- * `--abort` or `--quit`, which bring in nothing; `deferred` is a merge that
- * stops before its commit or commits an index prepared by hand.
+ * word after `merge` and `-C DIR` when given. The words that are the value of
+ * a flag (`-m --abort` is a message) are set aside before any flag is read.
+ * `noop` is `--abort` or `--quit`; `deferred` stops before its commit or
+ * commits an index prepared by hand; `strategy` picks a merge strategy or
+ * option, which can commit a tree other than the one merge-tree computes.
  */
 export function mergeOf(segment: string): MergeOf {
   const words = shellWords(asGitSeesIt(segment))
   const at = words.indexOf('merge')
-  if (at === -1) return { noop: false, deferred: false }
+  if (at === -1) return { noop: false, deferred: false, strategy: false }
   const cwd = words.indexOf('-C')
   const rest = words.slice(at + 1)
-  const noop = rest.some(word => ['--abort', '--quit'].includes(word))
-  const deferred = rest.some(word => DEFERRING.includes(word))
-  const positional = rest.filter((word, i) => !word.startsWith('-')
-    && !['-m', '-F', '-s', '-X', '--into-name'].includes(rest[i - 1]))
-  const branch = positional.length === 1 ? positional[0] : undefined
-  return { branch, dir: cwd === -1 || cwd > at ? undefined : words[cwd + 1], noop, deferred }
+  const own = rest.filter((word, i) => !VALUE_FLAGS.includes(rest[i - 1]))
+  const positional = own.filter(word => !word.startsWith('-'))
+  return {
+    branch: positional.length === 1 ? positional[0] : undefined,
+    dir: cwd === -1 || cwd > at ? undefined : words[cwd + 1],
+    noop: own.some(word => ['--abort', '--quit'].includes(word)),
+    deferred: own.some(word => DEFERRING.includes(word)),
+    strategy: rest.some(word => STRATEGY_FLAG.test(word)),
+  }
 }
 
 /** gh's own command groups; any other first word is an alias or an extension. */

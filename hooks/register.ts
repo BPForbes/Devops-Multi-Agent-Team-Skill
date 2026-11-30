@@ -652,9 +652,10 @@ async function mergeGate(
     ? home : new URL(merge.dir, `file://${await $.session.cwd()}/`).pathname
   const landing = where === home ? here : await branchIn($, merge.dir)
   if (landing !== publication) return {}
-  if (merge.deferred) {
+  if (merge.deferred || merge.strategy) {
     return { deny: `${PLUGIN}: a merge into the publication branch ${publication} commits in one `
-      + 'step: no --no-commit, --squash or --continue, so the gate sees the tree that lands.' }
+      + 'step with the default strategy: no --no-commit, --squash, --continue, -s or -X, so the '
+      + 'gate sees the tree that lands.' }
   }
   const tree = merge.branch === undefined || where === undefined
     ? undefined : await mergedTree($, where, merge.branch)

@@ -9,6 +9,7 @@ import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, roleView,
 } from './devops-board.mjs'
 import { readLog, recordLog, LOG_FILE } from './devops-log.mjs'
+import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import { inputFor, runWord } from './devops-orchestrate.mjs'
 import { projectPath } from './devops-store.mjs'
 
@@ -121,4 +122,35 @@ test('the publication and scope words configure the nested checkout', () => {
   assert.equal(read('devops.publication'), 'feat/nested')
   assert.equal(read('devops.pushScope'), 'all')
   assert.equal(runWord(dest, 'publication', who).branch, 'feat/nested')
+})
+
+test('an unreadable log is left alone: only a parse error sets a log aside', () => {
+  const dest = tmp()
+  const file = projectPath(dest, LOG_FILE)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.mkdirSync(file)
+  recordLog(dest, { word: 'status', ok: true })
+  assert.equal(fs.statSync(file).isDirectory(), true, 'the unreadable log was not replaced')
+  assert.equal(fs.existsSync(`${file}.damaged`), false)
+})
+
+test('signing and the gate work in a nested checkout with no repository above it', () => {
+  const dest = tmp()
+  const nested = path.join(dest, 'repo')
+  fs.mkdirSync(nested)
+  const git = args => execFileSync('git', ['-C', nested, ...args], { encoding: 'utf8' }).trim()
+  git(['init', '-q', '-b', 'main'])
+  git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
+  const tree = git(['rev-parse', 'HEAD^{tree}'])
+  const loop = recordAllocation(startLoop({ ba: A, at: AT }),
+    { sprint: 'sprint-000001', carry: {}, scopes: {}, deferred: [] })
+  fs.mkdirSync(path.dirname(path.join(dest, LOOP_FILE)), { recursive: true })
+  fs.writeFileSync(path.join(dest, LOOP_FILE), JSON.stringify(loop))
+  const sign = { caller: ORCH, role: 'orchestration', repo: nested }
+  const signed = runWord(dest, 'publish-sign', sign)
+  assert.equal(signed.tree, tree, 'the signature is on the nested checkout tree')
+  const gate = runWord(dest, 'publication', { caller: ORCH, repo: nested }).gate
+  assert.deepEqual([gate.tree, gate.next, gate.signs.length], [tree, 'researcher', 1])
+  assert.throws(() => runWord(dest, 'publish-sign', { caller: ORCH, role: 'researcher' }),
+    /not a git repository|fatal/i)
 })

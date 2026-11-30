@@ -1352,3 +1352,28 @@ test('the publication and scope words follow the repository checkout', async ($,
   expect(scope[scope.indexOf('--repo') + 1]).toBe('/work/repo')
 })
 
+test('a line continuation inside a merge word does not hide the merge', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const split = await $.tool.call({ tool: 'Bash', command: 'git mer\\\nge side/dev-login' })
+  expect(split.deny).toContain('publication branch')
+})
+
+test('a flag that is only the value of -m does not make a merge a no-op', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const message = await $.tool.call({
+    tool: 'Bash', command: 'git merge --no-ff -m --abort side/dev-ui',
+  })
+  expect(message.deny).toContain('publication branch')
+})
+
+test('a merge strategy cannot commit a tree the gate did not check', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  for (const command of ['git merge --no-ff -s ours side/dev-ui -m merge',
+    'git merge -X theirs side/dev-ui', 'git merge --strategy=ours side/dev-ui']) {
+    const strategic = await $.tool.call({ tool: 'Bash', command })
+    expect(strategic.deny, command).toContain('default strategy')
+  }
+})
