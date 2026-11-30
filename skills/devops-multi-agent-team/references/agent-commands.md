@@ -99,7 +99,9 @@ Write `goal-agent-<hex>.md`. Loop until X; do not stop at a plan.
 
 ## `/create-subagent`
 
-Spawn `agents/devops-*.md` with the host's subagent tool (Cursor `Task`, Claude Code `Agent`),
+Spawn the role's agent with the host's subagent tool (Cursor `Task` from `.cursor/agents/`,
+Claude Code `Agent` or a teammate from `agents/`, Codex from `.codex/agents/*.toml`; all
+generated from `roles/roles.json`, and setup turns Claude Code agent teams on),
 asynchronously in pods (`is_background: true` /
 `run_in_background: true`). Rules:
 [department-pods.md](department-pods.md). Do not poll. Subagents
