@@ -23,6 +23,9 @@ const SCRIPT_TIMEOUT_MS = 20000
 const THOUGHT_DIRS = ['devops-skill/thoughts/non-final', 'devops-skill/thoughts/final']
 const LANGUAGES_REF = { plugin: 'devops-multi-agent-team', key: 'languages' } as const
 const GATES_REF = { plugin: 'devops-multi-agent-team', key: 'gates' } as const
+const ALLOWED_BRANCHES_REF = { plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const
+const MONITOR_REF = { plugin: 'devops-multi-agent-team', key: 'monitor' } as const
+const CHECK_FAILURES_REF = { plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const
 
 // Words that change what may be pushed, or switch a check off. Only the
 // person may run them.
@@ -1005,7 +1008,7 @@ export const register: Register = on => {
     await $.tool.register(BRIEF_SPEC).catch(() => undefined)
     await currentStandards($, await $.session.root())
     const found = await detect($)
-    await $.state.set({ plugin: 'devops-multi-agent-team', key: 'languages' } as const, found.map(f => f.id))
+    await $.state.set(LANGUAGES_REF, found.map(f => f.id))
     $.ui.status(found.length === 0 ? undefined : `devops: ${found.slice(0, 4).map(f => f.id).join('+')}`)
 
     return next(e)
@@ -1082,19 +1085,22 @@ export const register: Register = on => {
             + 'session card are inactive. Type /devops on (or enable) to restore.',
         }
       }
-      const gates = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true
+      const gates = (await $.state.get(GATES_REF)).value ?? true
       const authorized = (await $.state.get(PUSH_KEY)).value ?? false
       const tree = await headTree($)
       const security = await latestSecurityVerdict($)
-      const branches = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
-      const languages = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'languages' } as const)).value ?? []
+      const branches = (await $.state.get(ALLOWED_BRANCHES_REF)).value ?? []
+      const languages = (await $.state.get(LANGUAGES_REF)).value ?? []
       const qa = await latestQaVerdict($)
+      const monitor = (await $.state.get(MONITOR_REF)).value ?? true
+      const failures = (await $.state.get(CHECK_FAILURES_REF)).value ?? {}
+      const failing = Object.entries(failures).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'
       return {
         text: [
-          `skill: on`,
+          'skill: on',
           `languages: ${languages.length === 0 ? '(none detected)' : languages.join(', ')}`,
           `branch gate: ${gates ? 'on' : 'OFF'}; push check: push-ok (human final)`,
-          `check monitor: ${((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)).value ?? true) ? 'on' : 'OFF'}; failing checks now: ${Object.entries((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)).value ?? {}).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}`,
+          `check monitor: ${monitor ? 'on' : 'OFF'}; failing checks now: ${failing}`,
           `latest QA note: ${qa.verdict ?? 'none'}${qa.file ? ` (${qa.file.split('/').pop()})` : ''}`,
           `latest security note: ${security.verdict ?? 'none'}`,
           `push authorized (push-ok or chat "push", this tree): ${grantText(authorized, tree)}`,
@@ -1180,13 +1186,13 @@ export const register: Register = on => {
     if (word === 'allow-branch') {
       const name = branchNameOf(rest)
       if (name === undefined) return { text: 'Usage: /devops allow-branch NAME (letters, digits, . _ / -).' }
-      const current = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const, [...new Set([...current, name])])
+      const current = (await $.state.get(ALLOWED_BRANCHES_REF)).value ?? []
+      await $.state.set(ALLOWED_BRANCHES_REF, [...new Set([...current, name])])
       return { text: `Creating the git branch "${name}" is allowed.` }
     }
     if (word === 'comments') {
       if (rest !== 'warn' && rest !== 'strict' && rest !== 'off') return { text: 'Usage: /devops comments warn|strict|off' }
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'commentAudit' } as const, rest)
+      await $.state.set(LINT_MODE_REF, rest)
       return { text: `Comment audit on commit: ${rest}.` }
     }
     if (word === 'config') {
@@ -1202,12 +1208,12 @@ export const register: Register = on => {
     }
     if (word === 'monitor') {
       if (rest !== 'on' && rest !== 'off') return { text: 'Usage: /devops monitor on|off' }
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const, rest === 'on')
+      await $.state.set(MONITOR_REF, rest === 'on')
       return { text: `Check monitor ${rest}.` }
     }
     if (word === 'gates') {
       if (rest !== 'on' && rest !== 'off') return { text: 'Usage: /devops gates on|off' }
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'gates' } as const, rest === 'on')
+      await $.state.set(GATES_REF, rest === 'on')
       return { text: `Branch gate ${rest}. The push check stays on while the skill is on.` }
     }
     const fallback = interpretSkillIntent(e.args)
@@ -1251,13 +1257,13 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
-    const gatesOn = ((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true) !== false
+    const gatesOn = ((await $.state.get(GATES_REF)).value ?? true) !== false
     const actions = classify(e.command)
     let consumeAuthorization = false
 
     for (const action of gatesOn ? actions : []) {
       if (action.kind === 'branch') {
-        const allowed = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
+        const allowed = (await $.state.get(ALLOWED_BRANCHES_REF)).value ?? []
         if (action.name !== undefined && allowed.includes(action.name)) continue
         return {
           deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. Stay on the current branch and use a detached worktree (git worktree add --detach) for side work; the person can allow a branch with /devops allow-branch NAME.`,
@@ -1315,7 +1321,7 @@ export const register: Register = on => {
     }
 
     const commit = commitInfo(e.command)
-    const auditMode = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'commentAudit' } as const)).value ?? 'warn'
+    const auditMode = (await $.state.get(LINT_MODE_REF)).value ?? 'warn'
     const audit = commit.isCommit && auditMode !== 'off' ? await auditCommit($, commit.stagesAll) : undefined
     if (audit !== undefined && auditMode === 'strict' && audit.blocking > 0) return { deny: auditContext(audit) }
 
@@ -1324,22 +1330,23 @@ export const register: Register = on => {
       return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
     }
     if (consumeAuthorization && ran.deny === undefined) await consumeGrant($)
-    if (ran.deny !== undefined || ((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)).value ?? true) === false) return ran
+    if (ran.deny !== undefined) return ran
+    if (((await $.state.get(MONITOR_REF)).value ?? true) === false) return ran
 
     const check = await checkRunBy($, e.command)
     if (check === undefined) return ran
-    const counts = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)).value ?? {}
+    const counts = (await $.state.get(CHECK_FAILURES_REF)).value ?? {}
     const stamp = new Date().toISOString()
     if (ran.isError !== true) {
       if (counts[check] === undefined) return ran
       const { [check]: _cleared, ...rest } = counts
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const, rest)
+      await $.state.set(CHECK_FAILURES_REF, rest)
       await appendLedger($, `${stamp} | ${check} | local | 0 | ${counts[check]} | - | - | verified`)
       return ran
     }
     const attempt = (counts[check] ?? 0) + 1
     const cap = await retryCap($)
-    await $.state.set({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const, { ...counts, [check]: attempt })
+    await $.state.set(CHECK_FAILURES_REF, { ...counts, [check]: attempt })
     await appendLedger($, `${stamp} | ${check} | local | non-zero | ${attempt} | unclassified | see tool output | ${attempt >= cap ? 'escalated' : 'open'}`)
     const context = attempt >= cap
       ? `${PLUGIN} monitor: "${check}" has failed ${attempt} times (cap ${cap}). Stop trying variations. Open triage-<seat-id>.md with the rows in devops-skill/thoughts/non-final/check-ledger.md and ask the person. Never skip, loosen or disable a test, rule or check to get green.`
