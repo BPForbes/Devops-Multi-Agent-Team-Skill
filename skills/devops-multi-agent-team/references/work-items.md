@@ -30,6 +30,17 @@ unbound server).
 Anyone may read `status` and the closure level. Only the words above change
 anything. The full table, generated from the code: [permissions.md](permissions.md).
 
+## Sprint gates
+
+A goal is not done while a send-back on it is open: neither closed by its
+addressee nor followed by a new `coder-to-review`. A blocked Security
+sign-off needs a send-back to the coder first. Allocation needs every
+required seat and a current mind map, and a team closes its sprint only
+after its Planning, the joint Review and its Retrospective. The client may
+waive one gate for one team in one sprint (`/devops sprint-waive TEAM
+SPRINT|next seats|meetings|sendback|mindmap REASON`); a seat or
+Orchestration may not. Design: `docs/orchestrator-design.md` 16.31.
+
 ## Status
 
 `status` derives a goal's status from its state; nothing stores it.
