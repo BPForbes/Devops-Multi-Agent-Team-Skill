@@ -53,6 +53,7 @@ import {
   stalledGoals, teamOfGoal,
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
+import { fenceFields } from './devops-untrusted.mjs'
 
 const need = (ok, message) => {
   if (!ok) throw new Error(message)
@@ -986,7 +987,8 @@ function loggedInputFor(argv) {
 /** The command line: WORD, --dest DIR, then the word's arguments. */
 function main(argv) {
   const { word, dest, input, person } = loggedInputFor(argv)
-  console.log(JSON.stringify(runWord(dest, word, input, { person })))
+  const result = runWord(dest, word, input, { person })
+  console.log(JSON.stringify(person ? result : fenceFields(result)))
   return 0
 }
 
