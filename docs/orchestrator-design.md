@@ -1239,3 +1239,19 @@ allocation rekeys it to the new sprint and the team's hash. A gate honours
 only a waiver for its own sprint and team. A seat and Orchestration are
 refused by the permission table (`sprint-waive` is the client's row), and
 a waiver needs a running loop. Every refusal ends with the word to type.
+
+## 16.32 Role registry and generated agent files
+
+`roles/roles.json` holds each standard role's data: id, file stem, title,
+description, judging flag, flow stage, gate, feedback routes, sprint duties,
+tools, model and background flag. `roles/roles.schema.json` describes every
+field; `scripts/devops-roles.mjs` checks the file on load (strict schema,
+unique ids and stems, two-way feedback routes) and keeps the built-in role
+list when it fails. The prose of each role is the hand-written body of
+`agents/devops-<stem>.md`. `scripts/sync-agents.mjs` owns only the file's
+frontmatter and its `**Feedback to:**` line, the role table in
+`commands/create-subagent.md`, and the check that every role has an agent file
+and every agent file a role; `npm test` runs it with `--check`. Setup renders
+the same frontmatter and body for each host: `.claude/agents/*.md`,
+`.cursor/agents/*.md` (name, description, model, is_background) and
+`.codex/agents/*.toml` (the body as `developer_instructions`).
