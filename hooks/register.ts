@@ -2,7 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
 import { scriptProblem } from './forge'
-import { untrusted } from './untrusted'
+import { fencedOutput, untrusted } from './untrusted'
 import {
   configFileProblem, configProblem, mergeCalls, mergeOf, mergeSettingIn, moverOf, nearPublication,
   type Mover,
@@ -300,8 +300,11 @@ function fileTargetOf(e: unknown): string | undefined {
  * satisfied, continue, messages). One script applies them all.
  */
 async function wordRun($: EngineInterface, word: string, args: string[]): Promise<string> {
-  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args])
-  return ran.out ?? `/devops ${word} could not be applied`
+  // The publication words read the gate's checkout, wherever the root is.
+  const repo = REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
+  const where = repo === undefined ? [] : ['--repo', repo]
+  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args, ...where])
+  return ran.out === undefined ? `/devops ${word} could not be applied` : fencedOutput(ran.out)
 }
 
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '

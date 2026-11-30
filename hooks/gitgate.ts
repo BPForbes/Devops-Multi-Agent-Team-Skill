@@ -93,13 +93,20 @@ export function moverOf(call: GitCall): Mover | undefined {
     }),
     branch: () => ({ verb: sub, targets: branchTargets(args), harmless: true }),
     'update-ref': () => ({ verb: sub, targets: updateRefTargets(args), harmless: false }),
+    'symbolic-ref': () => ({ verb: sub, targets: symbolicTargets(args), harmless: true }),
     checkout: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
     switch: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
   }
   return Object.hasOwn(movers, sub) ? movers[sub]() : undefined
 }
 
-/** The branches git update-ref writes; with --stdin, every branch. */
+/** What `git symbolic-ref` points: a write (two operands) names HEAD or the ref it sets. */
+function symbolicTargets(args: string[]): string[] {
+  const names = positional(args)
+  return names.length < 2 ? [] : [branchOf(names[0]), branchOf(names[1])]
+}
+
+/** The branches `git update-ref` writes; `--stdin` names none, so it counts as every one. */
 function updateRefTargets(args: string[]): string[] {
   return has(args, '--stdin') ? ['*'] : positional(args).slice(0, 1).map(branchOf)
 }
@@ -111,7 +118,8 @@ export function nearPublication(
   const here = (name: string): boolean => name === 'HEAD' && landing === publication
   const names = mover.targets.some(name => name === publication || name === '*' || here(name))
   if (names) return true
-  const named = ['fetch', 'push', 'branch', 'checkout', 'switch', 'update-ref'].includes(mover.verb)
+  const named = ['fetch', 'push', 'branch', 'checkout', 'switch', 'update-ref', 'symbolic-ref']
+    .includes(mover.verb)
   if (mover.harmless || named) return false
   return landing === publication
 }
@@ -144,8 +152,10 @@ const CONFIG_REFUSAL = 'the devops.* settings (publication branch, push scope) a
  * filter, pager or editor can run code or redirect a push.
  */
 const REDIRECTING_KEY = new RegExp('^(?:include|includeif)(?:\\.|$)|^core\\.(?:hookspath|fsmonitor'
-  + '|sshcommand|editor|pager|askpass|gitproxy)$|^(?:alias|remote|url|credential|filter|'
-  + 'protocol|gpg|safe|uploadpack|receive)\\.', 'i')
+  + '|sshcommand|editor|pager|askpass|gitproxy|attributesfile)$|^(?:alias|remote|url|credential'
+  + '|filter|protocol|gpg|safe|uploadpack|receive|pager|http|submodule|difftool|trailer)\\.'
+  + '|^(?:diff\\.external|sequence\\.editor|init\\.templatedir)$'
+  + '|\\.(?:cmd|command|external|textconv|driver|editor|pager|helper|update)$', 'i')
 const DYNAMIC_CONFIG = 'git config with an expansion in its arguments is refused: the key it '
   + 'sets cannot be read from the text'
 
