@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-reviewer
+role: reviewer
 description: >-
   Pre-QA code reviewers. Review local diffs like a PR. Satisfied does
   not authorize a push; the client (human) authorizes pushes

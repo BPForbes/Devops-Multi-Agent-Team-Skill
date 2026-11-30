@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-cleaner
+role: cleaner
 description: >-
   Cleanup specialist. Carries out a cleanup plan one small, behavior-preserving
   step at a time in its own detached worktree: removes noisy comments, replaces

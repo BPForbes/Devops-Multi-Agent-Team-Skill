@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-quality-engineer
+role: qa
 description: >-
   QA publish-gate owner. Records PASS/BLOCKED on the default path; the
   client (human) authorizes every push (references/client-and-agile.md).

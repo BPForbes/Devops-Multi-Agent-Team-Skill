@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-coder
+role: coder
 description: >-
   Implementation specialist. Works in its own detached git worktree, follows the
   comment and documentation standards, extends existing code instead of

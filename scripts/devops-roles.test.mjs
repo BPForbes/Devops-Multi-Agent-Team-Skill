@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { VERBS, authorize, rolesFor } from './devops-permissions.mjs'
 import { denyChain, holdsRole, signChain } from './devops-signatures.mjs'
-import { AGENTS_DIR, discoverRoles, standardRoles } from './devops-roles.mjs'
+import {
+  AGENTS_DIR, discoverRoles, frontmatterField, standardRoles,
+} from './devops-roles.mjs'
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
 const SCOUT = 'scout'
@@ -66,6 +68,44 @@ test('a new agent file is discovered as a non-standard role', () => {
   fs.rmSync(dir, { recursive: true })
   assert.deepEqual(roles.map(r => [r.role, r.standard]), [[SCOUT, false]])
   assert.equal(standardRoles().includes(SCOUT), false)
+})
+
+/** The role each agent file must declare, written out apart from the discovery mapping. */
+const EXPECTED_ROLE = {
+  'devops-business-analyst.md': 'business-analyst', 'devops-ci-engineer.md': 'ci',
+  'devops-cleaner.md': 'cleaner', 'devops-coder.md': 'coder',
+  'devops-communicator.md': 'communicator', 'devops-integrator.md': 'integrator',
+  'devops-quality-engineer.md': 'qa', 'devops-researcher.md': 'researcher',
+  'devops-reviewer.md': 'reviewer', 'devops-security-engineer.md': 'security',
+  'devops-ticket-lead.md': 'ticket-lead', 'devops-verifier.md': 'verifier',
+}
+
+test('every agent file declares the role the mapping gives it', () => {
+  const files = fs.readdirSync(AGENTS_DIR).filter(name => name.endsWith('.md')).sort()
+  assert.deepEqual(files, Object.keys(EXPECTED_ROLE).sort())
+  for (const name of files) {
+    const text = fs.readFileSync(path.join(AGENTS_DIR, name), 'utf8')
+    assert.equal(frontmatterField(text, 'role'), EXPECTED_ROLE[name], name)
+  }
+})
+
+test('the agent roles are the standard roles plus any discovered ones', () => {
+  const declared = Object.values(EXPECTED_ROLE).sort()
+  const found = discoverRoles().roles
+  const extra = found.filter(entry => !entry.standard).map(entry => entry.role)
+  assert.deepEqual(declared, [...standardRoles(), ...extra].sort())
+  assert.deepEqual(extra, [])
+})
+
+test('a new agent file is refused for signing even though it is discovered', () => {
+  const dir = agentsDir([['devops-scout.md', agentText('devops-scout')]])
+  const { roles } = discoverRoles(dir)
+  fs.rmSync(dir, { recursive: true })
+  const [scout] = roles
+  assert.equal(scout.standard, false)
+  assert.throws(() => signChain(scoutBoard(), {
+    sprint: 'sprint-000001', role: scout.role, by: AGENT, tree: TREE, at: AT, mayJudge: ALLOW,
+  }), /signature roles/)
 })
 
 test('a discovered role can be assigned work but holds and signs nothing', () => {
