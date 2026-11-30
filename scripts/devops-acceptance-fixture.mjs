@@ -234,9 +234,13 @@ const QA_TEAM = 'team-b2b2b2'
 const SECURITY_TEAM = 'team-b3b3b3'
 const REVIEW_TEAM = 'team-b9b9b9'
 
+const JOB_OF = {
+  'review-to-qa': 'reviewer', 'qa-to-security': 'qa', 'security-signoff': 'security',
+}
+
 const handoff = (goal, kind, agent, team, to, more = {}) => ({
   state: 'done',
-  payload: { kind, goal, from: { agent, team }, to: { team: to }, ...more },
+  payload: { kind, goal, from: { job: JOB_OF[kind], agent, team }, to: { team: to }, ...more },
 })
 
 /** The hand-off ids of one goal's review, QA and Security records (GOAL keeps 1 to 3). */
@@ -251,18 +255,41 @@ function addJudgeTeam(teams, team, job, goal) {
   else row[`${job}_goals`] = [...(row[`${job}_goals`] ?? []), goal]
 }
 
-/** The judging teams and hand-offs a policy close reads: review, QA, and a clear Security. */
-function judged(dest, goal, { security }) {
+/** The accepted work row each judge holds on the goal: a hand-off is only a claim without it. */
+function judgeRow(goal, job, agent, team) {
+  return { goal, job, agent, team, description: `${job} of ${goal}`, state: 'accepted' }
+}
+
+/**
+ * The judging teams, their work rows and the hand-offs a policy close reads: review, QA, and a
+ * clear Security, each made on the fixed tree by a seat that holds the job on the goal.
+ */
+function judged(dest, goal, { security, tree }) {
   const [review, qa, clear] = handoffIds(goal)
   boardChange(dest, board => {
     const teams = board.allocations[board.goals[goal].sprint].teams
     addJudgeTeam(teams, QA_TEAM, 'qa', goal)
     addJudgeTeam(teams, SECURITY_TEAM, 'security', goal)
-    board.handoffs[review] = handoff(goal, 'review-to-qa', SEAT.reviewer, REVIEW_TEAM, QA_TEAM)
-    board.handoffs[qa] = handoff(goal, 'qa-to-security', SEAT.qa, QA_TEAM, SECURITY_TEAM)
+    const on = { tree }
+    const rows = [judgeRow(goal, 'reviewer', SEAT.reviewer, REVIEW_TEAM),
+      judgeRow(goal, 'qa', SEAT.qa, QA_TEAM),
+      judgeRow(goal, 'security', SEAT.security, SECURITY_TEAM)]
+    rows.forEach((row, n) => { board.assignments[`work-judge-${goal}-${n}`] = row })
+    board.handoffs[review] = handoff(goal, 'review-to-qa', SEAT.reviewer, REVIEW_TEAM, QA_TEAM, on)
+    board.handoffs[qa] = handoff(goal, 'qa-to-security', SEAT.qa, QA_TEAM, SECURITY_TEAM, on)
     if (security) {
       board.handoffs[clear] = handoff(
-        goal, 'security-signoff', SEAT.security, SECURITY_TEAM, '', { result: 'clear' })
+        goal, 'security-signoff', SEAT.security, SECURITY_TEAM, '', { result: 'clear', ...on })
+    }
+    return { board }
+  })
+}
+
+/** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
+function pushed(dest, goal, tree) {
+  boardChange(dest, board => {
+    board.reports[`report-${goal.slice(-6)}`] = {
+      goal, state: 'to_person', pushed_tree: tree, pushed_at: AT,
     }
     return { board }
   })
@@ -275,10 +302,11 @@ function judged(dest, goal, { security }) {
  */
 export function closableGoal(dest, goal, { kind, files, security = true }) {
   reachBaFinal(dest, goal, kind)
-  judged(dest, goal, { security })
   const found = { branch: 'main', commit: git(dest, ['rev-parse', 'HEAD']),
     tree: git(dest, ['rev-parse', 'HEAD^{tree}']) }
   const fixed = sideFix(dest, files)
+  judged(dest, goal, { security, tree: fixed.tree })
+  pushed(dest, goal, fixed.tree)
   call(dest, 'concern', ORCHESTRATION, { goal, kind: 'found', ...found })
   call(dest, 'concern', ORCHESTRATION, { goal, kind: 'fixed', ...fixed })
   return { found, fixed, check: handoffIds(goal)[1] }

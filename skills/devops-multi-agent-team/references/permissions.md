@@ -104,7 +104,7 @@ from the board, never from typed text; the person needs the verified token.
 | `handoff_send` | a bound seat | - | - |
 | `handoff_send.judge` | the seat holding the hand-off's job in the sending team | the goal | - |
 | `install_devops_team` | Orchestration | - | - |
-| `meeting_hold` | the team lead | - | - |
+| `meeting_hold` | the team lead | the named team | - |
 | `meeting_schedule` | the team lead | the named team | - |
 | `mindmap_build` | Orchestration | - | - |
 | `mindmap_note` | a researcher, Orchestration | - | - |
@@ -134,4 +134,4 @@ from the board, never from typed text; the person needs the verified token.
 
 ## MCP tools that run a word
 
-`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`
+`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`

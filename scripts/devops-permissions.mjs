@@ -67,7 +67,7 @@ export const VERBS = Object.freeze({
   thread_open: row('goal', ...COMMENTERS), thread_reply: row('goal', ...COMMENTERS),
   thread_resolve: row('goal', ...COMMENTERS), thread_mark_read: row('goal', ...COMMENTERS),
   board_spin_up: row('none', 'orch'), meeting_schedule: row('team', 'lead'),
-  meeting_hold: row('none', 'lead'), goal_merge: row('none', 'seat'),
+  meeting_hold: row('team', 'lead'), goal_merge: row('none', 'seat'),
   goal_scan: row('goal', 'ba'), goal_done: row('none', 'seat'), goal_raise: row('none', 'seat'),
   goal_signoff: row('goal', 'lead'), report_prepare: row('none', 'orch'),
   report_new_approach: row('none', 'ba'), bug_report: row('none', 'ba'),
@@ -297,7 +297,7 @@ export function contextOf(board, name, input = {}) {
   const work = input.work ?? (WORK_ID_TOOLS.has(name) ? input.id : undefined)
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'
   const team = board.deadlocks?.[input.id]?.team ?? board.reports?.[input.report]?.team
-    ?? (scoped ? input.team : undefined)
+    ?? board.meetings?.[input.id]?.team ?? (scoped ? input.team : undefined)
   const sent = verbOf(name, input) === 'handoff_send.judge' ? sentContext(board, input.payload) : {}
   return { goal, work, team, handoff: input.id, ...sent }
 }

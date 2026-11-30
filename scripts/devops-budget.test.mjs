@@ -368,6 +368,9 @@ test('reassign needs no reason: the default names the gate that allowed it', () 
   const none = { work, agents: [DEV2], by: LEAD, at: AT }
   const late = reassignWork(over, none)
   assert.match(late.board.assignments[late.assigned[0]].description, /over budget/)
+  assert.equal(late.board.assignments[work].released_reason, 'over budget')
+  const given = reassignWork(over, { ...none, reason: ' too slow ' })
+  assert.equal(given.board.assignments[work].released_reason, 'too slow')
   const stalled = reassignWork(board, { ...none, stalled: [GOAL] })
   assert.match(stalled.board.assignments[stalled.assigned[0]].description, /stalled/)
 })
@@ -397,4 +400,14 @@ test('a legacy row with hours entries under a points budget is judged in points 
   assert.deepEqual([seen.logged, seen.over, seen.totals.hours], [0, false, 9])
   legacy.assignments[work].log.push({ at: AT, by: DEV, points: 3, note: '' })
   assert.equal(budgetOf(legacy, work).over, true)
+})
+
+test('a comment on a goal that is on no sprint opens a thread with no lead or BA to reach', () => {
+  const backlog = addGoal(emptyBoard(), { goal: GOAL, title: 'Backlog goal', at: AT })
+  const given = assignWork(backlog, {
+    goal: GOAL, job: 'coder', agent: DEV, team: TEAM, description: 'd', by: 'orchestration', at: AT,
+  })
+  const ask = { goal: GOAL, role: 'assignee', caller: DEV, text: 'x', at: AT }
+  const said = commentOn(given.board, ask)
+  assert.deepEqual(said.board.threads[said.thread].participants, [DEV])
 })

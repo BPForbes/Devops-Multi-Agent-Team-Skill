@@ -14,7 +14,7 @@ import {
 import { boardChange } from './devops-orchestrate.mjs'
 
 const AT = '2026-02-01T00:00:00.000Z'
-const CODE = ['src/parse.js']
+const CODE = ['src/parse.test.js']
 const SIGNERS = ['orchestration', 'researcher', 'coder', 'reviewer', 'qa', 'security', 'ba']
 const WALK = [
   [['ready'], 'open'], [['in_progress'], 'in-development'], [['review'], 'testing'],

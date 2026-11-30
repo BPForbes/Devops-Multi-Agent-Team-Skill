@@ -17,9 +17,6 @@ export const TOKEN_TTL_MS = 60000
 const TOKEN_BYTES = 24
 const OWNER_ONLY = 0o600
 
-/** Whether a word needs the person: the permission table's own answer (devops-permissions.mjs). */
-export { needsPerson as requiresPerson } from './devops-permissions.mjs'
-
 const hashOf = token => crypto.createHash('sha256').update(token).digest('hex')
 const fileOf = dest => projectPath(dest, TOKEN_FILE)
 const LOCK_STALE_MS = 5000

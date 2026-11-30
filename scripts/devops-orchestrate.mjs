@@ -12,40 +12,41 @@ import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
 } from './devops-catalog.mjs'
-import { closeFor, closureView, setClosure } from './devops-closure.mjs'
-import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { writeDashboard } from './devops-dashboard.mjs'
-import { dutyPlan, dutyView, idleSeats, lendIdle, mayJudge } from './devops-duty.mjs'
 import { batchItems, messagePolicy, MESSAGES_FILE } from './devops-messages.mjs'
 import {
   LOOP_FILE, addReport, clientDecision, nextStep, pauseLoop, publicationReady, recordAllocation,
   signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
-import { guard, needsPerson } from './devops-permissions.mjs'
 import {
   ensurePublication, publicationOf, pushScopeOf, setPublication, setPushScope, treeOf,
 } from './devops-publication.mjs'
-import { leadOf } from './devops-roster.mjs'
-import { commentOn, logHours } from './devops-scrum.mjs'
-import { knownSeats } from './devops-seats.mjs'
 import {
   approveChain, chainGate, denyChain, signChain,
 } from './devops-signatures.mjs'
 import {
   addDocument, documentsView, passDocuments, requestDocuments,
 } from './devops-documents.mjs'
+import { closeFor, closureView, setClosure } from './devops-closure.mjs'
+import { concernsOf, setConcern } from './devops-concerns.mjs'
+import { dutyPlan, dutyView, idleSeats, lendIdle, mayJudge } from './devops-duty.mjs'
+import { isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
+import { guard, needsPerson } from './devops-permissions.mjs'
+import { leadOf } from './devops-roster.mjs'
+import { commentOn, logHours } from './devops-scrum.mjs'
+import { knownSeats } from './devops-seats.mjs'
+import { statusOf } from './devops-status.mjs'
+import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
+import { whoami } from './devops-whoami.mjs'
 import { projectPath, readJson, updateJson, UNFENCED } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
-import { statusOf } from './devops-status.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
-import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
   stalledGoals, teamOfGoal,
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
-import { whoami } from './devops-whoami.mjs'
 
 const need = (ok, message) => {
   if (!ok) throw new Error(message)
@@ -223,6 +224,21 @@ export function deliverModule(dest, roots, { work, module }) {
 /** The Business Analyst of the loop, or of the draft before it. */
 export const analystOf = dest => readLoop(dest)?.ba ?? readDraft(dest)?.ba
 
+/**
+ * `mayJudge` bound to the seats registered on the project's team boards, so a
+ * lent seat keeps its other memberships. The registry is read here, from the
+ * project, and never from a word's input.
+ */
+export const judgeFor = dest => (board, id, goal) => (
+  mayJudge(board, id, goal, knownSeats(dest, board).seats)
+)
+
+/** The seats with no open work, read from the project's board and team boards. */
+function idleNow(dest) {
+  const board = readBoard(dest)
+  return idleSeats(board, knownSeats(dest, board).seats)
+}
+
 function draftView(draft) {
   const { tasks, plan, ...rest } = draft
   const summary = tasks.map(({ id, title, owner, deferred, priority, measure }) => ({
@@ -310,13 +326,57 @@ function reportSprint(dest, sprint) {
   return report
 }
 
-/** Pauses the loop, or drafts and allocates the next sprint. */
-function advanceLoop(dest, roots, repo = dest) {
+/** The recent-log line for each change a lending pass made, under the word that ran it. */
+function logLending(dest, word, lines) {
+  for (const line of lines) recordLog(dest, { word, caller: 'orchestration', ok: true, ...line })
+}
+
+/**
+ * Settles finished loans and lends the idle seats temporary work, in one board
+ * change. The one path under `duty assign` and the loop's advance; `limit`
+ * caps the loans (default: the advance's cap). Returns the idle seats before
+ * the change and what lendIdle did (assigned, returned, skipped, log).
+ */
+function lendSeats(dest, { limit } = {}) {
+  return boardChange(dest, board => {
+    const { seats: known } = knownSeats(dest, board)
+    const idle = idleSeats(board, known)
+    const { board: next, ...done } = lendIdle(board, { at: now(), known, limit })
+    return { board: next, idle, ...done }
+  })
+}
+
+/**
+ * The advance's lending: best effort, so a seat that cannot be lent never
+ * undoes a step the loop has already taken. Returns `{ busy: [notes] }`, and
+ * `busyError` when the pass failed (also written to the recent log).
+ */
+function keepSeatsBusy(dest) {
+  try {
+    const out = lendSeats(dest)
+    logLending(dest, 'loop-advance', out.log)
+    return { busy: out.log.map(line => line.note) }
+  } catch (error) {
+    const failed = { word: 'loop-advance', caller: 'orchestration', ok: false }
+    recordLog(dest, { ...failed, error: error.message })
+    return { busy: [], busyError: error.message }
+  }
+}
+
+/** The steps after which no seat is lent work: the client is done or the loop paused. */
+const NO_LENDING = new Set(['none', 'paused'])
+
+/**
+ * Moves the loop on: pauses it at the sprint limit or when nothing is left, or
+ * drafts the next sprint from the backlog and, with no question for the BA,
+ * allocates it at once. A `wait` step names the idle seats at this moment.
+ */
+function advanceLoop(dest, roots) {
   const first = readLoop(dest)
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
-  const step = nextStep(loop, readBoard(dest))
+  const step = nextStep(loop, readBoard(dest), idleNow(dest))
   if (step.action === 'pause') {
     loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
     return { action: 'paused', reason: step.reason }
@@ -331,6 +391,15 @@ function advanceLoop(dest, roots, repo = dest) {
     return { action: 'steer', questions: draft.questions, ...draftView(draft) }
   }
   return { action: 'allocated', ...allocateDraft(dest, roots, loop.ba, repo) }
+}
+
+/** One advance: a steering draft with no question is allocated at once, else the loop's next step. */
+function stepLoop(dest, roots) {
+  const draft = readDraft(dest)
+  if (draft?.state === 'steering' && draft.questions.length === 0 && readLoop(dest)) {
+    return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba) }
+  }
+  return advanceLoop(dest, roots)
 }
 
 export const reportClosed = (dest, meeting) => {
@@ -376,7 +445,11 @@ const WORDS = {
     need(draft !== undefined, 'no autopilot draft: autopilot_draft starts one')
     return allocateDraft(dest, roots, input.caller, repoOf(dest, input))
   },
-  status({ dest }) {
+  // With a goal: the client's status word for it. Without: the autopilot view.
+  status({ dest, input }) {
+    if (input.goal !== undefined) {
+      return { goal: input.goal, status: statusOf(readBoard(dest), input.goal) }
+    }
     const draft = readDraft(dest)
     return draft === undefined ? { state: 'none' } : draftView(draft)
   },
@@ -412,6 +485,7 @@ const WORDS = {
     boardChange(dest, board => ({
       board: signChain(board, {
         sprint, role: input.role, by: input.caller, tree, at: now(), ba: loop.ba,
+        mayJudge: judgeFor(dest),
       }),
     }))
     return chainGate(readBoard(dest), sprint, tree)
@@ -425,7 +499,7 @@ const WORDS = {
     boardChange(dest, board => ({
       board: denyChain(board, {
         sprint, role: input.role, by: input.caller, reason: input.reason, tree, at: now(),
-        ba: loop.ba,
+        ba: loop.ba, mayJudge: judgeFor(dest),
       }),
     }))
     return chainGate(readBoard(dest), sprint, tree)
@@ -441,6 +515,76 @@ const WORDS = {
     const tree = publicationTree(dest, input)
     boardChange(dest, board => ({ board: approveChain(board, { sprint, tree, at: now() }) }))
     return chainGate(readBoard(dest), sprint, tree)
+  },
+  comment({ dest, input }) {
+    const out = boardChange(dest, board => commentOn(board, {
+      goal: input.goal, thread: input.thread, kind: input.kind, role: input.granted,
+      caller: input.caller, text: input.text, checkin: input.checkin, at: now(),
+    }))
+    return { thread: out.thread, message: out.message }
+  },
+  hours({ dest, input }) {
+    const out = boardChange(dest, board => logHours(board, {
+      work: input.work, agent: input.caller, hours: input.hours, points: input.points,
+      note: input.note, at: now(),
+    }))
+    return { work: input.work, logged: out.logged, budget: out.budget, over: out.over }
+  },
+  budget({ dest, input }) {
+    const out = boardChange(dest, board => {
+      const next = setBudget(board, {
+        work: input.work, amount: input.amount, unit: input.unit, by: input.caller, at: now(),
+      })
+      return { board: next, budget: budgetOf(next, input.work).budget }
+    })
+    return { work: input.work, budget: out.budget }
+  },
+  // The stalled goals come from the board the change holds, inside the lock.
+  reassign({ dest, input }) {
+    const out = boardChange(dest, board => reassignWork(board, {
+      work: input.work, agents: input.agents, by: input.caller, reason: input.reason,
+      stalled: stalledGoals(board).map(stalled => stalled.goal), mayJudge: judgeFor(dest),
+      at: now(),
+    }))
+    return { released: out.released, assigned: out.assigned }
+  },
+  // Showing the closure level is open; setting it is the person's.
+  closure({ dest, input }) {
+    if (input.level !== undefined) setClosure(dest, input.level)
+    return closureView(dest)
+  },
+  // Orchestration only: the goal's found-in or fixed-in branch and commit.
+  concern({ dest, input }) {
+    const { goal, kind, branch, commit, tree } = input
+    boardChange(dest, board => ({
+      board: setConcern(board, { goal, kind, branch, commit, tree, at: now() }),
+    }))
+    return { goal, concerns: concernsOf(readBoard(dest), goal) }
+  },
+  // Orchestration only. closeFor reads the level and the paths from git.
+  close({ dest, input }) {
+    boardChange(dest, board => ({ board: closeFor(dest, board, {
+      goal: input.goal, evidence: input.evidence, paths: input.paths, at: now(),
+    }) }))
+    const { closed } = readBoard(dest).goals[input.goal]
+    const { by, level, evidence } = closed
+    return { goal: input.goal, closed: true, by, level, evidence }
+  },
+  // Orchestration only: idle seats and, with assign, their temporary work.
+  duty({ dest, input }) {
+    if (input.assign !== true) {
+      const board = readBoard(dest)
+      const { seats: known, skipped: registry } = knownSeats(dest, board)
+      return { plan: dutyPlan(board, undefined, { known }), assigned: [], registry,
+        ...dutyView(board, known) }
+    }
+    const out = lendSeats(dest, { limit: Infinity })
+    logLending(dest, 'duty', out.log)
+    return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
+  },
+  // Who the caller of this word is, as a process would see it; changes nothing.
+  identity({ dest, input }) {
+    return whoami({ ...process.env, DEVOPS_SEAT: input.caller ?? '' }, dest)
   },
   // The newest entries of the recent log, oldest first.
   log({ dest, input }) {
@@ -486,7 +630,7 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest)) }
+    return { ...shown, next: nextStep(loop, readBoard(dest), idleNow(dest)) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -500,13 +644,12 @@ const WORDS = {
     })
     return { signed: input.sprint, next: advanceLoop(dest, roots, repoOf(dest, input)) }
   },
-  'loop-advance'({ dest, roots, input }) {
-    const repo = repoOf(dest, input)
-    const draft = readDraft(dest)
-    if (draft?.state === 'steering' && draft.questions.length === 0 && readLoop(dest)) {
-      return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
-    }
-    return advanceLoop(dest, roots, repo)
+  // Lends idle seats work after the step, unless the client is done.
+  'loop-advance'({ dest, roots }) {
+    const step = stepLoop(dest, roots)
+    if (NO_LENDING.has(step.action)) return { ...step, busy: [] }
+    const lent = keepSeatsBusy(dest)
+    return { ...step, ...(step.idle === undefined ? {} : { idle: idleNow(dest) }), ...lent }
   },
   'deadlock-scan'({ dest }) {
     return { stalled: stalledGoals(readBoard(dest)) }
@@ -597,7 +740,7 @@ function loopSignOff(dest, decision, input) {
   return { state: next.state, limit: next.limit }
 }
 
-/** The inputs of the publication and document words, or undefined. */
+/** Inputs of the publication and document words; undefined for any other word. */
 function governanceInput(word, words) {
   const [first, ...rest] = words
   switch (word) {
@@ -620,9 +763,114 @@ function governanceInput(word, words) {
   }
 }
 
-/** The input a /devops word takes from the words typed after it. */
+/**
+ * The flags the work-item words read, and how many words each takes: one for a
+ * value, many for free text (up to the next flag), none for a switch. A `--`
+ * word that is not listed stays text, so a comment may say "use --force" and a
+ * branch named `--x` reaches the board, which refuses it.
+ */
+const FLAGS = Object.freeze({
+  '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
+  '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
+  '--assign': 0,
+})
+
+/**
+ * `words` as { rest, flag, given }: the plain words, each flag's words joined
+ * (`flag(name)`, undefined when absent), and whether a flag was typed.
+ */
+function splitFlags(words) {
+  const flags = {}
+  const rest = []
+  let open
+  for (const word of words) {
+    if (Object.hasOwn(FLAGS, word)) {
+      flags[word] = []
+      open = FLAGS[word] === 0 ? undefined : word
+    } else if (open !== undefined) {
+      flags[open].push(word)
+      if (flags[open].length >= FLAGS[open]) open = undefined
+    } else {
+      rest.push(word)
+    }
+  }
+  const flag = name => (Object.hasOwn(flags, name) ? flags[name].join(' ') : undefined)
+  return { rest, flag, given: name => Object.hasOwn(flags, name) }
+}
+
+const numberOf = text => (text === undefined || text === '' ? undefined : Number(text))
+
+/** `comment [GOAL] [TEXT] [--kind K] [--thread T] [--status S --needs N --summary TEXT]`. */
+function commentInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const named = isGoalId(rest[0]) || flag('--thread') === undefined
+  const text = (named ? rest.slice(1) : rest).join(' ') || undefined
+  const checkin = ['--status', '--needs', '--summary'].some(name => flag(name) !== undefined)
+    ? { status: flag('--status'), needs: flag('--needs'), summary: flag('--summary') }
+    : undefined
+  return {
+    goal: named ? rest[0] : undefined, thread: flag('--thread'), kind: flag('--kind'), text,
+    checkin,
+  }
+}
+
+/** `hours WORK [HOURS] [--points N] [--note TEXT]`; a bare note after HOURS still counts. */
+function hoursInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const [work, hours, ...note] = rest
+  return {
+    work, hours: numberOf(hours), points: numberOf(flag('--points')),
+    note: flag('--note') ?? note.join(' '),
+  }
+}
+
+/** `budget WORK AMOUNT [--unit points|hours]` (the unit may also follow the amount). */
+function budgetInput(words) {
+  const { rest, flag } = splitFlags(words)
+  return { work: rest[0], amount: Number(rest[1]), unit: flag('--unit') ?? rest[2] }
+}
+
+/** `concern GOAL found|fixed BRANCH COMMIT [--tree T]`. */
+function concernInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const [goal, kind, branch, commit] = rest
+  return { goal, kind, branch, commit, tree: flag('--tree') }
+}
+
+/** The typed form: `reassign WORK SEAT [SEAT] [--reason TEXT]`. */
+function reassignInput(words) {
+  const { rest, flag } = splitFlags(words)
+  return { work: rest[0], agents: rest.slice(1), reason: flag('--reason') }
+}
+
+/** `duty [--assign]`; the bare word `assign` still assigns. */
+function dutyInput(words) {
+  const { rest, given } = splitFlags(words)
+  return { assign: given('--assign') || rest[0] === 'assign' }
+}
+
+/** Inputs of the work-item words typed after /devops; undefined for any other word. */
+function workItemInput(word, words) {
+  switch (word) {
+    case 'status': return { goal: words[0] }
+    case 'comment': return commentInput(words)
+    case 'hours': return hoursInput(words)
+    case 'budget': return budgetInput(words)
+    case 'reassign': return reassignInput(words)
+    case 'concern': return concernInput(words)
+    case 'close': return { goal: words[0] }
+    case 'closure': return { level: words[0] }
+    case 'duty': return dutyInput(words)
+    default: return undefined
+  }
+}
+
+/**
+ * The input a /devops word takes from what is typed after it. Words with a
+ * structured input (draft, steer) read it from --input FILE instead.
+ */
 export function wordInput(word, words) {
-  const governed = governanceInput(word, words)
+  const governed = governanceInput(word, words) ?? workItemInput(word, words)
   if (governed !== undefined) return governed
   const [first, ...rest] = words
   switch (word) {
@@ -652,6 +900,10 @@ export function wordInput(word, words) {
   }
 }
 
+/** Every WORDS key, for the test that checks the hook routes each of them. */
+export const WORD_NAMES = Object.freeze(Object.keys(WORDS))
+
+/** The short words typed after /devops, and the WORDS keys they run. */
 const ALIASES = Object.freeze({
   advance: 'loop-advance', sign: 'loop-sign', raise: 'deadlock-raise',
   resolve: 'deadlock-resolve', forward: 'deadlock-forward', scan: 'deadlock-scan',
@@ -663,7 +915,11 @@ export const wordOf = word => ALIASES[word] ?? word
 /** Whether a typed word runs something. */
 export const hasWord = word => WORDS[wordOf(word)] !== undefined
 
-/** The acting seat or person: a bound seat only acts as itself. */
+/**
+ * Who is acting. A seat bound with DEVOPS_SEAT acts only as itself and cannot
+ * name another. With no seat bound, `--as` names the seat the caller speaks
+ * for; `callerFor` decides whether an unbound caller may.
+ */
 export function callerOf(as, bound) {
   const seat = bound === '' ? undefined : bound
   need(seat === undefined || as === undefined || as === seat,
@@ -671,19 +927,30 @@ export function callerOf(as, bound) {
   return seat ?? as
 }
 
-/** Parses the JSON of --input FILE, without quoting the file's text. */
-function readInput(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error
-    throw new Error('--input is not valid JSON')
-  }
+/**
+ * The caller of a command line. A typed `--as` from an unbound caller is the
+ * person's: it needs the verified token (`person`), else it is refused.
+ */
+function callerFor(argv, env, person) {
+  const as = argOf(argv, '--as')
+  need(person || env.DEVOPS_SEAT || as === undefined, 'a typed --as needs the person token')
+  return callerOf(as, env.DEVOPS_SEAT)
 }
 
-const GLOBAL_OPTIONS = ['--dest', '--as', '--input', '--meeting', '--repo', '--tree']
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-/** The word, folder and input of a command line, with its caller. */
+/** The JSON object an `--input FILE` holds; anything else is refused. */
+function inputFile(file) {
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+  need(isPlainObject(parsed), `--input ${file} must hold a JSON object`)
+  return parsed
+}
+
+/**
+ * The word, folder and input a command line asks for. The caller comes only
+ * from `callerFor`; a `caller` written in an input file is ignored. `person`
+ * is proven by the token alone, and only for a caller with no bound seat.
+ */
 export function inputFor(argv, env = process.env) {
   const [word, ...rest] = argv
   // Options are read only before a `--`; a body after it stays as typed.
@@ -692,28 +959,39 @@ export function inputFor(argv, env = process.env) {
   const dest = argOf(options, '--dest')
   const usage = 'usage: devops-orchestrate WORD --dest DIR [--as AGENT] [--input FILE] [args]'
   need(word !== undefined && dest !== undefined, usage)
-  const inputFile = argOf(options, '--input')
-  const head = stop === -1 ? rest : rest.slice(0, stop - 1)
-  const body = stop === -1 ? [] : argv.slice(stop)
-  const typed = [...head.filter((w, i) => !GLOBAL_OPTIONS.includes(w)
-    && !GLOBAL_OPTIONS.includes(head[i - 1])), ...body]
-  const input = inputFile === undefined
-    ? wordInput(word, typed)
-    : readInput(inputFile)
-  input.caller = callerOf(argOf(options, '--as'), env.DEVOPS_SEAT)
-  const meeting = argOf(options, '--meeting')
+  const file = argOf(argv, '--input')
+  const flags = ['--dest', '--as', '--input', '--meeting', TOKEN_FLAG]
+  const typed = rest.filter((w, i) => !flags.includes(w) && !flags.includes(rest[i - 1]))
+  const input = file === undefined ? wordInput(word, typed) : inputFile(file)
+  const person = !env.DEVOPS_SEAT && personProof(argv, dest)
+  input.caller = callerFor(argv, env, person)
+  requireProof(person || !needsPerson(word, input), word)
+  const meeting = argOf(argv, '--meeting')
   if (meeting !== undefined) input.meeting = meeting
-  for (const key of ['repo', 'tree']) {
-    const value = argOf(options, `--${key}`)
-    if (value !== undefined) input[key] = value
+  return { word, dest, input, person }
+}
+
+/**
+ * `inputFor`, with a refusal (a forged `--as`, a missing token, a bad input
+ * file) written to the recent log before it is thrown, so attempts leave a trace.
+ */
+function loggedInputFor(argv) {
+  try {
+    return inputFor(argv)
+  } catch (error) {
+    const dest = argOf(argv, '--dest')
+    if (dest !== undefined && argv[0] !== undefined) {
+      const claimed = argOf(argv, '--as') ?? process.env.DEVOPS_SEAT ?? null
+      recordLog(dest, { word: argv[0], caller: claimed, ok: false, error: error.message })
+    }
+    throw error
   }
-  return { word, dest, input }
 }
 
 /** The command line: WORD, --dest DIR, then the word's arguments. */
 function main(argv) {
-  const { word, dest, input } = inputFor(argv)
-  console.log(JSON.stringify(runWord(dest, word, input)))
+  const { word, dest, input, person } = loggedInputFor(argv)
+  console.log(JSON.stringify(runWord(dest, word, input, { person })))
   return 0
 }
 
@@ -726,14 +1004,21 @@ if (isMain(import.meta.url)) {
   }
 }
 
-
-/** Runs one /devops word on the project at dest, logging the outcome. */
-export function runWord(dest, word, input = {}, roots) {
+/**
+ * Runs one /devops word on the project at `dest`. `input` holds the word's
+ * arguments and `caller` the seat acting. `options.roots` are the allowed
+ * folders; `options.person` is true only when the caller proved the person's
+ * token, and is never read from `input`. Returns the word's result.
+ */
+export function runWord(dest, word, input = {}, { roots, person = false } = {}) {
   const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)
   const caller = input.caller ?? null
   try {
-    const result = run({ dest, roots, input })
+    const role = guard(readBoard(dest), wordOf(word), input, {
+      person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
+    })
+    const result = run({ dest, roots, input: { ...input, granted: role } })
     recordLog(dest, { word, caller, ok: true })
     return result
   } catch (error) {

@@ -24,11 +24,12 @@ const board = () => ({
   goals: { [GOAL]: { title: 'Slugs', state: 'in_progress', history: [] } },
   meetings: {}, assignments: {}, sprints: {}, allocations: {},
 })
+const PERSON = { person: true }
 const readJsonFile = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'))
 
 test('a client vision word notes the client\'s words and rewrites the dashboard', () => {
   const dir = projectWith({ [path.join(THOUGHTS, 'board.json')]: board() })
-  runWord(dir, 'vision', { goal: GOAL, text: 'Slugs keep unicode' })
+  runWord(dir, 'vision', { goal: GOAL, text: 'Slugs keep unicode' }, PERSON)
   const saved = readJsonFile(dir, path.join(THOUGHTS, 'board.json'))
   assert.equal(saved.goals[GOAL].vision[0].source, 'client')
   assert.ok(fs.existsSync(path.join(dir, THOUGHTS, 'DASHBOARD.md')))
@@ -36,9 +37,9 @@ test('a client vision word notes the client\'s words and rewrites the dashboard'
 
 test('the loop\'s sign-off words: satisfied ends it, continue keeps it going', () => {
   const dir = projectWith({ '.devops/loop.json': startLoop({ ba: 'agent-0b0b0b', at: AT }) })
-  runWord(dir, 'continue', { note: 'keep going' })
+  runWord(dir, 'continue', { note: 'keep going' }, PERSON)
   assert.equal(readJsonFile(dir, '.devops/loop.json').state, 'running')
-  runWord(dir, 'satisfied', { note: 'ship it' })
+  runWord(dir, 'satisfied', { note: 'ship it' }, PERSON)
   assert.equal(readJsonFile(dir, '.devops/loop.json').state, 'satisfied')
 })
 
@@ -46,9 +47,10 @@ test('messages shows the setting, and sets batches with a size', () => {
   const dir = projectWith()
   const show = () => runWord(dir, 'messages', { action: 'show' })
   assert.deepEqual(show(), { batching: 'default', batchSize: 20 })
-  runWord(dir, 'messages', { action: 'batches', size: 5 })
+  runWord(dir, 'messages', { action: 'batches', size: 5 }, PERSON)
   assert.deepEqual(show(), { batching: 'batches', batchSize: 5 })
-  assert.throws(() => runWord(dir, 'messages', { action: 'batches', size: 0 }), /batchSize/)
+  assert.throws(() => runWord(dir, 'messages', { action: 'batches', size: 0 }, PERSON),
+    /batchSize/)
 })
 
 test('the typed words map onto each word\'s input', () => {

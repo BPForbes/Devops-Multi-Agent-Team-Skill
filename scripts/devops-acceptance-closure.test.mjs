@@ -17,7 +17,8 @@ const BAD_BRANCHES = ['bad..name', '-x', 'a b', 'a\nb', '--upload-pack=x', '']
 const BAD_COMMITS = ['', 'xyz', 'abc', 'g'.repeat(40), 'A'.repeat(40), 'a'.repeat(65)]
 const ROLES = ['lead', 'coder', 'ba', 'qa', 'reviewer', 'security', 'outsider', 'otherLead']
 const MANY_WRITES = 60
-const CODE = ['src/parse.js']
+const CODE = ['src/parse.test.js']
+const SOURCE = ['src/parse.js']
 const DOCS = ['docs/a.md']
 const SENSITIVE = ['hooks/guard.ts']
 
@@ -203,6 +204,24 @@ test('basic-evidenced does not cover a code feature, all-but-risky does', () => 
   refuses(() => close(dest, { evidence: CHECK }), /does not cover/)
   level(dest, 'all-but-risky')
   assert.equal(close(dest, { evidence: CHECK }).by, 'policy')
+})
+
+test('source code outside tests and docs is never closed by policy, whatever the level', () => {
+  for (const name of LEVELS.slice(1)) {
+    const { dest } = makeProject()
+    level(dest, name)
+    closableGoal(dest, GOAL, { kind: 'bug', files: SOURCE })
+    refuses(() => close(dest, { evidence: CHECK }), /outside what a policy close covers/)
+    assert.equal(readBoard(dest).goals[GOAL].closed, undefined)
+  }
+})
+
+test('a hand-off from a seat that holds no judging row on the goal does not count', () => {
+  const { dest } = makeProject()
+  level(dest, 'bugs-evidenced')
+  closableGoal(dest, GOAL, { kind: 'bug', files: CODE })
+  patchGoal(dest, GOAL, { author_agents: [SEAT.qa] })
+  refuses(() => close(dest, { evidence: CHECK }), /not from a seat holding that job/)
 })
 
 test('a sensitive path is never closed by policy, whatever the level', () => {

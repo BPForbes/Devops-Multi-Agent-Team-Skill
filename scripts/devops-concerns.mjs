@@ -35,7 +35,7 @@ export function placeOf({ branch, commit, tree }) {
  */
 export function writeConcern(target, kind, where, { at, by = 'orchestration' }) {
   if (where === undefined) return target
-  need(CONCERN_KINDS.includes(kind), `a concern is ${CONCERN_KINDS.join(' or ')}`)
+  need(CONCERN_KINDS.includes(kind), `a concern kind must be ${CONCERN_KINDS.join(' or ')}`)
   const place = checkedPlace(where)
   const before = target.concerns ?? {}
   const log = RingBuffer.from(before.log ?? [], CONCERN_LOG_CAPACITY)

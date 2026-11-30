@@ -1772,12 +1772,16 @@ function checkinBody(checkin) {
   return { status: checkin.status, needs: checkin.needs, summary: checkin.summary.trim() }
 }
 
-/** The lead, the BA and the open assignees of a goal: who a check-in must reach. */
+/**
+ * The lead, the BA and the open assignees of a goal: who a check-in must
+ * reach. A goal on no sprint has no allocation, so no lead and no BA.
+ */
 function interested(next, goal) {
   const seats = Object.values(next.assignments)
     .filter(w => w.goal === goal && OPEN_WORK_STATES.has(w.state)).map(w => w.agent)
   const lead = teamRowOf(next, goal)?.lead
-  return [lead, goalAnalyst(next, goal), ...seats].filter(isAgentId)
+  const planned = Object.hasOwn(next.allocations, next.goals[goal].sprint)
+  return [lead, planned ? goalAnalyst(next, goal) : undefined, ...seats].filter(isAgentId)
 }
 
 /** Adds the interested seats to a thread's participants, so it reaches their inboxes. */

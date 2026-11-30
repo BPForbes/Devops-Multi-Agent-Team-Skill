@@ -166,10 +166,11 @@ test('an old board written back by a new word keeps every old key', () => {
   call(dest, 'hours', CODER, { work: OLD.work, hours: 1 })
   const saved = readBoard(dest)
   const row = { ...saved.assignments[OLD.work] }
+  assert.equal(row.log.length, 1)
   delete row.log
   delete row.budget
-  const expected = { ...OLD.board, assignments: { ...OLD.board.assignments, [OLD.work]: row } }
+  const stripped = { ...saved, assignments: { ...saved.assignments, [OLD.work]: row } }
   for (const key of Object.keys(OLD.board)) {
-    assert.deepEqual(saved[key], expected[key], `${key} changed`)
+    assert.deepEqual(stripped[key], OLD.board[key], `${key} changed`)
   }
 })

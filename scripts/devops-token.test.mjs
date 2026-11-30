@@ -6,10 +6,10 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { VERBS, verbOf } from './devops-permissions.mjs'
+import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
   TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken, personProof,
-  requireProof, requiresPerson,
+  requireProof,
 } from './devops-token.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -70,16 +70,16 @@ test('the command line carries the token as --person-token', () => {
 
 test('person-only is the permission table: client alone, setting forms only when set', () => {
   for (const word of ['vision', 'answer', 'satisfied', 'continue', 'publish-approve']) {
-    assert.equal(requiresPerson(word, {}), true)
+    assert.equal(needsPerson(word, {}), true)
   }
-  assert.equal(requiresPerson('closure', {}), false)
-  assert.equal(requiresPerson('closure', { level: 'bugs-evidenced' }), true)
-  assert.equal(requiresPerson('publication', {}), false)
-  assert.equal(requiresPerson('publication', { branch: 'x' }), true)
-  assert.equal(requiresPerson('messages', {}), false)
-  assert.equal(requiresPerson('messages', { action: 'batches' }), true)
-  assert.equal(requiresPerson('hours', {}), false)
-  assert.equal(requiresPerson('no-such-word', {}), false)
+  assert.equal(needsPerson('closure', {}), false)
+  assert.equal(needsPerson('closure', { level: 'bugs-evidenced' }), true)
+  assert.equal(needsPerson('publication', {}), false)
+  assert.equal(needsPerson('publication', { branch: 'x' }), true)
+  assert.equal(needsPerson('messages', {}), false)
+  assert.equal(needsPerson('messages', { action: 'batches' }), true)
+  assert.equal(needsPerson('hours', {}), false)
+  assert.equal(needsPerson('no-such-word', {}), false)
 })
 
 test('every setting form the table names is a row of the table', () => {
