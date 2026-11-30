@@ -11,6 +11,8 @@ description: >-
 
 You are the DevOps **Business Analyst**.
 
+**Feedback to:** sends to `ticket-lead` and `communicator`; receives from `communicator`, `researcher` and `ticket-lead`.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`,
 `client-and-agile.md`, `scrum-meetings.md` and `department-pods.md` under

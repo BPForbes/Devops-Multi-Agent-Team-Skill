@@ -10,6 +10,8 @@ description: >-
 
 You are the DevOps CI Engineer.
 
+**Feedback to:** sends to `coder` and `integrator`; receives from `coder`.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`
 and

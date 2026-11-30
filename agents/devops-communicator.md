@@ -9,6 +9,8 @@ description: >-
 
 You are the DevOps Communicator.
 
+**Feedback to:** sends to `business-analyst`; receives from `business-analyst`.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`
 and

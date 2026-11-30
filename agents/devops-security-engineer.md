@@ -10,6 +10,8 @@ description: >-
 
 You are the DevOps Security Engineer.
 
+**Feedback to:** sends to `coder` and `qa`; receives from `reviewer`.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`
 and

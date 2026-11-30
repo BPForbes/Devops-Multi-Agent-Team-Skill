@@ -182,3 +182,31 @@ test('the flow and the roles table name every standard role', () => {
     assert.ok(table.includes(`\`${role}\``), `roles table does not name ${role}`)
   }
 })
+
+const FEEDBACK_RE = /\*\*Feedback to:\*\* sends to (.*); receives from (.*)\.$/m
+const BACKTICKED = /`([a-z-]+)`/g
+
+/** The role ids named in a route phrase, in the order written. */
+const idsIn = phrase => [...phrase.matchAll(BACKTICKED)].map(match => match[1])
+
+/** Each agent's `sends` and `receives` routes, read from its Feedback-to line. */
+function routesOf() {
+  return new Map(Object.entries(EXPECTED_ROLE).map(([name, role]) => {
+    const match = FEEDBACK_RE.exec(docText(path.join('agents', name)))
+    assert.ok(match, `${name} has no Feedback to line`)
+    return [role, { sends: idsIn(match[1]), receives: idsIn(match[2]) }]
+  }))
+}
+
+test('feedback routes name standard roles and agree in both directions', () => {
+  const routes = routesOf()
+  for (const [role, { sends, receives }] of routes) {
+    for (const target of sends) {
+      assert.ok(standardRoles().includes(target), `${role} sends to ${target}`)
+      assert.ok(routes.get(target).receives.includes(role), `${target} does not receive ${role}`)
+    }
+    for (const source of receives) {
+      assert.ok(routes.get(source).sends.includes(role), `${source} does not send to ${role}`)
+    }
+  }
+})
