@@ -55,6 +55,34 @@ const ORCHESTRATION_WORDS = new Set([
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
 
+/** The `/devops status` report while the skill is on. */
+async function statusText($: EngineInterface): Promise<string> {
+  const gates = (await $.state.get(GATES_REF)).value ?? true
+  const authorized = (await $.state.get(PUSH_KEY)).value ?? false
+  const tree = await headTree($)
+  const security = await latestSecurityVerdict($)
+  const branches = (await $.state.get(ALLOWED_BRANCHES_REF)).value ?? []
+  const languages = (await $.state.get(LANGUAGES_REF)).value ?? []
+  const qa = await latestQaVerdict($)
+  const monitor = (await $.state.get(MONITOR_REF)).value ?? true
+  const failures = (await $.state.get(CHECK_FAILURES_REF)).value ?? {}
+  const failing = Object.entries(failures).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'
+  return [
+    'skill: on',
+    `languages: ${languages.length === 0 ? '(none detected)' : languages.join(', ')}`,
+    `branch gate: ${gates ? 'on' : 'OFF'}; push check: push-ok (human final)`,
+    `check monitor: ${monitor ? 'on' : 'OFF'}; failing checks now: ${failing}`,
+    `latest QA note: ${qa.verdict ?? 'none'}${qa.file ? ` (${qa.file.split('/').pop()})` : ''}`,
+    `latest security note: ${security.verdict ?? 'none'}`,
+    `push authorized (push-ok or chat "push", this tree): ${grantText(authorized, tree)}`,
+    `branches allowed: ${branches.length === 0 ? 'none' : branches.join(', ')}`,
+  ].join('\n')
+}
+
+/** The `/devops status` report while the skill is off. */
+const SKILL_OFF_STATUS = 'skill: OFF\nGates, publish checks, lint-on-commit, the monitor and the '
+  + 'session card are inactive. Type /devops on (or enable) to restore.'
+
 /** The skill is on unless the person typed `/devops off` / `disable`. */
 async function skillActive($: EngineInterface): Promise<boolean> {
   return (await $.state.get(ACTIVE_REF)).value !== false
@@ -1079,34 +1107,7 @@ export const register: Register = on => {
     if (isPersonOnly(word, rest) && !isHuman(e)) return { text: personOnlyText(word) }
 
     if (word === '' || word === 'status') {
-      if (!active) {
-        return {
-          text: 'skill: OFF\nGates, publish checks, lint-on-commit, the monitor and the '
-            + 'session card are inactive. Type /devops on (or enable) to restore.',
-        }
-      }
-      const gates = (await $.state.get(GATES_REF)).value ?? true
-      const authorized = (await $.state.get(PUSH_KEY)).value ?? false
-      const tree = await headTree($)
-      const security = await latestSecurityVerdict($)
-      const branches = (await $.state.get(ALLOWED_BRANCHES_REF)).value ?? []
-      const languages = (await $.state.get(LANGUAGES_REF)).value ?? []
-      const qa = await latestQaVerdict($)
-      const monitor = (await $.state.get(MONITOR_REF)).value ?? true
-      const failures = (await $.state.get(CHECK_FAILURES_REF)).value ?? {}
-      const failing = Object.entries(failures).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'
-      return {
-        text: [
-          'skill: on',
-          `languages: ${languages.length === 0 ? '(none detected)' : languages.join(', ')}`,
-          `branch gate: ${gates ? 'on' : 'OFF'}; push check: push-ok (human final)`,
-          `check monitor: ${monitor ? 'on' : 'OFF'}; failing checks now: ${failing}`,
-          `latest QA note: ${qa.verdict ?? 'none'}${qa.file ? ` (${qa.file.split('/').pop()})` : ''}`,
-          `latest security note: ${security.verdict ?? 'none'}`,
-          `push authorized (push-ok or chat "push", this tree): ${grantText(authorized, tree)}`,
-          `branches allowed: ${branches.length === 0 ? 'none' : branches.join(', ')}`,
-        ].join('\n'),
-      }
+      return { text: active ? await statusText($) : SKILL_OFF_STATUS }
     }
 
     if (!active) {
