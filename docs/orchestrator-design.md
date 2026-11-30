@@ -1108,3 +1108,30 @@ Deleted as restating the name or the code: the headers of `devops-acceptance-fix
 `devops-board`, `devops-budget`, `devops-chain`, `devops-concerns`,
 `devops-dashboard`, `devops-documents`, and the enforcement-reasons pointer
 repeated in several files (section 16.19 names the enforcement files).
+
+## 16.26 Comments moved out of scripts (batch 2)
+
+Module headers and rules moved out of the code. Code keeps a single purity or
+persistence line per file, and the sign-off and identity rules in short form.
+
+- `devops-goals.mjs`: goal hashes and the goal memory file (`references/goal-hashes.md`).
+- `devops-handoff.mjs`: handoff payloads, the JSON bodies Orchestration routes
+  between seats (`references/handoff-payloads.md`).
+- `devops-help.mjs`: the help ladder, closing answers and question routing
+  (sections 3b and 7). A seat asks the cheapest source first. An answer is usable
+  only when a different seat closed it with evidence on the current tree.
+- `devops-identity.mjs`: identity, sender and path rules (sections 10 and 10.1).
+  Any seat may send the work it reports: checkins, updates, handoffs, help and
+  questions.
+- `devops-items.mjs`: the work item state machine and intake (sections 4 and 16).
+  Every state the manager may escalate to blocked from is listed in
+  `ESCALATABLE`. A sign-off covers the work it reviewed only on the way out
+  (`in_security`, `ready_for_human`, `done`). Any other move may change the work,
+  so the next review must sign off again.
+- `devops-log.mjs`: the recent log of words run on the project, a ring buffer on disk.
+- `devops-meetings.mjs`: check-ins, standups and one-on-ones (section 5).
+- `devops-messages.mjs`: how JSON is passed to agents (`references/messages.md`).
+  `default` sends a payload as one message. `batches` sends a long list as a
+  sequence of messages, each holding up to `batchSize` items and its place in the
+  sequence, so the receiver reads the first batch and asks for the next only when
+  it needs it. The setting lives beside the board.

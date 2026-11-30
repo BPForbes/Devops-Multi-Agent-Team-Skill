@@ -1,4 +1,3 @@
-// The recent log of words run on the project, a ring buffer on disk.
 import fs from 'node:fs'
 import path from 'node:path'
 

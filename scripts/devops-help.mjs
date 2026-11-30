@@ -1,6 +1,4 @@
-// Help ladder, closing answers and question routing (design: sections 3b, 7).
-// Pure rules. A seat asks the cheapest source first. An answer is usable only
-// when a different seat closed it with evidence on the current tree.
+// Pure rules, no file access.
 
 export const LADDER = Object.freeze([
   'project docs', 'tool docs', 'online', 'teammate', 'team lead', 'other team',

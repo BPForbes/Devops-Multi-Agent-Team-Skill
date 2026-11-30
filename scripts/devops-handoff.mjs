@@ -1,5 +1,4 @@
-// Handoff payloads: the JSON bodies Orchestration routes between seats
-// (see references/handoff-payloads.md). Pure functions, no file access.
+// Pure functions, no file access.
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 
 export const HANDOFF_KINDS = Object.freeze({
