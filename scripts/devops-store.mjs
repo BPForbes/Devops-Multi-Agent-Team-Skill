@@ -80,30 +80,58 @@ function writerAlive(pid) {
  */
 function takeOverIfStale(lock, staleMs) {
   const guard = `${lock}.takeover`
-  if (!tryCreate(guard)) {
+  const mine = crypto.randomUUID()
+  if (!tryCreate(guard, mine)) {
     clearDeadGuard(guard)
     return false
   }
   try {
     const { pid, at } = JSON.parse(fs.readFileSync(lock, 'utf8'))
     if (Date.now() - at <= staleMs || writerAlive(pid)) return false
+    if (!holds(guard, mine)) return false
     fs.rmSync(lock, { force: true })
     return true
   } catch {
     return false
   } finally {
-    fs.rmSync(guard, { force: true })
+    if (holds(guard, mine)) fs.rmSync(guard, { force: true })
   }
 }
 
-/** Clears a takeover file only when the contender that made it is gone. */
-function clearDeadGuard(file) {
+function holds(file, id) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')).id === id
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Clears a takeover file only when the contender that made it is gone. The
+ * file is first moved aside, which one contender wins, and judged there: a
+ * live guard that a newer contender put at the path in the meantime is put
+ * back, never removed. `between` runs after the first read, for tests.
+ */
+export function clearDeadGuard(file, between = () => {}) {
   try {
     const { pid } = JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (!writerAlive(pid)) fs.rmSync(file, { force: true })
+    if (writerAlive(pid)) return
+    between()
+    const aside = `${file}.${crypto.randomUUID()}.aside`
+    fs.renameSync(file, aside)
+    restoreIfLive(aside, file)
   } catch {
     // Gone already, or not yet written.
   }
+}
+
+function restoreIfLive(aside, file) {
+  try {
+    if (writerAlive(JSON.parse(fs.readFileSync(aside, 'utf8')).pid)) fs.linkSync(aside, file)
+  } catch {
+    // Dead, damaged, or a newer guard took the path: nothing to restore.
+  }
+  fs.rmSync(aside, { force: true })
 }
 
 /** Creates the lock file holding this holder's id; false when it exists. */

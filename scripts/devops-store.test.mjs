@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 import {
-  appendEvent, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
+  appendEvent, clearDeadGuard, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
 } from './devops-store.mjs'
 
 const STORE = fileURLToPath(new URL('./devops-store.mjs', import.meta.url))
@@ -202,4 +202,19 @@ test('contenders racing for a dead writer lock never overlap and none is lost', 
   })))
   const total = fs.readFileSync(file, 'utf8')
   assert.equal(total, '20', 'every increment survived: no two holders overlapped')
+})
+
+test('a dead takeover file is cleared, and a live guard that replaces it mid-clear survives', () => {
+  const guard = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')), 'x.lock.takeover')
+  fs.writeFileSync(guard, JSON.stringify({ pid: 2 ** 22 + 7, at: 0, id: 'dead' }))
+  clearDeadGuard(guard)
+  assert.equal(fs.existsSync(guard), false, 'a dead guard goes')
+
+  fs.writeFileSync(guard, JSON.stringify({ pid: 2 ** 22 + 7, at: 0, id: 'dead' }))
+  const live = JSON.stringify({ pid: process.pid, at: Date.now(), id: 'newer' })
+  clearDeadGuard(guard, () => {
+    fs.rmSync(guard)
+    fs.writeFileSync(guard, live)
+  })
+  assert.equal(fs.readFileSync(guard, 'utf8'), live, 'the newer live guard is put back')
 })

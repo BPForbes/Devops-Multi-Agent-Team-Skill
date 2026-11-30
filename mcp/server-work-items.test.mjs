@@ -48,10 +48,17 @@ function validArgs(schema) {
   return Object.fromEntries((schema.required ?? [])
     .map(key => [key, sample(schema.properties[key] ?? {})]))
 }
-const EXISTING_ORCHESTRATION_ONLY = [
-  'board_spin_up', 'report_prepare', 'report_forward', 'board_allow_same_team', 'work_assign',
-  'autopilot_draft', 'loop_advance', 'catalog_finalize',
-]
+/** What each tool's own body says to the placeholder arguments, once the guard let the call in. */
+const EXISTING_ORCHESTRATION_ONLY = {
+  board_spin_up: /needs a goal hash/,
+  report_prepare: /unknown report: x/,
+  report_forward: /unknown sprint: x/,
+  board_allow_same_team: /goal is not on the board: x/,
+  work_assign: /goal is not on the board: x/,
+  autopilot_draft: /is an agent hash: x/,
+  loop_advance: /Cannot read properties of undefined/,
+  catalog_finalize: /x is not final/,
+}
 
 function reader(child, waiting) {
   let buffer = ''
@@ -227,9 +234,10 @@ test('orchestration-only tools refuse a seat and accept orchestration', async ()
 test('the orchestrator bound as orchestration is not refused by the existing tools', async () => {
   const { dest } = makeProject()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c, tools }) => {
-    for (const name of EXISTING_ORCHESTRATION_ONLY) {
+    for (const [name, expected] of Object.entries(EXISTING_ORCHESTRATION_ONLY)) {
       const schema = tools.find(t => t.name === name).inputSchema
       const out = await c.call(name, { ...validArgs(schema), dest })
+      assert.match(out.text, expected, `${name}: the tool body did not answer the call`)
       assert.doesNotMatch(out.text, /only Orchestration/, `${name} refused the orchestrator`)
       assert.doesNotMatch(out.text, /must have required|must be (string|array)|must NOT/,
         `${name}: schema validation stopped the call before authorization`)
