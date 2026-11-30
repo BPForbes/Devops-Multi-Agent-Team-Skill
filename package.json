@@ -35,6 +35,7 @@
     "README.md",
     "SERVICES.md",
     "agents",
+    "roles",
     "commands",
     "hooks",
     "languages.json",
