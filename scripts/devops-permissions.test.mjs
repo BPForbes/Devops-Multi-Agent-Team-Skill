@@ -67,7 +67,7 @@ const CONTRACT = {
     'chain.deny', 'chain.bug', 'chain.load', 'config_set.set'],
   'orch,seat': ['publish-sign', 'publish-deny'],
   'orch,researcher': ['mindmap_note', 'story_new', 'story_link'],
-  orch: ['loop-advance', 'concern', 'close', 'duty', 'board_create_sprint', 'board_add_goal',
+  orch: ['loop-advance', 'concern', 'close', 'duty', 'roles', 'board_create_sprint', 'board_add_goal',
     'board_move_goal', 'handoff_route', 'board_spin_up', 'report_prepare', 'report_forward',
     'board_allow_same_team', 'work_assign', 'catalog_finalize', 'install_devops_team',
     'ensure_gitignore', 'add_language', 'mindmap_build', 'tag_create', 'tag_pr',

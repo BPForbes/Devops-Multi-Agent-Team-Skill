@@ -151,7 +151,7 @@ const runAsSeat = (args, word) => orch.runWord(
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
-  'closure_show', 'goal_close', 'duty_run',
+  'closure_show', 'goal_close', 'duty_run', 'roles_balance',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -2560,6 +2560,20 @@ const TOOLS = [
     run: args => {
       onlyOrchestration('may run duty')
       return runAsSeat(args, 'duty')
+    },
+  },
+  {
+    name: 'roles_balance',
+    description: 'Orchestration only: work wanted against seats acting, per team and role.',
+    inputSchema: {
+      type: 'object',
+      properties: { dest },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('may read the role balance')
+      return runAsSeat(args, 'roles')
     },
   },
 ]
