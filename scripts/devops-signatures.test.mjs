@@ -140,7 +140,8 @@ test('work that is held, released, carried or only assigned gives no role', () =
     seatRoles: { 'agent-888888': { primary: 'qa', current: 'qa', doing: null, history: [] } },
   })
   for (const state of ['held', 'released', 'carried', 'assigned', 'held_for_client']) {
-    assert.equal(holdsRole(given(state), 'agent-888888', 'qa'), false, state)
+    // With the independence check passing, only the work's state decides.
+    assert.equal(holdsRole(given(state), 'agent-888888', 'qa', { mayJudge: ALLOW }), false, state)
   }
   for (const state of ['accepted', 'done']) {
     assert.equal(holdsRole(given(state), 'agent-888888', 'qa', { mayJudge: ALLOW }), true, state)

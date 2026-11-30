@@ -42,6 +42,8 @@
     "mcp",
     "rules",
     "scripts/check-languages.mjs",
+    "scripts/fixtures/no-ajv-hooks.mjs",
+    "scripts/fixtures/no-ajv-register.mjs",
     "scripts/devops-cleanup.mjs",
     "scripts/devops-comments.mjs",
     "scripts/devops-ghas.mjs",

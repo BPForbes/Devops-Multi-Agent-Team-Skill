@@ -46,7 +46,7 @@ export function untrusted(text, { source = 'text', seat, max } = {}) {
 const FREE_TEXT_FIELDS = new Set([
   'description', 'body', 'topic', 'reason', 'summary', 'doing', 'note', 'notes', 'text',
   'objective', 'acceptance', 'expected', 'title', 'message', 'design', 'implementation', 'risk',
-  'risks', 'client_feedback', 'decision_reason', 'fix', 'override', 'branch', 'subject',
+  'risks', 'client_feedback', 'decision_reason', 'fix', 'override', 'subject',
   'status_note', 'concern', 'demo', 'sprintGoal', 'feedback', 'detail', 'extra', 'comment',
 ])
 /** The fields that name who wrote the object a free-text field sits in. */
@@ -59,13 +59,18 @@ const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
 /** One token (a state, kind, job, role, version or slug): no spaces, nothing to read. */
 const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/i
+/** A clean git ref: path-like words with no spaces, so a seat can pass it on to git. */
+const BRANCH_VALUE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
 const MAX_TOKEN = 40
+const MAX_BRANCH = 100
 const FIXED_SPEAKERS = new Set(['client', 'orchestration'])
 
 /** True when a string is structure (an id, a hash, a time, one short token), not text to read. */
 function isStructural(value) {
   return ID_VALUE.test(value) || HASH_VALUE.test(value) || TIME_VALUE.test(value)
-    || FIXED_SPEAKERS.has(value) || (value.length <= MAX_TOKEN && TOKEN_VALUE.test(value))
+    || FIXED_SPEAKERS.has(value)
+    || (value.length <= MAX_BRANCH && BRANCH_VALUE.test(value))
+    || (value.length <= MAX_TOKEN && TOKEN_VALUE.test(value))
 }
 
 /** The seat that wrote `owner`, from its own author field, when it names one. */
