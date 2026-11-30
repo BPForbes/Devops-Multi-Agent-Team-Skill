@@ -1,14 +1,8 @@
 #!/usr/bin/env node
-// The person token: the hook issues one per person word, and the script spends
-// it once, within a minute, for the word and arguments it was issued for.
-// `issue` also needs the hook's session key (DEVOPS_HOOK_KEY, in the child's
-// environment only), registered once per live hook by `register`.
-// A second sealed file (hook-key.seen) outlives the key file, so a deleted key
-// file is not a free slot while the registering hook is alive.
-// This raises the bar; the boundary is the OS user (references/permissions.md):
-// code a same-user seat runs (python building the script path, /proc/PID/environ
-// of the issue child) defeats the text guards. Not verified here: that the
-// engine's process.run honours `env`, and which ppid `register` sees.
+// The person token: issued by the hook, spent once for the word and arguments
+// it was issued for. `issue` needs the hook's session key (DEVOPS_HOOK_KEY);
+// the sealed hook-key.seen outlives the key file.
+// The boundary is the OS user: see Accepted limits in references/permissions.md.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'

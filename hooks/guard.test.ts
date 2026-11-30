@@ -372,7 +372,8 @@ test('sealed state files and their directories are refused by name, from any dir
     'cd x; mv person-token.json /tmp', 'echo {} > board.json', 'tee messages.json < x',
     'sed -i s/a/b/ loop.json', 'cp /tmp/x autopilot.json', 'truncate -s 0 recent-log.json',
     'unlink version.json', 'find . -name hook-key.json -delete', 'rm -rf devops-skill/thoughts',
-    'rm -r non-final', 'mv thoughts /tmp/t', 'rmdir devops-skill', 'rm catalogs.json standards.json',
+    'rm -r non-final', 'mv thoughts /tmp/t', 'rmdir devops-skill',
+    'rm catalogs.json standards.json',
   ]) {
     expect(seatSealDenial(bad), bad).toContain('does not write')
   }

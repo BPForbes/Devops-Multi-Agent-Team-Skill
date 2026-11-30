@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
-  HOOK_KEY_ENV, HOOK_KEY_FILE, HOOK_SEEN_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken,
+  HOOK_KEY_ENV, HOOK_KEY_FILE, HOOK_SEEN_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS,
+  consumeToken, issueToken,
   personProof, registerHookKey, requireProof,
 } from './devops-token.mjs'
 

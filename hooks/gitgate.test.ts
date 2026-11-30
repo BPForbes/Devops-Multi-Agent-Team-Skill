@@ -235,7 +235,8 @@ test('a write to a file named config or inside .git is refused from any director
 })
 
 test('no interpreter may start the MCP server, whatever its spelling', () => {
-  const refused = ['node mcp/server.mjs', 'node /p/mcp/server.mjs', 'env -u DEVOPS_SEAT node mcp/server.mjs',
+  const refused = ['node mcp/server.mjs', 'node /p/mcp/server.mjs',
+    'env -u DEVOPS_SEAT node mcp/server.mjs',
     'node mcp/serv*.mjs', 'node mcp/server.{mjs,js}', 'node --title x mcp/server.mjs',
     'python3 -c "import subprocess; subprocess.run([\'node\',\'mcp/server.mjs\'])"',
     'cd mcp && node server.mjs', 'bun mcp/server.mjs', 'sh -c "node mcp/server.mjs"',
@@ -251,7 +252,8 @@ test('code-running config keys are refused, as are symbolic-ref and update-ref o
   const problem = (command: string) => configProblem(read(command))
   for (const command of ['git config diff.external /tmp/x', 'git config diff.x.textconv sh',
     'git config diff.x.command sh', 'git config core.attributesFile /tmp/a',
-    'git config merge.x.driver "sh %O"', 'git config pager.log "sh"', 'git config sequence.editor sh',
+    'git config merge.x.driver "sh %O"', 'git config pager.log "sh"',
+    'git config sequence.editor sh',
     'git config submodule.x.update "!sh"', 'git config difftool.x.cmd sh',
     'git config trailer.x.cmd sh', 'git config init.templateDir /tmp/t',
     'git config http.proxy x', 'git config credential.helper "!sh"',
@@ -265,7 +267,8 @@ test('code-running config keys are refused, as are symbolic-ref and update-ref o
   const options = { publication: PUB, landing: PUB }
   const movers = (command: string) => read(command).calls.map(moverOf)
     .filter(m => m !== undefined)
-  for (const command of ['git symbolic-ref HEAD refs/heads/feat/p', `git update-ref refs/heads/${PUB} abc`,
+  for (const command of ['git symbolic-ref HEAD refs/heads/feat/p',
+    `git update-ref refs/heads/${PUB} abc`,
     `git symbolic-ref refs/heads/${PUB} refs/heads/x`]) {
     const [mover] = movers(command)
     expect(nearPublication(mover!, options), command).toBe(true)
