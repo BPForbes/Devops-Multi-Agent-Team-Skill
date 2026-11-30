@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
-  HOOK_KEY_ENV, HOOK_KEY_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken,
+  HOOK_KEY_ENV, HOOK_KEY_FILE, HOOK_SEEN_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken,
   personProof, registerHookKey, requireProof,
 } from './devops-token.mjs'
 
@@ -268,4 +268,33 @@ test('the command line registers from the environment and refuses a short key', 
   const short = spawnSync('node', [script, 'register', '--dest', tmp()],
     { env: { ...CLEAN_ENV, [HOOK_KEY_ENV]: 'short' }, encoding: 'utf8' })
   assert.equal(short.status, 2)
+})
+
+test('a deleted key file is no free slot while the hook that registered it lives', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  fs.rmSync(path.join(dest, HOOK_KEY_FILE))
+  assert.throws(() => registerHookKey(dest, 'z'.repeat(48), { pid: process.pid }), /vanished/)
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/)
+})
+
+test('after the hook is gone a vanished key file can be registered again', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  fs.rmSync(path.join(dest, HOOK_KEY_FILE))
+  const seen = path.join(dest, HOOK_SEEN_FILE)
+  const held = JSON.parse(fs.readFileSync(seen, 'utf8'))
+  fs.writeFileSync(seen, JSON.stringify({ ...held, pid: 2 ** 22 + 12345 }))
+  registerHookKey(dest, 'z'.repeat(48), { pid: process.pid })
+  assert.equal(JSON.parse(fs.readFileSync(seen, 'utf8')).first, held.first, 'the first time stays')
+})
+
+test('a key file that does not match its tombstone is refused for register and issue', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  const file = path.join(dest, HOOK_KEY_FILE)
+  const forged = { hash: 'f'.repeat(64), pid: 2 ** 22 + 12345 }
+  fs.writeFileSync(file, JSON.stringify(forged))
+  assert.throws(() => registerHookKey(dest, 'z'.repeat(48), { pid: process.pid }), /tombstone/)
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/)
 })

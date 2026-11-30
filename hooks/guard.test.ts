@@ -365,3 +365,19 @@ test('every sealed file the diagnostic lists is one the guard refuses to a seat'
   expect(isProtectedPath('devops-skill/thoughts/non-final/push-agent-0a0a0a.json')).toBe(false)
   expect(isProtectedPath('.devops/stories/DM-1.md')).toBe(false)
 })
+
+test('sealed state files and their directories are refused by name, from any directory', () => {
+  for (const bad of [
+    'cd devops-skill/thoughts/non-final && rm hook-key.json', 'rm hook-key.seen',
+    'cd x; mv person-token.json /tmp', 'echo {} > board.json', 'tee messages.json < x',
+    'sed -i s/a/b/ loop.json', 'cp /tmp/x autopilot.json', 'truncate -s 0 recent-log.json',
+    'unlink version.json', 'find . -name hook-key.json -delete', 'rm -rf devops-skill/thoughts',
+    'rm -r non-final', 'mv thoughts /tmp/t', 'rmdir devops-skill', 'rm catalogs.json standards.json',
+  ]) {
+    expect(seatSealDenial(bad), bad).toContain('does not write')
+  }
+  for (const ok of ['cat hook-key.json', 'ls devops-skill/thoughts/non-final',
+    'echo x > devops-skill/thoughts/non-final/qa-note.md', 'rm notes.md', 'git status']) {
+    expect(seatSealDenial(ok), ok).toBeUndefined()
+  }
+})

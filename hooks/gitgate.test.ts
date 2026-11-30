@@ -224,3 +224,16 @@ test('a write to a file named config or inside .git is refused from any director
     expect(problem(command), command).toBeUndefined()
   }
 })
+
+test('no interpreter may start the MCP server, whatever its spelling', () => {
+  const refused = ['node mcp/server.mjs', 'node /p/mcp/server.mjs', 'env -u DEVOPS_SEAT node mcp/server.mjs',
+    'node mcp/serv*.mjs', 'node mcp/server.{mjs,js}', 'node --title x mcp/server.mjs',
+    'python3 -c "import subprocess; subprocess.run([\'node\',\'mcp/server.mjs\'])"',
+    'cd mcp && node server.mjs', 'bun mcp/server.mjs', 'sh -c "node mcp/server.mjs"',
+    'node mcp/s?rver.mjs', 'echo x | node mcp/server.mjs']
+  for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  for (const command of ['cat mcp/server.mjs', 'git add mcp/server.mjs', 'node server.js',
+    'node --test mcp/server.test.mjs', 'grep -n x mcp/server.mjs']) {
+    expect(scriptProblem(command, PERSON), command).toBeUndefined()
+  }
+})
