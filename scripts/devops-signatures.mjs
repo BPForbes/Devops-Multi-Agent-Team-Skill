@@ -34,10 +34,9 @@ const wasGiven = (normal, by, role) => Object.values(normal.assignments)
   .some(w => w.agent === by && w.job === role && HOLDING.has(w.state))
 
 /**
- * Whether `by` holds `role`. A job is held by the seat that took it up (work
- * accepted or done), or, for a building job, by the seat's current role. A
- * judging job (reviewer, qa, security) needs work taken up in it: the seat's
- * current role alone never gives it, since the builder of a tree may not
+ * Whether `by` holds `role`: it has work in that job that is accepted or done,
+ * or, for a building job, it acts in that job now. A judging job (reviewer, qa,
+ * security) needs that work itself, because the builder of a tree may not
  * judge it. The BA holds
  * `ba` (the loop's Business Analyst). The client holds `client`, the person.
  * The orchestration holds `orchestration`.
