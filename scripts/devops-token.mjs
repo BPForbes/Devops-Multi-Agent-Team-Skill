@@ -2,7 +2,8 @@
 // The person token: issued by the hook, spent once for the word and arguments
 // it was issued for. `issue` needs the hook's session key (DEVOPS_HOOK_KEY);
 // the sealed hook-key.seen outlives the key file.
-// The boundary is the OS user: see Accepted limits in references/permissions.md.
+// The boundary is the OS user (Accepted limits, references/permissions.md).
+// Unverified on a host: process.run honouring `env`; the ppid `register` sees.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
