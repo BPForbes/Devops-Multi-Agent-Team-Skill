@@ -107,7 +107,7 @@ function partsOf(body: string): string[] {
   return parts
 }
 
-/** The `role:` id an agent file's frontmatter declares (generated from roles/roles.json). */
+/** The `role:` id a seat file's frontmatter declares (generated from roles/roles.json). */
 function declaredRole(doc: Doc): string | undefined {
   return /^role:\s*([a-z][a-z-]*)\s*$/m.exec(doc.text.split('\n---')[0] ?? '')?.[1]
 }

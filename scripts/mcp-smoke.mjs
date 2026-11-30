@@ -121,7 +121,7 @@ async function chatInstall(bin) {
   }
 }
 
-/** Path 3: the plugin supplies the skill and server; the project gets .devops/ and the teams flag. */
+/** Path 3: the plugin supplies skill and server; the project gets .devops/ and the teams flag. */
 function pluginInstall(bin) {
   const dir = gitProject('plugin-install')
   run(path.join(bin, 'devops-setup'), ['init', '--plugin', '--dest', dir, '--json'])

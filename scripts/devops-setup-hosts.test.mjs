@@ -79,7 +79,7 @@ test('codex writes TOML agents and one team block in AGENTS.md, kept on a rerun'
   assert.equal(has(dir, '.cursor'), false)
 })
 
-test('all writes every host; the plugin install writes only the teams flag besides .devops/', () => {
+test('all writes every host; a plugin install adds only the teams flag to .devops/', () => {
   const dir = project()
   install({ dest: dir, target: 'all', kit: false })
   for (const rel of ['.claude/agents/devops-coder.md', '.cursor/agents/devops-coder.md',
@@ -92,7 +92,9 @@ test('all writes every host; the plugin install writes only the teams flag besid
 
 test('a tracked settings.local.json, AGENTS.md or config.toml is never changed', () => {
   const files = {
-    [SETTINGS]: '{"env":{"A":"b"}}\n', 'AGENTS.md': '# Mine\n', '.codex/config.toml': 'model = "x"\n',
+    [SETTINGS]: '{"env":{"A":"b"}}\n',
+    'AGENTS.md': '# Mine\n',
+    '.codex/config.toml': 'model = "x"\n',
   }
   const dir = project(files, { commit: true })
   const report = install({ dest: dir, target: 'all', kit: false })

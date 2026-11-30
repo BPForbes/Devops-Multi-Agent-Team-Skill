@@ -50,23 +50,25 @@ function keyProblem(schema, value, where) {
   return extra === undefined ? undefined : `${where} has an unknown property: ${extra}`
 }
 
-/** The first problem anywhere under `value`, or undefined. */
-function problemOf(schema, value, where, strict) {
+const LENIENT = Object.freeze([kindProblem, sizeProblem])
+const STRICT = Object.freeze([...LENIENT, valueProblem])
+
+/** The first problem anywhere under `value` by the given checks, or undefined. */
+function problemOf(schema, value, where, checks) {
   if (schema === null || typeof schema !== 'object') return undefined
-  const own = kindProblem(schema, value, where) ?? sizeProblem(schema, value, where)
-    ?? (strict ? valueProblem(schema, value, where) : undefined)
+  const own = checks.map(check => check(schema, value, where)).find(Boolean)
   if (own !== undefined) return own
   if (KIND_OF.object(value)) {
     const keys = keyProblem(schema, value, where)
     if (keys !== undefined) return keys
     for (const [key, sub] of Object.entries(schema.properties ?? {})) {
-      const found = value[key] === undefined ? undefined : problemOf(sub, value[key], key, strict)
+      const found = value[key] === undefined ? undefined : problemOf(sub, value[key], key, checks)
       if (found !== undefined) return found
     }
   }
   if (Array.isArray(value) && schema.items !== undefined) {
     for (const [at, item] of value.entries()) {
-      const found = problemOf(schema.items, item, `${where}[${at}]`, strict)
+      const found = problemOf(schema.items, item, `${where}[${at}]`, checks)
       if (found !== undefined) return found
     }
   }
@@ -78,6 +80,6 @@ function problemOf(schema, value, where, strict) {
  * `strict` also checks enum, pattern and minimum; tool input stays lenient on those.
  */
 export function checkShape(schema, args, tool, { strict = false } = {}) {
-  const problem = problemOf(schema, args, 'arguments', strict)
+  const problem = problemOf(schema, args, 'arguments', strict ? STRICT : LENIENT)
   if (problem !== undefined) throw new Error(`${tool}: ${problem}`)
 }

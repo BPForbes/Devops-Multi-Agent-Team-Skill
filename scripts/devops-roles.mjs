@@ -32,7 +32,8 @@ function routeProblem(role, byId) {
     }
   }
   const source = role.feedbackFrom.find(from => !byId.get(from)?.feedbackTo.includes(role.id))
-  return source === undefined ? undefined : `${role.id} receives from ${source}, which does not send`
+  if (source === undefined) return undefined
+  return `${role.id} receives from ${source}, which does not send`
 }
 
 /** Throws on a duplicate id or stem or a one-way feedback route. */
@@ -69,7 +70,7 @@ const ROLE_OF_STEM = REGISTRY.error === undefined
 
 const STEM_OF_ROLE = new Map([...ROLE_OF_STEM].map(([stem, id]) => [id, stem]))
 
-/** The agent name a role spawns as: `devops-<stem>`. */
+/** The subagent type a role spawns as: `devops-<stem>`. */
 export function agentNameOf(id) {
   return `${NAME_PREFIX}${STEM_OF_ROLE.get(id) ?? id}`
 }
@@ -79,7 +80,7 @@ export function registryRoles() {
   return REGISTRY.roles
 }
 
-/** Why the registry was not used, or undefined when it was. */
+/** The reason the registry was refused, or undefined when it loaded. */
 export function registryError() {
   return REGISTRY.error
 }

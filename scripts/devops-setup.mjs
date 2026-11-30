@@ -552,7 +552,8 @@ const AGENTS_END = '<!-- devops-team:end -->'
 const AGENTS_BLOCK_BYTES = 8192
 /** Bytes kept free in the block for the list of rules that did not fit and the end marker. */
 const POINTER_RESERVE = 512
-const CODEX_TRUST = 'Codex reads .codex/ only in a trusted project: trust this folder when Codex asks'
+const CODEX_TRUST = 'Codex reads .codex/ only in a trusted project: '
+  + 'trust this folder when Codex asks'
 const TEST_FILE = /\.test\.(mjs|js|ts)$/
 const TRACKED_SHOWN = 5
 const CLAUDE_ROOT = '${CLAUDE_PROJECT_DIR:-.}'
@@ -636,14 +637,14 @@ function cursorRule(name, body) {
   return `---\ndescription: ${description}\nglobs:\n  - "**/*"\nalwaysApply: true\n---\n\n${body}`
 }
 
-/** How each host folder takes the registry's agents, and whether it gets skills, commands and rules. */
+/** How each host folder renders the registry, and whether it gets skills, commands and rules. */
 const HOSTS = Object.freeze({
   '.claude': { ext: '.md', render: renderClaudeAgent, links: scriptPaths, shared: true },
   '.cursor': { ext: '.md', render: renderCursorAgent, links: scriptPaths, shared: true },
   '.codex': { ext: '.toml', render: renderCodexAgent, links: kitLinks, shared: false },
 })
 
-/** One agent file per registry role, rendered for the host. */
+/** One seat file per registry role, rendered for the host. */
 function agentFiles(host) {
   const { ext, render, links } = HOSTS[host]
   return registryRoles().map(role => ({
@@ -652,7 +653,7 @@ function agentFiles(host) {
   }))
 }
 
-/** The commands and rules the install writes into a Claude or Cursor folder. */
+/** The commands and rules the install writes into the .claude or .cursor folder. */
 function sharedFiles(host) {
   const names = fs.readdirSync(path.join(PACKAGE_ROOT, 'commands')).filter(f => f.endsWith('.md'))
   const files = names.map(name => ({
@@ -675,7 +676,7 @@ function hostFiles(host) {
 }
 
 /** Shared rules for AGENTS.md: whole rule files while they fit the budget, then pointers. */
-function agentsBlock(skipRules = []) {
+function agentsBlock(skipRules) {
   const rules = fs.readdirSync(path.join(PACKAGE_ROOT, 'rules')).filter(f => f.endsWith('.md'))
     .filter(rule => !skipRules.includes(rule.replace(/\.md$/, '')))
   const head = [
@@ -722,7 +723,7 @@ function writeAgentsBlock(dest, { opts, report, skipRules }) {
   fs.writeFileSync(target, next)
 }
 
-/** Sets the Claude Code agent-teams flag in .claude/settings.local.json; a tracked file is left alone. */
+/** Turns teams on in .claude/settings.local.json; a tracked file is left alone. */
 function enableAgentTeams(dest, { opts, report }) {
   const target = path.join(dest, LOCAL_SETTINGS_REL)
   if (trackedPaths(dest, [LOCAL_SETTINGS_REL]).length > 0) {
@@ -1003,6 +1004,17 @@ function chooseLanguages(dest, config, { lang, found, report }) {
   return []
 }
 
+/** Writes each host folder, the Codex team block and the teams flag. */
+function writeHosts(dest, { target, plugin, skipRules }, io) {
+  const hosts = hostFolders(dest, target)
+  if (!hosts) throw new Error(`--target must be one of ${TARGET_NAMES.join(', ')} (got ${target})`)
+  const refused = registryError()
+  if (refused !== undefined) io.report.warnings.push(`no agents written: ${refused}`)
+  copyToHosts(dest, hosts, { ...io, skipRules })
+  if (hosts.includes('.codex')) writeAgentsBlock(dest, { ...io, skipRules })
+  if (hosts.includes('.claude') || plugin) enableAgentTeams(dest, io)
+}
+
 export function install(options) {
   const { dest: destInput, roots, target = 'auto', lang = 'auto', services = 'auto' } = options
   const { sandbox = true, skipRules = [], force = false, dryRun = false, shareConfig } = options
@@ -1021,13 +1033,8 @@ export function install(options) {
   const chosen = resolveServices(servicesConfig, services, detected)
   report.languages = selected.map(l => l.id)
   report.services = chosen.map(s => s.id)
-  const hosts = hostFolders(dest, target)
-  if (!hosts) throw new Error(`--target must be one of ${Object.keys(TARGETS).join(', ')} (got ${target})`)
   const io = { opts, report }
-  if (registryError() !== undefined) report.warnings.push(`no agents written: ${registryError()}`)
-  copyToHosts(dest, hosts, { ...io, skipRules })
-  if (hosts.includes('.codex')) writeAgentsBlock(dest, { ...io, skipRules })
-  if (hosts.includes('.claude') || options.plugin) enableAgentTeams(dest, io)
+  writeHosts(dest, { target, plugin: options.plugin, skipRules }, io)
   if (kit) report.kit = kitSummary(installKit(dest, opts))
   writeProjectData(dest, { config, selected, servicesConfig, services: chosen, sandbox }, io)
   makeThoughtDirs(dest, io)
@@ -1035,14 +1042,14 @@ export function install(options) {
   return report
 }
 
-/** Host folders per --target; `both` keeps its old meaning, Claude Code and Cursor. */
+/** Host folders per --target; `both` keeps its first meaning, .claude and .cursor. */
 const TARGETS = Object.freeze({
   auto: null, cursor: ['.cursor'], claude: ['.claude'], codex: ['.codex'],
   both: ['.cursor', '.claude'], all: ['.cursor', '.claude', '.codex'], none: [],
 })
 export const TARGET_NAMES = Object.freeze(Object.keys(TARGETS))
 
-/** `auto` installs into the host folders the project already has, else Claude Code and Cursor. */
+/** `auto` installs into the host folders the project already has, else .claude and .cursor. */
 export function hostFolders(dest, target) {
   if (target !== 'auto') return Object.hasOwn(TARGETS, target) ? TARGETS[target] : undefined
   const has = TARGETS.all.filter(host => lexists(path.join(dest, host)))
@@ -1132,7 +1139,7 @@ const SERVER_KEY_RE = new RegExp(`^\\s*["']?${SERVER_NAME}["']?\\s*=`, 'm')
 const hasCodexServer = text => SERVER_TABLE_RE.test(text)
   || (SERVERS_TABLE_RE.test(text) && SERVER_KEY_RE.test(text))
 
-/** Appends the server to .codex/config.toml; an existing entry or a tracked file is never changed. */
+/** Appends the server to .codex/config.toml; never changes an existing entry or a tracked file. */
 function connectCodex({ dest, npx, dryRun, report }) {
   const target = path.join(dest, CODEX_CONFIG)
   const table = codexServerTable({ dest, npx })
@@ -1213,7 +1220,7 @@ function printConnection({ installed, connected }) {
   for (const line of [...lines, NEXT_STEP]) console.log(line)
 }
 
-/** Whether .claude/settings.local.json turns on Claude Code agent teams. */
+/** Whether .claude/settings.local.json sets the teams env flag. */
 function agentTeamsOn(dest) {
   try {
     return readSettings(dest, LOCAL_SETTINGS_REL).env?.[AGENT_TEAMS_ENV] === '1'
@@ -1277,13 +1284,14 @@ const HELP = `devops-setup <command> [options]
   detect                     print the languages and services found under --dest
   profile                    print the .devops/project.md the installer would write
   init                       install (host folders auto-detected) AND connect the MCP server, in one step
-  install                    render the agents from roles/roles.json and copy the skill, commands,
-                             profile and sandbox doc into --dest, the tools into devops-skill/kit/;
-                             Claude: agent teams on in .claude/settings.local.json; Codex: .codex/agents/
-                             and a team block in AGENTS.md; all kept out of git locally
-  connect                    point .mcp.json, .cursor/mcp.json, .vscode/mcp.json, .codex/config.toml
-                             at the kit (--client claude,cursor,vscode,codex); a config file git tracks
-                             is left alone
+  install                    render the agents from roles/roles.json and copy the skill,
+                             commands, profile and sandbox doc into --dest, the tools into
+                             devops-skill/kit/; Claude: agent teams on in
+                             .claude/settings.local.json; Codex: .codex/agents/ and a team
+                             block in AGENTS.md; all kept out of git locally
+  connect                    point .mcp.json, .cursor/mcp.json, .vscode/mcp.json and
+                             .codex/config.toml at the kit (--client claude,cursor,vscode,codex);
+                             a config file git tracks is left alone
   status                     what is installed in --dest
   check <id,id,...>          is the tool for each language/service id installed? (runs only "<tool> --version")
   sandbox --lang ID [--phase deps|build|test|scan|browser] -- <cmd...>
