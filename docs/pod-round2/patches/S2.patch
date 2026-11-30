@@ -1,0 +1,1503 @@
+diff --git a/hooks/guard.test.ts b/hooks/guard.test.ts
+index 91e26e4..9b4edd6 100644
+--- a/hooks/guard.test.ts
++++ b/hooks/guard.test.ts
+@@ -2,8 +2,9 @@ import { expect, test } from 'claude-code/testing'
+ 
+ import {
+   branchNameOf, chatAuthorizesPush, checkoutTargets, classify, commitInfo, interpretDevopsIntent,
+-  isMerge, isReadOnlyChain, isSideBranch, isSingleCommand, namesPush, pushTarget, shellWords,
+-  splitArgs, treeOf, verdictOf,
++  isMerge, isProtectedPath, isReadOnlyChain, isSideBranch, isSingleCommand, namesPush, pushTarget,
++  shellWords,
++  seatSealDenial, splitArgs, treeOf, verdictOf,
+ } from './guard'
+ 
+ test('a side branch is a side/ name other than the marked publication branch', () => {
+@@ -238,3 +239,101 @@ test('a command is single only when nothing is chained or wrapped around it', ()
+     expect(isSingleCommand(command)).toBe(false)
+   }
+ })
++
++test('a bound seat may not write git config devops.*, however it is spelled', () => {
++  for (const bad of [
++    'git config devops.closure none',
++    'git config --global devops.closure none',
++    'git config --unset devops.closure',
++    'git config --replace-all DEVOPS.Closure x',
++    'git -C /work config devops.closure none',
++    'git -c devops.closure=none status',
++    'cd x && env -u DEVOPS_SEAT git config devops.closure none',
++    'git config --edit',
++  ]) {
++    expect(seatSealDenial(bad)).toContain('git config devops')
++  }
++  for (const ok of [
++    'git config devops.closure',
++    'git config --get devops.closure',
++    'git config --list',
++    'git config user.name x',
++    'git status',
++  ]) {
++    expect(seatSealDenial(ok)).toBeUndefined()
++  }
++})
++
++test('a bound seat may not run the orchestrator, chain or token scripts directly', () => {
++  for (const bad of [
++    'node scripts/devops-orchestrate.mjs publish-approve --dest .',
++    'env -u DEVOPS_SEAT node scripts/devops-orchestrate.mjs ba-pass --as agent-0a0a0a',
++    'DEVOPS_SEAT= node ./devops-chain.mjs approve report-111111 --risk x',
++    'cd scripts && node devops-token.mjs issue --dest ..',
++    'bash -c "node scripts/devops-chain.mjs approve r"',
++    './scripts/devops-chain.mjs approve r',
++    "node -e \"import('./scripts/devops-orchestrate.mjs')\"",
++    'git status && node scripts/devops-chain.mjs waiting',
++  ]) {
++    expect(seatSealDenial(bad)).toContain('directly')
++  }
++  for (const ok of [
++    'node scripts/devops-lint.mjs check --staged',
++    'node --test scripts/devops-chain.test.mjs',
++    'cat scripts/devops-chain.mjs',
++    'grep -n callerOf scripts/devops-orchestrate.mjs',
++    'git diff -- scripts/devops-orchestrate.mjs',
++  ]) {
++    expect(seatSealDenial(ok)).toBeUndefined()
++  }
++})
++
++test('a bound seat may not write the git config, board state, .devops or the kit by shell', () => {
++  for (const bad of [
++    'echo x >> .git/config',
++    'printf x >.git/config',
++    'echo x 2> .git/info/exclude',
++    "sed -i 's/all/none/' .git/config",
++    'sed --in-place s/a/b/ .devops/standards.json',
++    'echo x > .claude/settings.local.json',
++    'cp /tmp/h .git/hooks/pre-push',
++    'tee .devops/teams/team-0a0b0c.json',
++    'rm devops-skill/thoughts/non-final/recent-log.json',
++    'tee devops-skill/thoughts/non-final/board.json',
++    'cp /tmp/x devops-skill/kit/scripts/a.mjs',
++    'rm -f devops-skill/thoughts/non-final/person-token.json',
++    'dd if=/dev/zero of=./.git/./config',
++    'mv /tmp/c .devops/standards.json',
++  ]) {
++    expect(seatSealDenial(bad)).toContain('a seat does not write')
++  }
++  for (const ok of [
++    'cat .git/config',
++    'grep devops .git/config',
++    'sed -n 1,5p .git/config',
++    'echo note > devops-skill/thoughts/non-final/qa-sec-0a0a0a.md',
++    'echo {} > devops-skill/thoughts/non-final/push-agent-0a0a0a.json',
++    'echo ok > devops-skill/thoughts/non-final/review-agent-0a0a0a.md',
++    'echo s > .devops/stories/DM-1.md',
++    'echo p >> .devops/project.md',
++    'echo x > .claude/commands/a.md',
++    'git status',
++    'git diff -- .devops/project.md',
++  ]) {
++    expect(seatSealDenial(ok)).toBeUndefined()
++  }
++  expect(isProtectedPath('/work/a/../.git/config')).toBe(true)
++  expect(isProtectedPath('src/devops-skill-kit.ts')).toBe(false)
++})
++
++test('accepted limits: these disguised runs are NOT caught by the text rule', () => {
++  for (const missed of [
++    'cp scripts/devops-chain.mjs /tmp/x.mjs && node /tmp/x.mjs approve r',
++    'S=scripts/devops-chain.mjs; node $S',
++    'echo scripts/devops-chain.mjs | xargs node',
++    'node -e "require(\'fs\').appendFileSync(\'.git/con\'+\'fig\',\'x\')"',
++    'perl -pi -e s/a/b/ .git/config',
++  ]) {
++    expect(seatSealDenial(missed)).toBeUndefined()
++  }
++})
+diff --git a/hooks/guard.ts b/hooks/guard.ts
+index eaea88c..917c877 100644
+--- a/hooks/guard.ts
++++ b/hooks/guard.ts
+@@ -451,3 +451,118 @@ export function commitInfo(command: string): { isCommit: boolean; stagesAll: boo
+   }
+   return { isCommit: false, stagesAll: false }
+ }
++
++/** The scripts that write the board and the person's gates: a bound seat goes through the hook. */
++const SEAT_SCRIPTS = ['devops-orchestrate.mjs', 'devops-chain.mjs', 'devops-token.mjs']
++const INTERPRETERS = new Set([
++  'node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'npx', 'sh', 'bash', 'zsh', 'dash',
++  'python', 'python3', 'perl', 'ruby',
++])
++/** Wrapper flags that take a value, so the value is not mistaken for the command. */
++const PREFIX_VALUE_FLAGS = new Set(['-u', '--unset', '-C', '--chdir', '-S', '-n'])
++
++const baseName = (word: string): string => word.split('/').pop() ?? word
++
++/** The words of one command after wrappers, assignments and wrapper flags, quotes removed. */
++function commandWords(segment: string): string[] {
++  const words = segment.replace(/[\\'"]/g, '').split(/\s+/).filter(Boolean)
++  while (words.length > 0 && isPrefix(words[0])) {
++    const flag = words.shift() as string
++    if (PREFIX_VALUE_FLAGS.has(flag)) words.shift()
++  }
++  return words
++}
++
++const isSeatScript = (word: string): boolean => SEAT_SCRIPTS.some(name => word.endsWith(name))
++
++/** A direct run of a seat-sealed script, or an interpreter handed one. */
++function runsSealedScript(words: string[]): boolean {
++  const [cmd = '', ...args] = words
++  if (isSeatScript(cmd)) return true
++  const named = (arg: string): boolean => SEAT_SCRIPTS.some(name => arg.includes(name))
++  return INTERPRETERS.has(baseName(cmd)) && args.some(named)
++}
++
++const CONFIG_READS = new Set(['--get', '--get-all', '--get-regexp', '-l', '--list'])
++const CONFIG_WRITES = new Set([
++  '--add', '--replace-all', '--unset', '--unset-all', '--remove-section', '--rename-section',
++])
++const DEVOPS_KEY = /^devops\./i
++
++/** `git -c devops.x=y`, `git config devops.x v`, `--unset devops.x` and `git config -e`. */
++function writesDevopsConfig(words: string[]): boolean {
++  if (baseName(words[0] ?? '') !== 'git') return false
++  if (words.some((w, i) => words[i - 1] === '-c' && DEVOPS_KEY.test(w))) return true
++  const { sub, rest } = gitSubcommand(words)
++  if (sub !== 'config') return false
++  if (rest.includes('-e') || rest.includes('--edit')) return true
++  if (!rest.some(w => DEVOPS_KEY.test(w))) return false
++  if (rest.some(w => CONFIG_WRITES.has(w))) return true
++  if (rest.some(w => CONFIG_READS.has(w))) return false
++  return rest.filter(w => !w.startsWith('-')).length >= 2
++}
++
++/** Files a seat must not write because they decide a gate. Seat notes and Push JSON stay open. */
++const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/exclude|hooks/)'
++  + '|\\.claude/settings[^/]*\\.json'
++  + '|\\.devops/(?:standards\\.json|languages\\.local\\.json|catalogs\\.json|loop\\.json'
++  + '|autopilot\\.json|teams/)'
++  + '|devops-skill/kit/'
++  + '|devops-skill/thoughts/non-final/(?:board|person-token|messages|recent-log|version)\\.json)')
++
++/** Whether `path` names a protected file, however it is spelled (`./`, `a/../`, `\\`). */
++export function isProtectedPath(path: string): boolean {
++  const parts = path.replace(/\\/g, '/').split('/').filter(part => part !== '.' && part !== '')
++  return PROTECTED_PATH.test(parts.join('/'))
++}
++
++const FILE_WRITERS = new Set([
++  'tee', 'cp', 'mv', 'rm', 'truncate', 'install', 'ln', 'dd', 'chmod', 'touch',
++])
++const DD_OUTPUT = 'of='
++const REDIRECT = /^\d*>>?(.*)$/
++
++/** A redirect target (`>f`, `> f`, `2>>f`) or a `of=f` operand, as the path it names. */
++function targetsOf(words: string[]): string[] {
++  return words.flatMap((word, at) => {
++    const redirect = REDIRECT.exec(word)
++    if (redirect === null) return word.startsWith(DD_OUTPUT) ? [word.slice(DD_OUTPUT.length)] : []
++    return [redirect[1] === '' ? words[at + 1] ?? '' : redirect[1]]
++  })
++}
++
++const editsInPlace = (word: string): boolean =>
++  /^-[a-zA-Z]*i/.test(word) || word.startsWith('--in-place')
++
++/** A redirect, tee, cp, mv, rm, dd or `sed -i` aimed at a protected file. */
++function writesProtected(words: string[]): boolean {
++  if (targetsOf(words).some(isProtectedPath)) return true
++  const named = words.slice(1).some(isProtectedPath)
++  const cmd = baseName(words[0] ?? '')
++  if (cmd === 'sed') return named && words.some(editsInPlace)
++  return named && FILE_WRITERS.has(cmd)
++}
++
++const SCRIPT_REASON = 'a seat does not run the orchestrator, chain or token scripts directly; '
++  + 'type the /devops word or call the MCP tool, which carry its identity'
++
++/**
++ * The reason a command is refused to a bound seat, or undefined. The caller
++ * applies it only to a bound seat. It reads text, so a disguised run gets
++ * past it: friction, not a boundary (devops-token.mjs states the limit).
++ */
++export function seatSealDenial(command: string): string | undefined {
++  for (const segment of command.split(SEPARATORS)) {
++    const words = commandWords(segment)
++    if (writesDevopsConfig(words)) {
++      return 'a seat does not write git config devops.* (the person sets gates with /devops)'
++    }
++    if (writesProtected(words)) return PROTECTED_REASON
++    if (runsSealedScript(words)) return SCRIPT_REASON
++  }
++  return undefined
++}
++
++export const PROTECTED_REASON = 'a seat does not write the git config or hooks, the Claude '
++  + 'settings, the board, token or loop state, the .devops settings or the kit; '
++  + 'the person or the orchestrator does'
+diff --git a/hooks/modes.ts b/hooks/modes.ts
+index 1aa7bad..5829998 100644
+--- a/hooks/modes.ts
++++ b/hooks/modes.ts
+@@ -386,6 +386,16 @@ const COMMAND_HELP: string[] = [
+   '/devops draft --input FILE | steer --input FILE | allocate --as BA',
+   '                     the first sprint from tasks (autopilot)',
+   '/devops advance | sign SPRINT [NOTES] --as BA   the sprint loop',
++  '/devops comment GOAL TEXT [--kind discussion|checkin|bug|repro|review]   comment on a goal',
++  '/devops hours WORK HOURS [--points N] [--note TEXT]   log your own hours on assigned work',
++  '/devops budget WORK AMOUNT [--unit points|hours]   set a row budget (lead or orchestration)',
++  '/devops reassign WORK AGENT... [--reason TEXT]   lead only; row over budget or goal stalled',
++  '/devops status GOAL   derived status (bare /devops status is the skill card)',
++  '/devops concern GOAL found|fixed BRANCH COMMIT [--tree T]   orchestration only',
++  '/devops closure [LEVEL]   show the closure level; only you set it',
++  '/devops close GOAL   orchestration proposes; closes as the level allows or you signed',
++  '/devops duty [--assign]   orchestration only: idle seats and temporary work',
++  '/devops identity   caller, token file, devops.* config and gate files as the hook sees them',
+   '/devops scan | raise GOAL REASON --as LEAD | resolve ID VISION',
+   '                     | resolve ID --question TEXT --as BA',
+   '/devops forward ID [--meeting MEETING] --as LEAD   deadlocks: scan, raise, resolve, forward',
+diff --git a/hooks/register.test.ts b/hooks/register.test.ts
+index 5553e90..4b52e4b 100644
+--- a/hooks/register.test.ts
++++ b/hooks/register.test.ts
+@@ -51,6 +51,9 @@ function fakeGit(argv: string[], git: Record<string, string | undefined>) {
+ 
+ /** The fake session's notes and git output; a test sets only what it needs. */
+ interface Setup {
++  seat?: { value?: string; fails?: boolean }
++  tokenFails?: boolean
++  echoArgv?: boolean
+   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
+   runs?: string[][]
+   chainRefuses?: string
+@@ -58,8 +61,11 @@ interface Setup {
+   gate?: string
+ }
+ 
++const TOKEN = 'tok-0123456789abcdef'
++
+ function engine(on: any, note: string | undefined, setup: Setup = {}) {
+   const { security, git = {}, cwd = '/work', runs, chainRefuses, chainWaiting, gate } = setup
++  const { seat, tokenFails, echoArgv } = setup
+   const state = new Map<string, unknown>()
+   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
+   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
+@@ -83,6 +89,19 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
+       const stdout = gate === undefined ? undefined : `${gate}\n`
+       return { value: stdout === undefined ? undefined : { exitCode: 0, stdout, stderr: '' } }
+     }
++    if (argv[0] === 'printenv') {
++      const bound = seat?.value
++      if (seat?.fails === true) return { value: { exitCode: 127, stdout: '', stderr: 'no' } }
++      const exitCode = bound === undefined ? 1 : 0
++      return { value: { exitCode, stdout: `${bound ?? ''}\n`, stderr: '' } }
++    }
++    if (argv.some(a => a.endsWith('devops-token.mjs'))) {
++      if (tokenFails === true) return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
++      return { value: { exitCode: 0, stdout: `${TOKEN}\n`, stderr: '' } }
++    }
++    if (echoArgv === true && argv.some(a => /devops-(chain|orchestrate)\.mjs$/.test(a))) {
++      return { value: { exitCode: 2, stdout: '', stderr: `failed: ${argv.join(' ')}\n` } }
++    }
+     if (argv.some(a => a.endsWith('devops-chain.mjs'))) {
+       const refused = chainRefuses !== undefined
+       if (argv[2] === 'waiting' && chainWaiting !== undefined) {
+@@ -648,7 +667,7 @@ test('a push is refused when the shell\'s directory cannot be read', async ($, o
+ /** The devops-chain.mjs runs among the fake session's process calls, without --dest. */
+ const chainRuns = (runs: string[][]) => runs
+   .filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
+-  .map(argv => argv.slice(2, -2))
++  .map(argv => wordArgs(argv))
+ 
+ const PERSON = { command: 'devops', origin: { kind: 'composer' } }
+ const REPORT = 'report-abcabc'
+@@ -857,9 +876,12 @@ test('a harmless read chain with an echo of $? runs without a refusal', async ($
+ })
+ 
+ /** The devops-loop.mjs runs among the fake session's process calls, without --dest. */
++const wordArgs = (argv: string[]) => argv.slice(2, -2)
++  .filter((a, i, all) => a !== '--person-token' && all[i - 1] !== '--person-token')
++
+ const loopRuns = (runs: string[][]) => runs
+   .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
+-  .map(argv => argv.slice(2, -2))
++  .map(wordArgs)
+ 
+ test('the person signs off the sprint loop; a seat may not', async ($, on) => {
+   const runs: string[][] = []
+@@ -876,9 +898,7 @@ test('the person signs off the sprint loop; a seat may not', async ($, on) => {
+   ])
+ })
+ 
+-const visionRuns = (runs: string[][]) => runs
+-  .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
+-  .map(argv => argv.slice(2, -2))
++const visionRuns = loopRuns
+ 
+ test('the person adds the client\'s vision and answers the BA; a seat may not', async ($, on) => {
+   const runs: string[][] = []
+@@ -965,3 +985,210 @@ test('the push scope "all" makes side-branch pushes need the person push-ok', as
+   })
+   expect(refused.deny).toContain('push-ok')
+ })
++
++test('a seat cannot name another caller or folder; the person may', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const typed = 'advance --as agent-0b0b0b --dest /elsewhere'
++  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: typed })
++  await $.command.run({ ...PERSON, args: typed })
++  expect(visionRuns(runs)).toEqual([
++    ['advance'],
++    ['advance', '--as', 'agent-0b0b0b'],
++  ])
++})
++
++const tokenFlags = (runs: string[][]) => runs
++  .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
++  .map(argv => argv.filter((a, i) => argv[i - 1] === '--person-token'))
++
++test('the person word carries the issued token; a seat word never does', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const forged = '--person-token forged'
++  await $.command.run({ ...PERSON, args: `satisfied ok ${forged}` })
++  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: `advance ${forged}` })
++  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: 'satisfied ok' })
++  expect(tokenFlags(runs)).toEqual([[TOKEN], []])
++  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(1)
++})
++
++test('closure is shown to anyone and set only by the person, with the token', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const agent = { command: 'devops', origin: { kind: 'agent' } }
++  await $.command.run({ ...agent, args: 'closure' })
++  const refused = await $.command.run({ ...agent, args: 'closure bugs-evidenced' })
++  expect(refused.text).toContain('only the person can run it')
++  await $.command.run({ ...PERSON, args: 'closure bugs-evidenced' })
++  expect(loopRuns(runs)).toEqual([['closure'], ['closure', 'bugs-evidenced']])
++  expect(tokenFlags(runs)).toEqual([[], [TOKEN]])
++})
++
++test('the role-checked words reach the script for a seat, without --as', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const agent = { command: 'devops', origin: { kind: 'agent' } }
++  const words = ['comment', 'hours', 'budget', 'reassign', 'concern', 'close', 'duty', 'open']
++  for (const word of words) {
++    await $.command.run({ ...agent, args: `${word} goal-111111 --as agent-0b0b0b` })
++  }
++  expect(loopRuns(runs)).toEqual(words.map(word => [word, 'goal-111111']))
++  expect(tokenFlags(runs).flat()).toEqual([])
++})
++
++test('a bound seat cannot run the scripts or write devops git config', async ($, on) => {
++  const seat: { value?: string } = {}
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const script = 'node scripts/devops-orchestrate.mjs publish-approve --dest .'
++  const config = 'git config devops.closure none'
++  for (const command of [script, config]) {
++    seat.value = 'agent-0b0b0b'
++    expect((await $.tool.call({ tool: 'Bash', command })).deny).toContain('a seat does not')
++    for (const other of ['orchestration', undefined]) {
++      seat.value = other
++      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
++    }
++  }
++  seat.value = 'agent-0b0b0b'
++  expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).deny).toBeUndefined()
++})
++
++test('the person chain words carry the token; a seat chain word does not', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
++  const agent = { command: 'devops', origin: { kind: 'agent' } }
++  await $.command.run({ ...agent, args: 'merge-ok goal-111111' })
++  const flags = runs.filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
++    .map(argv => [argv[2], argv.includes('--person-token')])
++  expect(flags).toEqual([['approve', true], ['merge-ok', false]])
++})
++
++test('with no token the person word is not run and the user is told', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, tokenFails: true })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
++  expect(said.text).toContain('could not be issued')
++  const approved = await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
++  expect(approved.text).toContain('No push granted')
++  expect(loopRuns(runs)).toEqual([])
++  expect(runs.some(argv => argv.some(a => a.endsWith('devops-chain.mjs')))).toBe(false)
++})
++
++test('two person words in a row each get their own token', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  await $.command.run({ ...PERSON, args: 'satisfied one' })
++  await $.command.run({ ...PERSON, args: 'continue two' })
++  expect(tokenFlags(runs)).toEqual([[TOKEN], [TOKEN]])
++  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(2)
++})
++
++test('an undetermined seat is treated as bound: sealed commands are refused', async ($, on) => {
++  const seat = { fails: true }
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const script = 'node scripts/devops-orchestrate.mjs publish-approve --dest .'
++  expect((await $.tool.call({ tool: 'Bash', command: script })).deny).toContain('a seat does not')
++  const write = await $.tool.call({ tool: 'Write', file_path: '/work/.git/config' })
++  expect(write.deny).toContain('a seat does not')
++  expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).deny).toBeUndefined()
++})
++
++test('a bound seat cannot write gate files with a file tool', async ($, on) => {
++  const seat: { value?: string } = {}
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const targets = [
++    ['Write', { file_path: '/work/.git/config' }],
++    ['Edit', { file_path: '.devops/standards.json' }],
++    ['Edit', { file_path: '/work/.claude/settings.json' }],
++    ['Write', { file_path: '/work/.git/hooks/pre-push' }],
++    ['NotebookEdit', { notebook_path: '/work/devops-skill/thoughts/non-final/board.json' }],
++    ['MultiEdit', { file_path: '/work/./.git/../.git/config' }],
++  ] as const
++  seat.value = 'agent-0b0b0b'
++  for (const [tool, input] of targets) {
++    expect((await $.tool.call({ tool, ...input })).deny).toContain('a seat does not')
++  }
++  const thoughts = '/work/devops-skill/thoughts/non-final'
++  for (const own of ['qa-sec-0a0a0a.md', 'push-agent-0a0a0a.json', 'review-agent-0a0a0a.md']) {
++    const write = await $.tool.call({ tool: 'Write', file_path: `${thoughts}/${own}` })
++    expect(write.deny).toBeUndefined()
++  }
++  const story = { tool: 'Edit', file_path: '/work/.devops/stories/DM-1.md' }
++  expect((await $.tool.call(story)).deny).toBeUndefined()
++  const code = { tool: 'Write', file_path: '/work/src/a.ts' }
++  expect((await $.tool.call(code)).deny).toBeUndefined()
++  for (const other of ['orchestration', undefined]) {
++    seat.value = other
++    const config = { tool: 'Write', file_path: '/work/.git/config' }
++    expect((await $.tool.call(config)).deny).toBeUndefined()
++  }
++})
++
++test('/devops identity shows the script facts and the hook probe', async ($, on) => {
++  const runs: string[][] = []
++  const seat: { value?: string; fails?: boolean } = { value: 'agent-0b0b0b' }
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, seat })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const agent = { command: 'devops', origin: { kind: 'agent' } }
++  const shown = await $.command.run({ ...agent, args: 'identity' })
++  expect(loopRuns(runs)).toEqual([['identity']])
++  expect(tokenFlags(runs)).toEqual([[]])
++  expect(shown.text).toContain('printenv DEVOPS_SEAT -> exit 0, value "agent-0b0b0b"')
++  expect(shown.text).toContain('a bound seat')
++  seat.value = undefined
++  const person = await $.command.run({ ...PERSON, args: 'identity' })
++  expect(person.text).toContain('exit 1, value ""')
++  expect(person.text).toContain('unbound or orchestration')
++  seat.fails = true
++  const unknown = await $.command.run({ ...PERSON, args: 'identity' })
++  expect(unknown.text).toContain('exit 127')
++  expect(unknown.text).toContain('a bound seat')
++})
++
++test('a write call with no recognised path field is refused for a bound seat', async ($, on) => {
++  const seat: { value?: string } = { value: 'agent-0b0b0b' }
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) {
++    const odd = await $.tool.call({ tool, target: '/work/src/a.ts' })
++    expect(odd.deny).toContain('no file path the hook recognises')
++  }
++  seat.value = undefined
++  expect((await $.tool.call({ tool: 'Write', target: '/work/src/a.ts' })).deny).toBeUndefined()
++})
++
++test('identity says loudly that unbound may mean an invisible seat variable', async ($, on) => {
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const shown = await $.command.run({ ...PERSON, args: 'identity' })
++  expect(shown.text).toContain('WARNING: "unbound" can also mean')
++  expect(shown.text).toContain('Run /devops identity once inside a seat session')
++})
++
++test('the token is issued for the typed word and never echoed into the output', async ($, on) => {
++  const runs: string[][] = []
++  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, echoArgv: true })
++  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
++  const word = await $.command.run({ ...PERSON, args: 'satisfied ok' })
++  const chain = await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
++  expect(word.text).toContain('failed:')
++  expect(word.text).not.toContain(TOKEN)
++  expect(word.text).toContain('[token]')
++  expect(chain.text).not.toContain(TOKEN)
++  const issued = runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs')))
++    .map(argv => argv.slice(argv.indexOf('--word')))
++  expect(issued).toEqual([['--word', 'satisfied', '--dest', '/work'],
++    ['--word', 'approve', '--dest', '/work']])
++})
+diff --git a/hooks/register.ts b/hooks/register.ts
+index f97f1d3..16d8d35 100644
+--- a/hooks/register.ts
++++ b/hooks/register.ts
+@@ -3,8 +3,9 @@ import type { EngineInterface, Register } from 'claude-code'
+ import type { Found } from '../types'
+ import {
+   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
+-  interpretDevopsIntent, isMerge, isSideBranch, isSingleCommand, namesPush, pushTarget,
+-  securityVerdictOf, shellWords, splitArgs, treeOf, verdictOf,
++  interpretDevopsIntent, isMerge, isProtectedPath, isSideBranch, isSingleCommand, namesPush,
++  PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords, splitArgs, treeOf,
++  verdictOf,
+ } from './guard'
+ import {
+   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
+@@ -33,12 +34,14 @@ const HUMAN_ONLY_WORDS = new Set([
+  */
+ const PERSON_WORDS = new Set([
+   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
+-  'documents', 'publish-approve',
++  'documents', 'publish-approve', 'closure',
+ ])
+ /** Orchestration words: anyone may type them; the BA and lead checks are in the word itself. */
+ const ORCHESTRATION_WORDS = new Set([
+   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
+   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
++  'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'open',
++  'identity',
+ ])
+ const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
+ const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
+@@ -69,6 +72,7 @@ const CONFIG_WRITES = new Set(['set', 'unset', 'add', 'remove', 'rule'])
+ function isPersonOnly(word: string, rest: string): boolean {
+   if (HUMAN_ONLY_WORDS.has(word)) return true
+   if (word === 'config') return CONFIG_WRITES.has(shellWords(rest)[0] ?? '')
++  if (word === 'closure') return shellWords(rest).length > 0
+   return word === 'setup' && rest.split(/\s+/)[0] === 'claude'
+ }
+ 
+@@ -148,7 +152,7 @@ async function grantPush(
+   if (tree === undefined) return `The tree cannot be read; no push is allowed. ${NO_CHECKOUT_HINT}`
+   const boardCall = ids.length > 0 || goals.length > 0
+   const ran = boardCall
+-    ? await runPluginScript($, CHAIN_SCRIPT, approveArgs(ids, goals, risk))
++    ? await personChain($, approveArgs(ids, goals, risk))
+     : await waitingRefusal($)
+   if (!ran.ok) return `No push granted: ${ran.out ?? 'the board could not be updated'}`
+   if (goals.length > 0 && ids.length === 0) {
+@@ -187,7 +191,7 @@ async function consumeGrant($: EngineInterface): Promise<void> {
+   await $.state.set(PUSH_KEY, false)
+   await $.state.set(PUSH_REPORTS, [])
+   if (typeof tree === 'string' && ids.length > 0) {
+-    await runPluginScript($, CHAIN_SCRIPT, ['pushed', '--tree', tree, ...ids])
++    await personChain($, ['pushed', '--tree', tree, ...ids])
+   }
+ }
+ 
+@@ -216,21 +220,116 @@ async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
+   const picked = /^[0-9]+$/.test(how.join(' ')) ? ['--proposal', how[0]]
+     : ['--alternative', how.join(' ')]
+   const args = ['bug', ids[0], decision, ...(decision === 'fix' ? picked : [])]
+-  const ran = await runPluginScript($, CHAIN_SCRIPT, args)
++  const ran = await personChain($, args)
+   return ran.out ?? 'the board could not be updated'
+ }
+ 
+ const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
++const TOKEN_SCRIPT = 'devops-token.mjs'
++const TOKEN_FLAG = '--person-token'
++const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
++const PROTECTED_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] as const
++
++/** The file a write tool's call names. */
++function fileTargetOf(e: unknown): string | undefined {
++  const call = e as { file_path?: unknown; notebook_path?: unknown; path?: unknown }
++  const target = call.file_path ?? call.notebook_path ?? call.path
++  return typeof target === 'string' ? target : undefined
++}
+ 
+ /**
+  * The person's words that change the project's state (vision, answer,
+  * satisfied, continue, messages). One script applies them all.
+  */
+-async function wordRun($: EngineInterface, word: string, rest: string): Promise<string> {
+-  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...shellWords(rest)])
++async function wordRun($: EngineInterface, word: string, args: string[]): Promise<string> {
++  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args])
+   return ran.out ?? `/devops ${word} could not be applied`
+ }
+ 
++const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '
++  + 'environment (printenv exits 1 for both). Run /devops identity once inside a seat session '
++  + 'to confirm the seat shows as a bound seat.'
++const NO_TOKEN = 'the person token could not be issued, so nothing was run'
++
++/** The person's word: typed flags dropped, the issued token appended. */
++async function personWord($: EngineInterface, word: string, rest: string): Promise<string> {
++  const proof = await personProof($, word)
++  if (proof === undefined) return NO_TOKEN
++  const out = await wordRun($, word, [...withoutFlags(shellWords(rest), PERSON_DROPPED), ...proof])
++  return redacted(out, proof[1])
++}
++
++/** The text with the token removed: it must never reach the transcript. */
++const redacted = (text: string, token: string): string => text.split(token).join('[token]')
++
++/** A seat's word: it speaks only as itself, so `--as` and any token are dropped. */
++const seatWord = ($: EngineInterface, word: string, rest: string): Promise<string> =>
++  wordRun($, word, withoutFlags(shellWords(rest), OTHER_DROPPED))
++
++/**
++ * The token for the person's word, as the flag to append, or undefined when it
++ * could not be issued. Only the composer path calls this; a seat never gets one.
++ */
++async function personProof($: EngineInterface, word: string): Promise<string[] | undefined> {
++  const issued = await runPluginScript($, TOKEN_SCRIPT, ['issue', '--word', word])
++  return issued.ok && issued.out !== undefined ? [TOKEN_FLAG, issued.out] : undefined
++}
++
++/** A chain command that is the person's, with the token the chain script checks. */
++async function personChain($: EngineInterface, args: string[]) {
++  const proof = await personProof($, args[0])
++  if (proof === undefined) return { out: NO_TOKEN, ok: false }
++  const ran = await runPluginScript($, CHAIN_SCRIPT, [...args, ...proof])
++  return { ...ran, out: ran.out === undefined ? undefined : redacted(ran.out, proof[1]) }
++}
++
++/** Typed flags dropped for the person: the hook sets the folder and the token itself. */
++const PERSON_DROPPED = ['--dest', TOKEN_FLAG] as const
++/** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
++const OTHER_DROPPED = ['--dest', '--as', TOKEN_FLAG] as const
++
++/**
++ * Whether the hook's caller must be treated as a bound seat. The host's
++ * DEVOPS_SEAT is read through a child process (the hook has no `process`).
++ * It fails closed: `printenv` exiting 1 means the variable is unset, so the
++ * person or orchestrator; any other outcome, or a seat other than
++ * `orchestration`, is a seat. UNVERIFIED on the real host: that the child
++ * sees the seat's environment.
++ */
++async function seatIsBound($: EngineInterface): Promise<boolean> {
++  const probe = await seatProbe($)
++  if (probe === undefined) return true
++  if (probe.exitCode === 1 && probe.value === '') return false
++  return probe.exitCode !== 0 || !['', 'orchestration'].includes(probe.value)
++}
++
++type Probe = { exitCode: number; value: string }
++
++/** What `printenv DEVOPS_SEAT` printed in a child of the hook; undefined when it cannot run. */
++async function seatProbe($: EngineInterface): Promise<Probe | undefined> {
++  const ran = await $.process
++    .run(['printenv', 'DEVOPS_SEAT'], { timeoutMs: SCRIPT_TIMEOUT_MS })
++    .catch(() => undefined)
++  return ran === undefined ? undefined : { exitCode: ran.exitCode, value: ran.stdout.trim() }
++}
++
++/** `/devops identity`: the script's facts, then what the hook's own probe saw. */
++async function identityText($: EngineInterface): Promise<string> {
++  const facts = await wordRun($, 'identity', [])
++  const probe = await seatProbe($)
++  const seen = probe === undefined
++    ? 'could not run (treated as a bound seat)'
++    : `exit ${probe.exitCode}, value "${probe.value}"`
++  const bound = await seatIsBound($)
++  return `${facts}\n${UNBOUND_WARNING}\nhook probe: printenv DEVOPS_SEAT -> ${seen}; `
++    + `the Bash seal treats this caller as ${bound ? 'a bound seat' : 'unbound or orchestration'}`
++}
++
++/** The words without the named flags and their values. */
++function withoutFlags(words: string[], names: readonly string[]): string[] {
++  return words.filter((w, i) => !names.includes(w) && !names.includes(words[i - 1]))
++}
++
+ const LOAD_USAGE = 'Usage: /devops load REPORT approve|decline [REASON]'
+ 
+ /**
+@@ -242,7 +341,7 @@ async function loadAnswer($: EngineInterface, rest: string): Promise<string> {
+   const [decision, ...why] = words
+   if (ids.length !== 1 || (decision !== 'approve' && decision !== 'decline')) return LOAD_USAGE
+   const reason = why.length > 0 ? ['--reason', why.join(' ')] : []
+-  const ran = await runPluginScript($, CHAIN_SCRIPT, ['load', ids[0], decision, ...reason])
++  const ran = await personChain($, ['load', ids[0], decision, ...reason])
+   return ran.out ?? 'the board could not be updated'
+ }
+ 
+@@ -795,7 +894,7 @@ export const register: Register = on => {
+     // Aliases such as "push" map onto person-only gates.
+     if (isPersonOnly(word, rest) && !isHuman(e)) return { text: personOnlyText(word) }
+ 
+-    if (word === '' || word === 'status') {
++    if (word === '' || (word === 'status' && rest.trim() === '')) {
+       if (!active) {
+         return {
+           text: 'skill: OFF\nGates, publish checks, lint-on-commit, the monitor and the '
+@@ -880,15 +979,17 @@ export const register: Register = on => {
+       }
+       await $.state.set(PUSH_KEY, false)
+       await $.state.set(PUSH_REPORTS, [])
+-      const ran = await runPluginScript($, CHAIN_SCRIPT, ['deny', ...ids, '--reason', reason])
++      const ran = await personChain($, ['deny', ...ids, '--reason', reason])
+       return {
+         text: 'Merge denied; push permission withdrawn. The merge report goes back to the '
+           + 'Business Analyst with your reason.' + (ran.out === undefined ? '' : `\n${ran.out}`),
+       }
+     }
+     if (word === 'bug') return { text: await bugAnswer($, rest) }
++    if (word === 'identity') return { text: await identityText($) }
+     if (PERSON_WORDS.has(word) || ORCHESTRATION_WORDS.has(word)) {
+-      return { text: await wordRun($, word, rest) }
++      if (isHuman(e)) return { text: await personWord($, word, rest) }
++      return { text: await seatWord($, word, rest) }
+     }
+     if (word === 'load') return { text: await loadAnswer($, rest) }
+     if (word === 'push-reset') {
+@@ -968,8 +1069,23 @@ export const register: Register = on => {
+     })
+   }
+ 
++  // Advisory: a same-user process can still write these files.
++  for (const tool of PROTECTED_WRITE_TOOLS) {
++    on('tool.call', { tool }, async ($, e, next) => {
++      const target = fileTargetOf(e)
++      const guarded = target === undefined || isProtectedPath(target)
++      if (!guarded || !(await skillActive($))) return next(e)
++      if (!(await seatIsBound($))) return next(e)
++      if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }
++      return { deny: `${PLUGIN}: ${PROTECTED_REASON}.` }
++    })
++  }
++
+   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+     if (!(await skillActive($))) return next(e)
++    const named = seatSealDenial(e.command)
++    const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
++    if (sealed !== undefined) return { deny: `${PLUGIN}: ${sealed}.` }
+     const gatesOn = ((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true) !== false
+     const actions = classify(e.command)
+     let consumeAuthorization = false
+diff --git a/scripts/devops-store.mjs b/scripts/devops-store.mjs
+index e65fb27..9a54828 100644
+--- a/scripts/devops-store.mjs
++++ b/scripts/devops-store.mjs
+@@ -45,13 +45,16 @@ export function readJson(file, fallback) {
+ }
+ 
+ /**
+- * Takes the lock by exclusive create. A lock is never broken automatically:
+- * a second writer waits, and if the lock is still held after LOCK_WAIT_MS it
+- * fails with the lock path, so a person can remove it once no writer runs.
++ * Takes the lock by exclusive create. By default a lock is never broken
++ * automatically: a second writer waits, and if the lock is still held after
++ * LOCK_WAIT_MS it fails with the lock path, so a person can remove it once no
++ * writer runs. With `staleMs`, a lock older than that whose writer process is
++ * gone is taken over, so a crashed writer cannot block everyone.
+  */
+-function acquire(lock, file) {
++function acquire(lock, file, staleMs) {
+   const deadline = Date.now() + LOCK_WAIT_MS
+   while (!tryCreate(lock)) {
++    if (staleMs !== undefined && takeOverIfStale(lock, staleMs)) continue
+     if (Date.now() > deadline) {
+       throw new Error(`the lock for ${file} is held; if no writer runs, remove ${lock}`)
+     }
+@@ -59,6 +62,28 @@ function acquire(lock, file) {
+   }
+ }
+ 
++function writerAlive(pid) {
++  try {
++    process.kill(pid, 0)
++    return true
++  } catch (error) {
++    return error.code === 'EPERM'
++  }
++}
++
++/** Moves a stale lock aside (one renamer wins) and says whether it did. */
++function takeOverIfStale(lock, staleMs) {
++  try {
++    const { pid, at } = JSON.parse(fs.readFileSync(lock, 'utf8'))
++    if (Date.now() - at <= staleMs || writerAlive(pid)) return false
++    fs.renameSync(lock, `${lock}.stale.${process.pid}`)
++    fs.rmSync(`${lock}.stale.${process.pid}`, { force: true })
++    return true
++  } catch {
++    return false
++  }
++}
++
+ function tryCreate(lock) {
+   try {
+     const fd = fs.openSync(lock, 'wx')
+@@ -71,11 +96,11 @@ function tryCreate(lock) {
+   }
+ }
+ 
+-/** Runs fn while holding the lock file for `file`. */
+-export function withLock(file, fn) {
++/** Runs fn while holding the lock file for `file`; `staleMs` lets a dead writer's old lock be taken over. */
++export function withLock(file, fn, { staleMs } = {}) {
+   const lock = `${file}.lock`
+   fs.mkdirSync(path.dirname(file), { recursive: true })
+-  acquire(lock, file)
++  acquire(lock, file, staleMs)
+   try {
+     return fn()
+   } finally {
+diff --git a/scripts/devops-store.test.mjs b/scripts/devops-store.test.mjs
+index 974b365..ca6d29b 100644
+--- a/scripts/devops-store.test.mjs
++++ b/scripts/devops-store.test.mjs
+@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
+ import test from 'node:test'
+ 
+ import {
+-  appendEvent, readEvents, replay, UNFENCED, updateJson, writeAtomic,
++  appendEvent, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
+ } from './devops-store.mjs'
+ 
+ const STORE = fileURLToPath(new URL('./devops-store.mjs', import.meta.url))
+@@ -145,3 +145,14 @@ test('replaying the same events always gives the same state', () => {
+   assert.deepEqual(first, second)
+   assert.deepEqual(first, { total: 6 })
+ })
++
++test('withLock takes over a stale lock of a dead writer when given staleMs', () => {
++  const dir = scratch()
++  const file = path.join(dir, 'state.json')
++  const DEAD_PID = 2 ** 22 + 54321
++  const STALE_MS = 1000
++  const OLD_MS = 60000
++  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
++  assert.equal(withLock(file, () => 'ran', { staleMs: STALE_MS }), 'ran')
++  assert.equal(fs.existsSync(`${file}.lock`), false)
++})
+diff --git a/scripts/devops-token.mjs b/scripts/devops-token.mjs
+new file mode 100644
+index 0000000..a8c3056
+--- /dev/null
++++ b/scripts/devops-token.mjs
+@@ -0,0 +1,111 @@
++#!/usr/bin/env node
++// The person token: the hook issues one per person word and passes it as
++// `--person-token`; the script spends it once, within a minute. Only the hash
++// is stored. It proves "typed through the hook", not "is the person": a shell
++// of the same OS user can read the file and the argument or run `issue`.
++import crypto from 'node:crypto'
++import fs from 'node:fs'
++import path from 'node:path'
++
++import { BOARD_FILE, need } from './devops-board.mjs'
++import { argOf, isMain } from './devops-main.mjs'
++import { projectPath, readJson, withLock } from './devops-store.mjs'
++
++export const TOKEN_FLAG = '--person-token'
++export const TOKEN_FILE = path.join(path.dirname(BOARD_FILE), 'person-token.json')
++export const TOKEN_TTL_MS = 60000
++const TOKEN_BYTES = 24
++const OWNER_ONLY = 0o600
++
++/** Whether a word needs the person: the permission table's own answer (devops-permissions.mjs). */
++export { needsPerson as requiresPerson } from './devops-permissions.mjs'
++
++const hashOf = token => crypto.createHash('sha256').update(token).digest('hex')
++const fileOf = dest => projectPath(dest, TOKEN_FILE)
++const LOCK_STALE_MS = 5000
++
++/** Writes the file owner-only from the first byte: a 0600 temp file, then a rename. */
++function writeOwnerOnly(file, text) {
++  const tmp = `${file}.${process.pid}.${crypto.randomBytes(TOKEN_BYTES).toString('hex')}.tmp`
++  const fd = fs.openSync(tmp, 'wx', OWNER_ONLY)
++  try {
++    fs.writeSync(fd, text)
++  } finally {
++    fs.closeSync(fd)
++  }
++  fs.renameSync(tmp, file)
++}
++
++/** Reads the token record under the lock and stores what `change` returns, owner-only. */
++function changeRecord(file, change) {
++  withLock(file, () => writeOwnerOnly(file, `${JSON.stringify(change(readJson(file, null)))}\n`),
++    { staleMs: LOCK_STALE_MS })
++}
++
++/**
++ * Mints a token for the person's next word and stores its hash; any earlier
++ * one is void. The token is for `word` only. A process bound to a seat cannot
++ * mint one: the person is the unbound terminal.
++ */
++export function issueToken(dest, { now = Date.now(), word = null, env = process.env } = {}) {
++  need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot issue the person token')
++  const token = crypto.randomBytes(TOKEN_BYTES).toString('hex')
++  changeRecord(fileOf(dest), () => ({ hash: hashOf(token), expires: now + TOKEN_TTL_MS, word }))
++  return token
++}
++
++/** True and the token is spent when `token` is the live one issued for `word`. */
++export function consumeToken(dest, token, { now = Date.now(), word = null } = {}) {
++  if (typeof token !== 'string' || token === '') return false
++  const file = fileOf(dest)
++  if (readJson(file, null) === null) return false
++  let accepted = false
++  changeRecord(file, current => {
++    const held = Buffer.from(current?.hash ?? '')
++    const given = Buffer.from(hashOf(token))
++    accepted = held.length === given.length && crypto.timingSafeEqual(held, given)
++      && now <= current.expires && (current.word ?? null) === word
++    return accepted ? null : current
++  })
++  return accepted
++}
++
++/**
++ * Whether the command line carries the live person token (it is spent when so).
++ * A process bound to a seat, `orchestration` included, is never the person: its
++ * token is neither honoured nor spent. Person words are the unbound terminal's.
++ */
++export function personProof(argv, dest, env = process.env) {
++  if ((env.DEVOPS_SEAT ?? '') !== '') return false
++  return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word: argv[0] })
++}
++
++/** Throws unless the person proved themself; `what` names the refused word. */
++export function requireProof(proved, what) {
++  if (!proved) {
++    throw new Error(`${what} is the person's: it needs the token the /devops hook issues`)
++  }
++}
++
++function main(argv) {
++  const dest = argOf(argv, '--dest')
++  const word = argOf(argv, '--word')
++  if (argv[0] === 'issue' && dest !== undefined) {
++    console.log(issueToken(dest, { word }))
++    return 0
++  }
++  if (argv[0] === 'verify' && dest !== undefined) {
++    return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word }) ? 0 : 2
++  }
++  console.error('usage: devops-token issue|verify --dest DIR [--word WORD] [--person-token T]')
++  return 2
++}
++
++if (isMain(import.meta.url)) {
++  try {
++    process.exitCode = main(process.argv.slice(2))
++  } catch (error) {
++    console.error(`devops-token: ${error.message}`)
++    process.exitCode = 2
++  }
++}
+diff --git a/scripts/devops-token.test.mjs b/scripts/devops-token.test.mjs
+new file mode 100644
+index 0000000..4e9349e
+--- /dev/null
++++ b/scripts/devops-token.test.mjs
+@@ -0,0 +1,205 @@
++import assert from 'node:assert/strict'
++import { execFileSync, spawnSync } from 'node:child_process'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import test from 'node:test'
++import { fileURLToPath } from 'node:url'
++
++import { VERBS, verbOf } from './devops-permissions.mjs'
++import {
++  TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken, personProof,
++  requireProof, requiresPerson,
++} from './devops-token.mjs'
++
++const here = path.dirname(fileURLToPath(import.meta.url))
++const script = path.join(here, 'devops-token.mjs')
++const GROUP_AND_OTHER_BITS = 0o100
++const START = 1000
++const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'token-'))
++const issue = (dest, options = {}) => issueToken(dest, { env: {}, ...options })
++const CLEAN_ENV = { PATH: process.env.PATH }
++
++test('a token works once', () => {
++  const dest = tmp()
++  const token = issue(dest)
++  assert.equal(consumeToken(dest, token), true)
++  assert.equal(consumeToken(dest, token), false)
++})
++
++test('a wrong, empty or missing token is refused and does not spend the live one', () => {
++  const dest = tmp()
++  assert.equal(consumeToken(dest, 'x'), false)
++  const token = issue(dest)
++  for (const bad of [undefined, '', 'nope', token.slice(1), 7]) {
++    assert.equal(consumeToken(dest, bad), false)
++  }
++  assert.equal(consumeToken(dest, token), true)
++})
++
++test('a token expires', () => {
++  const dest = tmp()
++  const token = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, token, { now: START + TOKEN_TTL_MS + 1 }), false)
++})
++
++test('a new token voids the earlier one', () => {
++  const dest = tmp()
++  const first = issue(dest)
++  const second = issue(dest)
++  assert.equal(consumeToken(dest, first), false)
++  assert.equal(consumeToken(dest, second), true)
++})
++
++test('only the hash is stored, and the file is the owner only', () => {
++  const dest = tmp()
++  const token = issue(dest)
++  const file = path.join(dest, TOKEN_FILE)
++  assert.ok(!fs.readFileSync(file, 'utf8').includes(token))
++  assert.equal(fs.statSync(file).mode % GROUP_AND_OTHER_BITS, 0)
++})
++
++test('the command line carries the token as --person-token', () => {
++  const dest = tmp()
++  const token = issue(dest, { word: 'vision' })
++  assert.equal(personProof(['vision', TOKEN_FLAG, 'bad'], dest, {}), false)
++  assert.equal(personProof(['vision', TOKEN_FLAG, token], dest, {}), true)
++  assert.throws(() => requireProof(false, 'satisfied'), /the person's/)
++  assert.doesNotThrow(() => requireProof(true, 'satisfied'))
++})
++
++test('person-only is the permission table: client alone, setting forms only when set', () => {
++  for (const word of ['vision', 'answer', 'satisfied', 'continue', 'publish-approve']) {
++    assert.equal(requiresPerson(word, {}), true)
++  }
++  assert.equal(requiresPerson('closure', {}), false)
++  assert.equal(requiresPerson('closure', { level: 'bugs-evidenced' }), true)
++  assert.equal(requiresPerson('publication', {}), false)
++  assert.equal(requiresPerson('publication', { branch: 'x' }), true)
++  assert.equal(requiresPerson('messages', {}), false)
++  assert.equal(requiresPerson('messages', { action: 'batches' }), true)
++  assert.equal(requiresPerson('hours', {}), false)
++  assert.equal(requiresPerson('no-such-word', {}), false)
++})
++
++test('every setting form the table names is a row of the table', () => {
++  const setting = [['publication', { branch: 'x' }], ['push-scope', { scope: 'x' }],
++    ['documents', { request: true }], ['messages', { action: 'batches' }],
++    ['closure', { level: 'all' }]]
++  for (const [word, input] of setting) {
++    assert.ok(VERBS[verbOf(word, input)] !== undefined, `${verbOf(word, input)} has a row`)
++  }
++})
++
++/** The hook's `const NAME = new Set([...])` words. */
++function hookSet(name) {
++  const text = fs.readFileSync(path.join(here, '..', 'hooks', 'register.ts'), 'utf8')
++  const body = text.match(new RegExp(`const ${name} = new Set\\(\\[([\\s\\S]*?)\\]\\)`))[1]
++  return new Set([...body.matchAll(/'([a-z-]+)'/g)].map(m => m[1]))
++}
++
++test('the hook PERSON_WORDS equal the client-only words of the permission table', () => {
++  const derived = new Set(Object.entries(VERBS)
++    .filter(([name, { who }]) => !name.startsWith('chain.') && !name.includes('_')
++      && who.join() === 'client')
++    .map(([name]) => name.replace(/\.(set|request)$/, '')))
++  assert.deepEqual([...hookSet('PERSON_WORDS')].sort(), [...derived].sort())
++  const wholeWord = hookSet('HUMAN_ONLY_WORDS')
++  for (const word of derived) {
++    if (word !== 'closure') assert.ok(wholeWord.has(word), `${word} is person-only in the hook`)
++  }
++})
++
++const cli = (args, env = CLEAN_ENV) =>
++  spawnSync('node', [script, ...args], { env, encoding: 'utf8' })
++
++test('the command line issues and verifies, for the word it was issued for', () => {
++  const dest = tmp()
++  const token = cli(['issue', '--dest', dest, '--word', 'vision']).stdout.trim()
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, 'bad']).status, 2)
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'answer', TOKEN_FLAG, token]).status, 2)
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, token]).status, 0)
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, token]).status, 2)
++})
++
++test('issue refuses for any bound seat, orchestration included', () => {
++  const dest = tmp()
++  for (const seat of ['agent-0a0b0c', 'orchestration']) {
++    const ran = cli(['issue', '--dest', dest], { ...CLEAN_ENV, DEVOPS_SEAT: seat })
++    assert.equal(ran.status, 2)
++    assert.equal(ran.stdout, '')
++    assert.match(ran.stderr, /bound seat cannot issue/)
++  }
++  assert.equal(fs.existsSync(path.join(dest, TOKEN_FILE)), false)
++  assert.throws(() => issueToken(dest, { env: { DEVOPS_SEAT: 'orchestration' } }), /bound seat/)
++})
++
++test('a token works only for the word it was issued for, and the miss does not spend it', () => {
++  const dest = tmp()
++  const token = issue(dest, { word: 'satisfied' })
++  assert.equal(consumeToken(dest, token, { word: 'continue' }), false)
++  assert.equal(consumeToken(dest, token), false)
++  assert.equal(consumeToken(dest, token, { word: 'satisfied' }), true)
++})
++
++test('the lifetime is 60 seconds: one second inside is accepted, past it refused', () => {
++  const dest = tmp()
++  const SECOND = 1000
++  const LIFETIME = 60 * SECOND
++  assert.equal(TOKEN_TTL_MS, LIFETIME)
++  const token = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, token, { now: START + LIFETIME + SECOND }), false)
++  const again = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, again, { now: START + LIFETIME - SECOND }), true)
++  const edge = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, edge, { now: START + LIFETIME }), true)
++})
++
++test('a token that differs only in its last character is refused and not spent', () => {
++  const dest = tmp()
++  const token = issue(dest)
++  const last = token.at(-1) === '0' ? '1' : '0'
++  assert.equal(consumeToken(dest, `${token.slice(0, -1)}${last}`), false)
++  assert.equal(consumeToken(dest, token), true)
++})
++
++test('the file is owner-only from creation, whatever the umask', () => {
++  const dest = tmp()
++  const before = process.umask(0)
++  try {
++    issue(dest)
++    const file = path.join(dest, TOKEN_FILE)
++    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
++    consumeToken(dest, 'wrong')
++    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
++  } finally {
++    process.umask(before)
++  }
++})
++
++test('a stale lock from a dead writer is taken over', () => {
++  const dest = tmp()
++  const lock = `${path.join(dest, TOKEN_FILE)}.lock`
++  fs.mkdirSync(path.dirname(lock), { recursive: true })
++  const DEAD_PID = 2 ** 22 + 12345
++  fs.writeFileSync(lock, JSON.stringify({ pid: DEAD_PID, at: Date.now() - 60000 }))
++  const token = issue(dest)
++  assert.equal(consumeToken(dest, token), true)
++  assert.equal(fs.existsSync(lock), false)
++})
++
++test('a bound seat is never the person and does not spend the token', () => {
++  const dest = tmp()
++  const token = issue(dest, { word: 'vision' })
++  const argv = ['vision', TOKEN_FLAG, token]
++  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: 'agent-0a0b0c' }), false)
++  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: 'orchestration' }), false)
++  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: '' }), true)
++})
++
++test('a refused token leaves the file owner-only', () => {
++  const dest = tmp()
++  issue(dest)
++  consumeToken(dest, 'wrong')
++  assert.equal(fs.statSync(path.join(dest, TOKEN_FILE)).mode % GROUP_AND_OTHER_BITS, 0)
++})
+diff --git a/scripts/devops-whoami.mjs b/scripts/devops-whoami.mjs
+new file mode 100644
+index 0000000..75eb23d
+--- /dev/null
++++ b/scripts/devops-whoami.mjs
+@@ -0,0 +1,163 @@
++#!/usr/bin/env node
++// A read-only diagnostic: how a command run by THIS process is identified, and
++// what guards the gate files. It grants and changes nothing, never reads the
++// token file, and says "(unverified)" for what a process cannot know. Run by
++// the hook, it shows what the hook's child process sees.
++import { execFileSync } from 'node:child_process'
++import fs from 'node:fs'
++import path from 'node:path'
++
++import { BOARD_FILE } from './devops-board.mjs'
++import { isAgentId } from './devops-ids.mjs'
++import { LOG_FILE } from './devops-log.mjs'
++import { LOOP_FILE } from './devops-loop.mjs'
++import { AUTOPILOT_FILE } from './devops-autopilot.mjs'
++import { CATALOG_FILE } from './devops-catalog.mjs'
++import { argOf, isMain } from './devops-main.mjs'
++import { MESSAGES_FILE } from './devops-messages.mjs'
++import { PUBLICATION_KEY, PUSH_SCOPE_KEY } from './devops-publication.mjs'
++import { SEEN_FILE } from './devops-tags.mjs'
++import { TEAM_DIR } from './devops-teams.mjs'
++import { TOKEN_FILE } from './devops-token.mjs'
++
++export const CLOSURE_CONFIG_KEY = 'devops.closure'
++const CONFIG_KEYS = [PUBLICATION_KEY, PUSH_SCOPE_KEY, CLOSURE_CONFIG_KEY]
++const UNVERIFIED = '(unverified)'
++const UNBOUND_NOTE = 'no DEVOPS_SEAT: the person, or a process that cannot see it'
++const OCTAL = 8
++const MODE_DIGITS = 3
++const GROUP_OTHER_WRITE = 0o022
++const GROUP_OTHER_ANY = 0o077
++
++/** Project files the Bash and file-tool seal protects, relative to the project. */
++export const SEALED_FILES = Object.freeze([
++  BOARD_FILE, TOKEN_FILE, LOOP_FILE, AUTOPILOT_FILE, CATALOG_FILE, MESSAGES_FILE, LOG_FILE,
++  SEEN_FILE, path.join(TEAM_DIR, 'team-000000.json'), '.devops/standards.json',
++  '.claude/settings.json', '.claude/settings.local.json',
++])
++const SEALED_DIRS = Object.freeze([
++  '.devops', path.join('devops-skill', 'kit'), path.join('.git', 'hooks'),
++])
++
++const git = (dest, args) => execFileSync('git', ['-C', dest, ...args], {
++  encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
++}).trim()
++
++function tryGit(dest, args) {
++  try {
++    return git(dest, args)
++  } catch {
++    return undefined
++  }
++}
++
++/** Who a command from this process acts as, from its environment alone. */
++export function identityOf(env) {
++  const seat = env.DEVOPS_SEAT ?? ''
++  if (seat === '') return { kind: 'unbound', note: UNBOUND_NOTE }
++  if (seat === 'orchestration') return { kind: 'orchestration' }
++  if (isAgentId(seat)) return { kind: 'seat', seat }
++  return { kind: 'invalid', seat, note: 'DEVOPS_SEAT is neither orchestration nor an agent hash' }
++}
++
++/** The state of one path: whether it exists, its mode, and whether this process may write it. */
++function pathFacts(file) {
++  try {
++    const mode = fs.statSync(file).mode % 0o1000
++    let writable = true
++    try {
++      fs.accessSync(file, fs.constants.W_OK)
++    } catch {
++      writable = false
++    }
++    const loose = (mode & GROUP_OTHER_WRITE) !== 0
++    return { exists: true, mode: mode.toString(OCTAL).padStart(MODE_DIGITS, '0'), writable, loose }
++  } catch {
++    return { exists: false }
++  }
++}
++
++/** The token file's presence and mode; its content is never read. */
++function tokenFacts(dest) {
++  const facts = pathFacts(path.join(dest, TOKEN_FILE))
++  if (!facts.exists) return { file: TOKEN_FILE, exists: false }
++  const mode = Number.parseInt(facts.mode, OCTAL)
++  const open = (mode & GROUP_OTHER_ANY) !== 0
++  return { file: TOKEN_FILE, exists: true, mode: facts.mode, groupOrOtherAccess: open }
++}
++
++/** One devops.* key as git resolves it: the value and the file it comes from. */
++function configFact(dest, key) {
++  const out = tryGit(dest, ['config', '--show-origin', '--get', key])
++  if (out === undefined) return { value: null }
++  const [origin, ...value] = out.split('\t')
++  return { value: value.join('\t'), origin: origin.replace(/^file:/, '') }
++}
++
++/** The absolute paths git uses for these names in this clone. */
++function gitPaths(dest, names) {
++  return names.map(name => tryGit(dest, ['rev-parse', '--git-path', name]))
++    .filter(rel => rel !== undefined).map(rel => path.resolve(dest, rel))
++}
++
++/** The git config files that can hold a devops.* value: local, worktree and global. */
++function configFiles(dest, env) {
++  const named = gitPaths(dest, ['config', 'config.worktree'])
++  const home = env.HOME === undefined ? [] : [path.join(env.HOME, '.gitconfig')]
++  return [...named, ...home]
++}
++
++function looseWarnings(dest, env) {
++  const files = [...configFiles(dest, env), ...SEALED_DIRS.map(dir => path.join(dest, dir))]
++  return files.map(file => ({ file, ...pathFacts(file) }))
++    .filter(facts => facts.exists && facts.loose)
++    .map(facts => `${facts.file} is writable by group or other (mode ${facts.mode})`)
++}
++
++function sealedFacts(dest) {
++  const rels = [...gitPaths(dest, ['config', 'info/exclude']), ...SEALED_DIRS, ...SEALED_FILES]
++  return rels.map(rel => ({ path: rel, ...pathFacts(path.resolve(dest, rel)) }))
++    .map(({ loose, ...facts }) => facts)
++}
++
++/** Whether DEVOPS_TEAM is set, and its value (a team hash, not a secret). */
++function teamOf(env) {
++  const team = env.DEVOPS_TEAM ?? ''
++  return team === '' ? { set: false } : { set: true, value: team }
++}
++
++/** Facts about how this process is identified and what guards the gate files. */
++export function whoami(env, dest) {
++  const config = Object.fromEntries(CONFIG_KEYS.map(key => [key, configFact(dest, key)]))
++  return {
++    caller: identityOf(env),
++    team: teamOf(env),
++    token: tokenFacts(dest),
++    config,
++    warnings: looseWarnings(dest, env),
++    sealed: sealedFacts(dest),
++    unverified: [
++      `whether the host gives a seat's tool processes this DEVOPS_SEAT ${UNVERIFIED}`,
++      `whether a person word reaches the hook with origin composer ${UNVERIFIED}`,
++    ],
++  }
++}
++
++function main(argv) {
++  const dest = argOf(argv, '--dest')
++  if (dest === undefined) {
++    console.error('usage: devops-whoami --dest DIR')
++    return 2
++  }
++  console.log(JSON.stringify(whoami(process.env, dest), null, 2))
++  return 0
++}
++
++if (isMain(import.meta.url)) {
++  try {
++    process.exitCode = main(process.argv.slice(2))
++  } catch (error) {
++    console.error(`devops-whoami: ${error.message}`)
++    process.exitCode = 2
++  }
++}
+diff --git a/scripts/devops-whoami.test.mjs b/scripts/devops-whoami.test.mjs
+new file mode 100644
+index 0000000..6c69f1d
+--- /dev/null
++++ b/scripts/devops-whoami.test.mjs
+@@ -0,0 +1,110 @@
++import assert from 'node:assert/strict'
++import { execFileSync } from 'node:child_process'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import test from 'node:test'
++
++import { TOKEN_FILE, issueToken } from './devops-token.mjs'
++import { identityOf, whoami, CLOSURE_CONFIG_KEY } from './devops-whoami.mjs'
++
++const GROUP_WRITE = 0o770
++const git = (dest, ...args) => execFileSync('git', ['-C', dest, ...args], { stdio: 'pipe' })
++
++function repo() {
++  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'whoami-'))
++  git(dest, 'init', '-q')
++  return dest
++}
++
++test('the caller is read from DEVOPS_SEAT: seat, orchestration, unbound, invalid', () => {
++  const seat = 'agent-0a0b0c'
++  assert.deepEqual(identityOf({ DEVOPS_SEAT: seat }), { kind: 'seat', seat })
++  assert.equal(identityOf({ DEVOPS_SEAT: 'orchestration' }).kind, 'orchestration')
++  assert.equal(identityOf({}).kind, 'unbound')
++  assert.equal(identityOf({ DEVOPS_SEAT: '' }).kind, 'unbound')
++  assert.equal(identityOf({ DEVOPS_SEAT: 'bob' }).kind, 'invalid')
++})
++
++test('the team is reported when set', () => {
++  const dest = repo()
++  assert.deepEqual(whoami({}, dest).team, { set: false })
++  const team = 'team-0a0b0c'
++  assert.deepEqual(whoami({ DEVOPS_TEAM: team }, dest).team, { set: true, value: team })
++})
++
++test('the token file is reported by mode only, never its content', () => {
++  const dest = repo()
++  assert.equal(whoami({}, dest).token.exists, false)
++  const token = issueToken(dest)
++  const facts = whoami({}, dest)
++  assert.equal(facts.token.exists, true)
++  assert.equal(facts.token.groupOrOtherAccess, false)
++  assert.ok(!JSON.stringify(facts).includes(token))
++  const hash = JSON.parse(fs.readFileSync(path.join(dest, TOKEN_FILE), 'utf8')).hash
++  assert.ok(!JSON.stringify(facts).includes(hash))
++  fs.chmodSync(path.join(dest, TOKEN_FILE), 0o644)
++  assert.equal(whoami({}, dest).token.groupOrOtherAccess, true)
++})
++
++test('the three devops git config values are shown with the file they come from', () => {
++  const dest = repo()
++  assert.equal(whoami({}, dest).config['devops.closure'].value, null)
++  git(dest, 'config', 'devops.publication', 'feat/x')
++  git(dest, 'config', CLOSURE_CONFIG_KEY, 'bugs-evidenced')
++  const { config } = whoami({}, dest)
++  assert.equal(config['devops.publication'].value, 'feat/x')
++  assert.equal(config['devops.closure'].value, 'bugs-evidenced')
++  assert.ok(config['devops.closure'].origin.endsWith(path.join('.git', 'config')))
++  assert.equal(config['devops.pushScope'].value, null)
++})
++
++test('a config file or .devops writable by group or other raises a warning', () => {
++  const dest = repo()
++  fs.mkdirSync(path.join(dest, '.devops'))
++  fs.chmodSync(path.join(dest, '.devops'), 0o755)
++  fs.chmodSync(path.join(dest, '.git', 'config'), 0o644)
++  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
++  assert.deepEqual(whoami({ HOME: home }, dest).warnings, [])
++  fs.chmodSync(path.join(dest, '.devops'), GROUP_WRITE)
++  fs.chmodSync(path.join(dest, '.git', 'config'), 0o666)
++  const warnings = whoami({ HOME: home }, dest).warnings
++  assert.equal(warnings.length, 2)
++  assert.ok(warnings.some(w => w.includes('.devops')))
++  assert.ok(warnings.some(w => w.includes('config')))
++})
++
++test('each sealed path says whether it exists and whether this process may write it', () => {
++  const dest = repo()
++  const sealed = whoami({}, dest).sealed
++  const config = sealed.find(f => f.path.endsWith(path.join('.git', 'config')))
++  assert.equal(config.exists, true)
++  assert.equal(config.writable, true)
++  const board = sealed.find(f => f.path.endsWith('board.json'))
++  assert.deepEqual(board, { path: board.path, exists: false })
++  assert.ok(sealed.some(f => f.path === '.devops'))
++})
++
++test('whoami changes nothing', () => {
++  const dest = repo()
++  const before = git(dest, 'status', '--short').toString() + fs.readdirSync(dest).join()
++  whoami({ DEVOPS_SEAT: 'agent-0a0b0c' }, dest)
++  assert.equal(git(dest, 'status', '--short').toString() + fs.readdirSync(dest).join(), before)
++})
++
++test('a folder that is not a repository still answers, saying what it cannot know', () => {
++  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'plain-'))
++  const facts = whoami({}, dest)
++  assert.equal(facts.config['devops.publication'].value, null)
++  assert.ok(facts.unverified.every(line => line.includes('(unverified)')))
++})
++
++test('every sealed file the diagnostic lists is one the hook guard refuses to a seat', async () => {
++  const { isProtectedPath } = await import('../hooks/guard.ts')
++  const { SEALED_FILES } = await import('./devops-whoami.mjs')
++  for (const file of SEALED_FILES) {
++    assert.equal(isProtectedPath(file), true, `${file} is protected in hooks/guard.ts`)
++  }
++  assert.equal(isProtectedPath('devops-skill/thoughts/non-final/push-agent-0a0a0a.json'), false)
++  assert.equal(isProtectedPath('.devops/stories/DM-1.md'), false)
++})

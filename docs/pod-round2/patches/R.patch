@@ -1,0 +1,37 @@
+--- a/scripts/devops-words.test.mjs
++++ b/scripts/devops-words.test.mjs
+@@ -5,7 +5,7 @@
+ import test from 'node:test'
+ import { fileURLToPath } from 'node:url'
+ 
+-import { hasWord, runWord, wordOf } from './devops-orchestrate.mjs'
++import { hasWord, runWord, WORD_NAMES, wordOf } from './devops-orchestrate.mjs'
+ 
+ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+ 
+@@ -30,3 +30,25 @@
+   const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'words-'))
+   assert.deepEqual(runWord(dest, 'scan', {}), { stalled: [] })
+ })
++
++/** Words only the MCP server runs; the hook has no typed form for them. */
++const MCP_ONLY = ['status', 'loop-status', 'goal-vision']
++
++/** The WORDS keys the hook can reach: its sets, with short words mapped to their keys. */
++function hookReach() {
++  const sets = ['ORCHESTRATION_WORDS', 'PERSON_WORDS', 'HUMAN_ONLY_WORDS', 'CHAIN_WORDS']
++  return new Set(sets.flatMap(hookWords).map(wordOf))
++}
++
++test('every word of the orchestrator is reachable from a hook set or is MCP-only', () => {
++  const reach = hookReach()
++  const lost = WORD_NAMES.filter(word => !reach.has(word) && !MCP_ONLY.includes(word))
++  assert.deepEqual(lost, [], 'these words are in no hook set: classify them in hooks/register.ts')
++})
++
++test('each MCP-only word is run by a tool in the MCP server', () => {
++  const server = fs.readFileSync(path.join(root, 'mcp', 'server.mjs'), 'utf8')
++  const unused = MCP_ONLY.filter(word => !server.includes(`runWord(projectDir(args), '${word}'`))
++  assert.deepEqual(unused, [], 'the MCP-only list names a word no tool runs')
++  assert.deepEqual(MCP_ONLY.filter(word => !hasWord(word)), [], 'a listed word does not exist')
++})

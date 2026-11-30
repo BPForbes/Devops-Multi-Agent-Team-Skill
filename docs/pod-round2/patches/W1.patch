@@ -1,0 +1,1068 @@
+diff --git a/scripts/devops-board.mjs b/scripts/devops-board.mjs
+index cb2e5e6..c2622da 100644
+--- a/scripts/devops-board.mjs
++++ b/scripts/devops-board.mjs
+@@ -372,46 +372,75 @@ export function blameCounts(board) {
+   return counts
+ }
+ 
++/** The kinds of thread, set when it is opened. */
++export const THREAD_KINDS = Object.freeze(['discussion', 'checkin', 'bug', 'repro', 'review'])
++
++/** The speakers other than a seat, by the permission guard's role name. */
++export const SYSTEM_SPEAKERS = Object.freeze({ orch: 'orchestration', client: 'client' })
++
++/** Who may speak: a seat hash, or Orchestration or the client when the stamped role is that name. */
++const isSpeaker = (agent, role) => isAgentId(agent)
++  || (Object.values(SYSTEM_SPEAKERS).includes(agent) && role === agent)
++
++/** One thread message; `role` is stamped by the caller's gate, never typed by the speaker. */
++function messageOf({ agent, team, at, body, role, kind, checkin }) {
++  return {
++    agent, team, at, body: body.trim(),
++    ...(role === undefined ? {} : { role }),
++    ...(kind === undefined ? {} : { kind }),
++    ...(checkin === undefined ? {} : { checkin }),
++  }
++}
++
+ /**
+- * Opens a virtual PR thread on a goal's item: a question or review point
+- * that the seats answer in turn. Returns { id, board }.
++ * Opens a virtual PR thread on a goal, or on one of its items when `item` is
++ * given: a question, a review point or a check-in that the seats answer in
++ * turn. `work` pins it to one assignment. Returns { id, board }.
+  */
+-export function openThread(board, { goal, item, topic, agent, team, body, at, mint }) {
++export function openThread(board, { goal, item, topic, agent, team, body, at, mint, ...more }) {
+   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
+-  need(isItemId(item), `not an item hash: ${item}`)
++  need(item === undefined || isItemId(item), `not an item hash: ${item}`)
+   need(String(topic ?? '').trim() !== '', 'a thread needs a topic')
+   need(String(body ?? '').trim() !== '', 'a thread needs a first message')
+-  need(isAgentId(agent), `not an agent hash: ${agent}`)
++  need(isSpeaker(agent, more.role), `not an agent hash: ${agent}`)
+   need(isTeamId(team), `not a team hash: ${team}`)
++  const kind = more.kind ?? 'discussion'
++  need(THREAD_KINDS.includes(kind), `thread kind is one of ${THREAD_KINDS.join(', ')}`)
++  const pinned = more.work === undefined || board.assignments?.[more.work]?.goal === goal
++  need(pinned, `work ${more.work} is not work on ${goal}`)
+   const next = normalizeBoard(structuredClone(board))
+   const id = mintId('thread', next.threads, mint)
+   const participants = [...new Set([agent, ...(next.goals[goal].author_agents ?? [])])]
++    .filter(isAgentId)
+   next.threads[id] = {
+     goal,
+-    item,
++    ...(item === undefined ? {} : { item }),
++    ...(more.work === undefined ? {} : { work: more.work }),
++    kind,
+     topic: topic.trim(),
+     state: 'open',
+     opened_by: { agent, team },
+     opened_at: at,
+     participants,
+-    messages: [{ agent, team, at, body: body.trim() }],
++    messages: [messageOf({ agent, team, at, body, kind, role: more.role, checkin: more.checkin })],
+   }
+   next.reads[agent] = { ...(next.reads[agent] ?? {}), [id]: 1 }
+   return { id, board: next }
+ }
+ 
+-/** Any seat may reply to an open thread. */
+-export function replyThread(board, { thread, agent, team, body, at }) {
++/** Any seat may reply to an open thread; `commentOn` (devops-scrum.mjs) gates who does. */
++export function replyThread(board, { thread, agent, team, body, at, ...more }) {
+   const row = normalizeBoard(board).threads[thread]
+   need(row !== undefined, `unknown thread: ${thread}`)
+   need(row.state === 'open', `thread ${thread} is resolved`)
+   need(String(body ?? '').trim() !== '', 'a reply needs a message')
+-  need(isAgentId(agent), `not an agent hash: ${agent}`)
++  need(isSpeaker(agent, more.role), `not an agent hash: ${agent}`)
+   need(isTeamId(team), `not a team hash: ${team}`)
++  need(more.kind === undefined || THREAD_KINDS.includes(more.kind), 'unknown thread kind')
+   const next = normalizeBoard(structuredClone(board))
+   const row2 = next.threads[thread]
+-  row2.messages.push({ agent, team, at, body: body.trim() })
+-  row2.participants = [...new Set([...row2.participants, agent])]
++  row2.messages.push(messageOf({ agent, team, at, body, ...more }))
++  row2.participants = [...new Set([...row2.participants, agent])].filter(isAgentId)
+   next.reads[agent] = { ...(next.reads[agent] ?? {}), [thread]: row2.messages.length }
+   return next
+ }
+@@ -438,11 +467,21 @@ export function unreadThreads(board, agent) {
+     })
+ }
+ 
+-/** Only the seat that opened a thread resolves it. */
++/**
++ * The seat that opened a thread resolves it. An overrun check-in (a thread
++ * pinned to a work row that Orchestration opened) may also be resolved by the
++ * goal's lead, who answers it.
++ */
++function mayResolve(board, row, agent) {
++  if (row.opened_by.agent === agent) return true
++  const overrun = row.work !== undefined && row.opened_by.agent === 'orchestration'
++  return overrun && teamRowOf(board, row.goal)?.lead === agent
++}
++
+ export function resolveThread(board, { thread, agent, at }) {
+   const row = normalizeBoard(board).threads[thread]
+   need(row !== undefined, `unknown thread: ${thread}`)
+-  need(row.opened_by.agent === agent, 'only the seat that opened a thread can resolve it')
++  need(mayResolve(board, row, agent), 'only the seat that opened a thread can resolve it')
+   need(row.state === 'open', `thread ${thread} is already resolved`)
+   const next = normalizeBoard(structuredClone(board))
+   next.threads[thread].state = 'resolved'
+@@ -471,7 +510,10 @@ export function allowSameTeam(board, { goal, team, reason, at }) {
+ }
+ 
+ // Judging jobs may not be given to a team that authored the goal.
+-const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
++export const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
++
++/** The work states a seat still holds: assigned or accepted. */
++export const OPEN_WORK_STATES = new Set(['assigned', 'accepted'])
+ 
+ /** Open pieces of work (assigned or accepted) a seat may hold at once. */
+ export const OPEN_WORK_LIMIT = 3
+@@ -526,11 +568,11 @@ export function carryOpenWork(board, { goal, sprint, at }) {
+ /** The work a seat has been given and has not finished. */
+ export function workInbox(board, agent) {
+   return Object.entries(normalizeBoard(board).assignments)
+-    .filter(([, w]) => w.agent === agent && (w.state === 'assigned' || w.state === 'accepted'))
++    .filter(([, w]) => w.agent === agent && OPEN_WORK_STATES.has(w.state))
+     .map(([id, w]) => ({ id, ...w }))
+ }
+ 
+-function ownWork(board, id, agent) {
++export function ownWork(board, id, agent) {
+   const row = normalizeBoard(board).assignments[id]
+   need(row !== undefined, `unknown work: ${id}`)
+   need(row.agent === agent, 'only the assigned seat can change its work')
+@@ -576,3 +618,33 @@ export function completeWork(board, { id, agent, at }) {
+   setSeatRole(next, agent, { current: to, doing: null, since: at, history: [...history, step] })
+   return next
+ }
++
++/** The allocation row of the team that builds `goal`: the newest one that lists it. */
++export function teamRowOf(board, goal) {
++  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
++    .findLast(t => (t.goals ?? []).includes(goal))
++}
++
++/** The lead the NEWEST allocation naming `team` gives it, or undefined. */
++export function teamLead(board, team) {
++  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
++    .findLast(t => t.team === team)?.lead
++}
++
++/** Printable characters, tab and newline stay; other control characters go. */
++const keepsChar = (ch) => {
++  const code = ch.codePointAt(0)
++  return code >= SPACE_CODE ? code !== DELETE_CODE : code === TAB_CODE || code === NEWLINE_CODE
++}
++const SPACE_CODE = 32
++const DELETE_CODE = 127
++const TAB_CODE = 9
++const NEWLINE_CODE = 10
++
++/** Text from a seat, checked for size, with control characters (not newline or tab) removed. */
++export function cleanText(text, { max, what }) {
++  need(text === undefined || typeof text === 'string', `${what} must be text`)
++  const clean = [...String(text ?? '')].filter(keepsChar).join('').trim()
++  need(clean.length <= max, `${what} is at most ${max} characters`)
++  return clean
++}
+diff --git a/scripts/devops-budget.mjs b/scripts/devops-budget.mjs
+new file mode 100644
+index 0000000..0899ae9
+--- /dev/null
++++ b/scripts/devops-budget.mjs
+@@ -0,0 +1,183 @@
++// Budget, hours log and reassignment of a work row (an assignment on a goal).
++// Over budget is derived from the log, never stored. Who may call these is
++// decided by the permission table (devops-permissions.mjs); the functions
++// here keep only the data rules.
++import {
++  JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, assignWork, cleanText, need, normalizeBoard,
++  ownWork, releaseWork,
++} from './devops-board.mjs'
++import { isAgentId } from './devops-ids.mjs'
++
++/** The units a work budget is counted in; points is the default. */
++export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
++/** Limits on what one log entry, one budget and one row's log may hold. */
++export const MAX_LOG_HOURS = 24
++export const MAX_LOG_POINTS = 1000
++export const MAX_BUDGET = 100000
++export const MAX_NOTE = 500
++export const MAX_LOG_ENTRIES = 500
++
++const SCALE = 100
++const SCALE_TOLERANCE = 1e-6
++const filled = value => String(value ?? '').trim() !== ''
++
++/** `value` (above zero, at most `max`) in hundredths, so sums are exact integers. */
++function hundredths(value, { what, max }) {
++  need(Number.isFinite(value) && value > 0, `${what} is a number above zero`)
++  need(value <= max, `${what} is at most ${max}`)
++  const scaled = Math.round(value * SCALE)
++  need(Math.abs(value * SCALE - scaled) < SCALE_TOLERANCE, `${what} has at most two decimals`)
++  return scaled
++}
++
++function workRow(board, id) {
++  const rows = normalizeBoard(board).assignments
++  need(Object.hasOwn(rows, id), `unknown work: ${id}`)
++  return rows[id]
++}
++
++/** Sets a work row's budget: `amount` in `unit`. */
++export function setBudget(board, { work, amount, unit = 'points', by, at }) {
++  workRow(board, work)
++  need(BUDGET_UNITS.includes(unit), `a budget is counted in ${BUDGET_UNITS.join(' or ')}`)
++  hundredths(amount, { what: 'a budget', max: MAX_BUDGET })
++  const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
++  need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
++  const next = normalizeBoard(structuredClone(board))
++  next.assignments[work].budget = { unit, amount, set_by: by, set_at: at }
++  return next
++}
++
++/** A log entry's amounts: hours in (0, MAX_LOG_HOURS], points in (0, MAX_LOG_POINTS]. */
++function logAmounts({ hours, points }) {
++  const one = (hours === undefined) !== (points === undefined)
++  need(one, 'a log entry carries hours or points, one of them')
++  if (hours !== undefined) hundredths(hours, { what: 'hours', max: MAX_LOG_HOURS })
++  if (points !== undefined) hundredths(points, { what: 'points', max: MAX_LOG_POINTS })
++  return {
++    ...(hours === undefined ? {} : { hours }), ...(points === undefined ? {} : { points }),
++  }
++}
++
++/**
++ * The unit a row counts in: its budget's, or with no budget the unit of its
++ * first log entry; undefined while it has neither.
++ */
++function unitOf(row) {
++  if (row.budget !== undefined) return row.budget.unit
++  const first = (row.log ?? [])[0]
++  if (first === undefined) return undefined
++  return first.hours === undefined ? 'points' : 'hours'
++}
++
++/** The assigned seat appends one entry to its work's log. The log is never edited. */
++export function logWork(board, { work, agent, hours, points, note, at }) {
++  const row = ownWork(board, work, agent)
++  const open = OPEN_WORK_STATES.has(row.state)
++  need(open, `work ${work} is ${row.state}; only open work takes a log entry`)
++  const held = (row.log ?? []).length
++  need(held < MAX_LOG_ENTRIES, `a work row's log holds ${MAX_LOG_ENTRIES} entries`)
++  const amounts = logAmounts({ hours, points })
++  const unit = unitOf(row)
++  need(unit === undefined || amounts[unit] !== undefined,
++    `work ${work} counts in ${unit}; log ${unit}, not the other unit`)
++  const text = cleanText(note, { max: MAX_NOTE, what: 'a note' })
++  const entry = { at, by: agent, ...amounts, note: text }
++  const next = normalizeBoard(structuredClone(board))
++  next.assignments[work].log = [...(row.log ?? []), entry]
++  return next
++}
++
++/** The exact sum of a row's log in one unit, in hundredths. */
++const centsIn = (row, unit) => (row.log ?? [])
++  .reduce((sum, entry) => sum + Math.round((entry[unit] ?? 0) * SCALE), 0)
++
++/**
++ * What a work row has logged in its unit (see unitOf) against its budget; the
++ * sums are exact. `totals` also gives each unit's sum, so a row from before the
++ * one-unit rule that holds both hours and points still shows both; `over` is
++ * judged in the row's unit only.
++ */
++export function budgetOf(board, work) {
++  const row = workRow(board, work)
++  const unit = unitOf(row)
++  const cents = unit === undefined ? 0 : centsIn(row, unit)
++  const over = OPEN_WORK_STATES.has(row.state) && row.budget !== undefined
++    && cents > Math.round(row.budget.amount * SCALE)
++  const totals = { hours: centsIn(row, 'hours') / SCALE, points: centsIn(row, 'points') / SCALE }
++  const budget = row.budget ?? null
++  return { work, logged: cents / SCALE, unit: unit ?? null, totals, budget, over }
++}
++
++export const overBudget = (board, work) => budgetOf(board, work).over
++
++/** A reassignment lists its seats: a non-empty set of distinct hashes. */
++function checkSeats(agents) {
++  const ok = Array.isArray(agents) && agents.length > 0 && agents.every(isAgentId)
++  need(ok, 'name the seats as agent hashes')
++  const dup = agents.find((agent, index) => agents.indexOf(agent) !== index)
++  need(dup === undefined, `an agent is listed twice: ${dup}`)
++}
++
++/** A newcomer judges only if the duty check allows it; any other job, only if it never judged the goal. */
++function checkNewcomer(board, row, agent, mayJudge) {
++  if (JUDGING_JOBS.has(row.job)) {
++    need(typeof mayJudge === 'function' && mayJudge(board, agent, row.goal) === true,
++      `${agent} may not judge ${row.goal}: it wrote or judged it, or shares an authoring team`)
++    return
++  }
++  const judged = Object.values(board.assignments)
++    .some(w => w.goal === row.goal && w.agent === agent && JUDGING_JOBS.has(w.job))
++  need(!judged, `${agent} judged ${row.goal}; it cannot also write it`)
++}
++
++/** A seat that takes a coding row on a goal is an author of it from then on. */
++function recordAuthor(next, row, agent) {
++  if (row.job !== 'coder') return
++  const goal = next.goals[row.goal]
++  goal.authors = [...new Set([...(goal.authors ?? []), row.team])]
++  goal.author_agents = [...new Set([...(goal.author_agents ?? []), agent])]
++}
++
++/** The lead's reason, or the gate that allowed the reassignment when none is given. */
++function whyOf(board, work, reason) {
++  if (filled(reason)) return String(reason).trim()
++  return overBudget(board, work) ? 'over budget' : 'stalled'
++}
++
++/**
++ * Hands an open work row to `agents`, the full set that holds it afterwards:
++ * the current seat is released unless it is listed. Allowed only while the
++ * row is over budget or its goal is in `stalled` (goal hashes from
++ * stalledGoals, which devops-vision.mjs owns). `mayJudge` is the duty check
++ * (devops-duty.mjs). `stalled` is trusted as given: only the word (runWord)
++ * may call this, computing it from the board. Returns { board, released: [work
++ * ids], assigned }.
++ */
++export function reassignWork(board, args) {
++  const { work, agents, by, reason, stalled = [], mayJudge, at, mint } = args
++  const row = workRow(board, work)
++  const open = OPEN_WORK_STATES.has(row.state)
++  need(open, `work ${work} is ${row.state}; only open work is reassigned`)
++  need(overBudget(board, work) || stalled.includes(row.goal),
++    `work ${work} is neither over budget nor stalled; it is not reassigned`)
++  checkSeats(agents)
++  const why = whyOf(board, work, reason)
++  const newcomers = agents.filter(a => a !== row.agent)
++  for (const agent of newcomers) checkNewcomer(board, row, agent, mayJudge)
++  const keeps = agents.includes(row.agent)
++  let next = keeps ? board
++    : releaseWork(board, { id: work, agent: row.agent, team: row.team, by, at })
++  const assigned = []
++  for (const agent of newcomers) {
++    const description = `Reassigned from ${work}: ${why}`
++    const made = assignWork(next, { goal: row.goal, job: row.job, agent, team: row.team,
++      description, by, at, mint })
++    need(!made.held, `${agent} already holds ${OPEN_WORK_LIMIT} open pieces of work; the row stays`)
++    next = made.board
++    assigned.push(made.id)
++  }
++  next = normalizeBoard(structuredClone(next))
++  for (const agent of newcomers) recordAuthor(next, row, agent)
++  return { board: next, released: keeps ? [] : [work], assigned }
++}
+diff --git a/scripts/devops-budget.test.mjs b/scripts/devops-budget.test.mjs
+new file mode 100644
+index 0000000..bc10f58
+--- /dev/null
++++ b/scripts/devops-budget.test.mjs
+@@ -0,0 +1,400 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++
++import {
++  OPEN_WORK_LIMIT, acceptWork, addGoal, assignWork, completeWork, createSprint, emptyBoard,
++  openThread, replyThread, resolveThread, teamLead, unreadThreads, workInbox,
++} from './devops-board.mjs'
++import {
++  MAX_LOG_ENTRIES, budgetOf, logWork, overBudget, reassignWork, setBudget,
++} from './devops-budget.mjs'
++import { COMMENT_ROLES, MAX_COMMENT, budgetPings, commentOn, logHours } from './devops-scrum.mjs'
++
++const AT = '2026-11-24T10:00:00Z'
++const TEAM = 'team-a1a1a1'
++const LEAD = 'agent-a1a1a1'
++const DEV = 'agent-c0c0c0'
++const DEV2 = 'agent-c1c1c1'
++const BA = 'agent-b1b1b1'
++const QA = 'agent-9b9b9b'
++const STRANGER = 'agent-eeeeee'
++const GOAL = 'goal-111111'
++
++/** A goal built by TEAM (lead LEAD, BA named at planning) with DEV's coder work accepted. */
++function workBoard() {
++  const opened = createSprint(emptyBoard(), { name: 'S1', weeks: 1, at: AT, mint: () => 'aaaaaa' })
++  let board = addGoal(opened.board, { goal: GOAL, title: 'Parser', sprint: opened.id, at: AT })
++  board.allocations[opened.id] = {
++    task: 'fix', teams: [{ name: 'A1', team: TEAM, lead: LEAD, goals: [GOAL], judges: [] }],
++  }
++  board.meetings['meeting-aaaaaa'] = {
++    sprint: opened.id, team: TEAM, kind: 'planning', state: 'held', held_at: AT,
++    record: { businessAnalyst: BA },
++  }
++  const made = assignWork(board, {
++    goal: GOAL, job: 'coder', agent: DEV, team: TEAM, description: 'fix', by: LEAD, at: AT,
++  })
++  const judged = assignWork(made.board, {
++    goal: GOAL, job: 'qa', agent: QA, team: 'team-d4d4d4', description: 'test', by: LEAD, at: AT,
++  })
++  return { work: made.id, board: acceptWork(judged.board, { id: made.id, agent: DEV, at: AT }) }
++}
++
++const budgeted = (amount, unit) => {
++  const { work, board } = workBoard()
++  return { work, board: setBudget(board, { work, amount, unit, by: LEAD, at: AT }) }
++}
++
++test('a budget has a unit, an amount above zero and at most two decimals', () => {
++  const { work, board } = workBoard()
++  const set = setBudget(board, { work, amount: 3, by: LEAD, at: AT })
++  assert.deepEqual(set.assignments[work].budget, {
++    unit: 'points', amount: 3, set_by: LEAD, set_at: AT,
++  })
++  assert.throws(() => setBudget(board, { work, amount: 0, by: LEAD, at: AT }), /above zero/)
++  assert.throws(() => setBudget(board, { work, amount: 1.234, by: LEAD, at: AT }), /two decimals/)
++  const days = { work, amount: 2, unit: 'days', by: LEAD, at: AT }
++  assert.throws(() => setBudget(board, days), /counted in/)
++  const proto = { work: '__proto__', amount: 1, by: LEAD, at: AT }
++  assert.throws(() => setBudget(board, proto), /unknown work/)
++})
++
++test('the log is append-only, own work only, and checks its amounts', () => {
++  const { work, board } = budgeted(2, 'hours')
++  const one = logWork(board, { work, agent: DEV, hours: 1.5, note: 'repro', at: AT })
++  const two = logWork(one, { work, agent: DEV, hours: 1, at: AT })
++  assert.equal(two.assignments[work].log.length, 2)
++  assert.equal(one.assignments[work].log.length, 1)
++  assert.throws(() => logWork(board, { work, agent: DEV2, hours: 1, at: AT }), /only the assigned/)
++  assert.throws(() => logWork(board, { work, agent: DEV, hours: 25, at: AT }), /at most 24/)
++  const long = { work, agent: DEV, hours: 1, note: 'x'.repeat(501), at: AT }
++  assert.throws(() => logWork(board, long), /at most 500/)
++  assert.throws(() => logWork(board, { work, agent: DEV, hours: 0, at: AT }), /above zero/)
++  assert.throws(() => logWork(board, { work, agent: DEV, at: AT }), /hours or points/)
++})
++
++test('sums are exact: 0.1 + 0.2 is not over a budget of 0.3', () => {
++  const { work, board } = budgeted(0.3, 'hours')
++  const log = (b, hours) => logWork(b, { work, agent: DEV, hours, at: AT })
++  const sum = log(log(board, 0.1), 0.2)
++  assert.equal(budgetOf(sum, work).logged, 0.3)
++  assert.equal(overBudget(sum, work), false)
++  assert.equal(overBudget(log(sum, 0.01), work), true)
++})
++
++test('the log and the points of one entry are capped', () => {
++  const { work, board } = budgeted(5, 'points')
++  assert.throws(() => logWork(board, { work, agent: DEV, points: 1e308, at: AT }), /at most 1000/)
++  let full = board
++  for (let i = 0; i < MAX_LOG_ENTRIES; i += 1) {
++    full = logWork(full, { work, agent: DEV, points: 0.01, at: AT })
++  }
++  assert.throws(() => logWork(full, { work, agent: DEV, points: 1, at: AT }), /holds 500/)
++})
++
++test('over budget is derived from the log in the budget unit', () => {
++  const { work, board } = budgeted(2, 'hours')
++  const exact = logWork(board, { work, agent: DEV, hours: 2, at: AT })
++  assert.equal(overBudget(exact, work), false)
++  const over = logWork(exact, { work, agent: DEV, hours: 0.5, at: AT })
++  assert.deepEqual(budgetOf(over, work).logged, 2.5)
++  assert.equal(overBudget(over, work), true)
++  const fresh = workBoard()
++  assert.equal(overBudget(fresh.board, fresh.work), false)
++})
++
++test('reassigning is refused unless the row is over budget or its goal is stalled', () => {
++  const { work, board } = budgeted(1, 'points')
++  const ask = { work, agents: [DEV2], by: LEAD, reason: 'slow', at: AT }
++  assert.throws(() => reassignWork(board, ask), /neither over budget nor stalled/)
++  const rows = (b, ids) => ids.map(id => b.assignments[id])
++  assert.equal(rows(board, [work]).length, 1)
++  assert.doesNotThrow(() => reassignWork(board, { ...ask, stalled: [GOAL] }))
++})
++
++test('the lead reassigns an over-budget row to several seats; the old row is released', () => {
++  const { work, board } = budgeted(1, 'points')
++  const over = logWork(board, { work, agent: DEV, points: 2, at: AT })
++  const ask = { work, agents: [DEV2, 'agent-c2c2c2'], by: LEAD, reason: 'slow', at: AT }
++  const out = reassignWork(over, ask)
++  assert.deepEqual(out.released, [work])
++  assert.equal(out.assigned.length, 2)
++  assert.equal(out.board.assignments[work].state, 'released')
++  assert.equal(out.board.assignments[work].log.length, 1)
++  assert.equal(workInbox(out.board, DEV2)[0].job, 'coder')
++  assert.throws(() => reassignWork(over, { ...ask, agents: [] }), /as agent hashes/)
++  assert.throws(() => reassignWork(over, { ...ask, agents: [DEV2, DEV2] }), /listed twice/)
++  assert.throws(() => reassignWork(out.board, ask), /only open work is reassigned/)
++  const bare = reassignWork(over, { ...ask, reason: ' ' })
++  assert.match(bare.board.assignments[bare.assigned[0]].description, /over budget/)
++})
++
++test('keeping the current seat in the list only adds helpers', () => {
++  const { work, board } = budgeted(1, 'points')
++  const over = logWork(board, { work, agent: DEV, points: 2, at: AT })
++  const help = { work, agents: [DEV, DEV2], by: 'orchestration', reason: 'help', at: AT }
++  const out = reassignWork(over, help)
++  assert.deepEqual(out.released, [])
++  assert.equal(out.board.assignments[work].state, 'accepted')
++})
++
++test('logging past the budget opens one check-in to the lead; a ping lists the row', () => {
++  const { work, board } = budgeted(1, 'hours')
++  const fine = logHours(board, { work, agent: DEV, hours: 1, at: AT })
++  assert.equal(fine.over, false)
++  assert.equal(Object.keys(fine.board.threads).length, 0)
++  const over = logHours(fine.board, { work, agent: DEV, hours: 1, at: AT })
++  assert.equal(over.over, true)
++  const [thread] = Object.values(over.board.threads)
++  assert.equal(thread.kind, 'checkin')
++  assert.equal(thread.messages[0].role, 'orchestration')
++  assert.equal(thread.messages[0].agent, 'orchestration')
++  assert.equal(thread.messages[0].checkin.needs, 'manager')
++  assert.equal(unreadThreads(over.board, LEAD).length, 1)
++  const again = logHours(over.board, { work, agent: DEV, hours: 1, at: AT })
++  assert.equal(Object.keys(again.board.threads).length, 1)
++  assert.deepEqual(budgetPings(again.board, { lead: LEAD }).map(p => p.work), [work])
++  assert.deepEqual(budgetPings(again.board, { lead: BA }), [])
++})
++
++test('a new coder becomes an author; a seat that judged the goal cannot code it', () => {
++  const { work, board } = budgeted(1, 'points')
++  const over = logWork(board, { work, agent: DEV, points: 2, at: AT })
++  const ask = { work, agents: [DEV2], by: LEAD, reason: 'slow', at: AT }
++  assert.deepEqual(reassignWork(over, ask).board.goals[GOAL].author_agents, [DEV2])
++  assert.throws(() => reassignWork(over, { ...ask, agents: [QA] }), /judged/)
++})
++
++test('a judging row is reassigned only to a seat the duty check allows', () => {
++  const { board } = budgeted(1, 'points')
++  const qaWork = Object.keys(board.assignments).find(id => board.assignments[id].job === 'qa')
++  const base = acceptWork(board, { id: qaWork, agent: QA, at: AT })
++  const over = logWork(setBudget(base, { work: qaWork, amount: 1, by: LEAD, at: AT }),
++    { work: qaWork, agent: QA, points: 2, at: AT })
++  const ask = { work: qaWork, agents: [DEV2], by: LEAD, reason: 'slow', at: AT }
++  assert.throws(() => reassignWork(over, ask), /may not judge/)
++  assert.throws(() => reassignWork(over, { ...ask, mayJudge: () => false }), /may not judge/)
++  assert.deepEqual(reassignWork(over, { ...ask, mayJudge: () => true }).released, [qaWork])
++})
++
++test('the newest allocation names the lead', () => {
++  const { board } = workBoard()
++  board.allocations['sprint-bbbbbb'] = {
++    task: 'x', teams: [{ name: 'A1', team: TEAM, lead: DEV2, goals: [GOAL], judges: [] }],
++  }
++  assert.equal(teamLead(board, TEAM), DEV2)
++})
++
++const CHECK = { status: 'ok', needs: 'none', summary: 'status?' }
++
++test('comments: the role is the guard\'s answer, stamped on the message', () => {
++  const { board } = workBoard()
++  const base = { goal: GOAL, text: 'how is it going?', at: AT }
++  const as = (role, caller, more = {}) => commentOn(board, { ...base, role, caller, ...more })
++  assert.equal(as('ba', BA).message.role, 'ba')
++  assert.equal(as('lead', LEAD, { kind: 'bug' }).message.role, 'lead')
++  assert.equal(as('qa', QA).message.role, 'qa')
++  assert.equal(as('qa', QA, { kind: 'review' }).message.kind, 'review')
++  const orch = as('orch', undefined)
++  assert.deepEqual([orch.message.agent, orch.message.role], ['orchestration', 'orchestration'])
++  assert.equal(as('orch', DEV).message.agent, 'orchestration')
++  assert.equal(as('client', undefined).message.role, 'client')
++  assert.equal(as('client', undefined).message.agent, 'client')
++  assert.throws(() => as('orchestration', undefined), /unknown comment role/)
++  assert.throws(() => as(undefined, DEV), /unknown comment role/)
++  assert.throws(() => as('admin', DEV), /unknown comment role/)
++  assert.throws(() => as('assignee', 'someone'), /not an agent hash/)
++})
++
++test('comments: a check-in needs its structured body and reaches lead, BA and assignee', () => {
++  const { board } = workBoard()
++  const bare = { goal: GOAL, role: 'ba', caller: BA, kind: 'checkin', text: 'status?', at: AT }
++  assert.throws(() => commentOn(board, bare), /status, needs and summary/)
++  const asked = commentOn(board, { ...bare, checkin: CHECK })
++  for (const seat of [LEAD, DEV]) assert.equal(unreadThreads(asked.board, seat).length, 1)
++  const answer = commentOn(asked.board, { thread: asked.thread, role: 'assignee', caller: DEV,
++    checkin: { ...CHECK, summary: 'half done' }, at: AT })
++  assert.equal(answer.message.body, 'half done')
++  const plain = { thread: asked.thread, role: 'lead', caller: LEAD, text: 'go', at: AT,
++    kind: 'discussion' }
++  assert.equal(commentOn(answer.board, plain).message.kind, 'discussion')
++  assert.throws(() => commentOn(answer.board, { ...plain, kind: undefined }), /status, needs/)
++})
++
++test('comments: roles write only their kinds; item optional; text capped and cleaned', () => {
++  const { board } = workBoard()
++  const base = { goal: GOAL, text: 'x', at: AT }
++  const kinds = (role, caller, kind) => () => commentOn(board, { ...base, role, caller, kind })
++  assert.throws(kinds('ba', BA, 'bug'), /does not write bug/)
++  assert.throws(kinds('assignee', DEV, 'review'), /does not write review/)
++  assert.throws(kinds('assignee', DEV, 'poll'), /does not write poll/)
++  const opened = commentOn(board, { ...base, role: 'lead', caller: LEAD, kind: 'bug' })
++  assert.equal(opened.board.threads[opened.thread].item, undefined)
++  const big = { ...base, role: 'lead', caller: LEAD, text: 'y'.repeat(MAX_COMMENT + 1) }
++  assert.throws(() => commentOn(board, big), /at most 10000/)
++  const messy = commentOn(board, { ...base, role: 'lead', caller: LEAD, text: 'a\u0007b\nc' })
++  assert.equal(messy.message.body, 'ab\nc')
++  assert.ok(!messy.board.threads[messy.thread].topic.includes('\n'))
++})
++
++test('comments: a goal no team builds is refused; the board functions stay strict', () => {
++  const { board } = workBoard()
++  const lone = addGoal(board, { goal: 'goal-222222', title: 'Lone', at: AT })
++  const ask = { goal: 'goal-222222', role: 'orch', text: 'x', at: AT }
++  assert.throws(() => commentOn(lone, ask), /not built by a team/)
++  const direct = { goal: GOAL, topic: 't', agent: 'orchestration', team: TEAM, body: 'x', at: AT }
++  assert.throws(() => openThread(board, direct), /not an agent hash/)
++  const reply = { thread: 'thread-x', agent: 'client', team: TEAM, body: 'x', at: AT }
++  assert.throws(() => replyThread(board, reply), /unknown thread/)
++  const pinned = commentOn(board, { goal: GOAL, role: 'lead', caller: LEAD, text: 'x', at: AT })
++  const badKind = { thread: pinned.thread, agent: LEAD, team: TEAM, body: 'x', at: AT,
++    kind: 'poll' }
++  assert.throws(() => replyThread(pinned.board, badKind), /unknown thread kind/)
++  const badWork = { ...direct, agent: LEAD, work: 'work-ffffff' }
++  assert.throws(() => openThread(board, badWork), /not work on/)
++})
++
++test('the first overrun: 0.07 on a 0.07 budget is not over (integer hundredths)', () => {
++  const { work, board } = budgeted(0.07, 'hours')
++  const one = logWork(board, { work, agent: DEV, hours: 0.07, at: AT })
++  assert.equal(budgetOf(one, work).logged, 0.07)
++  assert.equal(overBudget(one, work), false)
++})
++
++test('a finished row takes no log entry and is never over budget', () => {
++  const { work, board } = budgeted(1, 'points')
++  const over = logWork(board, { work, agent: DEV, points: 2, at: AT })
++  assert.equal(overBudget(over, work), true)
++  const done = completeWork(over, { id: work, agent: DEV, at: AT })
++  assert.equal(overBudget(done, work), false)
++  assert.throws(() => logWork(done, { work, agent: DEV, points: 1, at: AT }), /only open work/)
++  assert.deepEqual(budgetPings(done), [])
++})
++
++test('an entry must be in the budget unit, one of hours or points', () => {
++  const { work, board } = budgeted(2, 'hours')
++  assert.throws(() => logWork(board, { work, agent: DEV, points: 1, at: AT }), /counts in hours/)
++  const both = { work, agent: DEV, hours: 1, points: 1, at: AT }
++  assert.throws(() => logWork(board, both), /one of them/)
++  const logged = logWork(board, { work, agent: DEV, hours: 1, at: AT })
++  const swap = { work, amount: 5, unit: 'points', by: LEAD, at: AT }
++  assert.throws(() => setBudget(logged, swap), /other unit/)
++})
++
++test('a held row is not reassigned, and a newcomer at the work limit is refused', () => {
++  const { work, board } = budgeted(1, 'points')
++  const over = logWork(board, { work, agent: DEV, points: 2, at: AT })
++  let busy = over
++  for (let i = 0; i < OPEN_WORK_LIMIT; i += 1) {
++    busy = assignWork(busy, { goal: GOAL, job: 'coder', agent: DEV2, team: TEAM,
++      description: `w${i}`, by: LEAD, at: AT }).board
++  }
++  const ask = { work, agents: [DEV2], by: LEAD, reason: 'slow', at: AT }
++  assert.throws(() => reassignWork(busy, ask), /open pieces of work/)
++  busy.assignments[work].state = 'held'
++  assert.throws(() => reassignWork(busy, ask), /only open work is reassigned/)
++})
++
++test('no budget: the first entry sets the unit, sums are exact, the other unit is refused', () => {
++  const { work, board } = workBoard()
++  assert.deepEqual([budgetOf(board, work).logged, budgetOf(board, work).unit], [0, null])
++  const log = (b, more) => logWork(b, { work, agent: DEV, at: AT, ...more })
++  const sum = log(log(board, { hours: 0.1 }), { hours: 0.2 })
++  assert.deepEqual([budgetOf(sum, work).logged, budgetOf(sum, work).unit], [0.3, 'hours'])
++  assert.throws(() => log(sum, { points: 1 }), /counts in hours/)
++  const points = log(board, { points: 2 })
++  assert.equal(budgetOf(points, work).unit, 'points')
++  const swap = { work, amount: 1, unit: 'hours', by: LEAD, at: AT }
++  assert.throws(() => setBudget(points, swap), /other unit/)
++  assert.equal(overBudget(sum, work), false)
++})
++
++test('inputs that are not text, extra check-in keys and inherited ids are refused', () => {
++  const { work, board } = budgeted(2, 'hours')
++  for (const note of [5, ['a'], { a: 1 }, null]) {
++    const entry = { work, agent: DEV, hours: 1, note, at: AT }
++    assert.throws(() => logWork(board, entry), /must be text/)
++  }
++  const base = { goal: GOAL, role: 'lead', caller: LEAD, at: AT }
++  for (const text of [5, ['a'], { a: 1 }]) {
++    assert.throws(() => commentOn(board, { ...base, text }), /must be text/)
++  }
++  const extra = { ...base, kind: 'checkin', checkin: { ...CHECK, extra: 'x' } }
++  assert.throws(() => commentOn(board, extra), /carries only/)
++  for (const goal of ['__proto__', 'constructor', '', undefined]) {
++    assert.throws(() => commentOn(board, { ...base, goal, text: 'x' }), /not on the board|goal/)
++  }
++  const proto = { ...base, goal: undefined, thread: '__proto__', text: 'x' }
++  assert.throws(() => commentOn(board, proto), /not on the board|goal/)
++})
++
++test('the lead resolves the overrun check-in; a stranger cannot; a new overrun reopens', () => {
++  const { work, board } = budgeted(1, 'hours')
++  const log = (b, hours) => logHours(b, { work, agent: DEV, hours, at: AT }).board
++  const first = log(log(board, 1), 1)
++  const [thread] = Object.keys(first.threads)
++  const by = agent => () => resolveThread(first, { thread, agent, at: AT })
++  assert.throws(by(STRANGER), /only the seat/)
++  assert.throws(by(DEV), /only the seat/)
++  assert.equal(Object.keys(log(first, 1).threads).length, 1)
++  const resolved = resolveThread(first, { thread, agent: LEAD, at: AT })
++  assert.equal(resolved.threads[thread].state, 'resolved')
++  const again = log(resolved, 1)
++  assert.equal(Object.keys(again.threads).length, 2)
++  const second = Object.keys(again.threads)[1]
++  const opened = resolveThread(again, { thread: second, agent: 'orchestration', at: AT })
++  assert.equal(Object.values(opened.threads).every(t => t.state === 'resolved'), true)
++})
++
++test('the lead resolves only the overrun check-in; other threads stay with their opener', () => {
++  const { board } = workBoard()
++  const said = commentOn(board, { goal: GOAL, role: 'ba', caller: BA, text: 'x', at: AT })
++  const close = { thread: said.thread, agent: LEAD, at: AT }
++  assert.throws(() => resolveThread(said.board, close), /only the seat/)
++})
++
++test('the guard role names are the ones commentOn knows', () => {
++  const guardRoles = ['assignee', 'lead', 'ba', 'qa', 'reviewer', 'security', 'orch']
++  for (const role of guardRoles) assert.ok(COMMENT_ROLES.includes(role), role)
++  const { board } = workBoard()
++  const ask = { goal: GOAL, role: 'orch', caller: 'orchestration', text: 'x', at: AT }
++  const out = commentOn(board, ask)
++  assert.equal(out.message.role, 'orchestration')
++})
++
++test('reassign needs no reason: the default names the gate that allowed it', () => {
++  const { work, board } = budgeted(1, 'points')
++  const over = logWork(board, { work, agent: DEV, points: 2, at: AT })
++  const none = { work, agents: [DEV2], by: LEAD, at: AT }
++  const late = reassignWork(over, none)
++  assert.match(late.board.assignments[late.assigned[0]].description, /over budget/)
++  const stalled = reassignWork(board, { ...none, stalled: [GOAL] })
++  assert.match(stalled.board.assignments[stalled.assigned[0]].description, /stalled/)
++})
++
++test('no budget: the total is in the entries unit; a legacy mixed log shows both', () => {
++  const { work, board } = workBoard()
++  const log = (b, more) => logWork(b, { work, agent: DEV, at: AT, ...more })
++  const hours = log(log(board, { hours: 1.5 }), { hours: 0.25 })
++  assert.deepEqual([budgetOf(hours, work).logged, budgetOf(hours, work).unit], [1.75, 'hours'])
++  const points = log(log(board, { points: 3 }), { points: 2 })
++  assert.deepEqual([budgetOf(points, work).logged, budgetOf(points, work).unit], [5, 'points'])
++  const mixed = structuredClone(hours)
++  mixed.assignments[work].log.push({ at: AT, by: DEV, points: 4, note: '' })
++  const seen = budgetOf(mixed, work)
++  assert.deepEqual([seen.logged, seen.totals], [1.75, { hours: 1.75, points: 4 }])
++  for (const unit of ['hours', 'points']) {
++    const ask = { work, amount: 5, unit, by: LEAD, at: AT }
++    assert.throws(() => setBudget(mixed, ask), /other unit/)
++  }
++})
++
++test('a legacy row with hours entries under a points budget is judged in points only', () => {
++  const { work, board } = budgeted(2, 'points')
++  const legacy = structuredClone(board)
++  legacy.assignments[work].log = [{ at: AT, by: DEV, hours: 9, note: '' }]
++  const seen = budgetOf(legacy, work)
++  assert.deepEqual([seen.logged, seen.over, seen.totals.hours], [0, false, 9])
++  legacy.assignments[work].log.push({ at: AT, by: DEV, points: 3, note: '' })
++  assert.equal(budgetOf(legacy, work).over, true)
++})
+diff --git a/scripts/devops-scrum.mjs b/scripts/devops-scrum.mjs
+index 4096909..eb4c066 100644
+--- a/scripts/devops-scrum.mjs
++++ b/scripts/devops-scrum.mjs
+@@ -1,9 +1,12 @@
+ // Scrum meetings on the goal board (see references/scrum-meetings.md).
+ // Pure functions over the board.
+ import {
+-  addGoal, assignWork, mintId, need, normalizeBoard, openThread, releaseWork,
++  OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
++  normalizeBoard, openThread, releaseWork, replyThread, teamLead, teamRowOf,
+ } from './devops-board.mjs'
++import { budgetOf, logWork } from './devops-budget.mjs'
+ import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
++import { checkCheckIn } from './devops-meetings.mjs'
+ 
+ /** Minutes per sprint week each kind may take at most; a daily scrum is 15 minutes flat. */
+ const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
+@@ -1722,3 +1725,145 @@ function settleHeld(next, id, { by, decision, reason, at }) {
+   Object.assign(row, { state: HELD_DECISIONS[decision], held: { ...row.held, decided } })
+   return next
+ }
++
++/** The most characters one comment may carry. */
++export const MAX_COMMENT = 10000
++
++/**
++ * The thread kinds each role may write, keyed by the permission table's role
++ * names (devops-permissions.mjs `comment` row). The role itself is decided once,
++ * by the guard, and handed in.
++ */
++const ROLE_KINDS = Object.freeze({
++  assignee: ['discussion', 'checkin', 'bug', 'repro'],
++  lead: THREAD_KINDS,
++  ba: ['discussion', 'checkin'],
++  qa: ['discussion', 'checkin', 'bug', 'repro', 'review'],
++  reviewer: ['discussion', 'review', 'repro'],
++  security: ['discussion', 'review'],
++  orch: ['discussion', 'checkin'],
++  client: THREAD_KINDS,
++})
++
++/** The roles a comment may be written in: the permission guard's names (its `comment` row). */
++export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
++
++/** The team a speaker writes under: its own work row's team, else the goal's building team. */
++function speakerTeam(next, goal, agent) {
++  const rows = Object.values(next.assignments).filter(w => w.goal === goal)
++  const own = rows.find(w => w.agent === agent) ?? rows[0]
++  const team = own?.team ?? teamRowOf(next, goal)?.team
++  need(isTeamId(team), `${goal} is not built by a team; there is no team to comment under`)
++  return team
++}
++
++/** The row `id` of a table, or undefined; inherited names such as `__proto__` are not rows. */
++const onBoard = (table, id) => (Object.hasOwn(table, id) ? table[id] : undefined)
++
++const CHECKIN_KEYS = ['status', 'needs', 'summary']
++
++/** A check-in's structured body, from the check-in vocabulary (devops-meetings.mjs). */
++function checkinBody(checkin) {
++  const extra = Object.keys(checkin ?? {}).filter(key => !CHECKIN_KEYS.includes(key))
++  const only = CHECKIN_KEYS.join(', ')
++  need(extra.length === 0, `a check-in carries only ${only}: ${extra.join(', ')}`)
++  const check = checkCheckIn(checkin)
++  need(check.ok, `a check-in carries status, needs and summary: ${check.errors.join('; ')}`)
++  return { status: checkin.status, needs: checkin.needs, summary: checkin.summary.trim() }
++}
++
++/** The lead, the BA and the open assignees of a goal: who a check-in must reach. */
++function interested(next, goal) {
++  const seats = Object.values(next.assignments)
++    .filter(w => w.goal === goal && OPEN_WORK_STATES.has(w.state)).map(w => w.agent)
++  const lead = teamRowOf(next, goal)?.lead
++  return [lead, goalAnalyst(next, goal), ...seats].filter(isAgentId)
++}
++
++/** Adds the interested seats to a thread's participants, so it reaches their inboxes. */
++function addInterested(next, thread, goal) {
++  const row = next.threads[thread]
++  row.participants = [...new Set([...row.participants, ...interested(next, goal)])]
++  return next
++}
++
++/** One line for a thread title: no control characters, one space between words. */
++const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, 60)}`
++
++/**
++ * The one gate in front of openThread and replyThread, after the permission
++ * guard has said who may comment: `role` is the guard's answer and is stamped
++ * on the message, so it is never typed by the writer. Here only the thread
++ * kinds the role may write are checked. With `thread` it replies, otherwise
++ * it opens a thread on `goal`. A message of kind `checkin` carries `checkin`
++ * ({ status, needs, summary }); the text then defaults to the summary.
++ * Returns { board, thread, message }.
++ */
++export function commentOn(board, args) {
++  const { goal, thread, kind, role, caller, text, checkin, work, at, mint } = args
++  need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
++  const next = normalizeBoard(board)
++  need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
++  const row = thread === undefined ? undefined : onBoard(next.threads, thread)
++  const goalId = row === undefined ? goal : row.goal
++  need(onBoard(next.goals, goalId) !== undefined, `${goalId} is not on the board`)
++  const asked = kind ?? row?.kind ?? 'discussion'
++  need(ROLE_KINDS[role].includes(asked), `a ${role} does not write ${asked} comments`)
++  const sent = asked === 'checkin' ? checkinBody(checkin) : undefined
++  const clean = cleanText(text ?? sent?.summary, { max: MAX_COMMENT, what: 'a comment' })
++  const agent = SYSTEM_SPEAKERS[role] ?? caller
++  const stamped = SYSTEM_SPEAKERS[role] ?? role
++  const said = { agent, team: speakerTeam(next, goalId, agent), body: clean, role: stamped,
++    checkin: sent, at }
++  if (thread !== undefined) {
++    const replied = replyThread(next, { thread, ...said, kind: asked })
++    return { board: replied, thread, message: replied.threads[thread].messages.at(-1) }
++  }
++  const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
++    work, ...said, mint })
++  const board2 = addInterested(opened.board, opened.id, goal)
++  return { board: board2, thread: opened.id, message: board2.threads[opened.id].messages[0] }
++}
++
++/** The open check-in thread pinned to one work row, if any. */
++const checkinFor = (next, work) => Object.entries(next.threads)
++  .find(([, t]) => t.kind === 'checkin' && t.work === work && t.state === 'open')?.[0]
++
++/** Orchestration's check-in to the lead: the work row has logged past its budget. */
++function overrunCheckIn(board, work, { at, mint }) {
++  const row = board.assignments[work]
++  const spent = budgetOf(board, work)
++  if (checkinFor(board, work) !== undefined) return board
++  const summary = `${row.agent} logged ${spent.logged} ${spent.unit} of ${spent.budget.amount}`
++  const checkin = { status: 'ok', needs: 'manager', summary: `over budget: ${summary}` }
++  return commentOn(board, { goal: row.goal, caller: 'orchestration', role: 'orch',
++    kind: 'checkin', checkin, work, at, mint }).board
++}
++
++/**
++ * The assignee logs hours or points on its work. Past the budget it also
++ * opens one check-in thread to the lead from Orchestration (a new one only
++ * after the lead or Orchestration resolves the old one), and the lead may then
++ * reassign the work (reassignWork). Returns { board, ...budgetOf }.
++ */
++export function logHours(board, { work, agent, hours, points, note, at, mint }) {
++  const logged = logWork(board, { work, agent, hours, points, note, at })
++  const spent = budgetOf(logged, work)
++  if (!spent.over) return { board: logged, ...spent }
++  return { board: overrunCheckIn(normalizeBoard(logged), work, { at, mint }), ...spent }
++}
++
++/**
++ * Work over its budget, as pings for its team's lead (step `budget`), until the
++ * lead reassigns it or the log stops exceeding the budget. Derived, like the
++ * held-work pings (heldPings).
++ */
++export function budgetPings(board, { lead } = {}) {
++  const next = normalizeBoard(board)
++  return Object.entries(next.assignments)
++    .filter(([id]) => budgetOf(next, id).over)
++    .map(([work, w]) => ({
++      goal: w.goal, work, step: 'budget', lead: teamLead(next, w.team), by: w.agent,
++    }))
++    .filter(p => lead === undefined || p.lead === lead)
++}
+diff --git a/scripts/devops-status.mjs b/scripts/devops-status.mjs
+new file mode 100644
+index 0000000..bbb3af0
+--- /dev/null
++++ b/scripts/devops-status.mjs
+@@ -0,0 +1,41 @@
++// The client's status words for a work item (a goal), derived from the board.
++// Nothing is stored: the goal's state, sign-offs and done report say it.
++import { need, normalizeBoard } from './devops-board.mjs'
++
++/** The status words, in the order a goal passes them. */
++export const STATUSES = Object.freeze([
++  'triaged', 'open', 'in-development', 'testing', 'qa', 'ba-review', 'human-signoff', 'closed',
++])
++
++/** Goal states before the lead's Done, and the status each shows. `review` is `testing`. */
++const BY_STATE = Object.freeze({
++  backlog: 'open', ready: 'open', in_progress: 'in-development', review: 'testing',
++  qa: 'qa', security: 'qa',
++})
++
++const reportOf = (board, goal) => Object.values(board.reports)
++  .findLast(r => r.goal === goal && r.kind === undefined)
++
++/** Closed: the stored record, or the client's own sign-off when the record is not written yet. */
++const isClosed = row => row.closed !== undefined || row.signoffs?.at(-1)?.step === 'client'
++
++/** A done goal waits for the person only while its merge report is with them. */
++const afterDone = (board, goal) => (reportOf(board, goal)?.state === 'to_person'
++  ? 'human-signoff' : 'ba-review')
++
++/**
++ * The client's word for `goal`. A blocked goal shows the status it left. A
++ * done goal is in BA review until its report reaches the person; `done` is the
++ * lead's step, so it is never `closed` by itself.
++ */
++export function statusOf(board, goal) {
++  const normal = normalizeBoard(board)
++  const row = Object.hasOwn(normal.goals, goal) ? normal.goals[goal] : undefined
++  need(row !== undefined, `goal is not on the board: ${goal}`)
++  if (isClosed(row)) return 'closed'
++  const state = row.state === 'blocked' ? row.blocked_from : row.state
++  if (state === 'done') return afterDone(normal, goal)
++  if (state === 'backlog' && row.kind === 'bug') return 'triaged'
++  need(Object.hasOwn(BY_STATE, state), `${goal} is in an unknown state: ${state}`)
++  return BY_STATE[state]
++}
+diff --git a/scripts/devops-status.test.mjs b/scripts/devops-status.test.mjs
+new file mode 100644
+index 0000000..287a76f
+--- /dev/null
++++ b/scripts/devops-status.test.mjs
+@@ -0,0 +1,53 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++
++import { statusOf } from './devops-status.mjs'
++import { emptyBoard, addGoal } from './devops-board.mjs'
++
++const AT = '2026-11-24T10:00:00Z'
++const GOAL = 'goal-111111'
++
++const boardIn = (state, more = {}) => {
++  const board = addGoal(emptyBoard(), { goal: GOAL, title: 'T', at: AT })
++  Object.assign(board.goals[GOAL], { state, ...more })
++  return board
++}
++const withReport = (board, state) => {
++  board.reports['report-aaaaaa'] = { goal: GOAL, state }
++  return board
++}
++
++test('goal states map onto the client words', () => {
++  const words = [
++    ['backlog', 'open'], ['ready', 'open'], ['in_progress', 'in-development'],
++    ['review', 'testing'], ['qa', 'qa'], ['security', 'qa'],
++  ]
++  for (const [state, word] of words) assert.equal(statusOf(boardIn(state), GOAL), word)
++})
++
++test('only a bug goal in the backlog is triaged', () => {
++  assert.equal(statusOf(boardIn('backlog', { kind: 'bug' }), GOAL), 'triaged')
++  assert.equal(statusOf(boardIn('backlog', { kind: 'feature' }), GOAL), 'open')
++  assert.equal(statusOf(boardIn('in_progress', { kind: 'bug' }), GOAL), 'in-development')
++})
++
++test('done is the lead step: BA review until the report reaches the person', () => {
++  assert.equal(statusOf(boardIn('done'), GOAL), 'ba-review')
++  assert.equal(statusOf(withReport(boardIn('done'), 'preparing'), GOAL), 'ba-review')
++  assert.equal(statusOf(withReport(boardIn('done'), 'to_person'), GOAL), 'human-signoff')
++  assert.equal(statusOf(withReport(boardIn('done'), 'denied'), GOAL), 'ba-review')
++})
++
++test('closed is the stored record or the client signature, never done alone', () => {
++  assert.equal(statusOf(boardIn('done', { closed: { by: 'policy' } }), GOAL), 'closed')
++  assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'client' }] }), GOAL), 'closed')
++  assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), 'ba-review')
++})
++
++test('a blocked goal shows the status it left; an unknown goal is refused', () => {
++  const blocked = boardIn('blocked', { blocked_from: 'review' })
++  assert.equal(statusOf(blocked, GOAL), 'testing')
++  assert.throws(() => statusOf(blocked, 'goal-999999'), /not on the board/)
++  assert.throws(() => statusOf(blocked, '__proto__'), /not on the board/)
++  assert.throws(() => statusOf(boardIn('odd'), GOAL), /unknown state/)
++})
+diff --git a/scripts/devops-vision.mjs b/scripts/devops-vision.mjs
+index 46fa75f..72e3bc7 100644
+--- a/scripts/devops-vision.mjs
++++ b/scripts/devops-vision.mjs
+@@ -1,6 +1,6 @@
+ // Client vision and deadlocks (references/deadlock.md). Pure rules; the server
+ // and the mod persist the board.
+-import { mintId } from './devops-board.mjs'
++import { mintId, teamRowOf } from './devops-board.mjs'
+ import { heldMeetings } from './devops-scrum.mjs'
+ 
+ /** Standups (daily or refinement) a goal may go unchanged across before it is stalled. */
+@@ -39,13 +39,7 @@ export function lastChangeOf(goal) {
+ }
+ 
+ /** The team an allocated goal is built by, or undefined. */
+-export function teamOfGoal(board, goal) {
+-  for (const allocation of Object.values(board.allocations ?? {})) {
+-    const team = allocation.teams.find(t => (t.goals ?? []).includes(goal))
+-    if (team !== undefined) return team.team
+-  }
+-  return undefined
+-}
++export const teamOfGoal = (board, goal) => teamRowOf(board, goal)?.team
+ 
+ /** Feedback meetings of one team held after a time. */
+ function standupsAfter(board, team, at) {

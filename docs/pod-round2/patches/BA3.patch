@@ -1,0 +1,493 @@
+diff --git a/scripts/devops-compat.test.mjs b/scripts/devops-compat.test.mjs
+new file mode 100644
+index 0000000..2bd99b7
+--- /dev/null
++++ b/scripts/devops-compat.test.mjs
+@@ -0,0 +1,175 @@
++// A board saved before the work-item words (comments, hours, budget, status,
++// concerns, closure, duty) must still load: those fields are absent on it.
++import assert from 'node:assert/strict'
++import { execFileSync } from 'node:child_process'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import test, { after } from 'node:test'
++import { fileURLToPath } from 'node:url'
++
++import { readBoard, runWord } from './devops-orchestrate.mjs'
++
++const HERE = path.dirname(fileURLToPath(import.meta.url))
++const OLD = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures', 'old-board.json'), 'utf8'))
++const OPEN_GOAL = 'goal-a00001'
++const SIGNED_GOAL = 'goal-a00002'
++const BUG_GOAL = 'goal-a00003'
++const BA_GOAL = 'goal-a00004'
++const LEAD = 'agent-100001'
++const CODER = 'agent-100002'
++const BA = 'agent-100005'
++const BOARD = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
++const LEVELS = ['all', 'bugs-evidenced', 'basic-evidenced', 'all-but-risky']
++const MISSING_FIELD = /cannot read propert|is not iterable|is not a function/i
++const FOLDERS = []
++
++after(() => {
++  for (const dir of FOLDERS) fs.rmSync(dir, { recursive: true, force: true })
++})
++
++/** A project folder holding the old board and the old loop file, nothing else. */
++function oldProject() {
++  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'compat-')))
++  FOLDERS.push(dest)
++  execFileSync('git', ['-C', dest, 'init', '-q', '-b', 'main'])
++  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
++  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(OLD.loop))
++  fs.mkdirSync(path.dirname(path.join(dest, BOARD)), { recursive: true })
++  fs.writeFileSync(path.join(dest, BOARD), JSON.stringify(OLD.board))
++  return dest
++}
++
++const call = (dest, word, caller, input = {}) => runWord(dest, word, { ...input, caller })
++
++/** Asserts the call is refused for a stated reason, not by a crash on a missing field. */
++function refusedWith(run, reason) {
++  assert.throws(run, error => {
++    assert.ok(!(error instanceof TypeError), `crashed: ${error.message}`)
++    assert.doesNotMatch(error.message, MISSING_FIELD, 'a missing field was read without a default')
++    assert.doesNotMatch(error.message, /unknown \/devops word/, 'the word is not wired yet')
++    assert.match(error.message, reason)
++    return true
++  })
++}
++
++/** The keys of every object in `value`, deeply. */
++function keysOf(value, found = new Set()) {
++  if (Array.isArray(value)) value.forEach(item => keysOf(item, found))
++  else if (value !== null && typeof value === 'object') {
++    for (const [key, item] of Object.entries(value)) {
++      found.add(key)
++      keysOf(item, found)
++    }
++  }
++  return found
++}
++
++test('the old fixture is the shape before the change: no new field anywhere', () => {
++  const keys = keysOf(OLD.board)
++  for (const field of ['budget', 'log', 'concerns', 'closed', 'kind', 'temporary']) {
++    const onlyOnBugGoal = field === 'kind'
++    assert.equal(keys.has(field), onlyOnBugGoal, `${field} in the old board`)
++  }
++})
++
++test('the old board and loop load through readBoard', () => {
++  const board = readBoard(oldProject())
++  assert.ok(board.goals[OPEN_GOAL])
++  assert.ok(board.assignments[OLD.work])
++  assert.ok(board.threads[OLD.thread])
++  assert.equal(Object.keys(board.signatures).length, 8)
++})
++
++test('status of old goals: open, triaged bug, ba-review, closed', () => {
++  const dest = oldProject()
++  const status = goal => call(dest, 'status', undefined, { goal }).status
++  assert.equal(status(OPEN_GOAL), 'open')
++  assert.equal(status(BUG_GOAL), 'triaged')
++  assert.equal(status(BA_GOAL), 'ba-review')
++  assert.equal(status(SIGNED_GOAL), 'closed')
++})
++
++test('hours on an old assignment row: no budget means never over', () => {
++  const dest = oldProject()
++  const out = call(dest, 'hours', CODER, { work: OLD.work, hours: 1, note: 'old row' })
++  assert.equal(out.logged, 1)
++  assert.equal(out.over, false)
++  assert.equal(out.budget ?? null, null)
++})
++
++test('an unbound caller is refused hours on the old board', () => {
++  refusedWith(() => call(oldProject(), 'hours', undefined, { work: OLD.work, hours: 1 }), /./)
++})
++
++test('budget set on an old row, then hours judge against it', () => {
++  const dest = oldProject()
++  const set = call(dest, 'budget', LEAD, { work: OLD.work, amount: 1, unit: 'hours' })
++  assert.equal(set.budget.amount, 1)
++  assert.equal(call(dest, 'hours', CODER, { work: OLD.work, hours: 2 }).over, true)
++})
++
++test('comment on an old goal leaves the old thread as it was', () => {
++  const dest = oldProject()
++  const before = JSON.stringify(readBoard(dest).threads[OLD.thread])
++  const checkin = { status: 'ok', needs: 'none', summary: 'progress?' }
++  const ask = { goal: OPEN_GOAL, text: 'progress?', kind: 'checkin', checkin }
++  const out = call(dest, 'comment', BA, ask)
++  assert.ok(out.thread)
++  assert.equal(readBoard(dest).threads[out.thread].messages[0].role, 'ba')
++  assert.equal(JSON.stringify(readBoard(dest).threads[OLD.thread]), before)
++})
++
++test('reassign on an old row is refused for budget or stall, not for a missing field', () => {
++  const run = () => call(oldProject(), 'reassign', LEAD,
++    { work: OLD.work, agents: ['agent-100003'], reason: 'late' })
++  refusedWith(run, /neither over budget nor stalled/)
++})
++
++test('concern writes found on an old goal that has no concerns', () => {
++  const dest = oldProject()
++  const found = { goal: OPEN_GOAL, kind: 'found', branch: 'main', commit: 'a'.repeat(40) }
++  const out = call(dest, 'concern', 'orchestration', found)
++  assert.equal(out.concerns.found.branch, 'main')
++  assert.equal(readBoard(dest).goals[OPEN_GOAL].concerns.found.branch, 'main')
++})
++
++test('closure shows all, with the four levels, when nothing was ever set', () => {
++  const out = call(oldProject(), 'closure', undefined, {})
++  assert.equal(out.level, 'all')
++  const { levels } = out
++  const names = Array.isArray(levels) ? levels.map(l => l.level ?? l) : Object.keys(levels)
++  assert.deepEqual([...names].sort(), [...LEVELS].sort())
++})
++
++test('close on an old goal the client already signed closes it by the client', () => {
++  const out = call(oldProject(), 'close', 'orchestration', { goal: SIGNED_GOAL })
++  assert.equal(out.closed, true)
++  assert.equal(out.by, 'client')
++})
++
++test('close on an old open goal is refused: it needs the person at level all', () => {
++  const run = () => call(oldProject(), 'close', 'orchestration', { goal: OPEN_GOAL })
++  refusedWith(run, /needs the person/)
++})
++
++test('duty on an old board: the coder with an accepted row is not idle and keeps its row', () => {
++  const dest = oldProject()
++  const out = call(dest, 'duty', 'orchestration', { assign: true })
++  assert.ok(Array.isArray(out.idle))
++  assert.ok(!out.idle.includes(CODER))
++  assert.deepEqual(readBoard(dest).assignments[OLD.work], OLD.board.assignments[OLD.work])
++})
++
++test('an old board written back by a new word keeps every old key', () => {
++  const dest = oldProject()
++  call(dest, 'hours', CODER, { work: OLD.work, hours: 1 })
++  const saved = readBoard(dest)
++  const row = { ...saved.assignments[OLD.work] }
++  delete row.log
++  delete row.budget
++  const expected = { ...OLD.board, assignments: { ...OLD.board.assignments, [OLD.work]: row } }
++  for (const key of Object.keys(OLD.board)) {
++    assert.deepEqual(saved[key], expected[key], `${key} changed`)
++  }
++})
+diff --git a/scripts/fixtures/old-board.json b/scripts/fixtures/old-board.json
+new file mode 100644
+index 0000000..9495d66
+--- /dev/null
++++ b/scripts/fixtures/old-board.json
+@@ -0,0 +1,306 @@
++{
++  "board": {
++    "blame": [],
++    "threads": {
++      "thread-000003": {
++        "goal": "goal-a00001",
++        "item": "item-a00001",
++        "topic": "old question",
++        "state": "open",
++        "opened_by": {
++          "agent": "agent-100002",
++          "team": "team-000001"
++        },
++        "opened_at": "2026-01-01T00:00:00.000Z",
++        "participants": [
++          "agent-100002"
++        ],
++        "messages": [
++          {
++            "agent": "agent-100002",
++            "team": "team-000001",
++            "at": "2026-01-01T00:00:00.000Z",
++            "body": "hello"
++          }
++        ]
++      }
++    },
++    "exceptions": [],
++    "assignments": {
++      "work-000002": {
++        "goal": "goal-a00001",
++        "job": "coder",
++        "agent": "agent-100002",
++        "team": "team-000001",
++        "description": "old work",
++        "state": "accepted",
++        "assigned_by": "orchestration",
++        "assigned_at": "2026-01-01T00:00:00.000Z",
++        "accepted_at": "2026-01-01T00:00:00.000Z",
++        "done_at": null
++      }
++    },
++    "reads": {
++      "agent-100002": {
++        "thread-000003": 1
++      }
++    },
++    "meetings": {},
++    "allocations": {
++      "sprint-000001": {
++        "teams": [
++          {
++            "team": "team-000001",
++            "lead": "agent-100001",
++            "goals": [
++              "goal-a00001",
++              "goal-a00002",
++              "goal-a00003",
++              "goal-a00004"
++            ],
++            "judged_goals": []
++          }
++        ]
++      }
++    },
++    "reports": {},
++    "signatures": {
++      "sig-a000020": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000020",
++        "signer": "agent-100003",
++        "body": {
++          "goal": "goal-a00002",
++          "step": "peer",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000021": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000021",
++        "signer": "agent-100001",
++        "body": {
++          "goal": "goal-a00002",
++          "step": "lead",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000022": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000022",
++        "signer": "agent-100005",
++        "body": {
++          "goal": "goal-a00002",
++          "step": "ba",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000023": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000023",
++        "signer": "agent-100005",
++        "body": {
++          "goal": "goal-a00002",
++          "step": "ba_final",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000024": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000024",
++        "signer": "client",
++        "body": {
++          "goal": "goal-a00002",
++          "step": "client",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000040": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000040",
++        "signer": "agent-100003",
++        "body": {
++          "goal": "goal-a00004",
++          "step": "peer",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000041": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000041",
++        "signer": "agent-100001",
++        "body": {
++          "goal": "goal-a00004",
++          "step": "lead",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      },
++      "sig-a000042": {
++        "v": 1,
++        "kind": "chain.signature",
++        "id": "sig-a000042",
++        "signer": "agent-100005",
++        "body": {
++          "goal": "goal-a00004",
++          "step": "ba",
++          "verdict": "signed",
++          "at": "2026-01-01T00:00:00.000Z"
++        }
++      }
++    },
++    "version": 1,
++    "sprints": {
++      "sprint-000001": {
++        "name": "old",
++        "status": "active",
++        "opened": "2026-01-01T00:00:00.000Z",
++        "weeks": 1,
++        "goals": [
++          "goal-a00001",
++          "goal-a00002",
++          "goal-a00003",
++          "goal-a00004"
++        ]
++      }
++    },
++    "goals": {
++      "goal-a00001": {
++        "title": "open goal",
++        "state": "backlog",
++        "sprint": "sprint-000001",
++        "history": [
++          {
++            "at": "2026-01-01T00:00:00.000Z",
++            "event": "added",
++            "sprint": "sprint-000001"
++          }
++        ]
++      },
++      "goal-a00002": {
++        "title": "signed goal",
++        "state": "done",
++        "sprint": "sprint-000001",
++        "history": [
++          {
++            "at": "2026-01-01T00:00:00.000Z",
++            "event": "added",
++            "sprint": "sprint-000001"
++          }
++        ],
++        "signoffs": [
++          {
++            "step": "peer",
++            "by": "agent-100003",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000020"
++          },
++          {
++            "step": "lead",
++            "by": "agent-100001",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000021"
++          },
++          {
++            "step": "ba",
++            "by": "agent-100005",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000022"
++          },
++          {
++            "step": "ba_final",
++            "by": "agent-100005",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000023"
++          },
++          {
++            "step": "client",
++            "by": "client",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000024"
++          }
++        ]
++      },
++      "goal-a00003": {
++        "title": "bug goal",
++        "state": "backlog",
++        "sprint": "sprint-000001",
++        "kind": "bug",
++        "history": [
++          {
++            "at": "2026-01-01T00:00:00.000Z",
++            "event": "added",
++            "sprint": "sprint-000001"
++          }
++        ]
++      },
++      "goal-a00004": {
++        "title": "ba goal",
++        "state": "done",
++        "sprint": "sprint-000001",
++        "history": [
++          {
++            "at": "2026-01-01T00:00:00.000Z",
++            "event": "added",
++            "sprint": "sprint-000001"
++          }
++        ],
++        "signoffs": [
++          {
++            "step": "peer",
++            "by": "agent-100003",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000040"
++          },
++          {
++            "step": "lead",
++            "by": "agent-100001",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000041"
++          },
++          {
++            "step": "ba",
++            "by": "agent-100005",
++            "at": "2026-01-01T00:00:00.000Z",
++            "sig": "sig-a000042"
++          }
++        ]
++      }
++    },
++    "handoffs": {},
++    "seatRoles": {
++      "agent-100002": {
++        "primary": "coder",
++        "current": "coder",
++        "history": [],
++        "doing": "old work",
++        "since": "2026-01-01T00:00:00.000Z"
++      }
++    }
++  },
++  "loop": {
++    "state": "running",
++    "sprints": [
++      "sprint-000001"
++    ],
++    "ba": "agent-100005",
++    "client": null
++  },
++  "work": "work-000002",
++  "sprint": "sprint-000001",
++  "thread": "thread-000003",
++  "note": "Hand-built from board functions at the base commit; the chain signatures are written to match the sign-offs."
++}
