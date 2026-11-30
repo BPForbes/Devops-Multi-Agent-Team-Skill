@@ -2882,15 +2882,17 @@ function onlyOrch(tool) {
 
 /**
  * Refuses a bound seat that names a team the board's allocation does not put
- * it on, or (for a read-only tool) a goal it has no part in. The board decides,
+ * it on, or (for a read-only tool the table does not open to anyone) a goal it
+ * has no part in. The board decides,
  * never the typed argument. Orchestration and an unbound server are not bound.
  */
 function refuseOutOfScope(tool, args, board, ctx) {
-  if (!boundToSeat()) return
+  if (!boundToSeat() || onlyOrch(tool)) return
   if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
     throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${args.team} by the board's allocation`)
   }
-  if (!tool.annotations?.readOnlyHint || args.goal === undefined) return
+  const open = VERBS[TOOL_VERB[tool.name] ?? tool.name]?.who.includes('anyone')
+  if (!tool.annotations?.readOnlyHint || args.goal === undefined || open) return
   const verdict = authorize('comment', BOUND_SEAT, board, { ...ctx, goal: args.goal })
   if (!verdict.ok) throw new Error(`${tool.name}: ${BOUND_SEAT} has no part in ${args.goal}`)
 }
