@@ -1,4 +1,4 @@
-// The one permission table: which role may run which verb. Every write path.
+// The one permission table. Every write path is checked against it.
 import { isExempt, normalizeBoard } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
@@ -23,7 +23,6 @@ const open = () => row('none', 'anyone')
 
 /** verb -> { scope, who }. */
 export const VERBS = Object.freeze({
-  // The /devops words (devops-orchestrate WORDS).
   draft: row('none', 'orch', 'ba'), steer: row('none', 'ba'), allocate: row('none', 'ba'),
   status: open(), identity: open(), publication: open(), 'publication.set': row('none', 'client'),
   'push-scope': open(), 'push-scope.set': row('none', 'client'),
@@ -39,12 +38,10 @@ export const VERBS = Object.freeze({
   vision: row('none', 'client'), answer: row('none', 'client'),
   satisfied: row('none', 'client'), continue: row('none', 'client'),
   messages: open(), 'messages.set': row('none', 'client'),
-  // The public work-item words.
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
   close: row('none', 'orch'), duty: row('none', 'orch'),
-  // The devops-chain words.
   'chain.approve': row('none', 'client'), 'chain.deny': row('none', 'client'),
   'chain.bug': row('none', 'client'), 'chain.load': row('none', 'client'),
   'chain.pushed': row('none', 'orch', 'client'),

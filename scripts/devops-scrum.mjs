@@ -1,5 +1,3 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// Scrum meetings on the goal board (see references/scrum-meetings.md).
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
