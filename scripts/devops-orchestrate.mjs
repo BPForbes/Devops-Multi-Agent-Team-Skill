@@ -1,8 +1,4 @@
-// Orchestration logic behind /devops. Each word the person types and each
-// orchestration tool the MCP server offers runs one function here, so the
-// behaviour lives in one place: the server's tools and the mod's /devops
-// words both call runWord. State is kept beside the board in the thought
-// folder; every write rewrites the dashboard.
+// Orchestration logic behind /devops: one function per typed word.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -54,11 +50,7 @@ export function readState(dest, rel, fallback) {
   return readJson(fileOf(dest, rel), fallback)
 }
 
-/**
- * One change to a state file under its lock, then the dashboard is rewritten.
- * `change` returns { value, ...result }: the new state, and what the caller
- * gets.
- */
+/** Applies one locked change to a state file, then rewrites the dashboard. */
 export function stateChange(dest, rel, fallback, change) {
   let result
   updateJson(fileOf(dest, rel), fallback, current => {
@@ -71,11 +63,7 @@ export function stateChange(dest, rel, fallback, change) {
 }
 
 export const readBoard = dest => normalizeBoard(readState(dest, BOARD_FILE, emptyBoard()))
-/**
- * The checkout the publication words read: `input.repo` when given (a session
- * root above its repository), which must lie inside the project, else the
- * project.
- */
+/** The checkout a publication word reads: --repo, if inside the project. */
 function repoOf(dest, input) {
   if (input.repo === undefined) return dest
   const real = realOrRefuse(input.repo)
@@ -85,10 +73,7 @@ function repoOf(dest, input) {
   return real
 }
 
-/**
- * The folder with every symlink resolved; a folder that cannot be resolved is
- * refused.
- */
+/** The real path of a folder; refuses one that cannot be resolved. */
 function realOrRefuse(dir) {
   try {
     return fs.realpathSync(path.resolve(dir))
@@ -106,10 +91,7 @@ const treeNow = repo => {
   }
 }
 
-/**
- * The tree a publication word stands for: a given tree (the gate's read), else
- * the checkout's HEAD.
- */
+/** The tree a publication word stands for: a given tree, else HEAD. */
 function publicationTree(dest, input, { given = false } = {}) {
   if (given && input.tree !== undefined) {
     need(/^[0-9a-f]{40}$/.test(input.tree), `--tree ${input.tree} is not a tree hash`)
@@ -150,9 +132,7 @@ export const teamFile = (dest, team) => {
   return fileOf(dest, path.join(TEAM_DIR, `${team}.json`))
 }
 
-/**
- * One team-board change: `change` returns { board, error }; an error is thrown.
- */
+/** Applies one team-board change, throwing when it reports an error. */
 export function teamAction(dest, team, change) {
   let result
   updateJson(teamFile(dest, team), null, current => {
@@ -164,9 +144,7 @@ export function teamAction(dest, team, change) {
   return result
 }
 
-/**
- * The project's mind map: the saved one, or one built now when none is saved.
- */
+/** The saved mind map, or one built now when none is saved. */
 export function currentMap(dest, roots) {
   return loadSaved(dest) ?? buildMindMap(dest, { roots }).map
 }
@@ -188,10 +166,7 @@ export function filesWithHashes(map, slice) {
     })))
 }
 
-/**
- * Puts one catalog (batched as the setting says) in the seat's inbox; records
- * what it holds.
- */
+/** Puts one catalog in the seat's inbox and records what it holds. */
 export function deliver(dest, roots, { work, row, slice }) {
   const goal = goalOf(readBoard(dest), row.goal)
   const policy = readMessagePolicy(dest)
@@ -227,9 +202,7 @@ export function deliverAllocated(dest, roots, given) {
   })
 }
 
-/**
- * Gives a seat one more module for its work, as a catalog of that module alone.
- */
+/** Gives a seat one more module for its work, as a catalog of that module. */
 export function deliverModule(dest, roots, { work, module }) {
   const row = workRow(dest, work)
   const entry = entryFor(currentMap(dest, roots), module, row.job, 0)
@@ -279,10 +252,7 @@ function updateTeamMembers(dest, updates) {
   }
 }
 
-/**
- * Allocates the saved draft as `by` (its Business Analyst), then records the
- * sprint in the loop.
- */
+/** Allocates the saved draft as by, then records the sprint in the loop. */
 function allocateDraft(dest, roots, by, repo = dest) {
   const draft = readDraft(dest)
   if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
@@ -292,8 +262,7 @@ function allocateDraft(dest, roots, by, repo = dest) {
   const out = boardChange(dest, board => allocateAutopilot(board, draft, {
     by, at: now(), versions, carry,
   }))
-  // The first sprint makes the publication branch unless the person named one;
-  // it is made only once the allocation has been accepted.
+// The first sprint makes the publication branch after acceptance.
   if (first) ensurePublication(repo, { title: draft.title })
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
@@ -312,9 +281,7 @@ function allocateDraft(dest, roots, by, repo = dest) {
   return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length }
 }
 
-/**
- * Files the report on a closed sprint into the loop, once. Undefined otherwise.
- */
+/** Files a closed sprint's report into the loop once; undefined otherwise. */
 function reportSprint(dest, sprint) {
   const board = readBoard(dest)
   const loop = readLoop(dest)
@@ -326,11 +293,7 @@ function reportSprint(dest, sprint) {
   return report
 }
 
-/**
- * Moves the loop on: pauses it at the sprint limit or when nothing is left, or
- * drafts the next sprint from the backlog and, with no question for the BA,
- * allocates it at once.
- */
+/** Pauses the loop, or drafts and allocates the next sprint. */
 function advanceLoop(dest, roots, repo = dest) {
   const first = readLoop(dest)
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
@@ -360,7 +323,6 @@ export const reportClosed = (dest, meeting) => {
   return inLoop ? reportSprint(dest, sprint) : undefined
 }
 
-/** The word table: each /devops word and the function that runs it. */
 const WORDS = {
   draft({ dest, roots, input }) {
     const map = currentMap(dest, roots)
@@ -459,8 +421,7 @@ const WORDS = {
   log({ dest, input }) {
     return { entries: readLog(dest, { limit: input.limit }) }
   },
-  // The person asks for the BA's documents, and the BA passes them on.
-  // Only the BA writes them.
+// The person requests documents; only the BA writes or passes them.
   documents({ dest, input }) {
     if (input.request === true) {
       boardChange(dest, board => ({ board: requestDocuments(board, { by: 'person', at: now() }) }))
@@ -601,10 +562,7 @@ const WORDS = {
   },
 }
 
-/**
- * The client's sign-off on the loop; `continue` may allow more sprints past the
- * limit.
- */
+/** The client's sign-off on the loop: continue may allow more sprints. */
 function loopSignOff(dest, decision, input) {
   const next = updateJson(fileOf(dest, LOOP_FILE), null, loop => {
     need(loop !== null, 'no sprint loop yet: it starts when the first sprint is allocated')
@@ -614,13 +572,7 @@ function loopSignOff(dest, decision, input) {
   return { state: next.state, limit: next.limit }
 }
 
-/**
- * The input a /devops word takes from what is typed after it. Words with a
- * structured input (draft, steer) read it from --input FILE instead.
- */
-/**
- * Inputs of the publication and document words; undefined for any other word.
- */
+/** The inputs of the publication and document words, or undefined. */
 function governanceInput(word, words) {
   const [first, ...rest] = words
   switch (word) {
@@ -643,6 +595,7 @@ function governanceInput(word, words) {
   }
 }
 
+/** The input a /devops word takes from the words typed after it. */
 export function wordInput(word, words) {
   const governed = governanceInput(word, words)
   if (governed !== undefined) return governed
@@ -674,7 +627,6 @@ export function wordInput(word, words) {
   }
 }
 
-/** The short words typed after /devops, and the WORDS keys they run. */
 const ALIASES = Object.freeze({
   advance: 'loop-advance', sign: 'loop-sign', raise: 'deadlock-raise',
   resolve: 'deadlock-resolve', forward: 'deadlock-forward', scan: 'deadlock-scan',
@@ -686,11 +638,7 @@ export const wordOf = word => ALIASES[word] ?? word
 /** Whether a typed word runs something. */
 export const hasWord = word => WORDS[wordOf(word)] !== undefined
 
-/**
- * Who is acting. A seat bound with DEVOPS_SEAT acts only as itself and cannot
- * name another. With no seat bound (the person), `--as` names the seat the
- * person speaks for.
- */
+/** The acting seat or person: a bound seat only acts as itself. */
 export function callerOf(as, bound) {
   const seat = bound === '' ? undefined : bound
   need(seat === undefined || as === undefined || as === seat,
@@ -698,10 +646,7 @@ export function callerOf(as, bound) {
   return seat ?? as
 }
 
-/**
- * The JSON in `--input FILE`; a parse error says so without quoting the file's
- * text.
- */
+/** Parses the JSON of --input FILE, without quoting the file's text. */
 function readInput(file) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -713,10 +658,7 @@ function readInput(file) {
 
 const GLOBAL_OPTIONS = ['--dest', '--as', '--input', '--meeting', '--repo', '--tree']
 
-/**
- * The word, folder and input a command line asks for. The caller comes only
- * from `callerOf`; a `caller` written in an input file is ignored.
- */
+/** The word, folder and input of a command line, with its caller. */
 export function inputFor(argv, env = process.env) {
   const [word, ...rest] = argv
   // Options are read only before a `--`; a body after it stays as typed.
@@ -760,19 +702,11 @@ if (isMain(import.meta.url)) {
 }
 
 
-/**
- * What the log keeps of an error: its message, but never a parser's quote of
- * the input.
- */
+/** The log's error text: a parser's quote of the input is never kept. */
 const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
   : error.message)
 
-/**
- * Runs one /devops word on the project at `dest`. `input` holds the word's
- * arguments, `caller` the seat or person acting, and `roots` the allowed
- * folders.
- * Returns the word's result.
- */
+/** Runs one /devops word on the project at dest, logging the outcome. */
 export function runWord(dest, word, input = {}, roots) {
   const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)

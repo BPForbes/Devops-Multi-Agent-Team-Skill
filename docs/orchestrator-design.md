@@ -1060,3 +1060,163 @@ from any one source.
   example third person, "Returns ...").
 - Keep a comment at the indentation of the code it describes.
 - Make each comment self-contained; avoid chains of "see the comment above".
+
+## 16.22 Comment moves: hooks
+
+The explanations below were removed from the code in the comment cleanup. The
+code keeps a one-line summary of each. Each bullet states the behaviour of the
+named function.
+
+- `hooks/forge.ts` `scriptProblem` refuses a command that could run a person's
+  word: a word passed to an orchestrator script through a glob, brace or path;
+  `--as` given to the script; code that loads a devops script (`node -e`,
+  `--eval`, `--import`, `-r`, `import(`, `require(`); a copy or link of a devops
+  script; and a command that sets, unsets or overrides `DEVOPS_SEAT` or
+  `DEVOPS_TEAM`.
+- `hooks/gitgate.ts` `mergeOf` sets aside the value of each value flag before
+  it reads flags. `noop` is `--abort` or `--quit`. `deferred` is `--no-commit`,
+  `--squash` or `--continue`: the merge stops before its commit or commits an
+  index prepared by hand. `strategy` is a strategy or strategy option, which can
+  commit a tree other than the one merge-tree computes.
+- `hooks/gitgate.ts` `nearPublication` always refuses a mover that names the
+  publication branch (or `*`, or HEAD while landing on it). With no named target
+  and a landing on the publication branch, it refuses unless the mover is
+  provably harmless: an abort, a plain fetch or an unstaging reset.
+- `hooks/gitgate.ts` `configProblem` refuses a `git config` write that names a
+  `devops.*` key in any file, scope or alias, and a `-c devops.*` or
+  `--config-env` option that overrides one for a single command.
+- `hooks/gitgate.ts` `mergeSettingIn` refuses a branch's `mergeoptions` for
+  the landing branch, a merge driver, `merge.renormalize`, `merge.renames` and
+  `rerere.*`. A boolean setting with an off value (`false`, `no`, `off`, `0`)
+  does not count.
+- `hooks/guard.ts` `unquoted` reads `git "pu"sh` and `p\ush` as push.
+  `PUSH_WORD` matches `push` or `send-pack` as a word, and also `git-push` or
+  `http-push`.
+- `hooks/guard.ts` literal text: here-documents quoted as `<<'X'` (also inside
+  `"$(cat <<'X' ... X)"`), single quotes, and double quotes with no `$` or
+  backtick. A `<<-` here-document is never literal, since a tab before its end
+  word still ends it.
+- `hooks/guard.ts` `isSingleCommand`: a push must be its own command, because
+  the check reads HEAD before the command runs.
+- `hooks/guard.ts` `isReadOnlyChain`: a word that is data (a grep pattern)
+  does not make a push. A git part must still pass the settings and expansion
+  checks. A lone `&` splits a chain, so a backgrounded push cannot hide behind a
+  read. `git show`, `git diff`, `git grep -O` and `rg --pre` are not read-only
+  here, because their diff drivers and options can run a program.
+- `hooks/guard.ts` `isSideBranch`: a side branch is a `side/` name other than
+  the publication branch. With no publication branch marked, no push is a side
+  push.
+- `hooks/guard.ts` `interpretDevopsIntent`: empty words mean `status`. Unknown
+  wording returns undefined, so a skill mode may claim it. `push`, `push it` and
+  `push now` from the person's composer message authorize one push
+  (`chatAuthorizesPush`); a message from any other origin never does.
+- `hooks/guard.ts` `GH_API_MERGE`: `gh api` paths that merge a pull request or
+  update its branch are the person's to make.
+- `hooks/register.ts` `grantPush` approves the named merge reports on the
+  board first. If the board refuses one (a dependency not approved, and no
+  `--risk` reason), nothing is granted. `--risk` is the client's reason for
+  skipping a check or dependency. A risk with goals and no report is recorded,
+  and it grants no push.
+- `hooks/register.ts` `waitingRefusal`: with no merge report waiting, the
+  person's word still grants the push. This is the client override.
+- `hooks/register.ts` `publishDenial`: the person's push-ok (or chat "push")
+  on the exact tree is required and is final. It authorizes one push even when
+  QA PASS or Security CLEAR is missing, so human orders do not deadlock
+  development. A missing or mismatched seat verdict is recorded as an override.
+  The check is skipped while `/devops off` has the skill inactive.
+- `hooks/register.ts` `checkoutRoot`: when the session root is not in a git
+  repository but the shell's directory is under it, that repository is the
+  checkout. Without this fallback such a session can never push.
+- `hooks/register.ts` `sidePush`: an unknown target (a detached HEAD) is not a
+  side branch, so it still needs a push-ok.
+- `hooks/register.ts` `mergeGate` and `mergeInto`: a merge that lands on the
+  publication branch needs every signature on the tree the merge makes, then the
+  person's push-ok. A merge into another branch is ordinary side work. A merge
+  in a longer command, or in another worktree, is matched to its branch, or
+  refused when that cannot be told. Other commands that move a branch (pull,
+  rebase, reset, fetch into it, update-ref) are refused on or at the publication
+  branch.
+- `hooks/register.ts` `UNSAFE_GIT_ENV`: `GIT_*` variables point git at other
+  config, files or repositories. `GIT_AUTHOR_`, `GIT_COMMITTER_`, `GIT_EDITOR=`
+  and `GIT_MERGE_AUTOEDIT=` are allowed.
+- `hooks/register.ts` `pushAliasesIn`: an alias is refused when its body
+  pushes or runs a shell, directly or through another alias. Alias names match
+  without regard to case, as git matches them.
+- `hooks/register.ts` `checkKeyOf`: a check key is its binary and a second
+  word that is a lowercase name. Flags and placeholders are not part of the key.
+- `hooks/register.ts` `GITHUB_REFUSED`: GitHub tools that write files that are
+  not the checked HEAD, or that merge, are refused outright. The person merges
+  on GitHub.
+- `hooks/shell.ts` `WRAPPERS`: each wrapper (`sudo`, `env`, `timeout`, `xargs`
+  and others) lists the options that take a value and the bare words it takes. A
+  program that is not in the table is not looked through.
+
+## 16.23 Comment moves: scripts
+
+The explanations below were removed from the scripts in the comment cleanup.
+
+- `scripts/devops-documents.mjs`: the BA keeps the documents it drafts until
+  the person asks for them. Then the BA passes the drafted documents to the
+  person (`documents`, `ba-pass`).
+- `scripts/devops-ring.mjs`: a push over capacity overwrites the oldest entry.
+  A push is O(1).
+- `scripts/devops-log.mjs`: the log is a ring buffer on disk, so the file
+  keeps the same size however long the project runs. A log that cannot be
+  written is dropped and never stops the word it records.
+- `scripts/devops-lru.mjs`: the entry after the sentinel is the most recent,
+  and the entry before it is the least recent, the one evicted first. Put, get,
+  remove and eviction are O(1). `removeWhere` walks the list once.
+- `scripts/devops-loop.mjs` `sprintReport`: the report lists the goals done
+  and approved by the client, the goals returned to the backlog, the Sprint
+  Review feedback and new goals, the retrospective actions, and what the next
+  sprint can draw on.
+- `scripts/devops-loop.mjs` `nextStep`: nothing once the client is satisfied.
+  It waits while paused or while the latest report is unsigned. It pauses at the
+  sprint limit or when no task is left, and otherwise drafts the next sprint.
+- `scripts/devops-loop.mjs` `clientDecision`: `continue` lifts a pause. Past
+  the sprint limit, it adds `more` sprints, or the default limit when the loop
+  paused at its limit.
+- `scripts/devops-loop.mjs` `publicationReady`: the person's push-ok is still
+  needed for the publish itself, and the git hook checks it.
+- `scripts/devops-publication.mjs`: the publication branch is marked in git
+  config (`devops.publication`), shared by every worktree of the clone. A name
+  the person gives is used. Otherwise the first sprint makes one. Side branches
+  (`side/`) hold the agents' work. `ensurePublication` keeps an existing mark,
+  and creates its branch locally from HEAD whenever the branch is missing. The
+  branch is never pushed there. A mark made before the first commit is completed
+  by a later call.
+- `scripts/devops-chain.mjs` `decide`: a risk override is the client's alone.
+  A seat's words never grant a push.
+- `scripts/devops-chain.mjs` `deleteSide`: a branch is deleted only when its
+  tip is already on the publication branch, or on `base` when none is marked.
+  The publication branch, an unmerged branch and anything else is left alone and
+  named.
+- `scripts/devops-board.mjs` (header): the Done-chain words, typed by a seat
+  or the client, also write the board, through `scripts/devops-chain.mjs`.
+  Forward hand-offs are judged by the receiver. Send-backs and sign-off are
+  judged by the sender.
+- `scripts/devops-board.mjs` `useException`: an exception binds to one review,
+  the first seat of an authoring team that judges through it, in that job, on
+  that item. Any other seat, job or item needs a new allowance. An unrouted
+  hand-off names no seat, so it uses nothing.
+- `scripts/devops-board.mjs` `assignWork`: work past `OPEN_WORK_LIMIT` open
+  pieces is held. The BA checks held work against the client's objectives
+  (`decideHeldWork` in `scripts/devops-scrum.mjs`) before the seat sees it.
+- `scripts/devops-board.mjs` `settleSeatRole`: with other work still open, the
+  seat keeps acting on it. With none left, it moves to the next stage of the
+  finished task and does nothing until its next work is given. A board from
+  before role tracking gets its role record from the finished work first.
+- `scripts/devops-signatures.mjs` `holdsRole`: a judging job needs the work
+  itself, because the builder of a tree may not judge it. The BA holds `ba`, the
+  client holds `client`, and orchestration holds `orchestration`.
+- `scripts/devops-signatures.mjs` `denyChain`: signatures for other trees are
+  left to LRU eviction.
+- `scripts/devops-orchestrate.mjs` (header): the state is kept beside the
+  board in the thought folder. Every write rewrites the dashboard.
+- `scripts/devops-orchestrate.mjs` `repoOf`: `--repo` must lie inside the
+  project.
+- `scripts/devops-orchestrate.mjs` `advanceLoop`: the loop pauses at the
+  sprint limit or when nothing is left. Otherwise it drafts the next sprint from
+  the backlog, and with no question for the BA, it allocates the sprint at once.
+- `scripts/devops-orchestrate.mjs` `loggable`: the log keeps an error's
+  message, but never a parser's quote of the input.
