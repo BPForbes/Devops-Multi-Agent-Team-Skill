@@ -57,6 +57,7 @@ interface Setup {
   echoArgv?: boolean
   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
   runs?: string[][]
+  envs?: Array<{ argv: string[]; env?: Record<string, string> }>
   chainRefuses?: string
   chainWaiting?: string
   gate?: string
@@ -82,9 +83,10 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
   on('command.register', () => ({ value: { command: 'devops' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__devops-multi-agent-team__devops_brief' } }))
   on('ui.status', () => ({ value: undefined }))
-  on('process.run', (_: unknown, e: { argv?: string[] }) => {
+  on('process.run', (_: unknown, e: { argv?: string[]; init?: { env?: Record<string, string> } }) => {
     const argv = e.argv ?? []
     runs?.push(argv)
+    setup.envs?.push({ argv, env: e.init?.env })
     if (argv[0] === 'git') return { value: fakeGit(argv, git) }
     if (argv.some(a => a.endsWith('devops-orchestrate.mjs')) && argv[2] === 'publication') {
       const stdout = gate === undefined ? undefined : `${gate}\n`
@@ -1000,6 +1002,8 @@ test('a seat cannot name another caller or folder; the person may', async ($, on
   ])
 })
 
+const issueRuns = (runs: string[][]) => runs
+  .filter(argv => argv.some(a => a.endsWith('devops-token.mjs')) && argv.includes('issue'))
 const tokenFlags = (runs: string[][]) => runs
   .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
   .map(argv => argv.filter((a, i) => argv[i - 1] === '--person-token'))
@@ -1013,7 +1017,7 @@ test('the person word carries the issued token; a seat word never does', async (
   await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: `advance ${forged}` })
   await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: 'satisfied ok' })
   expect(tokenFlags(runs)).toEqual([[TOKEN], []])
-  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(1)
+  expect(issueRuns(runs).length).toBe(1)
 })
 
 test('closure is shown to anyone and set only by the person, with the token', async ($, on) => {
@@ -1094,7 +1098,7 @@ test('two person words in a row each get their own token', async ($, on) => {
   await $.command.run({ ...PERSON, args: 'satisfied one' })
   await $.command.run({ ...PERSON, args: 'continue two' })
   expect(tokenFlags(runs)).toEqual([[TOKEN], [TOKEN]])
-  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(2)
+  expect(issueRuns(runs).length).toBe(2)
 })
 
 test('an undetermined seat is treated as bound: sealed commands are refused', async ($, on) => {
@@ -1191,7 +1195,7 @@ test('the token is issued for the typed word and never echoed into the output', 
   expect(word.text).not.toContain(TOKEN)
   expect(word.text).toContain('[token]')
   expect(chain.text).not.toContain(TOKEN)
-  const issued = runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs')))
+  const issued = issueRuns(runs)
     .map(argv => argv.slice(argv.indexOf('--word')))
   expect(issued).toEqual([['--word', 'satisfied', '--dest', '/work'],
     ['--word', 'approve', '--dest', '/work']])
@@ -1571,4 +1575,20 @@ test('no caller runs the token script: only the hook mints the person token', as
     expect((await $.tool.call({ tool: 'Bash', command: issue })).deny, String(who))
       .toBeDefined()
   }
+})
+
+test('the session key is registered at start and handed to issue only through the environment', async ($, on) => {
+  const envs: Array<{ argv: string[]; env?: Record<string, string> }> = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, envs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  const token = envs.filter(run => run.argv.some(a => a.endsWith('devops-token.mjs')))
+  const registered = token.find(run => run.argv.includes('register'))
+  const issued = token.find(run => run.argv.includes('issue'))
+  const key = registered?.env?.DEVOPS_HOOK_KEY ?? ''
+  expect(key.length).toBeGreaterThanOrEqual(32)
+  expect(issued?.env?.DEVOPS_HOOK_KEY).toBe(key)
+  expect(envs.some(run => run.argv.some(a => a.includes(key)))).toBe(false)
+  const others = envs.filter(run => !run.argv.some(a => a.endsWith('devops-token.mjs')))
+  expect(others.some(run => run.env?.DEVOPS_HOOK_KEY !== undefined)).toBe(false)
 })

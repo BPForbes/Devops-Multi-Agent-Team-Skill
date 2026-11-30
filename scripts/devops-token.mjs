@@ -3,8 +3,14 @@
 // `--person-token`; the script spends it once, within a minute.
 // Only the hash is stored, with a hash of the word's arguments, so a token for
 // one line cannot be spent on another.
-// It proves "typed through the hook", not "is the person": a shell of the same
-// OS user can read the file or run `issue`.
+// It proves "typed through the hook", not "is the person".
+// `issue` also needs the hook's session key: the hook makes a random key at
+// session start, keeps it in memory, registers its hash here (`register`, which
+// refuses while the registering hook is alive) and hands the key to `issue`
+// only through the child's environment (DEVOPS_HOOK_KEY), never in argv.
+// This raises the bar, but the boundary is the OS user: a process of the same
+// user that can read another process's environment or run arbitrary code can
+// still defeat it.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,6 +22,8 @@ import { projectPath, readJson, withLock } from './devops-store.mjs'
 export const TOKEN_FLAG = '--person-token'
 export const TOKEN_FILE = path.join(path.dirname(BOARD_FILE), 'person-token.json')
 export const TOKEN_TTL_MS = 60000
+export const HOOK_KEY_FILE = path.join(path.dirname(BOARD_FILE), 'hook-key.json')
+export const HOOK_KEY_ENV = 'DEVOPS_HOOK_KEY'
 const TOKEN_BYTES = 24
 const OWNER_ONLY = 0o600
 
@@ -31,6 +39,41 @@ export function argsHash(args) {
 }
 const fileOf = dest => projectPath(dest, TOKEN_FILE)
 const LOCK_STALE_MS = 5000
+
+const keyFileOf = dest => projectPath(dest, HOOK_KEY_FILE)
+
+/** True when the process `pid` is running. */
+function alive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/**
+ * Registers the hook's session key (only its hash is kept, with the hook's
+ * process id). Refused while a registration by a live process stands.
+ */
+export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
+  need(typeof key === 'string' && key.length >= TOKEN_BYTES, 'the hook key is too short')
+  const file = keyFileOf(dest)
+  withLock(file, () => {
+    const held = readJson(file, null)
+    need(held === null || !alive(held.pid), 'a hook key is already registered')
+    writeOwnerOnly(file, `${JSON.stringify({ hash: hashOf(key), pid })}\n`)
+  }, { staleMs: LOCK_STALE_MS })
+}
+
+/** True when `key` is the registered hook key. */
+function hookKeyOk(dest, key) {
+  const held = readJson(keyFileOf(dest), null)
+  if (typeof key !== 'string' || key === '' || held === null) return false
+  const a = Buffer.from(held.hash)
+  const b = Buffer.from(hashOf(key))
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
 
 /** Writes the file owner-only from the first byte: a 0600 temp file, then a rename. */
 function writeOwnerOnly(file, text) {
@@ -59,6 +102,8 @@ function changeRecord(file, change) {
 export function issueToken(dest, options = {}) {
   const { now = Date.now(), word = null, args = null, env = process.env } = options
   need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot issue the person token')
+  need(hookKeyOk(dest, env[HOOK_KEY_ENV]),
+    'only the /devops hook, with its session key, issues a token')
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex')
   const bound = args === null ? null : argsHash(args)
   changeRecord(fileOf(dest), () => ({
@@ -120,10 +165,14 @@ function main(argv) {
     console.log(issueToken(dest, { word, args }))
     return 0
   }
+  if (argv[0] === 'register' && dest !== undefined) {
+    registerHookKey(dest, process.env[HOOK_KEY_ENV])
+    return 0
+  }
   if (argv[0] === 'verify' && dest !== undefined) {
     return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word, args }) ? 0 : 2
   }
-  console.error('usage: devops-token issue|verify --dest DIR [--word WORD] [--args JSON]'
+  console.error('usage: devops-token register|issue|verify --dest DIR [--word WORD] [--args JSON]'
     + ' [--person-token T]')
   return 2
 }

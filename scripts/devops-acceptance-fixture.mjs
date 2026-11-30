@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
 import { readLog } from './devops-log.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
+import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
 
 export { readBoard, readLog }
 
@@ -141,14 +142,28 @@ export const call = (dest, word, caller, input = {}) => runWord(dest, word, { ..
 const HERE = process.env.ACCEPTANCE_SCRIPTS ?? path.dirname(fileURLToPath(import.meta.url))
 const scriptOf = name => path.join(HERE, name)
 
+/** The hook key the tests register; a real hook makes a random one per session. */
+export const TEST_HOOK_KEY = 'k'.repeat(48)
+
+/** Registers the test hook key for `dest` (once) and returns the env that carries it. */
+export function hookKeyEnv(dest) {
+  try {
+    registerHookKey(dest, TEST_HOOK_KEY, { pid: process.pid })
+  } catch (error) {
+    if (!/already registered/.test(error.message)) throw error
+  }
+  return { [HOOK_KEY_ENV]: TEST_HOOK_KEY }
+}
+
 /**
  * Runs a word as the person, the way the hook does: the real command line with a fresh
  * person token. The token proof lives in the command line, not in `runWord`, so this is the
  * only faithful path. Returns the parsed result or throws the script's message.
  */
 export function personCall(dest, word, input = {}) {
+  const hook = hookKeyEnv(dest)
   const issueArgs = [scriptOf('devops-token.mjs'), 'issue', '--word', word, '--dest', dest]
-  const issued = spawnSync('node', issueArgs, { encoding: 'utf8' })
+  const issued = spawnSync('node', issueArgs, { encoding: 'utf8', env: { ...process.env, ...hook } })
   assert.equal(issued.status, 0, `no person token: ${issued.stderr}`)
   const file = path.join(dest, `person-${Math.random().toString(16).slice(2)}.json`)
   fs.writeFileSync(file, JSON.stringify(input))

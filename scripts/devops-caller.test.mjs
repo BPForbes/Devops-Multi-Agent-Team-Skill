@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { readLog } from './devops-log.mjs'
 import { callerOf, inputFor } from './devops-orchestrate.mjs'
-import { TOKEN_FLAG, issueToken } from './devops-token.mjs'
+import { HOOK_KEY_ENV, TOKEN_FLAG, issueToken, registerHookKey } from './devops-token.mjs'
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-orchestrate.mjs')
 const BA = 'agent-0b0b0b'
@@ -38,11 +38,17 @@ test('the command line takes its caller from the seat or --as, not from an input
   assert.throws(() => inputFor([...argv, '--as', BA], { DEVOPS_SEAT: OTHER }), /cannot act as/)
 })
 
+const KEY = 'k'.repeat(48)
+function issueHooked(dest, options) {
+  registerHookKey(dest, KEY, { pid: process.pid })
+  return issueToken(dest, { env: { [HOOK_KEY_ENV]: KEY }, ...options })
+}
+
 test('a typed --as from an unbound caller is the person\'s: it needs the token', () => {
   const dest = projectDir()
   const argv = ['allocate', '--dest', dest, '--as', BA]
   assert.throws(() => inputFor(argv, {}), /a typed --as needs the person token/)
-  const token = issueToken(dest, { env: {}, word: 'allocate' })
+  const token = issueHooked(dest, { word: 'allocate' })
   const proved = inputFor([...argv, TOKEN_FLAG, token], {})
   assert.equal(proved.input.caller, BA)
   assert.equal(proved.person, true)
@@ -50,7 +56,7 @@ test('a typed --as from an unbound caller is the person\'s: it needs the token',
 
 test('a bound seat, Orchestration included, never spends the person token', () => {
   const dest = projectDir()
-  const token = issueToken(dest, { env: {}, word: 'allocate' })
+  const token = issueHooked(dest, { word: 'allocate' })
   const argv = ['allocate', '--dest', dest, TOKEN_FLAG, token]
   for (const seat of [OTHER, 'orchestration']) {
     assert.equal(inputFor(argv, { DEVOPS_SEAT: seat }).person, false)

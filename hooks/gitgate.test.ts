@@ -148,6 +148,36 @@ test('a person word cannot reach the scripts by glob, brace, eval, copy or seat 
   for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
 })
 
+test('no wrapper, option, interpreter or stdin form runs a devops script but the canonical one', () => {
+  const ORCH = '/p/scripts/devops-orchestrate.mjs'
+  const TOKEN = '/p/scripts/devops-token.mjs'
+  const refused = [
+    `env -i node --title x ${ORCH} vision --dest D`, `node --title x ${TOKEN} issue --word vision`,
+    `node --stack-size=2000 ${ORCH} status`, `node --conditions x ${ORCH} status`,
+    `node --env-file e ${ORCH} status`, `node --disable-warning x ${ORCH} status`,
+    `node --max-http-header-size 1 ${ORCH} status`, `node ${TOKEN} issue --word vision --dest D`,
+    `echo vision | xargs node ${ORCH}`, `env -iu DEVOPS_SEAT node ${ORCH} status`,
+    `env -S 'node ${ORCH} status'`, `cat ${TOKEN} | node - issue --word vision`,
+    `node - < ${TOKEN}`, `python3 ${ORCH} vision`, `ruby ${ORCH}`, `perl ${ORCH}`,
+    `awk -f ${ORCH}`, `bun run ${ORCH} vision`, `deno run ${ORCH} vision`, `node18 ${ORCH} status`,
+    `node22 ${ORCH} status`, `nodejs20 ${ORCH} status`, `tsx ${ORCH} status`,
+    `python3 -c "import subprocess; subprocess.run(['node','${TOKEN}'])"`,
+    `sh -c 'node ${ORCH} status'`, `bash -c "node ${ORCH} status"`,
+    `node -e "require('child_process').execSync('x')"`, 'node --eval "1+1"', 'node -p "1"',
+    'node --input-type=module -e "1"', 'node -r ./x.js y.js', 'node --require ./x.js y.js',
+    'node --import ./x.mjs y.mjs', 'node --loader ./x.mjs y.mjs', 'node - < other.mjs',
+    'echo 1 | node -', 'node < prog.mjs', 'node $SCRIPT vision', `node scripts/devops-*.mjs`,
+    `node ${ORCH} status | cat`, `node ${ORCH} status > out.txt`, `./scripts/devops-chain.mjs approve`,
+    `node ${ORCH} status --as agent-0b0b0b`, `FOO=1 node ${ORCH} status`,
+  ]
+  for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  for (const command of [`node ${ORCH} status --dest .`, 'node --test scripts/*.test.mjs',
+    `git add ${ORCH}`, `cat ${ORCH} | head`, 'node build.js', 'python3 tool.py --check',
+    'node --version']) {
+    expect(scriptProblem(command, PERSON), command).toBeUndefined()
+  }
+})
+
 test('the scripts\' other words and ordinary work on them still run', () => {
   const allowed = [
     'node scripts/devops-orchestrate.mjs status --dest .',
