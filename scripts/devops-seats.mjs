@@ -11,11 +11,17 @@ import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.m
 
 const BOARD_EXT = '.json'
 
+/** The team board files, or a `failed` reason when the directory cannot be read. */
 function teamFiles(dest) {
   const dir = projectPath(dest, TEAM_DIR)
-  if (!fs.existsSync(dir)) return []
-  return fs.readdirSync(dir).filter(name => name.endsWith(BOARD_EXT)).sort()
-    .map(name => ({ team: path.basename(name, BOARD_EXT), file: path.join(dir, name) }))
+  if (!fs.existsSync(dir)) return { files: [] }
+  try {
+    const files = fs.readdirSync(dir).filter(name => name.endsWith(BOARD_EXT)).sort()
+      .map(name => ({ team: path.basename(name, BOARD_EXT), file: path.join(dir, name) }))
+    return { files }
+  } catch (error) {
+    return { files: [], failed: { file: TEAM_DIR, reason: error.message } }
+  }
 }
 
 /** The job a seat is registered for: the first of its roles that is a job (researcher, coder, ...). */
@@ -56,8 +62,9 @@ function need(condition, message) {
 export function knownSeats(dest, board) {
   const allocated = allocatedTeams(board)
   const found = new Map()
-  const skipped = []
-  for (const entry of teamFiles(dest)) {
+  const { files, failed } = teamFiles(dest)
+  const skipped = failed === undefined ? [] : [failed]
+  for (const entry of files) {
     const reason = refusal(entry, allocated)
     if (reason !== undefined) {
       skipped.push({ file: path.basename(entry.file), reason })

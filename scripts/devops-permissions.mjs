@@ -285,6 +285,15 @@ export function assertAllowed(verb, caller, board, ctx) {
 
 const WORK_ID_TOOLS = new Set(['work_accept', 'work_complete', 'work_decide'])
 
+/** The goal a call acts on: a thread's own goal wins, and a conflicting `goal` is refused. */
+function goalOf(input, named) {
+  const threadGoal = input.thread === undefined ? undefined : named
+  if (threadGoal !== undefined && input.goal !== undefined && input.goal !== threadGoal) {
+    throw new Error(`thread ${input.thread} belongs to ${threadGoal}, not ${input.goal}`)
+  }
+  return threadGoal ?? input.goal ?? named
+}
+
 /**
  * The goal and work row a call's input names. The team comes from the board
  * (the work row, the goal's allocation, a deadlock or report), never from
@@ -293,8 +302,8 @@ const WORK_ID_TOOLS = new Set(['work_accept', 'work_complete', 'work_decide'])
  */
 export function contextOf(board, name, input = {}) {
   const named = board.threads?.[input.thread]?.goal ?? board.deadlocks?.[input.id]?.goal
-  const goal = input.goal ?? named
-  const work = input.work ?? (WORK_ID_TOOLS.has(name) ? input.id : undefined)
+  const goal = goalOf(input, named)
+  const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'
   const team = board.deadlocks?.[input.id]?.team ?? board.reports?.[input.report]?.team
     ?? board.meetings?.[input.id]?.team ?? (scoped ? input.team : undefined)

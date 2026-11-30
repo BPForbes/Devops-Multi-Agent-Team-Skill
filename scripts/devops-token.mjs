@@ -52,7 +52,7 @@ export function issueToken(dest, { now = Date.now(), word = null, env = process.
 }
 
 /** True and the token is spent when `token` is the live one issued for `word`. */
-export function consumeToken(dest, token, { now = Date.now(), word = null } = {}) {
+export function consumeToken(dest, token, { now, word = null } = {}) {
   if (typeof token !== 'string' || token === '') return false
   const file = fileOf(dest)
   if (readJson(file, null) === null) return false
@@ -60,8 +60,9 @@ export function consumeToken(dest, token, { now = Date.now(), word = null } = {}
   changeRecord(file, current => {
     const held = Buffer.from(current?.hash ?? '')
     const given = Buffer.from(hashOf(token))
+    const clock = now ?? Date.now()
     accepted = held.length === given.length && crypto.timingSafeEqual(held, given)
-      && now <= current.expires && (current.word ?? null) === word
+      && clock <= current.expires && (current.word ?? null) === word
     return accepted ? null : current
   })
   return accepted

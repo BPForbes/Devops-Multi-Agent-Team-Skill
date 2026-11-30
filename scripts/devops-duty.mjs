@@ -122,6 +122,14 @@ export function mayJudge(board, agent, goal, known = []) {
   return records.length === 0 ? teams.length > 0 : independenceOk({ agent, teams }, records).ok
 }
 
+/**
+ * Judging under an allowSameTeam allowance: the shared-team refusal is lifted
+ * and nothing else. A seat that coded the goal is still refused.
+ */
+export function mayJudgeAllowed(board, agent, goal, known = []) {
+  return !didAs(stakesOn(board, goal), agent, 'coded') && teamsSeen(board, agent, known).length > 0
+}
+
 const holdsHeld = (board, seat) => rowsOf(board)
   .some(([, row]) => row.agent === seat && row.state === 'held')
 
@@ -219,9 +227,15 @@ function settled(role, patch) {
   return next
 }
 
-/** The role patch that puts the seat back where the loan found it, and logs the return. */
-function returnPatch(role, mark, at) {
-  if (mark.from === undefined) return {}
+/**
+ * The role patch that puts the seat back where the loan found it, and logs the
+ * return. When the seat took ordinary work after the loan ended, that work owns
+ * the role fields and only the marker is cleared.
+ */
+function returnPatch({ board, seat, role }, mark, at) {
+  const newer = Object.entries(board.assignments).some(([id, row]) => id !== mark.work
+    && row.agent === seat && OPEN.has(row.state))
+  if (mark.from === undefined || newer) return {}
   const step = { from: mark.job, to: mark.from, goal: mark.goal, at, temporary: true }
   return { current: mark.from, doing: null, since: at, history: [...role.history, step] }
 }
@@ -250,7 +264,7 @@ export function finishTemporary(given, { seat, work, at }) {
   need(done.assignments[work].state === 'done', `work ${work} is ${row.state}, not done`)
   const role = done.seatRoles[seat]
   const stripped = { ...role, history: withoutStintPromotion(role.history, mark) }
-  done.seatRoles[seat] = settled(role, returnPatch(stripped, mark, at))
+  done.seatRoles[seat] = settled(role, returnPatch({ board: done, seat, role: stripped }, mark, at))
   return done
 }
 
@@ -258,7 +272,7 @@ export function finishTemporary(given, { seat, work, at }) {
 function endLoan(board, seat, at) {
   const mark = markerFor(board, seat, board.seatRoles[seat].temporary?.work)
   const role = board.seatRoles[seat]
-  board.seatRoles[seat] = settled(role, returnPatch(role, mark, at))
+  board.seatRoles[seat] = settled(role, returnPatch({ board, seat, role }, mark, at))
   return board
 }
 

@@ -33,7 +33,8 @@ import {
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
-  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, need, blameFor, closeHandoff,
+  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, isExempt,
+  need, blameFor, closeHandoff,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
@@ -215,8 +216,8 @@ const RESEARCH_SCHEMA = {
 function refuseForeignSeat(message) {
   if (message.method !== 'tools/call') return false
   const args = message.params?.arguments ?? {}
-  const claimed = args.caller ?? args.agent
-  const seatOk = !BOUND_SEAT || claimed === undefined || claimed === BOUND_SEAT
+  const claimed = [args.caller, args.agent].find(name => name !== undefined && name !== BOUND_SEAT)
+  const seatOk = !BOUND_SEAT || claimed === undefined
   const teamOk = !BOUND_SEAT || !BOUND_TEAM || args.team === undefined || args.team === BOUND_TEAM
   if (seatOk && teamOk) return false
   const error = seatOk
@@ -1743,7 +1744,9 @@ const TOOLS = [
       onlyOrchestration('may assign work')
       const assigned = boardChange(args, board => {
         const judging = JUDGING_JOBS.has(args.job)
-        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal),
+        const who = { team: args.team, agent: args.agent, job: args.job }
+        const exempt = judging && isExempt(board, args.goal, who)
+        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, { exempt }),
           `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
         return assignWork(board, {
           goal: args.goal, job: args.job, agent: args.agent, team: args.team,
@@ -2381,9 +2384,9 @@ const TOOLS = [
           additionalProperties: false,
         },
       },
-      anyOf: [{ required: ['text'] }, { required: ['checkin'] }],
       additionalProperties: false,
     },
+    argumentRules: { anyOf: [{ required: ['text'] }, { required: ['checkin'] }] },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'comment'),
   },
@@ -2402,9 +2405,9 @@ const TOOLS = [
         note: { type: 'string', maxLength: MAX_LOG_NOTE },
       },
       required: ['work'],
-      oneOf: [{ required: ['hours'] }, { required: ['points'] }],
       additionalProperties: false,
     },
+    argumentRules: { oneOf: [{ required: ['hours'] }, { required: ['points'] }] },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'hours'),
   },
@@ -2798,10 +2801,29 @@ const Ajv2020 = await import('ajv/dist/2020.js').then(m => m.default, () => null
 const ajv = Ajv2020 && new Ajv2020({ strict: false, multipleOfPrecision: 2 })
 const validators = new Map()
 
+/**
+ * The rules a tool keeps off its advertised schema (a root anyOf or oneOf makes
+ * some clients drop the tool), enforced here when ajv is not installed.
+ */
+function checkRules(tool, args) {
+  const { anyOf, oneOf } = tool.argumentRules ?? {}
+  const has = rule => rule.required.every(key => args[key] !== undefined)
+  if (anyOf !== undefined && !anyOf.some(has)) {
+    const names = anyOf.map(r => r.required[0]).join(', ')
+    throw new Error(`${tool.name}: arguments need one of ${names}`)
+  }
+  if (oneOf !== undefined && oneOf.filter(has).length !== 1) {
+    const names = oneOf.map(r => r.required[0]).join(', ')
+    throw new Error(`${tool.name}: arguments need exactly one of ${names}`)
+  }
+}
+
 /** Refuses arguments that do not fit the tool's schema, naming the first problem. */
 function checkArguments(tool, args) {
-  if (!ajv) return
-  if (!validators.has(tool.name)) validators.set(tool.name, ajv.compile(tool.inputSchema))
+  if (!ajv) return checkRules(tool, args)
+  if (!validators.has(tool.name)) {
+    validators.set(tool.name, ajv.compile({ ...tool.inputSchema, ...tool.argumentRules }))
+  }
   const validate = validators.get(tool.name)
   if (validate(args)) return
   const [first] = validate.errors
@@ -2853,7 +2875,7 @@ function callTool(id, params) {
 
 function toolMethod(id, method, params) {
   if (method === 'tools/list') {
-    reply(id, { tools: TOOLS.map(({ run, ...tool }) => tool) })
+    reply(id, { tools: TOOLS.map(({ run, argumentRules, ...tool }) => tool) })
     return true
   }
   if (method !== 'tools/call') return false

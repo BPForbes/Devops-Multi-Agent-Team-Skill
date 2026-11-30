@@ -1810,6 +1810,8 @@ export function commentOn(board, args) {
   need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
   const row = thread === undefined ? undefined : onBoard(next.threads, thread)
   const goalId = row === undefined ? goal : row.goal
+  need(row === undefined || goal === undefined || goal === row.goal,
+    `thread ${thread} belongs to ${row?.goal}, not ${goal}`)
   need(onBoard(next.goals, goalId) !== undefined, `${goalId} is not on the board`)
   const asked = kind ?? row?.kind ?? 'discussion'
   need(ROLE_KINDS[role].includes(asked), `a ${role} does not write ${asked} comments`)

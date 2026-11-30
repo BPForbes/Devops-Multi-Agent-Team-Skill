@@ -34,6 +34,19 @@ const ARGS_OF = {
   goal_close: { goal: GOAL },
   duty_run: {},
 }
+/** Placeholder arguments that satisfy a tool's schema, so a call reaches authorization. */
+function validArgs(schema) {
+  const sample = spec => {
+    if (spec.enum) return spec.enum[0]
+    if (spec.type === 'array') return Array(spec.minItems ?? 0).fill(sample(spec.items ?? {}))
+    if (spec.type === 'object') return validArgs(spec)
+    if (spec.type === 'integer' || spec.type === 'number') return spec.minimum ?? 1
+    if (spec.type === 'boolean') return false
+    return 'x'
+  }
+  return Object.fromEntries((schema.required ?? [])
+    .map(key => [key, sample(schema.properties[key] ?? {})]))
+}
 const EXISTING_ORCHESTRATION_ONLY = [
   'board_spin_up', 'report_prepare', 'report_forward', 'board_allow_same_team', 'work_assign',
   'autopilot_draft', 'loop_advance', 'catalog_finalize',
@@ -212,10 +225,13 @@ test('orchestration-only tools refuse a seat and accept orchestration', async ()
 
 test('the orchestrator bound as orchestration is not refused by the existing tools', async () => {
   const { dest } = makeProject()
-  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c, tools }) => {
     for (const name of EXISTING_ORCHESTRATION_ONLY) {
-      const out = await c.call(name, { dest })
+      const schema = tools.find(t => t.name === name).inputSchema
+      const out = await c.call(name, { ...validArgs(schema), dest })
       assert.doesNotMatch(out.text, /only Orchestration/, `${name} refused the orchestrator`)
+      assert.doesNotMatch(out.text, /must have required|must be (string|array)|must NOT/,
+        `${name}: schema validation stopped the call before authorization`)
     }
   })
 })

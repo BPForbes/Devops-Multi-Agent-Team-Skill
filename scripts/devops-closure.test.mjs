@@ -394,6 +394,7 @@ test('a hostile profile pattern makes every path sensitive and returns at once',
   const profile = line => writeFileSync(join(made.dest, '.devops/project.md'), `${line}\n`)
   const hostile = [
     'Sensitive paths: `(a+)+$`', 'Sensitive paths: `^(a|aa)+$`', 'Sensitive paths: `(`',
+    'Sensitive paths: `((a+))+$`', 'Sensitive paths: `a*a*a*a*a*a*a*a*b`',
     `Sensitive paths: \`${'a'.repeat(201)}\``, `Sensitive paths: \`x\` ${'y'.repeat(2000)}`,
   ]
   for (const line of hostile) {
