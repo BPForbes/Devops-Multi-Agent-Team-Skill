@@ -2,7 +2,7 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
-  normalizeBoard, openThread, releaseWork, replyThread, teamLead, teamRowOf,
+  normalizeBoard, openThread, releaseWork, replyThread, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -783,12 +783,6 @@ function sprintAnalyst(next, sprint, team) {
   return analystFor(next, team, { sprint })
 }
 
-/** The seats the board's own allocation puts on `team`: its lead and every seat it assigned work. */
-function allocatedMembers(next, row) {
-  const seats = Object.values(next.assignments ?? {}).filter(w => w.team === row.team)
-  return new Set([row.lead, ...seats.map(w => w.agent)].filter(Boolean))
-}
-
 /**
  * A member of the building team acting at the peer or lead step. Membership
  * comes from the board's allocation (the lead, or a seat assigned work on
@@ -798,7 +792,7 @@ function allocatedMembers(next, row) {
 function checkMember(next, row, goal, { by, team, members }) {
   need(isAgentId(by) && (team === undefined || team === row.team),
     `${by} acts here as a seat of ${row.team}`)
-  need(allocatedMembers(next, row).has(by), `${by} holds no assignment on ${row.team}`)
+  need(teamSeats(next, row.team).has(by), `${by} holds no assignment on ${row.team}`)
   need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
   need(!goalAuthors(next, goal).has(by), `${by} wrote ${goal}; another member looks at it`)
 }

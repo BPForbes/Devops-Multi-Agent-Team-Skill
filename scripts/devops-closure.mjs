@@ -41,6 +41,8 @@ const DOCS_PATH = /^docs\/|^(README|CHANGELOG)[^/]*\.md$/i
 const MAX_PATH_LENGTH = 512
 const MAX_PATTERN_LENGTH = 200
 const MAX_PROFILE_LINE = 2000
+/** A profile larger than this is not read: every path is then sensitive. */
+const MAX_PROFILE_BYTES = 65536
 const QUANTIFIERS = new Set(['*', '+', '?', '{'])
 const LAZY_AFTER = new Set(['*', '+', '?', '}'])
 const MAX_QUANTIFIERS = 2
@@ -71,19 +73,38 @@ export function closureView(dest) {
 }
 
 /**
+ * The profile's text: undefined when there is none, EVERYTHING's refusal
+ * (null) when the path is a symlink, not a regular file or over the cap. The
+ * path is repo-controlled, so it is never followed or read unchecked.
+ */
+function profileText(dest) {
+  const file = path.join(dest, PROFILE)
+  let stat
+  try {
+    stat = fs.lstatSync(file)
+  } catch {
+    return undefined
+  }
+  if (!stat.isFile() || stat.size > MAX_PROFILE_BYTES) return null
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+/**
  * The patterns the project profile adds on its "Sensitive paths" line (each
- * in backticks, a regular expression). A line over 2000 characters, a pattern
- * over 200, one that does not compile or one that repeats a group holding a
+ * in backticks, a regular expression). A profile that is a symlink, not a
+ * regular file or over 64 KiB, a line over 2000 characters, a pattern over
+ * 200, one that does not compile or one that repeats a group holding a
  * quantifier makes every path sensitive, so the profile cannot loosen the
  * floor or stall the board lock with a backtracking pattern.
  */
 export function profileSensitive(dest) {
-  let text
-  try {
-    text = fs.readFileSync(path.join(dest, PROFILE), 'utf8')
-  } catch {
-    return []
-  }
+  const text = profileText(dest)
+  if (text === undefined) return []
+  if (text === null) return [EVERYTHING]
   const line = text.split('\n').find(l => PROFILE_LINE.test(l)) ?? ''
   if (line.length > MAX_PROFILE_LINE) return [EVERYTHING]
   return [...line.matchAll(BACKTICKED)].map(([, source]) => compiled(source))
@@ -93,7 +114,7 @@ const EVERYTHING = /./
 
 /**
  * True when a pattern cannot backtrack for long on a path. A scan of the
- * pattern (escapes and character classes skipped) allows at most four
+ * pattern (escapes and character classes skipped) allows at most two
  * quantifiers (`*`, `+`, `?`, `{`) and refuses any quantifier on a group that
  * itself holds a quantifier or an alternation, so nothing nests or multiplies.
  */

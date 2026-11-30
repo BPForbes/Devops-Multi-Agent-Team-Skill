@@ -954,7 +954,7 @@ export function inputFor(argv, env = process.env) {
   const kept = head.filter((w, i) => !flags.includes(w) && !flags.includes(head[i - 1]))
   const typed = [...kept, ...body]
   const input = file === undefined ? wordInput(word, typed) : inputFile(file)
-  const person = !env.DEVOPS_SEAT && personProof(options, dest)
+  const person = !env.DEVOPS_SEAT && personProof(options, dest, process.env, body)
   input.caller = callerFor(options, env, person)
   requireProof(person || !needsPerson(word, input), word)
   const meeting = argOf(options, '--meeting')

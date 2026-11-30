@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -549,4 +549,23 @@ test('a push of a tree other than the one the push-ok covered is refused', () =>
   const push = tree => recordPush(b, { ids: ['report-000001'], by: LEAD, tree, at: 't' })
   assert.throws(() => push('e'.repeat(40)), /not the tree the push-ok covered/)
   assert.ok(push(TREE))
+})
+
+test('a profile that is a symlink, a directory or oversize makes every path sensitive', () => {
+  const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
+  setClosure(made.dest, 'all-but-risky')
+  const file = join(made.dest, '.devops/project.md')
+  mkdirSync(join(made.dest, '.devops'))
+  const refused = () => closeFor(made.dest, goalFor(made), INPUT)
+  writeFileSync(join(made.dest, 'real.md'), 'Sensitive paths: `^never`\n')
+  symlinkSync(join(made.dest, 'real.md'), file)
+  assert.throws(refused, /sensitive path/, 'a symlink')
+  rmSync(file)
+  mkdirSync(file)
+  assert.throws(refused, /sensitive path/, 'a directory')
+  rmSync(file, { recursive: true })
+  writeFileSync(file, `Sensitive paths: \`^never\`\n${'x'.repeat(70000)}`)
+  assert.throws(refused, /sensitive path/, 'over the size cap')
+  writeFileSync(file, 'Sensitive paths: `^never`\n')
+  assert.equal(refused().goals[GOAL].closed.by, 'policy')
 })
