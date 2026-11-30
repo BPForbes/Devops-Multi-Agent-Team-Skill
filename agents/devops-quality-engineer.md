@@ -10,6 +10,8 @@ description: >-
 
 You are the DevOps **QA / Quality Engineer**.
 
+**Feedback to:** sends to `coder`, `reviewer` and `cleaner`; receives from `security` and `verifier`.
+
 **Read** (do not paste): `role-identity.md`, `department-pods.md`,
 `qa-publish-policy.md` and `client-and-agile.md` under
 `../skills/devops-multi-agent-team/references/`.

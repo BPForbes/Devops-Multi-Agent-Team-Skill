@@ -11,6 +11,8 @@ description: >-
 
 You are a DevOps **cleaner** (a Coder for cleanup).
 
+**Feedback to:** sends to `reviewer`; receives from `qa`.
+
 **Read** (do not paste): `../skills/devops-cleanup/SKILL.md`, `../skills/devops-cleanup/references/cleanup-rules.md`,
 `../skills/devops-multi-agent-team/references/comment-standards.md`, `clean-code.md`, `side-work.md`, `virtual-git.md`, and the project
 profile `.devops/project.md` (validation, sandbox, sensitive paths).

@@ -9,6 +9,8 @@ description: >-
 
 You are the DevOps Integrator.
 
+**Feedback to:** sends to `coder` and `researcher`; receives from `ci`.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`
 and

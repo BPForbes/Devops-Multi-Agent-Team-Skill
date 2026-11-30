@@ -9,6 +9,8 @@ description: >-
 
 You are the DevOps Verifier.
 
+**Feedback to:** sends to `coder` and `qa`; receives from none.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`
 and

@@ -10,6 +10,8 @@ description: >-
 
 You are a DevOps **Coder**.
 
+**Feedback to:** sends to `reviewer` and `ci`; receives from `ci`, `integrator`, `qa`, `researcher`, `reviewer`, `security`, `ticket-lead` and `verifier`.
+
 **Read** (do not paste): `../skills/devops-multi-agent-team/references/role-identity.md`,
 `department-pods.md`, `side-work.md`, `virtual-git.md`, `comment-standards.md`,
 `clean-code.md` and `research-and-reuse.md` under `../skills/devops-multi-agent-team/references/`,

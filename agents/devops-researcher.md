@@ -10,6 +10,8 @@ description: >-
 
 You are the **Documentation & Research** specialist.
 
+**Feedback to:** sends to `coder` and `business-analyst`; receives from `integrator` and `reviewer`.
+
 **Read** (do not paste):
 `../skills/devops-multi-agent-team/references/role-identity.md`
 and
