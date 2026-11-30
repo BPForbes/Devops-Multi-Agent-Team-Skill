@@ -4,7 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  AGENT_TEAMS_ENV, LOCAL_SETTINGS_REL, readSettings, setEnv,
+} from './devops-claude-settings.mjs'
 import { isMain } from './devops-main.mjs'
+import { agentNameOf, registryError, registryRoles } from './devops-roles.mjs'
+import {
+  agentBody, renderClaudeAgent, renderCodexAgent, renderCursorAgent, tomlString,
+} from './sync-agents.mjs'
 
 export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -537,6 +544,15 @@ export const GITIGNORE_LINES = ['_scratch/', '*.scratch*', 'codeql-*.sarif', '.c
 const LEGACY_MARKER = '# devops-multi-agent-team'
 const LEGACY_LINE = new RegExp(`^${LEGACY_MARKER}\\s*$`, 'm')
 const MCP_FILES = { claude: '.mcp.json', cursor: '.cursor/mcp.json', vscode: '.vscode/mcp.json' }
+const CODEX_CONFIG = '.codex/config.toml'
+const CLIENTS = [...Object.keys(MCP_FILES), 'codex']
+const AGENTS_FILE = 'AGENTS.md'
+const AGENTS_BEGIN = '<!-- devops-team:begin -->'
+const AGENTS_END = '<!-- devops-team:end -->'
+const AGENTS_BLOCK_BYTES = 8192
+/** Bytes kept free in the block for the list of rules that did not fit and the end marker. */
+const POINTER_RESERVE = 512
+const CODEX_TRUST = 'Codex reads .codex/ only in a trusted project: trust this folder when Codex asks'
 const TEST_FILE = /\.test\.(mjs|js|ts)$/
 const TRACKED_SHOWN = 5
 const CLAUDE_ROOT = '${CLAUDE_PROJECT_DIR:-.}'
@@ -612,22 +628,37 @@ function isOwnCopy(target, expected) {
 }
 
 const scriptPaths = text => text.replace(/\bnode scripts\//g, `node ${KIT_DIR}/scripts/`)
+/** Codex gets no skills folder, so its prompts link to the skill in the kit. */
+const kitLinks = text => scriptPaths(text).replace(/\.\.\/skills\//g, `${KIT_DIR}/skills/`)
 
 function cursorRule(name, body) {
   const description = body.split('\n')[0].replace(/^#\s*/, '')
   return `---\ndescription: ${description}\nglobs:\n  - "**/*"\nalwaysApply: true\n---\n\n${body}`
 }
 
-/** The agents, commands and rules the install writes into one host folder, with their text. */
-function hostFiles(host) {
-  const files = []
-  for (const dir of ['agents', 'commands']) {
-    const names = fs.readdirSync(path.join(PACKAGE_ROOT, dir)).filter(f => f.endsWith('.md'))
-    for (const name of names) {
-      const text = scriptPaths(fs.readFileSync(path.join(PACKAGE_ROOT, dir, name), 'utf8'))
-      files.push({ rel: `${host}/${dir}/${name}`, text })
-    }
-  }
+/** How each host folder takes the registry's agents, and whether it gets skills, commands and rules. */
+const HOSTS = Object.freeze({
+  '.claude': { ext: '.md', render: renderClaudeAgent, links: scriptPaths, shared: true },
+  '.cursor': { ext: '.md', render: renderCursorAgent, links: scriptPaths, shared: true },
+  '.codex': { ext: '.toml', render: renderCodexAgent, links: kitLinks, shared: false },
+})
+
+/** One agent file per registry role, rendered for the host. */
+function agentFiles(host) {
+  const { ext, render, links } = HOSTS[host]
+  return registryRoles().map(role => ({
+    rel: `${host}/agents/${agentNameOf(role.id)}${ext}`,
+    text: render(role, links(agentBody(role, PACKAGE_ROOT))),
+  }))
+}
+
+/** The commands and rules the install writes into a Claude or Cursor folder. */
+function sharedFiles(host) {
+  const names = fs.readdirSync(path.join(PACKAGE_ROOT, 'commands')).filter(f => f.endsWith('.md'))
+  const files = names.map(name => ({
+    rel: `${host}/commands/${name}`,
+    text: scriptPaths(fs.readFileSync(path.join(PACKAGE_ROOT, 'commands', name), 'utf8')),
+  }))
   const rules = fs.readdirSync(path.join(PACKAGE_ROOT, 'rules')).filter(f => f.endsWith('.md'))
   for (const rule of rules) {
     const body = fs.readFileSync(path.join(PACKAGE_ROOT, 'rules', rule), 'utf8')
@@ -638,21 +669,105 @@ function hostFiles(host) {
   return files
 }
 
+/** The agents, commands and rules the install writes into one host folder, with their text. */
+function hostFiles(host) {
+  return [...agentFiles(host), ...(HOSTS[host].shared ? sharedFiles(host) : [])]
+}
+
+/** Shared rules for AGENTS.md: whole rule files while they fit the budget, then pointers. */
+function agentsBlock(skipRules = []) {
+  const rules = fs.readdirSync(path.join(PACKAGE_ROOT, 'rules')).filter(f => f.endsWith('.md'))
+    .filter(rule => !skipRules.includes(rule.replace(/\.md$/, '')))
+  const head = [
+    AGENTS_BEGIN, '## DevOps multi-agent team', '',
+    `Role agents: \`.codex/agents/\`. Skill and tools: \`${KIT_DIR}/\`. The human is the`,
+    'client: only the client authorizes a push.', '', '',
+  ].join('\n')
+  let block = head
+  const pointers = []
+  for (const rule of rules) {
+    const body = fs.readFileSync(path.join(PACKAGE_ROOT, 'rules', rule), 'utf8')
+    const section = `${body.replace(/^# /gm, '### ').trim()}\n\n`
+    const fits = Buffer.byteLength(`${block}${section}`) + POINTER_RESERVE <= AGENTS_BLOCK_BYTES
+    if (fits && pointers.length === 0) block += section
+    else pointers.push(`- \`${KIT_DIR}/rules/${rule}\``)
+  }
+  const more = pointers.length > 0 ? `### More rules\n\n${pointers.join('\n')}\n\n` : ''
+  return `${block}${more}${AGENTS_END}`
+}
+
+/** `current` with the team block replaced, or appended when it has none. */
+function withAgentsBlock(current, block) {
+  const start = current.indexOf(AGENTS_BEGIN)
+  const end = current.indexOf(AGENTS_END, start)
+  if (start !== -1 && end !== -1) {
+    return `${current.slice(0, start)}${block}${current.slice(end + AGENTS_END.length)}`
+  }
+  return current === '' ? `${block}\n` : `${current.replace(/\n*$/, '\n\n')}${block}\n`
+}
+
+/** Writes the team block into AGENTS.md, which Codex reads; a tracked AGENTS.md is left alone. */
+function writeAgentsBlock(dest, { opts, report, skipRules }) {
+  const target = path.join(dest, AGENTS_FILE)
+  if (trackedPaths(dest, [AGENTS_FILE]).length > 0) {
+    return report.warnings.push(`${AGENTS_FILE}: git tracks it, so the team block was not added; `
+      + `the rules are in ${KIT_DIR}/rules/`)
+  }
+  const current = lexists(target) ? fs.readFileSync(target, 'utf8') : ''
+  const next = withAgentsBlock(current, agentsBlock(skipRules))
+  if (next === current) return report.same.push(target)
+  report[current === '' ? 'created' : 'replaced'].push(target)
+  if (opts.dryRun) return
+  assertInside(opts.root, target)
+  fs.writeFileSync(target, next)
+}
+
+/** Sets the Claude Code agent-teams flag in .claude/settings.local.json; a tracked file is left alone. */
+function enableAgentTeams(dest, { opts, report }) {
+  const target = path.join(dest, LOCAL_SETTINGS_REL)
+  if (trackedPaths(dest, [LOCAL_SETTINGS_REL]).length > 0) {
+    return report.warnings.push(`${LOCAL_SETTINGS_REL}: git tracks it, so agent teams were not `
+      + `turned on; add "env": { "${AGENT_TEAMS_ENV}": "1" } to ~/.claude/settings.json`)
+  }
+  const existed = lexists(target)
+  try {
+    const result = setEnv(dest, { name: AGENT_TEAMS_ENV, value: '1', apply: !opts.dryRun })
+    if (!result.changed) return report.same.push(target)
+    report[existed ? 'replaced' : 'created'].push(target)
+  } catch (err) {
+    report.warnings.push(`agent teams not turned on: ${err.message}`)
+  }
+}
+
 /** Every path the install owns in this project, relative to it; a user's own same-named file is left out. */
 function ownedPaths(dest, { shareConfig }) {
   const owned = ['devops-skill/', ...(shareConfig ? [] : ['.devops/'])]
-  for (const host of ['.claude', '.cursor'].filter(h => lexists(path.join(dest, h)))) {
-    owned.push(...OWN_SKILLS.map(skill => `${host}/skills/${skill}/`))
+  for (const host of Object.keys(HOSTS).filter(h => lexists(path.join(dest, h)))) {
+    if (HOSTS[host].shared) owned.push(...OWN_SKILLS.map(skill => `${host}/skills/${skill}/`))
     const own = hostFiles(host).filter(f => isOwnCopy(path.join(dest, f.rel), f.text))
     owned.push(...own.map(f => f.rel))
   }
-  for (const rel of Object.values(MCP_FILES)) {
+  owned.push(...ownedLocalFiles(dest))
+  for (const rel of [...Object.values(MCP_FILES), CODEX_CONFIG]) {
     const target = path.join(dest, rel)
     if (!lexists(target) || trackedPaths(dest, [rel]).length > 0) continue
     const text = fs.readFileSync(target, 'utf8')
     if (text.includes(KIT_SERVER) || text.includes(NPX_PACKAGE)) owned.push(rel)
   }
   return owned
+}
+
+/** The untracked local settings file, and an AGENTS.md that holds only the team block. */
+function ownedLocalFiles(dest) {
+  const agents = path.join(dest, AGENTS_FILE)
+  const text = lexists(agents) ? fs.readFileSync(agents, 'utf8').trim() : ''
+  const onlyBlock = text.startsWith(AGENTS_BEGIN) && text.endsWith(AGENTS_END)
+  const candidates = [
+    ...(lexists(path.join(dest, LOCAL_SETTINGS_REL)) ? [LOCAL_SETTINGS_REL] : []),
+    ...(onlyBlock ? [AGENTS_FILE] : []),
+  ].map(rel => rel.split(path.sep).join('/'))
+  const tracked = new Set(trackedPaths(dest, candidates))
+  return candidates.filter(rel => !tracked.has(rel))
 }
 
 /** One block per project folder, so projects that share a repository keep their own blocks. */
@@ -822,7 +937,8 @@ const kitSummary = kitReport => ({
 function copyToHosts(dest, hosts, { opts, report, skipRules }) {
   const skipped = file => skipRules.some(rule => file.rel.includes(`/rules/${rule}.`))
   for (const host of hosts) {
-    for (const skill of fs.readdirSync(path.join(PACKAGE_ROOT, 'skills'))) {
+    const skills = HOSTS[host].shared ? fs.readdirSync(path.join(PACKAGE_ROOT, 'skills')) : []
+    for (const skill of skills) {
       const to = path.join(dest, host, 'skills', skill)
       const withKitPaths = { ...opts, transform: scriptPaths }
       copyTree(path.join(PACKAGE_ROOT, 'skills', skill), to, withKitPaths, report)
@@ -906,9 +1022,12 @@ export function install(options) {
   report.languages = selected.map(l => l.id)
   report.services = chosen.map(s => s.id)
   const hosts = hostFolders(dest, target)
-  if (!hosts) throw new Error(`--target must be auto, cursor, claude, both or none (got ${target})`)
+  if (!hosts) throw new Error(`--target must be one of ${Object.keys(TARGETS).join(', ')} (got ${target})`)
   const io = { opts, report }
+  if (registryError() !== undefined) report.warnings.push(`no agents written: ${registryError()}`)
   copyToHosts(dest, hosts, { ...io, skipRules })
+  if (hosts.includes('.codex')) writeAgentsBlock(dest, { ...io, skipRules })
+  if (hosts.includes('.claude') || options.plugin) enableAgentTeams(dest, io)
   if (kit) report.kit = kitSummary(installKit(dest, opts))
   writeProjectData(dest, { config, selected, servicesConfig, services: chosen, sandbox }, io)
   makeThoughtDirs(dest, io)
@@ -916,15 +1035,18 @@ export function install(options) {
   return report
 }
 
-/** `auto` installs into the host folders the project already has, else both. */
+/** Host folders per --target; `both` keeps its old meaning, Claude Code and Cursor. */
+const TARGETS = Object.freeze({
+  auto: null, cursor: ['.cursor'], claude: ['.claude'], codex: ['.codex'],
+  both: ['.cursor', '.claude'], all: ['.cursor', '.claude', '.codex'], none: [],
+})
+export const TARGET_NAMES = Object.freeze(Object.keys(TARGETS))
+
+/** `auto` installs into the host folders the project already has, else Claude Code and Cursor. */
 export function hostFolders(dest, target) {
-  if (target === 'auto') {
-    const has = ['.cursor', '.claude'].filter(host => lexists(path.join(dest, host)))
-    return has.length > 0 ? has : ['.cursor', '.claude']
-  }
-  const both = ['.cursor', '.claude']
-  const choices = { cursor: ['.cursor'], claude: ['.claude'], both, none: [] }
-  return choices[target]
+  if (target !== 'auto') return Object.hasOwn(TARGETS, target) ? TARGETS[target] : undefined
+  const has = TARGETS.all.filter(host => lexists(path.join(dest, host)))
+  return has.length > 0 ? has : TARGETS.both
 }
 
 const SERVER_NAME = 'devops-multi-agent-team'
@@ -989,19 +1111,62 @@ function connectOne(client, { dest, npx, dryRun, report }) {
   fs.writeFileSync(target, JSON.stringify(next, null, 2) + '\n')
 }
 
+/** The [mcp_servers] table Codex starts the server from; its paths are absolute. */
+function codexServerTable({ dest, npx }) {
+  const server = npx
+    ? { command: 'npx', args: NPX_SPEC }
+    : { command: 'node', args: [path.join(dest, KIT_SERVER)] }
+  return [
+    `[mcp_servers.${SERVER_NAME}]`,
+    `command = ${tomlString(server.command)}`,
+    `args = [${server.args.map(tomlString).join(', ')}]`,
+    `env = { DEVOPS_MCP_ROOTS = ${tomlString(dest)} }`,
+  ].join('\n')
+}
+
+const SERVER_TABLE_RE = new RegExp(`mcp_servers\\.["']?${SERVER_NAME}["']?`)
+const SERVERS_TABLE_RE = /^\s*\[mcp_servers\]\s*$/m
+const SERVER_KEY_RE = new RegExp(`^\\s*["']?${SERVER_NAME}["']?\\s*=`, 'm')
+
+/** Whether a config.toml already names the server, as its own table or a key of [mcp_servers]. */
+const hasCodexServer = text => SERVER_TABLE_RE.test(text)
+  || (SERVERS_TABLE_RE.test(text) && SERVER_KEY_RE.test(text))
+
+/** Appends the server to .codex/config.toml; an existing entry or a tracked file is never changed. */
+function connectCodex({ dest, npx, dryRun, report }) {
+  const target = path.join(dest, CODEX_CONFIG)
+  const table = codexServerTable({ dest, npx })
+  if (trackedPaths(dest, [CODEX_CONFIG]).length > 0) {
+    report.skipped.push(`${CODEX_CONFIG}: git tracks it, and editing it would commit the server`)
+    return report.commands.push(`add to ~/.codex/config.toml: ${table.replace(/\n/g, '  ')}`)
+  }
+  const current = lexists(target) ? fs.readFileSync(target, 'utf8') : ''
+  report.warnings.push(CODEX_TRUST)
+  if (hasCodexServer(current)) return report.kept.push(target)
+  report.written.push(target)
+  if (dryRun) return
+  assertInside(dest, target)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const gap = current === '' ? '' : `${current.replace(/\n*$/, '\n')}\n`
+  fs.writeFileSync(target, `${gap}${table}\n`)
+}
+
 /** Connect the MCP server for each client in the project's own config files. */
 export function connectClients({ dest: destInput, clients = 'auto', npx = false, dryRun = false }) {
   const dest = resolveDest(destInput)
-  const hosts = hostFolders(dest, 'auto').map(h => (h === '.cursor' ? 'cursor' : 'claude'))
+  const hosts = hostFolders(dest, 'auto').map(h => h.slice(1))
   const wanted = clients === 'auto' ? hosts : clients.split(',').map(c => c.trim()).filter(Boolean)
-  const unknown = wanted.filter(c => !MCP_FILES[c])
+  const unknown = wanted.filter(c => !CLIENTS.includes(c))
   if (unknown.length > 0) {
-    throw new Error(`unknown client(s): ${unknown.join(', ')} (claude, cursor, vscode)`)
+    throw new Error(`unknown client(s): ${unknown.join(', ')} (${CLIENTS.join(', ')})`)
   }
   const report = { dest, written: [], kept: [], skipped: [], commands: [], warnings: [], same: [] }
   const opts = { dryRun, root: dest }
   if (!npx) report.kit = kitSummary(installKit(dest, opts))
-  for (const client of wanted) connectOne(client, { dest, npx, dryRun, report })
+  for (const client of wanted) {
+    if (client === 'codex') connectCodex({ dest, npx, dryRun, report })
+    else connectOne(client, { dest, npx, dryRun, report })
+  }
   const ignoreReport = { created: [], replaced: [], same: [], warnings: [], commands: [] }
   ensureGitignore(dest, opts, ignoreReport)
   report.ignore = [...ignoreReport.created, ...ignoreReport.replaced]
@@ -1048,6 +1213,15 @@ function printConnection({ installed, connected }) {
   for (const line of [...lines, NEXT_STEP]) console.log(line)
 }
 
+/** Whether .claude/settings.local.json turns on Claude Code agent teams. */
+function agentTeamsOn(dest) {
+  try {
+    return readSettings(dest, LOCAL_SETTINGS_REL).env?.[AGENT_TEAMS_ENV] === '1'
+  } catch {
+    return false
+  }
+}
+
 export function status(destInput, roots) {
   const dest = resolveDest(destInput, roots)
   const has = rel => lexists(path.join(dest, rel))
@@ -1056,6 +1230,8 @@ export function status(destInput, roots) {
     dest,
     cursor: has(`.cursor/${skill}`),
     claude: has(`.claude/${skill}`),
+    codex: has(`.codex/agents/${agentNameOf('coder')}.toml`),
+    agentTeams: agentTeamsOn(dest),
     profile: has('.devops/project.md'),
     sandboxDoc: has('.devops/sandbox.md'),
     kit: has(KIT_SERVER),
@@ -1101,21 +1277,27 @@ const HELP = `devops-setup <command> [options]
   detect                     print the languages and services found under --dest
   profile                    print the .devops/project.md the installer would write
   init                       install (host folders auto-detected) AND connect the MCP server, in one step
-  install                    copy the skill, agents, commands, profile and sandbox doc into --dest,
-                             and the tools into devops-skill/kit/; all kept out of git locally
-  connect                    point .mcp.json, .cursor/mcp.json, .vscode/mcp.json at the kit
-                             (--client claude,cursor,vscode); a config file git tracks is left alone
+  install                    render the agents from roles/roles.json and copy the skill, commands,
+                             profile and sandbox doc into --dest, the tools into devops-skill/kit/;
+                             Claude: agent teams on in .claude/settings.local.json; Codex: .codex/agents/
+                             and a team block in AGENTS.md; all kept out of git locally
+  connect                    point .mcp.json, .cursor/mcp.json, .vscode/mcp.json, .codex/config.toml
+                             at the kit (--client claude,cursor,vscode,codex); a config file git tracks
+                             is left alone
   status                     what is installed in --dest
   check <id,id,...>          is the tool for each language/service id installed? (runs only "<tool> --version")
   sandbox --lang ID [--phase deps|build|test|scan|browser] -- <cmd...>
                              print the sandboxed container command (runs nothing)
 
-options: --dest DIR (default: cwd)  --target auto|cursor|claude|both (default auto)
+options: --dest DIR (default: cwd)
+         --target auto|claude|cursor|codex|both|all|none (default auto; both = claude+cursor,
+                  all = claude+cursor+codex)
          --lang auto|id,id (default auto)  --services auto|none|id,id (default auto)
          --skip-rules name,name (do not install those rule files; use when the project already has an equivalent)
          --share-config (commit .devops/ so the team shares the profile and standards;
                          default: nothing the install writes is committed)
-         --plugin (Claude Code with the plugin installed: write only .devops/ and the ignore block)
+         --plugin (Claude Code with the plugin installed: write only .devops/, the agent-teams
+                   flag and the ignore block)
          --no-sandbox  --force  --dry-run  --json
 `
 

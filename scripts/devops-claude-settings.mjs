@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-/** Read/merge/write `.claude/settings.json` for enabledPlugins and skillOverrides. */
+/**
+ * Read/merge/write `.claude/settings.json` (enabledPlugins, skillOverrides) and
+ * `.claude/settings.local.json` (env).
+ */
 import fs from 'node:fs'
 import path from 'node:path'
 import { assertInside, resolveDest } from './devops-setup.mjs'
@@ -7,6 +10,8 @@ import { isMain } from './devops-main.mjs'
 
 export const PLUGIN_ID = 'devops-multi-agent-team@devops-multi-agent-team'
 export const SETTINGS_REL = path.join('.claude', 'settings.json')
+export const LOCAL_SETTINGS_REL = path.join('.claude', 'settings.local.json')
+export const AGENT_TEAMS_ENV = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
 export const KNOWN_SKILLS = [
   'devops-multi-agent-team',
   'devops-cleanup',
@@ -45,21 +50,17 @@ export function normalizeSkillName(raw) {
   return stripped
 }
 
-function settingsPath(dest) {
-  return path.join(dest, SETTINGS_REL)
-}
-
-/** Parse `.claude/settings.json`, or `{}` when the file is missing. */
-export function readSettings(dest) {
-  const file = settingsPath(dest)
+/** Parse a settings file (default `.claude/settings.json`), or `{}` when it is missing. */
+export function readSettings(dest, rel = SETTINGS_REL) {
+  const file = path.join(dest, rel)
   if (!fs.existsSync(file)) return {}
   let parsed
   try {
     parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch (error) {
-    throw new Error(`${SETTINGS_REL} is not valid JSON: ${error.message}`)
+    throw new Error(`${rel} is not valid JSON: ${error.message}`)
   }
-  if (!isPlainObject(parsed)) throw new Error(`${SETTINGS_REL} must be a JSON object`)
+  if (!isPlainObject(parsed)) throw new Error(`${rel} must be a JSON object`)
   return parsed
 }
 
@@ -82,7 +83,14 @@ function skillOverrideProblems(map) {
     .map(([name]) => `skillOverrides.${name} must be one of: ${allowed}`)
 }
 
-/** Structural checks for enabledPlugins and skillOverrides. */
+function envProblems(map) {
+  if (!isPlainObject(map)) return ['env must be an object of name → string']
+  return Object.entries(map)
+    .filter(([, value]) => typeof value !== 'string')
+    .map(([name]) => `env.${name} must be a string`)
+}
+
+/** Structural checks for enabledPlugins, skillOverrides and env. */
 export function validateSettings(settings) {
   if (!isPlainObject(settings)) return ['settings must be a JSON object']
   const problems = []
@@ -92,11 +100,12 @@ export function validateSettings(settings) {
   if (settings.skillOverrides !== undefined) {
     problems.push(...skillOverrideProblems(settings.skillOverrides))
   }
+  if (settings.env !== undefined) problems.push(...envProblems(settings.env))
   return problems
 }
 
-function writeSettings(dest, settings) {
-  const file = settingsPath(dest)
+function writeSettings(dest, settings, rel = SETTINGS_REL) {
+  const file = path.join(dest, rel)
   assertInside(dest, file)
   const problems = validateSettings(settings)
   if (problems.length > 0) {
@@ -185,6 +194,21 @@ export function setSkillOverride(destInput, {
     written,
     settings: after,
   }
+}
+
+/**
+ * Set `env[name]` in `.claude/settings.local.json`, keeping every other key.
+ * Never touches `.claude/settings.json`. Plans unless `apply`.
+ */
+export function setEnv(destInput, { name, value, apply = false, roots } = {}) {
+  const dest = resolveDest(destInput, roots)
+  const before = readSettings(dest, LOCAL_SETTINGS_REL)
+  const after = { ...before, env: { ...(before.env ?? {}), [name]: value } }
+  const problems = validateSettings(after)
+  const changed = JSON.stringify(before) !== JSON.stringify(after)
+  const written = apply && changed && problems.length === 0
+  if (written) writeSettings(dest, after, LOCAL_SETTINGS_REL)
+  return { dest, file: LOCAL_SETTINGS_REL, name, value, changed, problems, written }
 }
 
 function describePlugin(result) {

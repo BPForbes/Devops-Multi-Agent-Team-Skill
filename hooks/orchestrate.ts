@@ -147,6 +147,10 @@ type SetupReport = {
   }
 }
 
+const TEAMS_WARNING = /^(\.claude\/settings\.local\.json|agent teams not turned on)/
+const TEAMS_ON = 'Agent teams are on in .claude/settings.local.json'
+  + ' (CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1); start a new session for Claude Code to read it.'
+
 function describeSetup(report: SetupReport): string {
   const { created, languages, warnings, commands, dryRun, shareConfig } = report.installed
   const kept = shareConfig
@@ -157,6 +161,7 @@ function describeSetup(report: SetupReport): string {
       + ` for ${languages.join(', ') || 'no detected language'}.`,
     `${kept} The plugin supplies the skill, agents,`,
     'commands and MCP server, so nothing is copied into .claude/ or .cursor/.',
+    ...(warnings.some(w => TEAMS_WARNING.test(w)) ? [] : [TEAMS_ON]),
     ...warnings.map(w => `Warning: ${w}`),
     ...commands.map(c => `Run yourself if you agree: ${c}`),
     dryRun

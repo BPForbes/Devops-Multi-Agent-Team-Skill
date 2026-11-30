@@ -10,6 +10,7 @@ import {
   PLUGIN_ID,
   normalizeSkillName,
   readSettings,
+  setEnv,
   setPluginEnabled,
   setSkillOverride,
   showSettings,
@@ -106,4 +107,19 @@ test('CLI enable, disable, skill and skills round-trip', () => {
   const listed = run(['skills'])
   assert.match(listed, /project-mindmap: off/)
   assert.match(listed, new RegExp(PLUGIN_ID))
+})
+
+test('setEnv merges one variable into settings.local.json and never touches settings.json', () => {
+  const dir = project()
+  const local = path.join(dir, '.claude', 'settings.local.json')
+  fs.mkdirSync(path.dirname(local), { recursive: true })
+  fs.writeFileSync(local, '{"model":"x","env":{"A":"b"}}')
+  const plan = setEnv(dir, { name: 'FLAG', value: '1' })
+  assert.equal(plan.written, false)
+  assert.equal(setEnv(dir, { name: 'FLAG', value: '1', apply: true }).written, true)
+  assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { model: 'x', env: { A: 'b', FLAG: '1' } })
+  assert.equal(fs.existsSync(settingsFile(dir)), false)
+  assert.equal(setEnv(dir, { name: 'FLAG', value: '1', apply: true }).changed, false)
+  assert.deepEqual(validateSettings({ env: { N: 1 } }), ['env.N must be a string'])
+  assert.deepEqual(validateSettings({ env: [] }), ['env must be an object of name → string'])
 })
