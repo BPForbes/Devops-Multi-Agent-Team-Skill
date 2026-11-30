@@ -134,7 +134,9 @@ test('a judging role needs the injected independence check, and no loan', () => 
 test('work that is held, released, carried or only assigned gives no role', () => {
   const given = state => ({
     ...emptyBoard(),
-    assignments: { 'work-000001': { agent: 'agent-888888', job: 'qa', state, goal: 'goal-000001' } },
+    assignments: {
+      'work-000001': { agent: 'agent-888888', job: 'qa', state, goal: 'goal-000001' },
+    },
     seatRoles: { 'agent-888888': { primary: 'qa', current: 'qa', doing: null, history: [] } },
   })
   for (const state of ['held', 'released', 'carried', 'assigned', 'held_for_client']) {

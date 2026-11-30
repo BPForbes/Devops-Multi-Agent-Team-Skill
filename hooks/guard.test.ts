@@ -354,7 +354,8 @@ test('a copy is refused by its destination, not by a protected source it only re
 const SEALED = [
   'devops-skill/thoughts/non-final/board.json', 'devops-skill/thoughts/non-final/person-token.json',
   '.devops/loop.json', '.devops/autopilot.json', '.devops/catalogs.json',
-  'devops-skill/thoughts/non-final/messages.json', 'devops-skill/thoughts/non-final/recent-log.json',
+  'devops-skill/thoughts/non-final/messages.json',
+  'devops-skill/thoughts/non-final/recent-log.json',
   'devops-skill/thoughts/non-final/version.json', '.devops/teams/team-000000.json',
   '.devops/standards.json', '.claude/settings.json', '.claude/settings.local.json',
 ]
