@@ -41,7 +41,10 @@ const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve',
 ])
-/** Orchestration words: anyone may type them; the BA and lead checks are in the word itself. */
+/**
+ * Orchestration words: anyone may type them; the BA and lead checks are in the
+ * word itself.
+ */
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
@@ -54,7 +57,10 @@ async function skillActive($: EngineInterface): Promise<boolean> {
   return (await $.state.get(ACTIVE_REF)).value !== false
 }
 
-/** Run devops-claude-settings.mjs against the session root; returns its printout. */
+/**
+ * Run devops-claude-settings.mjs against the session root; returns its
+ * printout.
+ */
 async function runClaudeSettings(
   $: EngineInterface,
   args: string[],
@@ -186,7 +192,9 @@ async function waitingRefusal($: EngineInterface): Promise<{ out?: string; ok: b
   }
 }
 
-/** Consumes the push grant; the merge reports it named are recorded as pushed. */
+/**
+ * Consumes the push grant; the merge reports it named are recorded as pushed.
+ */
 async function consumeGrant($: EngineInterface): Promise<void> {
   const tree = (await $.state.get(PUSH_KEY)).value
   const ids = (await $.state.get(PUSH_REPORTS)).value ?? []
@@ -245,7 +253,10 @@ async function wordRun(
 
 /** Typed flags dropped for the person: the hook sets the folder itself. */
 const PERSON_DROPPED = ['--dest', '--repo', '--tree'] as const
-/** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
+/**
+ * Typed flags dropped for anyone else: only the person may speak for a seat
+ * with `--as`.
+ */
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree'] as const
 /** The words that stand for the checkout's tree. */
 const REPO_WORDS = new Set([
@@ -253,7 +264,10 @@ const REPO_WORDS = new Set([
   'advance', 'sign',
 ])
 
-/** The words without the named flags and their values; a body after `--` is kept as typed. */
+/**
+ * The words without the named flags and their values; a body after `--` is kept
+ * as typed.
+ */
 function withoutFlags(words: string[], names: readonly string[]): string[] {
   const stop = words.indexOf('--')
   const head = stop === -1 ? words : words.slice(0, stop)
@@ -284,7 +298,10 @@ const BRIEFED_REF = { plugin: 'devops-multi-agent-team', key: 'briefed' } as con
 const STANDARDS_REF = { plugin: 'devops-multi-agent-team', key: 'standards' } as const
 const STANDARDS_FILE_REF = { plugin: 'devops-multi-agent-team', key: 'standardsFile' } as const
 
-/** The standards summary, read again only when .devops/standards.json changed since the last read. */
+/**
+ * The standards summary, read again only when .devops/standards.json changed
+ * since the last read.
+ */
 async function currentStandards($: EngineInterface, root: string): Promise<string> {
   const text = await $.fs.read(`${root}/.devops/standards.json`).catch(() => '')
   const seen = await $.state.get(STANDARDS_FILE_REF)
@@ -296,9 +313,15 @@ async function currentStandards($: EngineInterface, root: string): Promise<strin
   return summary
 }
 const MINDMAP_OVERVIEW = '.devops/mindmap/OVERVIEW.md'
-/** The mind map's wording: the package defaults, then the project's own file, key by key. */
+/**
+ * The mind map's wording: the package defaults, then the project's own file,
+ * key by key.
+ */
 const MINDMAP_TEXT_OVERRIDE = '.devops/mindmap/text.json'
-/** Keeps the session prompt small: the overview is about forty lines, this is a guard against a huge README summary. */
+/**
+ * Caps the README summary, which can run far longer than the overview it
+ * feeds.
+ */
 const MAX_OVERVIEW_CHARS = 4000
 
 async function mindmapText($: EngineInterface, root: string): Promise<Record<string, string>> {
@@ -377,7 +400,9 @@ async function publishDenial($: EngineInterface, what: string): Promise<string |
   return undefined
 }
 
-/** GitHub tools that only read; every other GitHub tool is a write and is gated. */
+/**
+ * GitHub tools that only read; every other GitHub tool is a write and is gated.
+ */
 const GITHUB_READ = /^(?:get_|list_|search_)|_read$|^run_secret_scanning$/
 /** GitHub write tools publish too: they need the same push-ok and QA check. */
 const GITHUB_WRITES = [
@@ -403,7 +428,10 @@ function repoOf(url: string): string | undefined {
   return match === null ? undefined : `${match[1]}/${match[2]}`.toLowerCase()
 }
 
-/** Refuses a GitHub tool that writes content, or one aimed at another repository than origin. */
+/**
+ * Refuses a GitHub tool that writes content, or one aimed at another repository
+ * than origin.
+ */
 async function githubTargetDenial(
   $: EngineInterface, tool: string, owner: unknown, repo: unknown,
 ): Promise<string | undefined> {
@@ -428,7 +456,10 @@ async function repoDenial(
     + `not this checkout's origin (${home ?? 'none'}).`
 }
 
-/** The newest note whose name starts with `prefix`, read from the thought folders. */
+/**
+ * The newest note whose name starts with `prefix`, read from the thought
+ * folders.
+ */
 async function newestNote(
   $: EngineInterface, prefix: string,
 ): Promise<{ text: string; file: string } | undefined> {
@@ -480,7 +511,10 @@ async function gitOut(
   return ran?.exitCode === 0 ? ran.stdout.trim() : undefined
 }
 
-/** What to do when no checkout can be found, said with every refusal for that reason. */
+/**
+ * What to do when no checkout can be found, said with every refusal for that
+ * reason.
+ */
 const NO_CHECKOUT_HINT = 'The session root is not in a git repository and the shell is not '
   + 'in one under it: cd into the repository, then try again.'
 
@@ -506,7 +540,9 @@ async function checkoutRoot($: EngineInterface): Promise<string | undefined> {
   return shell !== undefined && isWithin(shell, root) ? shell : undefined
 }
 
-/** The tree the push would send: HEAD^{tree}, or undefined when git cannot say. */
+/**
+ * The tree the push would send: HEAD^{tree}, or undefined when git cannot say.
+ */
 async function headTree($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
@@ -514,7 +550,10 @@ async function headTree($: EngineInterface): Promise<string | undefined> {
   return /^[0-9a-f]{40}$/.test(hash) ? hash : undefined
 }
 
-/** The publication branch the person marked (`devops.publication` in git config), or undefined. */
+/**
+ * The publication branch the person marked (`devops.publication` in git
+ * config), or undefined.
+ */
 async function publicationOf($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
@@ -522,7 +561,10 @@ async function publicationOf($: EngineInterface): Promise<string | undefined> {
   return name === undefined || name === '' ? undefined : name
 }
 
-/** The branch checked out now, or undefined when HEAD is detached or git cannot say. */
+/**
+ * The branch checked out now, or undefined when HEAD is detached or git cannot
+ * say.
+ */
 async function currentBranch($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
@@ -548,10 +590,15 @@ const UNREADABLE = `${PLUGIN}: a git command near the publication branch is refu
   + 'command (an expansion, a variable or a quoted program text) cannot be read, so the branch '
   + 'it moves cannot be told. Type the git command out on its own.'
 
-/** git environment variables that point git at other config, files or repositories. */
+/**
+ * git environment variables that point git at other config, files or
+ * repositories.
+ */
 const UNSAFE_GIT_ENV = /^GIT_(?!AUTHOR_|COMMITTER_|EDITOR=|MERGE_AUTOEDIT=)/
 
-/** Where a git call lands: its branch, `undefined` when detached, or unreadable. */
+/**
+ * Where a git call lands: its branch, `undefined` when detached, or unreadable.
+ */
 const UNREAD = Symbol('unreadable')
 type Landing = string | undefined | typeof UNREAD
 
@@ -578,14 +625,20 @@ async function gitAs(
 
 const HERE: GitCall = { sub: undefined, args: [], dirs: [], configs: [], env: [], opaque: false }
 
-/** The branch a git call lands on; unreadable when git cannot be asked in its folder. */
+/**
+ * The branch a git call lands on; unreadable when git cannot be asked in its
+ * folder.
+ */
 async function landingOf($: EngineInterface, call: GitCall): Promise<Landing> {
   const name = await gitAs($, call, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (name === undefined) return UNREAD
   return name === 'HEAD' ? undefined : name
 }
 
-/** The refusal for a branch mover aimed at, or standing on, the publication branch. */
+/**
+ * The refusal for a branch mover aimed at, or standing on, the publication
+ * branch.
+ */
 async function moverDenial(
   $: EngineInterface, found: { call: GitCall; mover: Mover }[], publication: string,
 ): Promise<string | undefined> {
@@ -600,7 +653,10 @@ async function moverDenial(
   return undefined
 }
 
-/** The refusal when a setting makes a merge commit a tree other than the checked one. */
+/**
+ * The refusal when a setting makes a merge commit a tree other than the checked
+ * one.
+ */
 async function mergeSettingDenial(
   $: EngineInterface, call: GitCall, publication: string,
 ): Promise<string | undefined> {
@@ -642,7 +698,10 @@ async function mergeGate(
   return merges.length === 0 ? {} : mergeLanding($, command, merges, publication)
 }
 
-/** The gate for the merge calls of a command, once a publication branch is marked. */
+/**
+ * The gate for the merge calls of a command, once a publication branch is
+ * marked.
+ */
 async function mergeLanding(
   $: EngineInterface, command: string, merges: GitCall[], publication: string,
 ): Promise<{ deny?: string; consume?: boolean }> {
@@ -684,7 +743,10 @@ async function mergeInto(
   return denied === undefined ? { consume: true } : { deny: denied }
 }
 
-/** The tree `git merge BRANCH` would make, without touching the checkout, or undefined. */
+/**
+ * The tree `git merge BRANCH` would make, without touching the checkout, or
+ * undefined.
+ */
 async function mergedTree(
   $: EngineInterface, call: GitCall, branch: string,
 ): Promise<string | undefined> {
@@ -693,7 +755,10 @@ async function mergedTree(
   return /^[0-9a-f]{40}$/.test(tree) ? tree : undefined
 }
 
-/** The push scope the person set (`devops.pushScope`): `publication` by default, or `all`. */
+/**
+ * The push scope the person set (`devops.pushScope`): `publication` by default,
+ * or `all`.
+ */
 async function pushScopeSetting($: EngineInterface): Promise<string> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return 'publication'
@@ -738,7 +803,10 @@ async function gateDenial(
     + '(order: researcher, coder, reviewer, qa, security, ba, client, then push-ok).'
 }
 
-/** Settings that make `git push <remote> HEAD` send tags, submodules or every ref as well. */
+/**
+ * Settings that make `git push <remote> HEAD` send tags, submodules or every
+ * ref as well.
+ */
 const WIDENING_SETTINGS = '^(push\\.followtags|push\\.recursesubmodules|remote\\..*\\.mirror)$'
 
 /** True for a `key value` line of a setting that widens a push. */
@@ -769,7 +837,10 @@ async function pushSetupDenial($: EngineInterface, what: string): Promise<string
   return undefined
 }
 
-/** The git aliases the project defines, by lower-case name; none when git cannot say. */
+/**
+ * The git aliases the project defines, by lower-case name; none when git cannot
+ * say.
+ */
 async function aliasMap($: EngineInterface, command: string): Promise<Map<string, string>> {
   if (!GIT_WORD.test(command)) return new Map()
   const config = await gitOut($, await shellDir($), ['config', '--get-regexp', '^alias\\.']) ?? ''
@@ -808,7 +879,10 @@ const CHECK_BINARIES = new Set([
 ])
 const DEFAULT_RETRY_CAP = 3
 
-/** "cargo test --locked" -> "cargo test"; "pytest -q" -> "pytest". Words that are flags or placeholders are not part of the key. */
+/**
+ * "cargo test --locked" -> "cargo test"; "pytest -q" -> "pytest". Words that
+ * are flags or placeholders are not part of the key.
+ */
 function checkKeyOf(words: string[]): string | undefined {
   const first = words[0]
   if (first === undefined || !CHECK_BINARIES.has(first)) return undefined
@@ -892,7 +966,10 @@ function resolveSkill(word: string, rest: string, raw: string): SkillMode | unde
   return interpretSkillIntent(raw)
 }
 
-/** Runs a plugin script on the session root: its printout and whether it exited 0. */
+/**
+ * Runs a plugin script on the session root: its printout and whether it exited
+ * 0.
+ */
 async function runPluginScript(
   $: EngineInterface,
   script: string,

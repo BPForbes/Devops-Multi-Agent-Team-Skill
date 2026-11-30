@@ -22,7 +22,10 @@ export class LruCache {
     return this.index.has(key)
   }
 
-  /** The value under `key`, which becomes the most recent entry; undefined when absent. */
+  /**
+   * The value under `key`, which becomes the most recent entry; undefined when
+   * absent.
+   */
   get(key) {
     const node = this.index.get(key)
     if (node === undefined) return undefined
@@ -64,7 +67,10 @@ export class LruCache {
     return true
   }
 
-  /** Removes every entry whose value passes `test`, walking from the most recent. */
+  /**
+   * Removes every entry whose value passes `test`, walking from the most
+   * recent.
+   */
   removeWhere(test) {
     for (let node = this.sentinel.next; node !== this.sentinel;) {
       const next = node.next
@@ -85,7 +91,10 @@ export class LruCache {
     return out
   }
 
-  /** A cache rebuilt from entries given most recent first (as `entries()` returns them). */
+  /**
+   * A cache rebuilt from entries given most recent first (as `entries()`
+   * returns them).
+   */
   static from(entries, capacity) {
     const cache = new LruCache(capacity)
     for (const { key, value } of [...entries].reverse()) cache.put(key, value)

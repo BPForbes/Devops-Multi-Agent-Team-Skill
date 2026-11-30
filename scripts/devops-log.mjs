@@ -22,7 +22,10 @@ function damagedName(file) {
   return name
 }
 
-/** Moves a damaged log aside, keeping every earlier one, so the next write starts fresh. */
+/**
+ * Moves a damaged log aside, keeping every earlier one, so the next write
+ * starts fresh.
+ */
 function quarantine(file) {
   try {
     fs.renameSync(file, damagedName(file))
@@ -31,7 +34,10 @@ function quarantine(file) {
   }
 }
 
-/** The saved entries; a file that is not JSON is set aside (the caller holds the lock). */
+/**
+ * The saved entries; a file that is not JSON is set aside (the caller holds the
+ * lock).
+ */
 function savedEntries(file) {
   if (!fs.existsSync(file)) return []
   const text = fs.readFileSync(file, 'utf8')
@@ -45,7 +51,10 @@ function savedEntries(file) {
   return []
 }
 
-/** Finding a damaged log, setting it aside and appending all happen under one lock. */
+/**
+ * Finding a damaged log, setting it aside and appending all happen under one
+ * lock.
+ */
 function appendEntry(file, entry, capacity) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   withLock(file, () => {
@@ -55,7 +64,10 @@ function appendEntry(file, entry, capacity) {
   })
 }
 
-/** Adds an entry as the newest. When the log is full, the oldest entry is overwritten. */
+/**
+ * Adds an entry as the newest. When the log is full, the oldest entry is
+ * overwritten.
+ */
 export function recordLog(dest, entry, {
   at = new Date().toISOString(), capacity = LOG_CAPACITY,
 } = {}) {

@@ -23,7 +23,10 @@ export function addDocument(board, {
   return { id, board: next }
 }
 
-/** The person asks for the BA's documents; the BA passes them on with `passDocuments`. */
+/**
+ * The person asks for the BA's documents; the BA passes them on with
+ * `passDocuments`.
+ */
 export function requestDocuments(board, { by, at }) {
   need(typeof by === 'string' && by !== '', 'the request names who asks')
   const next = normalizeBoard(structuredClone(board))

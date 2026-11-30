@@ -1,6 +1,5 @@
 // Goal board and handoff server state (see references/board.md).
 // Pure functions over a plain object, written by the server (mcp/server.mjs).
-// Subagents read and act through its tools.
 // Typed Done-chain words, a seat's or the client's, also write it.
 // They go through scripts/devops-chain.mjs.
 import crypto from 'node:crypto'
@@ -47,7 +46,9 @@ export function emptyBoard() {
   }
 }
 
-/** A board saved before blame and threads existed still loads with empty ones. */
+/**
+ * A board saved before blame and threads existed still loads with empty ones.
+ */
 export function normalizeBoard(board) {
   return {
     blame: [], threads: {}, exceptions: [], assignments: {}, reads: {},
@@ -65,7 +66,10 @@ export const NEXT_JOB = Object.freeze({
   researcher: 'coder', coder: 'reviewer', reviewer: 'qa', qa: 'security',
 })
 
-/** The seat's role record: `primary` is the first job it was given, `current` the job it acts in now. */
+/**
+ * The seat's role record: `primary` is the first job it was given, `current`
+ * the job it acts in now.
+ */
 function setSeatRole(board, agent, patch) {
   const before = board.seatRoles[agent] ?? {}
   board.seatRoles[agent] = {
@@ -73,7 +77,10 @@ function setSeatRole(board, agent, patch) {
   }
 }
 
-/** Every seat that has held work, with its primary and current role, what it is doing, and its promotions. */
+/**
+ * Every seat that has held work, with its primary and current role, what it is
+ * doing, and its promotions.
+ */
 export function roleView(board) {
   return Object.entries(normalizeBoard(board).seatRoles)
     .map(([agent, role]) => ({ agent, ...role, promotions: role.history.length }))
@@ -122,14 +129,20 @@ export function createSprint(board, { name, at, mint, weeks = 1 }) {
 const listsGoal = (allocation, goal) => allocation.teams
   .some(t => (t.goals ?? []).includes(goal) || (t.judged_goals ?? []).includes(goal))
 
-/** The open sprint whose allocation lists `goal`, or undefined; it holds the goal. */
+/**
+ * The open sprint whose allocation lists `goal`, or undefined; it holds the
+ * goal.
+ */
 export function allocatedSprintOf(board, goal) {
   return Object.entries(board.allocations ?? {})
     .find(([sprint, allocation]) => board.sprints?.[sprint]?.status !== 'closed'
       && listsGoal(allocation, goal))?.[0]
 }
 
-/** True when any allocation, open or closed, has listed `goal`: it is done only by sign-off. */
+/**
+ * True when any allocation, open or closed, has listed `goal`: it is done only
+ * by sign-off.
+ */
 export function everAllocated(board, goal) {
   return Object.values(board.allocations ?? {}).some(allocation => listsGoal(allocation, goal))
 }
@@ -159,7 +172,10 @@ export function addGoal(board, { goal, title, sprint = '', state = 'backlog', at
   return next
 }
 
-/** Moves a goal to a new state. Forward by one step, or to `blocked`, or back from `blocked`. */
+/**
+ * Moves a goal to a new state. Forward by one step, or to `blocked`, or back
+ * from `blocked`.
+ */
 export function moveGoal(board, { goal, state, at }) {
   need(isGoalId(goal) && board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(state !== 'done' || !everAllocated(board, goal),
@@ -198,7 +214,10 @@ const JUDGE_JOB = Object.freeze({
   'security-signoff': 'security',
 })
 
-/** Who judges this hand-off's item: team, seat, job and item; team and seat '' if unnamed. */
+/**
+ * Who judges this hand-off's item: team, seat, job and item; team and seat ''
+ * if unnamed.
+ */
 function judgeOf(payload) {
   const review = { job: JUDGE_JOB[payload.kind] ?? '', item: payload.item }
   const side = FORWARD_JUDGING.has(payload.kind) ? payload.to
@@ -206,13 +225,19 @@ function judgeOf(payload) {
   return { team: side.team, agent: side.agent, ...review }
 }
 
-/** True when the exception was used by this same seat, in this same job, on this same item. */
+/**
+ * True when the exception was used by this same seat, in this same job, on this
+ * same item.
+ */
 function sameReview(e, judge) {
   return judge.agent !== '' && e.judge === judge.agent && e.job === judge.job
     && (e.item === undefined || judge.item === undefined || e.item === judge.item)
 }
 
-/** The exception that lets `judge` judge `goal`: an unused one, or the one this review used. */
+/**
+ * The exception that lets `judge` judge `goal`: an unused one, or the one this
+ * review used.
+ */
 function exceptionFor(board, goal, judge) {
   if (judge.team === '') return undefined
   return normalizeBoard(board).exceptions
@@ -224,7 +249,8 @@ function isExempt(board, goal, judge) {
 }
 
 /**
- * Binds the exception, in `next`, to one review: the first seat of the authoring
+ * Binds the exception, in `next`, to one review: the first seat of the
+ * authoring
  * team that judges through it, in that job, on that item. That seat may finish
  * the review (receive the work, pass it on or send it back); any other seat,
  * job or item needs a new allowance. An unrouted hand-off names no seat yet, so
@@ -240,7 +266,10 @@ function useException(next, goal, judge, { at, by }) {
   if (row.item === undefined && judge.item !== undefined) row.item = judge.item
 }
 
-/** Refuses a judge from a team that authored this goal, unless Orchestration allowed it. */
+/**
+ * Refuses a judge from a team that authored this goal, unless Orchestration
+ * allowed it.
+ */
 function assertIndependent(board, payload, judge) {
   if (judge.team === '' || isExempt(board, payload.goal, judge)) return
   const authors = normalizeBoard(board).goals[payload.goal]?.authors ?? []
