@@ -27,9 +27,11 @@ function quarantine(file) {
 /** The saved entries; a file that is not JSON is set aside (the caller holds the lock). */
 function savedEntries(file) {
   if (!fs.existsSync(file)) return []
+  const text = fs.readFileSync(file, 'utf8')
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')).entries ?? []
-  } catch {
+    return JSON.parse(text).entries ?? []
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
     quarantine(file)
     return []
   }
