@@ -253,7 +253,7 @@ function updateTeamMembers(dest, updates) {
 }
 
 /** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
-function allocateDraft(dest, roots, by) {
+function allocateDraft(dest, roots, by, repo = dest) {
   const draft = readDraft(dest)
   if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
   const first = readLoop(dest) === undefined
@@ -264,7 +264,7 @@ function allocateDraft(dest, roots, by) {
   }))
   // The first sprint makes the publication branch unless the person named one;
   // it is made only once the allocation has been accepted.
-  if (first) ensurePublication(dest, { title: draft.title })
+  if (first) ensurePublication(repo, { title: draft.title })
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -299,7 +299,7 @@ function reportSprint(dest, sprint) {
  * drafts the next sprint from the backlog and, with no question for the BA,
  * allocates it at once.
  */
-function advanceLoop(dest, roots) {
+function advanceLoop(dest, roots, repo = dest) {
   const first = readLoop(dest)
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
@@ -318,7 +318,7 @@ function advanceLoop(dest, roots) {
   if (draft.questions.length > 0) {
     return { action: 'steer', questions: draft.questions, ...draftView(draft) }
   }
-  return { action: 'allocated', ...allocateDraft(dest, roots, loop.ba) }
+  return { action: 'allocated', ...allocateDraft(dest, roots, loop.ba, repo) }
 }
 
 export const reportClosed = (dest, meeting) => {
@@ -363,7 +363,7 @@ const WORDS = {
   allocate({ dest, roots, input }) {
     const draft = readDraft(dest)
     need(draft !== undefined, 'no autopilot draft: autopilot_draft starts one')
-    return allocateDraft(dest, roots, input.caller)
+    return allocateDraft(dest, roots, input.caller, repoOf(dest, input))
   },
   status({ dest }) {
     const draft = readDraft(dest)
@@ -371,19 +371,21 @@ const WORDS = {
   },
   // Marking the publication branch is the person's; reading it is open.
   publication({ dest, input }) {
-    if (input.branch !== undefined) return { branch: setPublication(dest, input.branch) }
+    const repo = repoOf(dest, input)
+    if (input.branch !== undefined) return { branch: setPublication(repo, input.branch) }
     const loop = readLoop(dest)
     const board = readBoard(dest)
     return {
-      branch: publicationOf(dest) ?? null,
+      branch: publicationOf(repo) ?? null,
       ...publicationReady(loop, board),
       gate: chainGate(board, loop?.sprints.at(-1), input.tree === undefined
         ? treeNow(repoOf(dest, input)) : publicationTree(dest, input, { given: true })),
     }
   },
   'push-scope'({ dest, input }) {
-    if (input.scope !== undefined) return { scope: setPushScope(dest, input.scope) }
-    return { scope: pushScopeOf(dest) }
+    const repo = repoOf(dest, input)
+    if (input.scope !== undefined) return { scope: setPushScope(repo, input.scope) }
+    return { scope: pushScopeOf(repo) }
   },
   // A role signs the tree in chain order; the seat must hold the role.
   'publish-sign'({ dest, input }) {
@@ -478,14 +480,15 @@ const WORDS = {
         }),
       }
     })
-    return { signed: input.sprint, next: advanceLoop(dest, roots) }
+    return { signed: input.sprint, next: advanceLoop(dest, roots, repoOf(dest, input)) }
   },
-  'loop-advance'({ dest, roots }) {
+  'loop-advance'({ dest, roots, input }) {
+    const repo = repoOf(dest, input)
     const draft = readDraft(dest)
     if (draft?.state === 'steering' && draft.questions.length === 0 && readLoop(dest)) {
-      return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba) }
+      return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
     }
-    return advanceLoop(dest, roots)
+    return advanceLoop(dest, roots, repo)
   },
   'deadlock-scan'({ dest }) {
     return { stalled: stalledGoals(readBoard(dest)) }

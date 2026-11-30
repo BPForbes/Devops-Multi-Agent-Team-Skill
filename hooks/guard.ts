@@ -163,21 +163,24 @@ export function pushTarget(command: string): string | undefined {
   return colon === -1 ? undefined : last.slice(colon + 1).replace(/^refs\/heads\//, '')
 }
 
-const MERGE_COMMAND = /(?:^|[;&|]\s*)git\s+(?:-C\s+\S+\s+)?merge(?=\s|$)/
+const GIT_OPTIONS = '(?:\\s+-[cC]\\s+\\S+)*'
+const MERGE_COMMAND = new RegExp(`(?:^|[;&|]\\s*)git${GIT_OPTIONS}\\s+merge(?=\\s|$)`)
+const MERGE_SEGMENT = new RegExp(`^git${GIT_OPTIONS}\\s+merge(?=\\s|$)`)
 const CHECKOUT_COMMAND =
   /(?:^|[;&|]\s*)git\s+(?:-C\s+\S+\s+)?(?:checkout|switch)\s+(?:-\S+\s+)*(\S+)/g
 
 /**
- * The command as git sees its words: quotes around a word with no space are
- * dropped, as the shell does, so `git "merge" x` reads as `git merge x`. Quoted
- * text with a space, such as a commit message, stays literal text. Here-documents
- * are masked first so their quotes are not touched.
+ * The command as the shell hands it to git: quoted text with a space, such as a
+ * commit message, stays literal text; every other quote is dropped and every
+ * backslash escape is undone, so `git "merge"`, `git 'mer'\\ge` and `git me"rge"`
+ * all read as `git merge`. Here-documents are masked first so their quotes are
+ * left alone.
  */
-function asGitSeesIt(command: string): string {
-  const [last] = LITERAL_TEXT.slice(-1)
+export function asGitSeesIt(command: string): string {
   const masked = (text: string, p: RegExp): string => text.replace(p, ' TEXT ')
   const docs = LITERAL_TEXT.slice(0, -1).reduce(masked, command.trim())
-  return docs.replace(/(["'])([^"'\s]*)\1/g, '$2').replace(last, ' TEXT ')
+  const spaced = docs.replace(/'[^']*\s[^']*'|"[^"\\$`]*\s[^"\\$`]*"/g, ' TEXT ')
+  return spaced.replace(/["']/g, '').replace(/\\(\S)/g, '$1')
 }
 
 /** True when the command runs `git merge` (quoted text, such as a commit message, does not count). */
@@ -188,23 +191,35 @@ export function checkoutTargets(command: string): string[] {
   return [...asGitSeesIt(command).matchAll(CHECKOUT_COMMAND)].map(m => m[1])
 }
 
+/** The `git ... merge` commands of a line, one for each command in a chain. */
+export function mergeSegments(command: string): string[] {
+  return asGitSeesIt(command).split(/[;&|\n]+/).map(piece => piece.trim())
+    .filter(piece => MERGE_SEGMENT.test(piece))
+}
+
+export type MergeOf = { branch?: string; dir?: string; noop: boolean; deferred: boolean }
+
+const DEFERRING = ['--no-commit', '--squash', '--continue']
+
 /**
- * The branch a `git merge` brings in and the directory it runs in: the one
- * non-option word after `merge` (a flag that takes a value skips it), and `-C DIR`
- * when given. `branch` is undefined when the merge names none or more than one, or
- * is `--abort`, `--continue` or `--quit`, which bring in nothing.
+ * What one `git merge` command brings in and where it runs: the one non-option
+ * word after `merge` (a flag that takes a value skips it), and `-C DIR` when
+ * given. `branch` is undefined when it names none or more than one. `noop` is
+ * `--abort` or `--quit`, which bring in nothing; `deferred` is a merge that
+ * stops before its commit or commits an index prepared by hand.
  */
-export function mergeOf(command: string): { branch?: string; dir?: string; noop: boolean } {
-  const words = shellWords(asGitSeesIt(command))
+export function mergeOf(segment: string): MergeOf {
+  const words = shellWords(asGitSeesIt(segment))
   const at = words.indexOf('merge')
-  if (at === -1) return { noop: false }
+  if (at === -1) return { noop: false, deferred: false }
   const cwd = words.indexOf('-C')
   const rest = words.slice(at + 1)
-  if (rest.some(word => ['--abort', '--continue', '--quit'].includes(word))) return { noop: true }
+  const noop = rest.some(word => ['--abort', '--quit'].includes(word))
+  const deferred = rest.some(word => DEFERRING.includes(word))
   const positional = rest.filter((word, i) => !word.startsWith('-')
     && !['-m', '-F', '-s', '-X', '--into-name'].includes(rest[i - 1]))
   const branch = positional.length === 1 ? positional[0] : undefined
-  return { branch, dir: cwd === -1 ? undefined : words[cwd + 1], noop: false }
+  return { branch, dir: cwd === -1 || cwd > at ? undefined : words[cwd + 1], noop, deferred }
 }
 
 /** gh's own command groups; any other first word is an alias or an extension. */

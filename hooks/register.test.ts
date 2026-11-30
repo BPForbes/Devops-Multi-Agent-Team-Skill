@@ -975,8 +975,8 @@ test('a seat cannot name another caller or folder; the person may', async ($, on
   await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: typed })
   await $.command.run({ ...PERSON, args: typed })
   expect(visionRuns(runs)).toEqual([
-    ['advance'],
-    ['advance', '--as', 'agent-0b0b0b'],
+    ['advance', '--repo', '/work'],
+    ['advance', '--as', 'agent-0b0b0b', '--repo', '/work'],
   ])
 })
 
@@ -1091,4 +1091,66 @@ test('the gate reads the repository checkout when the session root is above it',
   await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
   const asked = publicationRuns(runs).at(-1) ?? []
   expect(asked[asked.indexOf('--repo') + 1]).toBe('/work/repo')
+})
+
+test('an escaped merge word does not hide a merge from the gate', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const escaped = await $.tool.call({ tool: 'Bash', command: "git 'mer'\\ge side/dev-login" })
+  expect(escaped.deny).toContain('publication branch')
+})
+
+test('a merge in another worktree, chained, is judged by that worktree', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: {
+      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
+      ...publicationGit('side/dev-login'),
+    },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const chained = await $.tool.call({
+    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui && echo ok',
+  })
+  expect(chained.deny).toContain('command of its own')
+})
+
+test('a flag in another command of the chain does not make a merge a no-op', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const chained = await $.tool.call({
+    tool: 'Bash', command: 'git merge side/dev-ui && echo --abort',
+  })
+  expect(chained.deny).toContain('command of its own')
+})
+
+test('a merge that stops before its commit cannot land on publication', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const deferring = ['git merge --no-ff --no-commit side/dev-ui', 'git merge --squash side/dev-ui',
+    'git merge --continue']
+  for (const command of deferring) {
+    const deferred = await $.tool.call({ tool: 'Bash', command })
+    expect(deferred.deny, command).toContain('commits in one step')
+  }
+})
+
+test('the publication and scope words follow the repository checkout', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, runs, cwd: '/work/repo', git: ABOVE_REPO,
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...PERSON, args: 'push-scope all' })
+  const scope = runs.filter(argv => argv[2] === 'push-scope').at(-1) ?? []
+  expect(scope[scope.indexOf('--repo') + 1]).toBe('/work/repo')
+})
+
+test('a quoted fragment does not hide a person word typed through the script', async ($, on) => {
+  engine(on, undefined, {})
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const run = await $.tool.call({
+    tool: 'Bash', command: "node scripts/devops-orchestrate.mjs publish-appro've' --dest .",
+  })
+  expect(run.deny).toContain("the person's")
 })

@@ -61,7 +61,7 @@ branch is removed from origin and locally once the real PR merges. The Coder's w
 
    `push.default` and `remote.pushDefault` are accidental-push protection: a
    bare `git push` fails. The pre-push hook lets through only `side/` branches:
-   `git push origin HEAD:side/<dept>-<topic>` works without push-ok, and any
+   `git push origin HEAD:refs/heads/side/<dept>-<topic>` works without push-ok, and any
    other ref (the publication branch included) is stopped by the hook. The
    worktree `credential.helper` is set with `git config --worktree`.
    The empty value drops helpers from other config; the next value
@@ -111,7 +111,8 @@ with the shared checkout, so these are rules, not conventions:
   `git stash`, `git branch`, `git tag`, `git update-ref`,
   `git reset` outside its own detached HEAD, `git remote` or
   `git config` without `--worktree`. The one push a Coder may run is
-  `git push origin HEAD:side/<dept>-<topic>` for its own side branch (above);
+  `git push origin HEAD:refs/heads/side/<dept>-<topic>` for its own side branch
+  (above; from a detached HEAD git needs the full `refs/heads/` name to create it);
   anything else is refused. The stash stack and refs are shared (the
   `code-review` and `repro` commands already say so).
 - **Config and hooks.** A Coder never edits `.git/config`,
@@ -130,7 +131,8 @@ with the shared checkout, so these are rules, not conventions:
 Before cherry-picking an item the Orchestrator checks, and records
 in the Handoff, that: `git for-each-ref` shows no ref added or moved
 since spawn, other than the local PR branch the Orchestrator itself
-advanced (and none under `refs/remotes` named `local/*`); `git
+advanced and the seat's own `refs/remotes/origin/side/<dept>-<topic>` that
+its allowed push creates (and none under `refs/remotes` named `local/*`); `git
 branch -vv` shows no upstream; the shared `.git/config` hash, the
 hooks listing, `git stash list`, the shared checkout's HEAD and
 `git status --short` match the spawn record; `git ls-remote --heads
