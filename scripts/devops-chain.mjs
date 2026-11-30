@@ -194,7 +194,7 @@ function mergedInto(git, name, into) {
   }
 }
 
-/** Why a branch is kept, or undefined when it may go: it must be merged and a clean ref. */
+/** The reason a branch stays, or undefined when it may go (merged, with a clean ref name). */
 function keepReason(git, name, into) {
   if (!isCleanRef(name)) return 'not a clean ref name'
   return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
