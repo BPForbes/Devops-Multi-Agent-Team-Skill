@@ -8,7 +8,7 @@ import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
 import { assertAllowed } from './devops-permissions.mjs'
-import { placeAt } from './devops-publication.mjs'
+import { placeAt, publicationOf } from './devops-publication.mjs'
 import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
@@ -172,16 +172,6 @@ function treesOn(root, base) {
  * merged.
  */
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
-
-/** The publication branch marked with `devops.publication`, or undefined. */
-function publicationName(git) {
-  try {
-    const args = ['config', '--local', '--no-includes', '--get', 'devops.publication']
-    return git(args).trim() || undefined
-  } catch {
-    return undefined
-  }
-}
 
 /** Whether `name` exists as a branch of `remote`; undefined when the remote cannot be asked. */
 function onRemote(git, remote, name) {
