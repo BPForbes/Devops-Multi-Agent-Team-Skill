@@ -1,6 +1,6 @@
 // The closure level is the person's setting in the repository's own git
-// config. A level from the user's global config, from an included file or from
-// GIT_CONFIG_* variables must not relax it.
+// config. A level from the user's global config, from an included file, or
+// from GIT_CONFIG_* variables must not relax it.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
