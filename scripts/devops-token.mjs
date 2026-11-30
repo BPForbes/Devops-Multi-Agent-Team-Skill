@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // The person token: the hook issues one per person word and passes it as
-// `--person-token`; the script spends it once, within a minute. Only the hash
-// is stored. A hash of the word's arguments is stored too, so a token for one
-// line cannot be spent on another. It proves "typed through the hook", not "is
-// the person": a shell of the same OS user can read the file or run `issue`.
+// `--person-token`; the script spends it once, within a minute.
+// Only the hash is stored, with a hash of the word's arguments, so a token for
+// one line cannot be spent on another.
+// It proves "typed through the hook", not "is the person": a shell of the same
+// OS user can read the file or run `issue`.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
