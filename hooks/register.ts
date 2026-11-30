@@ -273,6 +273,15 @@ async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
 
 const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
 const TOKEN_SCRIPT = 'devops-token.mjs'
+const HOOK_KEY_BYTES = 24
+
+/** A random key from the platform's generator, as hex. */
+function hookKey(): string {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(HOOK_KEY_BYTES))
+  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+}
+/** This session's key for the token script: in memory only, passed in the child's environment. */
+const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: hookKey() }
 const TOKEN_FLAG = '--person-token'
 const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
 const PROTECTED_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] as const
@@ -318,7 +327,7 @@ const seatWord = ($: EngineInterface, word: string, rest: string): Promise<strin
  * could not be issued. Only the composer path calls this; a seat never gets one.
  */
 async function personProof($: EngineInterface, word: string): Promise<string[] | undefined> {
-  const issued = await runPluginScript($, TOKEN_SCRIPT, ['issue', '--word', word])
+  const issued = await runPluginScript($, TOKEN_SCRIPT, ['issue', '--word', word], HOOK_KEY_ENV)
   return issued.ok && issued.out !== undefined ? [TOKEN_FLAG, issued.out] : undefined
 }
 
@@ -984,11 +993,12 @@ async function runPluginScript(
   $: EngineInterface,
   script: string,
   args: string[],
+  env?: Record<string, string>,
 ): Promise<{ out: string | undefined; ok: boolean }> {
   const root = await $.session.root()
   const command = ['node', `${$.plugin.root}/scripts/${script}`, ...args, '--dest', root]
   const ran = await $.process
-    .run(command, { timeoutMs: SCRIPT_TIMEOUT_MS })
+    .run(command, { timeoutMs: SCRIPT_TIMEOUT_MS, ...(env === undefined ? {} : { env }) })
     .catch(() => undefined)
   if (ran === undefined) return { out: undefined, ok: false }
   const out = `${ran.stdout}${ran.stderr}`.trim()
@@ -1013,6 +1023,7 @@ export const register: Register = on => {
       argumentHint: '[status|question|mind-map|clean|goal|story|…|--mode MODE|push-ok|config …]',
     })
     await $.tool.register(BRIEF_SPEC).catch(() => undefined)
+    await runPluginScript($, TOKEN_SCRIPT, ['register'], HOOK_KEY_ENV)
     await currentStandards($, await $.session.root())
     const found = await detect($)
     await $.state.set(LANGUAGES_REF, found.map(f => f.id))

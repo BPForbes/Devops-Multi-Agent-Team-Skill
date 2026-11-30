@@ -7,14 +7,14 @@ export const LITERAL_HEREDOCS = [
 
 /** One simple command as the shell sees its words. */
 export type Simple = {
-  words: string[]; dyn: boolean[]; writes: string[]; redirects: boolean; join?: string
+  words: string[]; dyn: boolean[]; writes: string[]; reads: string[]; redirects: boolean
 }
 
 const ESCAPED_IN_DOUBLE = new Set(['$', '`', '"', '\\', '\n'])
 const SEPARATORS = new Set([';', '&', '|', '\n', '(', ')'])
 const REDIRECT = new Set(['<', '>'])
 
-const blank = (): Simple => ({ words: [], dyn: [], writes: [], redirects: false })
+const blank = (): Simple => ({ words: [], dyn: [], writes: [], reads: [], redirects: false })
 
 /** Reads a command line into simple commands; see `tokenize`. */
 class Lexer {
@@ -132,6 +132,7 @@ class Lexer {
 
   private sink(): void {
     if (this.target === 'write') this.current.writes.push(this.word)
+    else this.current.reads.push(this.word)
     this.skipNext = false
   }
 
@@ -143,7 +144,8 @@ class Lexer {
 
   private cut(join?: string): void {
     this.skipNext = false
-    if (this.current.words.length > 0 || this.current.writes.length > 0) {
+    if (this.current.words.length > 0 || this.current.writes.length > 0
+      || this.current.reads.length > 0) {
       this.out.push(this.current)
     }
     this.current = blank()
@@ -159,10 +161,8 @@ export function tokenize(text: string): Simple[] {
 
 /** One command that runs, with what the reader could not read. */
 export type Cmd = {
-  head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; redirects: boolean
-  /** True when the next command is joined by `|` (same pipeline). */
-  pipeNext?: boolean
-  dynamic: boolean
+  head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; reads: string[]
+  redirects: boolean; dynamic: boolean
 }
 
 const MAX_DEPTH = 4
@@ -239,7 +239,8 @@ function findCommands(args: string[], depth: number): Cmd[] {
 }
 
 const opaqueCmd = (): Cmd => ({
-  head: '', args: [], env: [], opaque: true, writes: [], redirects: false, dynamic: false,
+  head: '', args: [], env: [], opaque: true, writes: [], reads: [], redirects: false,
+  dynamic: false,
 })
 
 /** The commands inside a program text: another reading, one level deeper. */
@@ -254,8 +255,8 @@ function commandAt(simple: Simple, at: number, env: string[], depth: number): Cm
   const head = baseOf(simple.words[at])
   const args = simple.words.slice(at + 1)
   const self: Cmd = {
-    head, args, env, opaque: simple.dyn[at], writes: simple.writes, redirects: simple.redirects,
-    dynamic: simple.dyn.some(Boolean),
+    head, args, env, opaque: simple.dyn[at], writes: simple.writes, reads: simple.reads,
+    redirects: simple.redirects, dynamic: simple.dyn.some(Boolean),
   }
   if (SHELLS.has(head)) {
     const code = shellCode(args)
@@ -282,7 +283,7 @@ function unwrap(simple: Simple, depth: number): Cmd[] {
       at = next
     }
   }
-  const only = { ...opaqueCmd(), opaque: false, env, writes: simple.writes }
+  const only = { ...opaqueCmd(), opaque: false, env, writes: simple.writes, reads: simple.reads }
   return env.length === 0 && simple.writes.length === 0 ? [] : [only]
 }
 

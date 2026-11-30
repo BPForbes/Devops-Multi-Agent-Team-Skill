@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
-  TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken, personProof,
-  requireProof,
+  HOOK_KEY_ENV, HOOK_KEY_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken,
+  personProof, registerHookKey, requireProof,
 } from './devops-token.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -17,7 +17,18 @@ const script = path.join(here, 'devops-token.mjs')
 const GROUP_AND_OTHER_BITS = 0o100
 const START = 1000
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'token-'))
-const issue = (dest, options = {}) => issueToken(dest, { env: {}, ...options })
+const KEY = 'k'.repeat(48)
+const HOOK_ENV = { [HOOK_KEY_ENV]: KEY }
+/** Registers the session key for `dest` once; a second registration by a live hook is refused. */
+function keyed(dest) {
+  if (!fs.existsSync(path.join(dest, HOOK_KEY_FILE))) {
+    registerHookKey(dest, KEY, { pid: process.pid })
+  }
+}
+const issue = (dest, options = {}) => {
+  keyed(dest)
+  return issueToken(dest, { env: HOOK_ENV, ...options })
+}
 const CLEAN_ENV = { PATH: process.env.PATH }
 
 test('a token works once', () => {
@@ -110,8 +121,10 @@ test('the hook PERSON_WORDS equal the client-only words of the permission table'
   }
 })
 
-const cli = (args, env = CLEAN_ENV) =>
-  spawnSync('node', [script, ...args], { env, encoding: 'utf8' })
+const cli = (args, env = { ...CLEAN_ENV, ...HOOK_ENV }) => {
+  keyed(args[args.indexOf('--dest') + 1])
+  return spawnSync('node', [script, ...args], { env, encoding: 'utf8' })
+}
 
 test('the command line issues and verifies, for the word it was issued for', () => {
   const dest = tmp()
@@ -223,4 +236,36 @@ test('personProof binds the argument list without the token flag, and the text a
   const say = ['say', '--dest', dest, TOKEN_FLAG, later]
   assert.equal(personProof(say, dest, {}, ['bye']), false)
   assert.equal(personProof(say, dest, {}, ['hello']), true)
+})
+
+test('issue fails closed without the registered session key', () => {
+  const dest = tmp()
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/, 'nothing registered')
+  registerHookKey(dest, KEY, { pid: process.pid })
+  assert.throws(() => issueToken(dest, { env: {} }), /session key/, 'no key given')
+  assert.throws(() => issueToken(dest, { env: { [HOOK_KEY_ENV]: 'x'.repeat(48) } }), /session key/)
+  assert.equal(fs.existsSync(path.join(dest, TOKEN_FILE)), false)
+  assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string')
+})
+
+test('a second registration is refused while the first hook lives, allowed once it is gone', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  assert.throws(() => registerHookKey(dest, 'z'.repeat(48), { pid: process.pid }), /already/)
+  const file = path.join(dest, HOOK_KEY_FILE)
+  const held = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, JSON.stringify({ ...held, pid: 2 ** 22 + 12345 }))
+  registerHookKey(dest, 'z'.repeat(48), { pid: process.pid })
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/, 'the old key is void')
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('z'.repeat(48)), 'only the hash is kept')
+})
+
+test('the command line registers from the environment and refuses a short key', () => {
+  const dest = tmp()
+  const ran = spawnSync('node', [script, 'register', '--dest', dest],
+    { env: { ...CLEAN_ENV, ...HOOK_ENV }, encoding: 'utf8' })
+  assert.equal(ran.status, 0, ran.stderr)
+  const short = spawnSync('node', [script, 'register', '--dest', tmp()],
+    { env: { ...CLEAN_ENV, [HOOK_KEY_ENV]: 'short' }, encoding: 'utf8' })
+  assert.equal(short.status, 2)
 })

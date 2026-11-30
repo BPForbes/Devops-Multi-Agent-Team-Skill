@@ -1,13 +1,28 @@
 import { isReadOnlyChain, isSingleCommand, MESSAGE_COMMAND } from './guard'
-import { gitCallOf, read, type Cmd } from './shell'
+import { gitCallOf, read, tokenize, type Cmd, type Simple } from './shell'
 
 const CHAIN_PERSON_WORDS = new Set(['approve', 'deny', 'load', 'bug', 'pushed'])
 
-const INTERPRETERS = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node'])
-const LOADER_FLAGS = ['-r', '--require', '--import', '--loader', '--experimental-loader']
-const EVAL_OWN = '-e|--eval|-p|--print|--input-type(?:=.*)?'
-const EVAL_FLAGS = new RegExp(`^(?:${EVAL_OWN}|${LOADER_FLAGS.join('|')})$`)
-const FLAG_VALUES = [...LOADER_FLAGS, '-C', '--cwd']
+/** The node family by name pattern: node, nodejs, node18, nodejs22. */
+const NODE_HEAD = /^(?:node|nodejs)\d*$/i
+/** Other programs that run code, or run another program (wrappers, shells, xargs, env). */
+const RUNNER_HEAD = new RegExp('^(?:bun|deno|tsx|ts-node|npx|python[\\d.]*|ruby|perl|php|awk|gawk'
+  + '|mawk|nawk|lua[\\d.]*|luajit|osascript|pwsh|powershell|sh|bash|zsh|dash|ksh|ash|fish|csh|tcsh'
+  + '|eval|exec|source|xargs|env|sudo|doas|command|builtin|time|nohup|setsid|stdbuf|nice|ionice'
+  + '|timeout|unbuffer|chronic|find|make|npm|pnpm|yarn)$', 'i')
+/** Programs whose script operand is looked up for a person's word handed to a copy. */
+const SCRIPT_RUNNERS = /^(?:node|nodejs|bun|deno|tsx|ts-node)\d*$/i
+/** Node options that run text, load a module or read the program from stdin. */
+const EVAL_FLAG = /^(?:-e|--eval|-p|--print|-r|--require|--import|--loader|--experimental-loader|-)$|^--(?:eval|print|input-type|require|import|loader|experimental-loader)=?/
+/** Programs that only read, list, version or edit files: a script name beside them runs nothing. */
+const BENIGN = new Set([
+  'git', 'cat', 'head', 'tail', 'grep', 'rg', 'ls', 'wc', 'stat', 'diff', 'cp', 'mv', 'ln',
+  'install', 'rsync', 'ditto', 'dd', 'tee', 'sed', 'echo', 'printf', 'cd', 'pwd', 'mkdir', 'touch',
+  'rm', 'sort', 'uniq', 'cut', 'tr', 'less', 'more', 'file', 'basename', 'dirname', 'realpath',
+  'test', '[', 'true', 'false', 'xxd', 'base64',
+])
+const CANONICAL_SCRIPT = /^devops-(?:orchestrate|chain)\.mjs$/
+const GLOB_CHARS = /[*?[\]{},]/
 
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'tee'])
 const GIT_READERS = new Set(['show', 'cat-file', 'archive'])
@@ -70,63 +85,104 @@ const optionsOf = (args: string[]): string[] => {
   return stop === -1 ? args : args.slice(0, stop)
 }
 
-/** The script file an interpreter runs: its first non-option word. */
-function scriptArgOf(cmd: Cmd): { at: number; word: string } | undefined {
-  for (let i = 0; i < cmd.args.length; i += 1) {
-    const word = cmd.args[i]
-    if (FLAG_VALUES.includes(word)) i += 1
-    else if (!word.startsWith('-')) return { at: i, word }
-  }
-  return undefined
-}
-
 const personWordsOf = (name: string, orchestrate: ReadonlySet<string>): ReadonlySet<string> =>
   (name === 'devops-chain.mjs' ? CHAIN_PERSON_WORDS : orchestrate)
 
-/** The refusal for a person's word passed to a script not in SCRIPTS. */
-function copyRunProblem(
-  cmd: Cmd, at: number, orchestrate: ReadonlySet<string>,
-): string | undefined {
-  const word = optionsOf(cmd.args.slice(at + 1))[0]
+/** A word's program name: its last path segment. */
+const baseOf = (word: string | undefined): string => (word ?? '').split('/').pop() ?? ''
+
+const ALL_SCRIPTS = [...SCRIPTS, ...TOKEN_SCRIPTS]
+const SCRIPT_TEXT = /devops-(?:orchestrate|chain|token)\.m?js/
+
+/** True when a word, or a piece of a program text it holds, names or could name a devops script. */
+function mentions(text: string): boolean {
+  if (SCRIPT_TEXT.test(text)) return true
+  return text.split(/[\s;&|()<>`'"=:]+/).some(piece => scriptNamed(piece, ALL_SCRIPTS) !== undefined)
+}
+
+const simpleMentions = (simple: Simple): boolean =>
+  [...simple.words, ...simple.writes, ...simple.reads].some(mentions)
+
+/** What a simple command runs: its first word past leading assignments. */
+function headOf(simple: Simple): { at: number; name: string } {
+  const at = simple.words.findIndex(word => !/^[A-Za-z_]\w*\+?=/.test(word))
+  return { at, name: at === -1 ? '' : baseOf(simple.words[at]) }
+}
+
+/** The refusal for a node command that runs text, reads its program from stdin or is unreadable. */
+function nodeProblem(cmd: Cmd): string | undefined {
+  if (cmd.args.some(word => EVAL_FLAG.test(word)) || cmd.reads.length > 0) {
+    return 'node -e, --eval, -p, --print, -r, --import, --loader, --input-type, `node -` and a '
+      + 'program on stdin are refused: run a script file by name.'
+  }
+  return cmd.dynamic
+    ? 'node with an expansion in its command is refused: the script it would run cannot be read.'
+    : undefined
+}
+
+/** A person's word handed to any script the interpreter runs: a copy of the orchestrator keeps its words. */
+function copyRunProblem(cmd: Cmd, orchestrate: ReadonlySet<string>): string | undefined {
+  const at = cmd.args.findIndex(word => /\.(?:mjs|cjs|js|ts)$/.test(word))
+  const word = at === -1 ? undefined : optionsOf(cmd.args.slice(at + 1))[0]
   return word !== undefined && orchestrate.has(word)
     ? `${word} is the person's: type /devops ${word}; a script of another name does not run it.`
     : undefined
 }
 
-/** The refusal for a script run with a person's word or with --as. */
-function runProblem(cmd: Cmd, orchestrate: ReadonlySet<string>): string | undefined {
-  const script = scriptArgOf(cmd)
-  if (script === undefined) return undefined
-  const name = scriptNamed(script.word, SCRIPTS)
-  if (name === UNCLASSIFIED) return UNCLASSIFIED_RUN
-  if (name === undefined) return copyRunProblem(cmd, script.at, orchestrate)
-  // A word built by an expansion cannot be read from the text: refuse it.
-  if (cmd.dynamic) {
-    return 'the orchestrator script is refused with an expansion in the command: the word it '
-      + "would run cannot be read, and the person's words are typed as /devops WORD."
+const NOT_CANONICAL = 'a command that names a devops script must be exactly `node '
+  + 'PATH/devops-orchestrate.mjs WORD args` (or devops-chain.mjs): no node options, wrapper, '
+  + 'pipe, expansion, glob or other program may carry it.'
+
+/** The refusal when a node command naming a devops script is not the canonical form. */
+function canonicalProblem(simple: Simple, orchestrate: ReadonlySet<string>): string | undefined {
+  const [program, script, ...args] = simple.words
+  const name = baseOf(script)
+  const plain = headOf(simple).at === 0 && !simple.dyn.some(Boolean) && !simple.redirects
+  const shaped = plain && /^(?:node|nodejs)$/.test(baseOf(program)) && script !== undefined
+    && !GLOB_CHARS.test(script)
+  if (shaped && name === TOKEN_SCRIPTS[0]) {
+    return 'the person token is issued by the /devops hook only: a command may not run the '
+      + "token script, so nothing but the person's typed word can mint one."
   }
-  const rest = optionsOf(cmd.args.slice(script.at + 1))
-  if (rest.includes('--as')) {
+  if (!shaped || !CANONICAL_SCRIPT.test(name)) return NOT_CANONICAL
+  const own = optionsOf(args)
+  if (own.includes('--as')) {
     return 'a seat cannot speak for another seat through the script with --as; '
       + 'the person types /devops WORD --as SEAT.'
   }
-  const word = rest.find(each => !each.startsWith('-'))
-  return word !== undefined && personWordsOf(name, orchestrate).has(word)
-    ? `${word} is the person's: type /devops ${word}, not the script.`
+  const word = own.find(each => personWordsOf(name, orchestrate).has(each))
+  return word === undefined ? undefined
+    : `${word} is the person's: type /devops ${word}, not the script.`
+}
+
+/** The refusal for a simple command on a line that names a devops script, or undefined. */
+function simpleProblem(simple: Simple, orchestrate: ReadonlySet<string>): string | undefined {
+  const { name } = headOf(simple)
+  if (NODE_HEAD.test(name)) return canonicalProblem(simple, orchestrate)
+  const risky = RUNNER_HEAD.test(name) || (simpleMentions(simple) && !BENIGN.has(name))
+  return risky ? NOT_CANONICAL : undefined
+}
+
+/** The allow-list: on a line that names a devops script, only the canonical command runs it. */
+function allowListProblem(command: string, orchestrate: ReadonlySet<string>): string | undefined {
+  const simples = tokenize(command)
+  const named = SCRIPT_TEXT.test(command) || simples.some(simpleMentions)
+  if (!named) return undefined
+  for (const simple of simples) {
+    const problem = simpleProblem(simple, orchestrate)
+    if (problem !== undefined) return problem
+  }
+  const canonical = simples.some(simple => NODE_HEAD.test(headOf(simple).name))
+  return canonical && /[|<`]|\$\(/.test(command)
+    ? 'a devops script is not fed by a pipe, a redirect or a substitution: type the word itself.'
     : undefined
 }
 
 const LOADS_CALL = /\b(?:import|require)\s*\(/
 const NEAR_SCRIPTS = /devops-|\bscripts\//
 
-/** The refusal for code that loads a devops script instead of running it. */
-function loadProblem(command: string, cmds: Cmd[]): string | undefined {
-  const evaluating = cmds.some(cmd => INTERPRETERS.has(cmd.head)
-    && cmd.args.some(word => EVAL_FLAGS.test(word)))
-  if (evaluating && /devops|\bscripts\b/i.test(command)) {
-    return 'node -e, --eval, --import and -r may not load the devops scripts: run a script '
-      + 'by name with a word the seat may type.'
-  }
+/** The refusal for code that loads a devops script instead of running it by name. */
+function loadProblem(command: string): string | undefined {
   const loads = LOADS_CALL.test(command) && NEAR_SCRIPTS.test(command)
   return loads && !isReadOnlyChain(command)
     ? 'code that imports or requires a devops script is refused: it would run the '
@@ -212,10 +268,11 @@ export function scriptProblem(
 ): string | undefined {
   if (isMessageData(command)) return undefined
   const { cmds } = read(command)
-  const runs = cmds.filter(cmd => INTERPRETERS.has(cmd.head))
-  for (const cmd of runs) {
-    const problem = runProblem(cmd, orchestrate)
+  for (const cmd of cmds.filter(each => SCRIPT_RUNNERS.test(each.head))) {
+    const problem = (NODE_HEAD.test(cmd.head) ? nodeProblem(cmd) : undefined)
+      ?? copyRunProblem(cmd, orchestrate)
     if (problem !== undefined) return problem
   }
-  return loadProblem(command, cmds) ?? copyProblem(cmds) ?? seatProblem(command, cmds)
+  return allowListProblem(command, orchestrate) ?? loadProblem(command) ?? copyProblem(cmds)
+    ?? seatProblem(command, cmds)
 }

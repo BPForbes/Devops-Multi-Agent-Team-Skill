@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { TOKEN_FILE, issueToken } from './devops-token.mjs'
+import { HOOK_KEY_ENV, TOKEN_FILE, issueToken, registerHookKey } from './devops-token.mjs'
 import { identityOf, whoami, CLOSURE_CONFIG_KEY } from './devops-whoami.mjs'
 
 const GROUP_WRITE = 0o770
@@ -36,7 +36,9 @@ test('the team is reported when set', () => {
 test('the token file is reported by mode only, never its content', () => {
   const dest = repo()
   assert.equal(whoami({}, dest).token.exists, false)
-  const token = issueToken(dest)
+  const key = 'k'.repeat(48)
+  registerHookKey(dest, key, { pid: process.pid })
+  const token = issueToken(dest, { env: { [HOOK_KEY_ENV]: key } })
   const facts = whoami({}, dest)
   assert.equal(facts.token.exists, true)
   assert.equal(facts.token.groupOrOtherAccess, false)

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { hookKeyEnv } from '../scripts/devops-acceptance-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
@@ -1036,7 +1037,8 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
     const bare = spawnSync('node', [ORCHESTRATE_SCRIPT, ...words])
     assert.equal(bare.status, 2, 'the client\'s word without the person token is refused')
     assert.match(String(bare.stderr), /is the person's/)
-    const token = spawnSync('node', [TOKEN_SCRIPT, 'issue', '--word', 'satisfied', '--dest', root])
+    const token = spawnSync('node', [TOKEN_SCRIPT, 'issue', '--word', 'satisfied', '--dest', root],
+      { env: { ...process.env, ...hookKeyEnv(root) } })
     assert.equal(token.status, 0, String(token.stderr))
     const ran = spawnSync('node', [ORCHESTRATE_SCRIPT, ...words, '--person-token',
       String(token.stdout).trim()])

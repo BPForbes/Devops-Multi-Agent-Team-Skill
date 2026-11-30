@@ -6,7 +6,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { GOAL, SEAT, ORCHESTRATION, makeProject } from './devops-acceptance-fixture.mjs'
+import {
+  GOAL, SEAT, ORCHESTRATION, hookKeyEnv, makeProject,
+} from './devops-acceptance-fixture.mjs'
 
 const HERE = process.env.ACCEPTANCE_SCRIPTS ?? path.dirname(fileURLToPath(import.meta.url))
 const PROOF = /token|person/i
@@ -36,7 +38,8 @@ function node(script, args, env = {}) {
 }
 
 function issue(dest, word) {
-  const run = node('devops-token.mjs', ['issue', '--word', word, '--dest', dest])
+  const run = node('devops-token.mjs', ['issue', '--word', word, '--dest', dest],
+    hookKeyEnv(dest))
   assert.equal(run.code, 0, `no token issued: ${run.err}`)
   assert.match(run.out.trim(), /^[0-9a-f]{16,}$/)
   return run.out.trim()
