@@ -79,6 +79,36 @@ async function statusText($: EngineInterface): Promise<string> {
   ].join('\n')
 }
 
+/** `/devops on|off` (and the aliases): turns the skill on or off for this session. */
+async function toggleSkill(
+  $: EngineInterface,
+  word: string,
+  turnOn: boolean,
+  human: boolean,
+): Promise<string> {
+  if (!human) return personOnlyText(word)
+  await $.state.set(ACTIVE_REF, turnOn)
+  const persist = await runClaudeSettings($, [turnOn ? 'enable' : 'disable'])
+  return turnOn
+    ? 'DevOps skill on. Gates, publish checks, lint-on-commit, the monitor and the '
+      + 'session card are active again.\n'
+      + persist
+    : 'DevOps skill off. Gates, publish checks, lint-on-commit, the monitor and the '
+      + 'session card are inactive in this session. Type /devops on (or enable) to '
+      + 'restore before reload; after unload, edit .claude/settings.json or run '
+      + '`claude plugin enable devops-multi-agent-team@devops-multi-agent-team`.\n'
+      + persist
+}
+
+/** `/devops skill on|off NAME`: switches one skill mode in the project settings. */
+async function switchSkillMode($: EngineInterface, rest: string): Promise<string> {
+  const [action, name] = shellWords(rest)
+  if ((action !== 'on' && action !== 'off') || !name) {
+    return 'Usage: /devops skill on|off NAME'
+  }
+  return runClaudeSettings($, ['skill', action, name])
+}
+
 /** The `/devops status` report while the skill is off. */
 const SKILL_OFF_STATUS = 'skill: OFF\nGates, publish checks, lint-on-commit, the monitor and the '
   + 'session card are inactive. Type /devops on (or enable) to restore.'
@@ -1081,20 +1111,7 @@ export const register: Register = on => {
     const turnOn = mappedEarly.word === 'on' || mappedEarly.word === 'enable'
     const turnOff = mappedEarly.word === 'off' || mappedEarly.word === 'disable'
     if (turnOn || turnOff) {
-      if (!isHuman(e)) return { text: personOnlyText(mappedEarly.word) }
-      await $.state.set(ACTIVE_REF, turnOn)
-      const persist = await runClaudeSettings($, [turnOn ? 'enable' : 'disable'])
-      return {
-        text: turnOn
-          ? 'DevOps skill on. Gates, publish checks, lint-on-commit, the monitor and the '
-            + 'session card are active again.\n'
-            + persist
-          : 'DevOps skill off. Gates, publish checks, lint-on-commit, the monitor and the '
-            + 'session card are inactive in this session. Type /devops on (or enable) to '
-            + 'restore before reload; after unload, edit .claude/settings.json or run '
-            + '`claude plugin enable devops-multi-agent-team@devops-multi-agent-team`.\n'
-            + persist,
-      }
+      return { text: await toggleSkill($, mappedEarly.word, turnOn, isHuman(e)) }
     }
     if (mappedEarly.word === 'skills') {
       if (!isHuman(e)) return { text: personOnlyText('skills') }
@@ -1102,13 +1119,7 @@ export const register: Register = on => {
     }
     if (mappedEarly.word === 'skill') {
       if (!isHuman(e)) return { text: personOnlyText('skill') }
-      const parts = shellWords(mappedEarly.rest)
-      const action = parts[0]
-      const name = parts[1]
-      if ((action !== 'on' && action !== 'off') || !name) {
-        return { text: 'Usage: /devops skill on|off NAME' }
-      }
-      return { text: await runClaudeSettings($, ['skill', action, name]) }
+      return { text: await switchSkillMode($, mappedEarly.rest) }
     }
 
     const active = await skillActive($)
