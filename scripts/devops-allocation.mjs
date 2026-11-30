@@ -1,5 +1,4 @@
-// Allocation research: turn what the research seats found about a task into
-// teams and seats (see references/allocation-research.md). Pure functions.
+// Pure functions.
 import fs from 'node:fs'
 
 import { addGoal, createSprint, normalizeBoard } from './devops-board.mjs'

@@ -1,4 +1,3 @@
-// The Business Analyst's documents, held until the person asks for them.
 import { mintId, need, normalizeBoard } from './devops-board.mjs'
 
 export const DOCUMENT_KINDS = Object.freeze(['meeting-notes', 'vision', 'decision', 'note'])

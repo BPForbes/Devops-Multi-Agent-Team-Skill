@@ -1,7 +1,4 @@
-// Autopilot for the first sprint (references/autopilot.md): tasks are measured
-// against the mind map, planned into one team per module, steered by the
-// Business Analyst, then allocated in one step. Pure rules: the server reads
-// the map and persists the draft and the board.
+// Pure rules: the server reads the map and persists the draft and the board.
 import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'

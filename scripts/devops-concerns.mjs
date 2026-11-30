@@ -1,4 +1,3 @@
-// Where a goal was found and fixed: `goal.concerns` holds each finding.
 import { need, normalizeBoard } from './devops-board.mjs'
 import { isBranchName } from './devops-publication.mjs'
 import { RingBuffer } from './devops-ring.mjs'

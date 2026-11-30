@@ -1,5 +1,3 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// Idle seats take temporary work and return to their role when it ends.
 import { independenceOk, teamsOf } from './devops-ids.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import {

@@ -1,6 +1,4 @@
-// Assignment and leases (design: sections 4 and 16). Pure rules: the server
-// picks a seat for an item, grants a lease, and returns lapsed items to the
-// queue. Persistence is the caller's job (devops-store.mjs).
+// Pure rules. Persistence is the caller's job (devops-store.mjs).
 import { expiredLeases } from './devops-ticks.mjs'
 import { transition } from './devops-items.mjs'
 

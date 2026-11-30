@@ -1077,3 +1077,35 @@ accepts it as a job. It has no authority: the permission table has no row for
 it, it is never a judging, next or chain role, and `holdsRole` refuses it, so
 it cannot sign. Naming it in the permission table is a reviewed change to
 `scripts/devops-permissions.mjs`, not a side effect of adding a file.
+
+## 16.25 Comments moved out of scripts (batch 1)
+
+Module headers and explanations moved out of the code. Each file keeps at most
+one line, and only where it states an invariant (pure rules, persistence, or
+the no-file-access rule). Names and tests carry the rest.
+
+- `devops-allocation.mjs`: turn what the research seats found about a task into
+  teams and seats (`references/allocation-research.md`).
+- `devops-assign.mjs`: assignment and leases (sections 4 and 16). The server
+  picks a seat for an item, grants a lease, and returns lapsed items to the queue.
+- `devops-autopilot.mjs`: autopilot for the first sprint (`references/autopilot.md`).
+  Tasks are measured against the mind map, planned into one team per module,
+  steered by the Business Analyst, then allocated in one step.
+- `devops-catalog.mjs`: the slice of the mind map one seat needs for one piece of
+  work, instead of the whole map (`references/context-catalogs.md`).
+- `devops-closure.mjs`: a goal closes by the client's sign-off, or by policy when
+  no sensitive path changed (section 16.19).
+- `devops-comments.mjs`: a new doc names its system in its first lines (the
+  docs-new marker).
+- `devops-digest.mjs`: human communication (section 6). The human is interrupted
+  only for a gate, a human-only decision, or a failure past its retries. Everything
+  else goes into one digest per sprint, and a human reply answers a question by id.
+- `devops-duty.mjs`: idle seats take temporary work and return to their role when
+  it ends.
+- `devops-envelopes.mjs`: typed seat envelopes, validated against
+  `docs/schemas/envelopes.schema.json`.
+
+Deleted as restating the name or the code: the headers of `devops-acceptance-fixture`,
+`devops-board`, `devops-budget`, `devops-chain`, `devops-concerns`,
+`devops-dashboard`, `devops-documents`, and the enforcement-reasons pointer
+repeated in several files (section 16.19 names the enforcement files).

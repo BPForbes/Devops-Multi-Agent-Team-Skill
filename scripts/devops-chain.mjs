@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// The Done chain's typed words, run for a seat or for the person.
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
