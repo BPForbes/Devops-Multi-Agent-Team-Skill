@@ -67,6 +67,13 @@ const ROLE_OF_STEM = REGISTRY.error === undefined
   ? new Map(REGISTRY.roles.filter(r => r.stem !== r.id).map(r => [r.stem, r.id]))
   : BUILT_IN_STEMS
 
+const STEM_OF_ROLE = new Map([...ROLE_OF_STEM].map(([stem, id]) => [id, stem]))
+
+/** The agent name a role spawns as: `devops-<stem>`. */
+export function agentNameOf(id) {
+  return `${NAME_PREFIX}${STEM_OF_ROLE.get(id) ?? id}`
+}
+
 /** The registry entries, in job order; empty when the registry failed to load. */
 export function registryRoles() {
   return REGISTRY.roles

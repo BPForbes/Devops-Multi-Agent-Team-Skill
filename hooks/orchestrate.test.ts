@@ -14,6 +14,8 @@ const DOCS: Record<string, string> = {
     + '## Configuration\n\nlint.rules and lint.exclude.\n',
   'agents/devops-reviewer.md': '---\nname: devops-reviewer\n---\n\nRun lint_check first.\n',
   'agents/devops-coder.md': '---\nname: devops-coder\n---\n\nWrite code.\n',
+  'agents/devops-quality-engineer.md':
+    '---\nname: devops-quality-engineer\nrole: qa\n---\n\nRecord the publish gate.\n',
 }
 
 test('a file is cut at its headings, and the index names every section', () => {
@@ -45,7 +47,9 @@ test('a topic returns the one best section and names the next ones', () => {
 test('a role returns that seat\'s brief, and an unknown one lists the roles', () => {
   const docs = Object.entries(DOCS).map(([file, text]) => ({ file, text }))
   expect(roleBrief(docs, 'reviewer')).toContain('Run lint_check first.')
-  expect(roleBrief(docs, 'pilot')).toBe('No role "pilot". Roles: reviewer, coder.')
+  expect(roleBrief(docs, 'qa')).toContain('Record the publish gate.')
+  expect(roleBrief(docs, 'quality-engineer')).toContain('Record the publish gate.')
+  expect(roleBrief(docs, 'pilot')).toBe('No role "pilot". Roles: reviewer, coder, qa.')
 })
 
 test('the card is short and names the tool, the gate, the profile and the standards', () => {

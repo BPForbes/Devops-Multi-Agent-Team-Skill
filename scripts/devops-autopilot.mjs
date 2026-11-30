@@ -3,6 +3,7 @@ import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
+import { agentNameOf, standardRoles } from './devops-roles.mjs'
 import {
   NEXT_SPRINT, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'
@@ -30,11 +31,9 @@ const RISK_WORDS = Object.freeze({
 })
 
 /** The job each seat of a planned team works as, besides the lead's manager role. */
-const AGENT_TYPE = Object.freeze({
-  coder: 'devops-coder', researcher: 'devops-researcher', reviewer: 'devops-reviewer',
-  qa: 'devops-quality-engineer', security: 'devops-security-engineer',
-  'business-analyst': 'devops-business-analyst',
-})
+export const AGENT_TYPE = Object.freeze(
+  Object.fromEntries(standardRoles().map(role => [role, agentNameOf(role)])),
+)
 
 const need = (ok, message) => {
   if (!ok) throw new Error(message)

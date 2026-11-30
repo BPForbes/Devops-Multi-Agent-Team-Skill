@@ -36,18 +36,21 @@ Spawn specialized roles. They run **asynchronously in pods**, not a linear queue
    Agent files set `is_background: true`. Always spawn with
    `run_in_background: true`.
 
+<!-- roles:begin -->
 | Role | Agent file |
 |------|------------|
 | Researcher | `devops-researcher.md` |
 | Coder | `devops-coder.md` |
 | Reviewer | `devops-reviewer.md` |
-| CI Engineer | `devops-ci-engineer.md` |
+| Security Engineer | `devops-security-engineer.md` |
 | QA | `devops-quality-engineer.md` |
-| Security | `devops-security-engineer.md` |
-| Ticket Lead | `devops-ticket-lead.md` |
-| Business Analyst | `devops-business-analyst.md` |
+| CI Engineer | `devops-ci-engineer.md` |
 | Verifier | `devops-verifier.md` |
 | Integrator | `devops-integrator.md` |
 | Communicator | `devops-communicator.md` |
+| Cleaner | `devops-cleaner.md` |
+| Ticket Lead | `devops-ticket-lead.md` |
+| Business Analyst | `devops-business-analyst.md` |
+<!-- roles:end -->
 
 Catalog: `../skills/devops-multi-agent-team/references/agent-commands.md`.

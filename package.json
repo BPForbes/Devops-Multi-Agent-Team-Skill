@@ -20,8 +20,9 @@
   },
   "scripts": {
     "check": "node scripts/check-languages.mjs",
-    "test": "node scripts/check-languages.mjs && node scripts/sync-rules.mjs --check && node --test scripts/*.test.mjs mcp/*.test.mjs && claude plugin validate . && claude plugin test .",
-    "rules": "node scripts/sync-rules.mjs"
+    "test": "node scripts/check-languages.mjs && node scripts/sync-rules.mjs --check && node scripts/sync-agents.mjs --check && node --test scripts/*.test.mjs mcp/*.test.mjs && claude plugin validate . && claude plugin test .",
+    "rules": "node scripts/sync-rules.mjs",
+    "agents": "node scripts/sync-agents.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -76,6 +77,7 @@
     "scripts/devops-tags.mjs",
     "scripts/devops-ids.mjs",
     "scripts/devops-roles.mjs",
+    "scripts/sync-agents.mjs",
     "scripts/devops-handoff.mjs",
     "scripts/devops-board.mjs",
     "scripts/devops-store.mjs",
