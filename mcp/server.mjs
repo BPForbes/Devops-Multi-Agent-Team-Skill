@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// The server's own sandbox: it touches only folders it is allowed
 
 import fs from 'node:fs'
 import { UNFENCED, now, projectPath, readJson, updateJson } from '../scripts/devops-store.mjs'
@@ -2754,8 +2753,7 @@ function pushIfChanged(uri, last) {
   send({ method: 'notifications/resources/updated', params: { uri } })
 }
 
-// The board is re-read here: another seat's server process may have written
-// it.
+// Re-read here: another seat's server process may have written the board.
 function checkInboxes() {
   for (const [uri, last] of inboxWatch) pushIfChanged(uri, last)
 }
