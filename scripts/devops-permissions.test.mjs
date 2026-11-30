@@ -295,7 +295,7 @@ test('only the lead of the meeting\'s own team holds it; the team comes from the
   assert.equal(contextOf(board(), 'meeting_hold', { id: 'meeting-aaaaaa' }).team, TEAM)
 })
 
-test('a vision note is written by the role its source names, never by any seat or as the client', () => {
+test('a vision note is written by the role its source names, never as the client', () => {
   const note = (caller, source, person) => authorize(
     verbOf('goal_vision', { source }), caller, board(), { ...ctx, person },
   )

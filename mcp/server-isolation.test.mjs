@@ -95,7 +95,7 @@ test('a comment that tries to close the fence reaches another seat fenced', asyn
   })
 })
 
-test('without ajv the schema limits still refuse an unbounded list and an unknown field', async () => {
+test('without ajv the limits still refuse an unbounded list and an unknown field', async () => {
   const { dest } = makeProject()
   const hook = path.resolve(path.dirname(SERVER), '../scripts/fixtures/no-ajv-register.mjs')
   const env = { DEVOPS_MCP_ROOTS: dest, NODE_OPTIONS: `--import=${hook}` }

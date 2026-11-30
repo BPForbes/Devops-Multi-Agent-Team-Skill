@@ -38,7 +38,8 @@ import {
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
-  threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS, mintId,
+  threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
+  mintId,
 } from '../scripts/devops-board.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -2675,8 +2676,8 @@ const GOAL_RESOURCE = /^devops:\/\/(?:threads|blame)\/(goal-[0-9a-f]{6})$/
 const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
 
 /**
- * Why a bound seat may not read this resource, or undefined when it may: an
- * inbox or work list is its owner's alone, and a goal's threads and blame go
+ * The refusal for a bound seat that may not read this resource, or undefined
+ * when it may: an inbox or work list is its owner's alone, and a goal's threads and blame go
  * to a seat that may comment on the goal. Orchestration reads any.
  */
 function resourceRefusal(uri) {
