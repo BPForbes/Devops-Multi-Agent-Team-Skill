@@ -132,10 +132,8 @@ before the BA reports it. You may verify a teammate's goal the same way,
 never one you wrote. If your lead wrote the goal, a member other than
 the verifier signs the lead's step.
 
-**Docs first (mandatory).** When a comment is needed, text about a concept, flow
-or decision that spans files, or about how to use or run something, goes in
-`docs/` (extend the existing doc; a new file only for a new system or module)
-with at most a one-line pointer in code. Local detail that is only true of a few
-lines (a reason, a constraint, a trap or a sentinel) stays a code comment, not a
-new doc page. No comment on a variable or constant; an export's contract that is
-not obvious from its name and signature is one line. Follow `comment-standards.md`.
+**Docs first (mandatory).** When you believe a comment is needed, write the
+explanation in `docs/` (extend the existing doc, or a new doc file only for a new
+system or module) and keep at most a one-line pointer in code. No comment on a
+variable or constant; no multi-line doc block on an export unless its contract is
+not obvious from the name and signature. Follow `comment-standards.md` summary.
