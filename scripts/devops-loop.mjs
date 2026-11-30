@@ -128,9 +128,10 @@ export function nextTasks(board, loop) {
 
 /**
  * What the loop does next: nothing once the client is satisfied, wait while
- * paused or while the latest report is unsigned, pause at the sprint limit
- * or when no task is left, and otherwise draft the next sprint. A wait names
- * the `idle` seats (idleSeats in devops-duty.mjs, passed in) so they can be put to work.
+ * paused or while the latest report is unsigned, pause at the sprint limit or
+ * when no task is left, and otherwise draft the next sprint. A wait names the
+ * `idle` seats (idleSeats in devops-duty.mjs, passed in) so they can be put to
+ * work.
  */
 export function nextStep(loop, board, idle = []) {
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }

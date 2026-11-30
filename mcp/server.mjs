@@ -2682,8 +2682,9 @@ const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
 
 /**
  * The refusal for a bound seat that may not read this resource, or undefined
- * when it may: an inbox or work list is its owner's alone, and a goal's threads and blame go
- * to a seat that may comment on the goal. Orchestration reads any.
+ * when it may: an inbox or work list is its owner's alone, and a goal's
+ * threads and blame go to a seat that may comment on the goal. Orchestration
+ * reads any.
  */
 function resourceRefusal(uri) {
   if (!boundToSeat()) return undefined
@@ -2779,7 +2780,8 @@ function pushIfChanged(uri, last) {
   send({ method: 'notifications/resources/updated', params: { uri } })
 }
 
-// The board is re-read here: another seat's server process may have written it.
+// The board is re-read here: another seat's server process may have written
+// it.
 function checkInboxes() {
   for (const [uri, last] of inboxWatch) pushIfChanged(uri, last)
 }
@@ -2846,8 +2848,8 @@ const ajv = Ajv2020 && new Ajv2020({ strict: false, multipleOfPrecision: 2 })
 const validators = new Map()
 
 /**
- * The rules a tool keeps off its advertised schema (a root anyOf or oneOf makes
- * some clients drop the tool), enforced here when ajv is not installed.
+ * The rules a tool keeps off its advertised schema (a root anyOf or oneOf
+ * makes some clients drop the tool), enforced here when ajv is not installed.
  */
 function checkRules(tool, args) {
   const { anyOf, oneOf } = tool.argumentRules ?? {}

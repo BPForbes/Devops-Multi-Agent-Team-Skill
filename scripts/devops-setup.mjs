@@ -582,8 +582,9 @@ function trackedPaths(dest, rels) {
 }
 
 /**
- * Where the managed block goes: .git/info/exclude, which git never commits, so no tracked file changes.
- * Outside a git repository there is nothing to keep out yet, so it falls back to .gitignore.
+ * Where the managed block goes: .git/info/exclude, which git never commits, so
+ * no tracked file changes. Outside a git repository there is nothing to keep
+ * out yet, so it falls back to .gitignore.
  */
 export function ignoreFile(dest) {
   const top = gitTop(dest)
@@ -646,8 +647,9 @@ function ownedPaths(dest, { shareConfig }) {
 const beginFor = prefix => `${GITIGNORE_BEGIN} [${prefix || '/'}]`
 
 /**
- * This project's block in `text`, as line numbers: its own markers, or a block from before blocks
- * named their folder whose first path is this project's. `any` takes the first block of either kind.
+ * This project's block in `text`, as line numbers: its own markers, or a block
+ * from before blocks named their folder whose first path is this project's.
+ * `any` takes the first block of either kind.
  */
 function findBlock(text, prefix, { any = false } = {}) {
   const lines = text.split('\n')
@@ -733,9 +735,10 @@ function warnTracked(root, owned, report) {
 }
 
 /**
- * Keep everything the install owns out of git: the tools (devops-skill/), the copies in .claude/ and
- * .cursor/, the MCP config files it created and, unless `shareConfig`, .devops/. Written to
- * .git/info/exclude, so the project's tracked files (its .gitignore included) do not change.
+ * Keep everything the install owns out of git: the tools (devops-skill/), the
+ * copies in .claude/ and .cursor/, the MCP config files it created and, unless
+ * `shareConfig`, .devops/. Written to .git/info/exclude, so the project's
+ * tracked files (its .gitignore included) do not change.
  */
 export function ensureGitignore(root, opts, report) {
   report.commands ??= []
@@ -787,9 +790,10 @@ function runtimeDependencies(from, names, found = new Map()) {
 }
 
 /**
- * Copy the tools the project runs (MCP server, scripts, data) into devops-skill/kit/, so the project
- * needs nothing outside its own folder: the package's runtime dependencies go with it, as the kit has
- * no install step. The kit is never edited by hand, so it is always replaced.
+ * Copy the tools the project runs (MCP server, scripts, data) into
+ * devops-skill/kit/, so the project needs nothing outside its own folder: the
+ * package's runtime dependencies go with it, as the kit has no install step.
+ * The kit is never edited by hand, so it is always replaced.
  */
 function installKit(dest, opts) {
   const kit = path.join(dest, KIT_DIR)
@@ -873,13 +877,14 @@ function makeThoughtDirs(dest, { opts, report }) {
 }
 
 /**
- * Install the team into a project: copies into the host folders, the tools in devops-skill/kit/, the
- * project's .devops/ files and the thought folders, all kept out of git by the managed ignore block.
+ * Install the team into a project: copies into the host folders, the tools in
+ * devops-skill/kit/, the project's .devops/ files and the thought folders, all
+ * kept out of git by the managed ignore block.
  */
 /**
- * The languages to install. `auto` lists what the files suggest and installs none of them: an
- * extension alone is a loose match (a .s file is not an assembly project). The human names the
- * languages with --lang id,id.
+ * The languages to install. `auto` lists what the files suggest and installs
+ * none of them: an extension alone is a loose match (a .s file is not an
+ * assembly project). The human names the languages with --lang id,id.
  */
 function chooseLanguages(dest, config, { lang, found, report }) {
   const candidates = detectLanguages(dest, config, found)
@@ -938,8 +943,9 @@ const NPX_PACKAGE = 'github:BPForbes/Devops-Multi-Agent-Team-Skill'
 const NPX_SPEC = ['-y', '-p', NPX_PACKAGE, 'devops-multi-agent-team-mcp']
 
 /**
- * The server entry for one client. It starts the project's own copy (devops-skill/kit/) by a path
- * relative to the project, so the config works on any machine and in any clone.
+ * The server entry for one client. It starts the project's own copy
+ * (devops-skill/kit/) by a path relative to the project, so the config works
+ * on any machine and in any clone.
  */
 function serverFor(client, { npx, dest }) {
   if (npx) return { command: 'npx', args: NPX_SPEC, env: { DEVOPS_MCP_ROOTS: dest } }
@@ -999,8 +1005,9 @@ function connectOne(client, { dest, npx, dryRun, report }) {
 }
 
 /**
- * Connect the MCP server for each client in the project's own config files, keeping every other server
- * listed there. A config file git tracks is left alone and a local alternative is printed instead.
+ * Connect the MCP server for each client in the project's own config files,
+ * keeping every other server listed there. A config file git tracks is left
+ * alone and a local alternative is printed instead.
  */
 export function connectClients({ dest: destInput, clients = 'auto', npx = false, dryRun = false }) {
   const dest = resolveDest(destInput)
@@ -1024,9 +1031,10 @@ export function connectClients({ dest: destInput, clients = 'auto', npx = false,
 
 /** One step: install the skill (host folders auto-detected) and connect the MCP server. */
 /**
- * One step: install and connect. With `plugin` (the editor has this plugin installed) the plugin
- * already supplies the skill, agents, commands and MCP server, so only the project's own files are
- * written: .devops/, the thought folders and the local ignore block.
+ * One step: install and connect. With `plugin` (the editor has this plugin
+ * installed) the plugin already supplies the skill, agents, commands and MCP
+ * server, so only the project's own files are written: .devops/, the thought
+ * folders and the local ignore block.
  */
 export function initProject(options) {
   if (options.plugin) {

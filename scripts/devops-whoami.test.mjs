@@ -102,8 +102,9 @@ test('a folder that is not a repository still answers, saying what it cannot kno
 })
 
 test('every sealed file the diagnostic lists is one the hook guard refuses to a seat', async t => {
-  // Plain Node cannot load the hooks' .ts files or their extensionless imports;
-  // hooks/guard.test.ts holds the same file list for the plugin runner.
+  // Plain Node cannot load the hooks' .ts files or their extensionless
+  // imports; hooks/guard.test.ts holds the same file list for the plugin
+  // runner.
   const guard = await import('../hooks/guard.ts').catch(e => e)
   const unloadable = ['ERR_UNKNOWN_FILE_EXTENSION', 'ERR_MODULE_NOT_FOUND']
   if (unloadable.includes(guard.code)) return t.skip('this Node cannot load the hook files')

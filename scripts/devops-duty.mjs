@@ -103,12 +103,12 @@ const didAs = (stakes, seat, kind) => stakes.some(entry => entry.agent === seat 
 const judgedBefore = (board, seat, goal) => didAs(stakesOn(board, goal), seat, 'judged')
 
 /**
- * Judging is allowed only to a seat that never coded the goal, in any state
- * or handoff, and shares no team with its authors. A judging row the seat
- * already holds does not disqualify it: independence is about authorship. Teams come from
- * the seat's work, its handoffs and the team boards (`known`, knownSeats in
- * devops-seats.mjs); a seat with none refuses: independence cannot be shown.
- * Overlap is independenceOk (devops-ids.mjs).
+ * Judging is allowed only to a seat that never coded the goal, in any state or
+ * handoff, and shares no team with its authors. A judging row the seat already
+ * holds does not disqualify it: independence is about authorship. Teams come
+ * from the seat's work, its handoffs and the team boards (`known`, knownSeats
+ * in devops-seats.mjs); a seat with none refuses: independence cannot be
+ * shown. Overlap is independenceOk (devops-ids.mjs).
  */
 export function mayJudge(board, agent, goal, known = []) {
   const stakes = stakesOn(board, goal)
@@ -250,8 +250,8 @@ const holdsOther = (board, seat, mark) => Object.entries(board.assignments)
 
 /**
  * The role patch that puts the seat back where the loan found it, and logs the
- * return. When the seat took ordinary work after the loan ended, that work owns
- * the role fields and only the marker is cleared.
+ * return. When the seat took ordinary work after the loan ended, that work
+ * owns the role fields and only the marker is cleared.
  */
 function returnPatch({ board, seat, role }, mark, at) {
   if (mark.from === undefined || holdsOther(board, seat, mark)) return {}
@@ -361,10 +361,11 @@ function bestFor(board, seat, needs, known) {
 }
 
 /**
- * Proposes work for the idle seats from the goals (default: all on the
- * board), at most `limit` of them; `known` is knownSeats (devops-seats.mjs). A seat is never offered a goal it authored
- * or coded to judge, and no two seats get the same goal and job. Loans that
- * ended are read as returned first. Returns a list of work requests.
+ * Proposes work for the idle seats from the goals (default: all on the board),
+ * at most `limit` of them; `known` is knownSeats (devops-seats.mjs). A seat is
+ * never offered a goal it authored or coded to judge, and no two seats get the
+ * same goal and job. Loans that ended are read as returned first. Returns a
+ * list of work requests.
  */
 export function dutyPlan(given, goals = Object.keys(given.goals), options = {}) {
   need(options !== null && typeof options === 'object',
@@ -386,8 +387,8 @@ export function dutyPlan(given, goals = Object.keys(given.goals), options = {}) 
 
 /**
  * Applies a plan with temporaryWork, one seat at a time: a seat that cannot be
- * lent is skipped with its reason and the others go on.
- * Returns { board, assigned: [{ seat, work, temporary }], skipped: [{ seat, reason }] }.
+ * lent is skipped with its reason and the others go on. Returns { board,
+ * assigned: [{ seat, work, temporary }], skipped: [{ seat, reason }] }.
  */
 export function applyDuty(board, plan, { at, mint, known = [] }) {
   let next = board
@@ -420,8 +421,9 @@ export function dutyView(given, known = []) {
 
 /**
  * One lending pass: returns seats whose loan ended, then lends the idle seats
- * the plan finds, at most `limit` (default MAX_LOANS_PER_ADVANCE). Returns { board, returned, assigned, log } where `log` has
- * a readable line for each change, for the recent log.
+ * the plan finds, at most `limit` (default MAX_LOANS_PER_ADVANCE). Returns {
+ * board, returned, assigned, log } where `log` has a readable line for each
+ * change, for the recent log.
  */
 export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
   const after = settleLoans(board, at)

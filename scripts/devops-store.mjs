@@ -175,9 +175,9 @@ function requireFence(fence) {
 
 /**
  * Runs fn under a fence: the leader file's lock is held across fn, and fn runs
- * only while that file's epoch is still `fence.epoch`. A takeover takes the same
- * lock, so it cannot land between the check and the write. With no fence, fn
- * just runs.
+ * only while that file's epoch is still `fence.epoch`. A takeover takes the
+ * same lock, so it cannot land between the check and the write. With no fence,
+ * fn just runs.
  */
 export function withFence(fence, fn) {
   if (fence === UNFENCED) return fn()
@@ -228,9 +228,9 @@ const lastLink = events => (events.length === 0 ? 'genesis' : events.at(-1).chai
 
 /**
  * Appends an event unless the log already holds it. With `link`, the stored
- * event is link(previousLink, event): the link is computed under the lock, from
- * the last stored link, so concurrent writers cannot fork a chain. Returns
- * { appended }.
+ * event is link(previousLink, event): the link is computed under the lock,
+ * from the last stored link, so concurrent writers cannot fork a chain.
+ * Returns { appended }.
  */
 export function appendEvent(logFile, event, { link = null, fence } = {}) {
   return withFence(requireFence(fence), () => withLock(logFile, () => {

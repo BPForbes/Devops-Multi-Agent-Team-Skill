@@ -51,7 +51,8 @@ function alive(pid) {
 /**
  * The refusal for a registration, or undefined. The key file may be taken over
  * only when its registering process is dead and the tombstone matches it; a
- * key file that vanished while the tombstone's process lives is not a free slot.
+ * key file that vanished while the tombstone's process lives is not a free
+ * slot.
  */
 function registerRefusal(held, seen) {
   if (held !== null) {
@@ -156,9 +157,10 @@ export function consumeToken(dest, token, { now, word = null, args = null } = {}
 }
 
 /**
- * Whether the command line carries the live person token (it is spent when so).
- * A process bound to a seat, `orchestration` included, is never the person: its
- * token is neither honoured nor spent. Person words are the unbound terminal's.
+ * Whether the command line carries the live person token (it is spent when
+ * so). A process bound to a seat, `orchestration` included, is never the
+ * person: its token is neither honoured nor spent. Person words are the
+ * unbound terminal's.
  */
 export function personProof(argv, dest, env = process.env, after = []) {
   if ((env.DEVOPS_SEAT ?? '') !== '') return false

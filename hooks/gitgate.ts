@@ -217,9 +217,10 @@ const MERGE_SETTING = new RegExp('^(?:merge\\.(?:renormalize|renames)'
 const BOOLEAN_OFF = ['false', 'no', 'off', '0']
 
 /**
- * The first setting in `config` (`key value` lines from `git config --get-regexp`)
- * that changes what a merge into `landing` commits, or undefined: the branch's
- * mergeOptions, a merge driver, renormalize, rename detection, rerere.
+ * The first setting in `config` (`key value` lines from `git config
+ * --get-regexp`) that changes what a merge into `landing` commits, or
+ * undefined: the branch's mergeOptions, a merge driver, renormalize, rename
+ * detection, rerere.
  */
 export function mergeSettingIn(config: string, landing: string): string | undefined {
   for (const line of config.split('\n')) {

@@ -150,7 +150,8 @@ export const SIDE_PREFIX = 'side/'
 
 /**
  * A side branch: a `side/` name other than the publication branch. Only these
- * pushes skip the person's push-ok. With no publication branch marked, none do.
+ * pushes skip the person's push-ok. With no publication branch marked, none
+ * do.
  */
 export function isSideBranch(name: string, publication: string | undefined): boolean {
   return publication !== undefined && name.startsWith(SIDE_PREFIX) && name !== publication
@@ -366,8 +367,9 @@ export function splitArgs(args: string): { word: string; rest: string } {
 const CHAT_PUSH_WORDS = new Set(['push', 'push it', 'push now'])
 
 /**
- * True when the person's own chat message is a push approval. Only the person's
- * composer counts; messages from any other origin never authorize a push.
+ * True when the person's own chat message is a push approval. Only the
+ * person's composer counts; messages from any other origin never authorize a
+ * push.
  */
 export function chatAuthorizesPush(text: string, origin: string | undefined): boolean {
   return origin === 'composer' && CHAT_PUSH_WORDS.has(text.trim().toLowerCase())

@@ -1,4 +1,5 @@
-// Publication signatures, kept in an LRU cache per sprint (see devops-lru.mjs).
+// Publication signatures, kept in an LRU cache per sprint (see
+// devops-lru.mjs).
 import { need, normalizeBoard } from './devops-board.mjs'
 import { LruCache } from './devops-lru.mjs'
 import { holdsRole } from './devops-permissions.mjs'
@@ -50,7 +51,8 @@ export function chainGate(board, sprint, tree) {
 
 /**
  * Records the signature of `role` on `tree`. Only the next role in the chain
- * may sign, and only the seat that holds it. The client signs through approveChain.
+ * may sign, and only the seat that holds it. The client signs through
+ * approveChain.
  */
 export function signChain(board, { sprint, role, by, tree, at, ba, mayJudge }) {
   need(CHAIN.includes(role), `signature roles: ${CHAIN.join(', ')}`)

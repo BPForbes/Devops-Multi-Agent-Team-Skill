@@ -167,8 +167,8 @@ const worksOn = (board, id) => Object.values(board.assignments ?? {})
  * Whether `id` may judge `goal` in `role`: it acts in that role now and not on
  * loan (`seatRoles.temporary`), and the injected `mayJudge(board, id, goal)`
  * (devops-duty.mjs) says it did not author the goal; an allowSameTeam
- * allowance for the row's team is passed on as `{ exempt, team }`. Without `mayJudge` the
- * answer is no: the check fails closed.
+ * allowance for the row's team is passed on as `{ exempt, team }`. Without
+ * `mayJudge` the answer is no: the check fails closed.
  */
 function judgesGoal(board, { id, role, team }, goal, mayJudge) {
   const seat = board.seatRoles?.[id]
@@ -211,10 +211,10 @@ function researches(board, id) {
 }
 
 /**
- * Whether `id` may send a hand-off of the job `ctx.job` from team `ctx.fromTeam`
- * on `ctx.goal`: it holds that job there in that team (its work row), and a
- * judging job also needs the injected `mayJudge`. The sender's team is the one
- * the board knows, never the one the payload claims.
+ * Whether `id` may send a hand-off of the job `ctx.job` from team
+ * `ctx.fromTeam` on `ctx.goal`: it holds that job there in that team (its work
+ * row), and a judging job also needs the injected `mayJudge`. The sender's
+ * team is the one the board knows, never the one the payload claims.
  */
 function sends(board, id, ctx) {
   if (ctx.job === undefined || ctx.goal === undefined) return false
