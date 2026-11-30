@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { statusOf } from './devops-status.mjs'
+import { emptyBoard, addGoal } from './devops-board.mjs'
+
+const AT = '2026-11-24T10:00:00Z'
+const GOAL = 'goal-111111'
+
+const boardIn = (state, more = {}) => {
+  const board = addGoal(emptyBoard(), { goal: GOAL, title: 'T', at: AT })
+  Object.assign(board.goals[GOAL], { state, ...more })
+  return board
+}
+const withReport = (board, state) => {
+  board.reports['report-aaaaaa'] = { goal: GOAL, state }
+  return board
+}
+
+test('goal states map onto the client words', () => {
+  const words = [
+    ['backlog', 'open'], ['ready', 'open'], ['in_progress', 'in-development'],
+    ['review', 'testing'], ['qa', 'qa'], ['security', 'qa'],
+  ]
+  for (const [state, word] of words) assert.equal(statusOf(boardIn(state), GOAL), word)
+})
+
+test('only a bug goal in the backlog is triaged', () => {
+  assert.equal(statusOf(boardIn('backlog', { kind: 'bug' }), GOAL), 'triaged')
+  assert.equal(statusOf(boardIn('backlog', { kind: 'feature' }), GOAL), 'open')
+  assert.equal(statusOf(boardIn('in_progress', { kind: 'bug' }), GOAL), 'in-development')
+})
+
+test('done is the lead step: BA review until the report reaches the person', () => {
+  assert.equal(statusOf(boardIn('done'), GOAL), 'ba-review')
+  assert.equal(statusOf(withReport(boardIn('done'), 'preparing'), GOAL), 'ba-review')
+  assert.equal(statusOf(withReport(boardIn('done'), 'to_person'), GOAL), 'human-signoff')
+  assert.equal(statusOf(withReport(boardIn('done'), 'denied'), GOAL), 'ba-review')
+})
+
+test('closed is the stored record or the client signature, never done alone', () => {
+  assert.equal(statusOf(boardIn('done', { closed: { by: 'policy' } }), GOAL), 'closed')
+  assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'client' }] }), GOAL), 'closed')
+  assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), 'ba-review')
+})
+
+test('a blocked goal shows the status it left; an unknown goal is refused', () => {
+  const blocked = boardIn('blocked', { blocked_from: 'review' })
+  assert.equal(statusOf(blocked, GOAL), 'testing')
+  assert.throws(() => statusOf(blocked, 'goal-999999'), /not on the board/)
+  assert.throws(() => statusOf(blocked, '__proto__'), /not on the board/)
+  assert.throws(() => statusOf(boardIn('odd'), GOAL), /unknown state/)
+})

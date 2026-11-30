@@ -9,6 +9,8 @@ import {
 const AT = '2026-11-29T00:00:00Z'
 const SPRINT = 'sprint-000001'
 const BA = 'agent-0b0b0b'
+const ALLOW = () => true
+const WHO = { ba: BA, mayJudge: ALLOW }
 const TREE = 'a'.repeat(40)
 const NEW_TREE = 'b'.repeat(40)
 const SEATS = {
@@ -21,17 +23,19 @@ function staffed() {
   const assignments = Object.fromEntries(Object.entries(SEATS).map(([job, agent], i) => [
     `work-00000${i}`, { agent, job, state: 'done' },
   ]))
-  return { ...emptyBoard(), assignments }
+  const seatRoles = Object.fromEntries(Object.entries(SEATS)
+    .map(([job, agent]) => [agent, { primary: job, current: job, history: [] }]))
+  return { ...emptyBoard(), assignments, seatRoles }
 }
 
 function signAll(board, tree) {
   let signed = board
   const first = signChain(board, {
-    sprint: SPRINT, role: 'orchestration', by: 'orchestration', tree, at: AT, ba: BA,
+    sprint: SPRINT, role: 'orchestration', by: 'orchestration', tree, at: AT, ...WHO,
   })
   signed = first
   for (const [role, by] of [...Object.entries(SEATS), ['ba', BA]]) {
-    signed = signChain(signed, { sprint: SPRINT, role, by, tree, at: AT, ba: BA })
+    signed = signChain(signed, { sprint: SPRINT, role, by, tree, at: AT, ...WHO })
   }
   return approveChain(signed, { sprint: SPRINT, tree, at: AT })
 }
@@ -40,13 +44,13 @@ test('the chain is signed in order, each by the seat that holds the role', () =>
   const board = staffed()
   assert.equal(chainGate(board, SPRINT, TREE).next, 'orchestration')
   assert.throws(() => signChain(board, {
-    sprint: SPRINT, role: 'researcher', by: SEATS.researcher, tree: TREE, at: AT, ba: BA,
+    sprint: SPRINT, role: 'researcher', by: SEATS.researcher, tree: TREE, at: AT, ...WHO,
   }), /next signature is orchestration, not researcher/)
   assert.throws(() => signChain(board, {
-    sprint: SPRINT, role: 'orchestration', by: SEATS.researcher, tree: TREE, at: AT, ba: BA,
+    sprint: SPRINT, role: 'orchestration', by: SEATS.researcher, tree: TREE, at: AT, ...WHO,
   }), /does not hold the orchestration role/)
   assert.throws(() => signChain(board, {
-    sprint: SPRINT, role: 'researcher', by: SEATS.coder, tree: TREE, at: AT, ba: BA,
+    sprint: SPRINT, role: 'researcher', by: SEATS.coder, tree: TREE, at: AT, ...WHO,
   }), /does not hold the researcher role/)
   const done = signAll(board, TREE)
   const gate = chainGate(done, SPRINT, TREE)
@@ -57,16 +61,16 @@ test('the chain is signed in order, each by the seat that holds the role', () =>
 test('the client signs only through its approval, and the BA only as the loop BA', () => {
   const board = staffed()
   assert.throws(() => signChain(board, {
-    sprint: SPRINT, role: 'client', by: 'client', tree: TREE, at: AT, ba: BA,
+    sprint: SPRINT, role: 'client', by: 'client', tree: TREE, at: AT, ...WHO,
   }), /publish-approve/)
-  assert.equal(holdsRole(board, BA, 'ba', { ba: BA }), true)
-  assert.equal(holdsRole(board, 'agent-999999', 'ba', { ba: BA }), false)
+  assert.equal(holdsRole(board, BA, 'ba', { ...WHO }), true)
+  assert.equal(holdsRole(board, 'agent-999999', 'ba', { ...WHO }), false)
 })
 
 test('a denial removes the denying role and every later signature', () => {
   const signed = signAll(staffed(), TREE)
   const denied = denyChain(signed, {
-    sprint: SPRINT, role: 'qa', by: SEATS.qa, reason: 'a test fails', tree: TREE, at: AT, ba: BA,
+    sprint: SPRINT, role: 'qa', by: SEATS.qa, reason: 'a test fails', tree: TREE, at: AT, ...WHO,
   })
   const gate = chainGate(denied, SPRINT, TREE)
   assert.equal(gate.next, 'qa')
@@ -82,7 +86,7 @@ test('a new tree starts the chain again; the least recently used old signature i
   const fresh = chainGate(first, SPRINT, NEW_TREE).next
   assert.equal(fresh, 'orchestration', 'old signatures do not cover a new tree')
   const again = signChain(first, {
-    sprint: SPRINT, role: 'orchestration', by: 'orchestration', tree: NEW_TREE, at: AT, ba: BA,
+    sprint: SPRINT, role: 'orchestration', by: 'orchestration', tree: NEW_TREE, at: AT, ...WHO,
   })
   const record = again.publications[SPRINT]
   assert.equal(record.signs.length, 8, 'the cache holds one tree chain')
@@ -101,4 +105,28 @@ test('a seat holds a role when it was given that job or promoted into it', () =>
   assert.equal(holdsRole(board, 'agent-777777', 'coder'), true)
   assert.equal(holdsRole(board, 'agent-777777', 'researcher'), true)
   assert.equal(holdsRole(board, 'agent-777777', 'qa'), false)
+})
+
+test('a judging role needs the injected independence check, and no loan', () => {
+  const board = staffed()
+  const holds = (b, opts) => holdsRole(b, SEATS.qa, 'qa', opts)
+  assert.equal(holds(board, { mayJudge: ALLOW }), true)
+  assert.equal(holds(board, {}), false)
+  assert.equal(holds(board, { mayJudge: () => false }), false)
+  const loaned = structuredClone(board)
+  loaned.seatRoles[SEATS.qa].temporary = { job: 'coder', from: 'qa' }
+  assert.equal(holds(loaned, { mayJudge: ALLOW }), false)
+  const moved = structuredClone(board)
+  moved.seatRoles[SEATS.qa].current = 'coder'
+  assert.equal(holds(moved, { mayJudge: ALLOW }), false)
+  let upTo = board
+  for (const role of ['orchestration', 'researcher', 'coder', 'reviewer']) {
+    const by = role === 'orchestration' ? role : SEATS[role]
+    upTo = signChain(upTo, { sprint: SPRINT, role, by, tree: TREE, at: AT, ...WHO })
+  }
+  const qa = opts => signChain(upTo, {
+    sprint: SPRINT, role: 'qa', by: SEATS.qa, tree: TREE, at: AT, ba: BA, ...opts,
+  })
+  assert.throws(() => qa({}), /does not hold the qa role/)
+  assert.equal(chainGate(qa({ mayJudge: ALLOW }), SPRINT, TREE).next, 'security')
 })

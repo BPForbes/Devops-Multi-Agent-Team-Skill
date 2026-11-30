@@ -112,11 +112,16 @@ current tree (while the skill is on; `/devops off` lifts the checks).
   person's push-ok only on pushes to the publication branch. `/devops push-scope
   all` asks for it on every push, side branches included.
 - **Publication gate.** Work lands on the publication branch in this order:
-  `orchestration` (the proposal), `qa`, `reviewer`, `ba` and `ba_final` (the
-  Business Analyst signs twice), then the person's `/devops push-ok` on the
-  tree. `/devops publish-sign STEP` records each signature; `/devops
-  publication` shows the next one still waited for. A merge or push to the
-  publication branch is refused until the gate is complete.
+  `orchestration`, `researcher`, `coder`, `reviewer`, `qa`, `security` and
+  `ba` (one Business Analyst step), then the person's `/devops
+  publish-approve` on the tree. `/devops publish-sign STEP` records each
+  signature; `/devops publication` shows the next one still waited for. A
+  merge or push to the publication branch is refused until the gate is
+  complete. `/devops push-ok` is a different grant: it authorizes the push.
+  The goal's Done chain is separate: it has `ba` and `ba_final`, and its
+  client step is `push-ok` on the merge report
+  ([scrum-meetings.md](scrum-meetings.md), Done). A goal is closed only as
+  [work-items.md](work-items.md) says; by default the person closes it.
 - **BA documents.** The Business Analyst writes what they saw in meetings with
   `/devops ba-document KIND TITLE -- BODY`. The person asks for them with
   `/devops documents request`, and the BA passes the drafted documents on with
@@ -124,3 +129,4 @@ current tree (while the skill is on; `/devops off` lifts the checks).
 - **Who is acting.** A seat acts only as itself: `DEVOPS_SEAT` sets the caller,
   and the hook drops a seat's typed `--as` and `--dest`. Only the person may
   speak for a seat with `--as`. A `caller` written in an `--input` file is ignored.
+  The limit of this guard is in [board.md](board.md), Identity.

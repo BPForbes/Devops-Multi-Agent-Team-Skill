@@ -124,3 +124,9 @@ test('publication waits for the board to clear and the client to sign off', () =
   const backlog = { goals: { [LEFT]: { state: 'backlog' } }, assignments: {} }
   assert.deepEqual(publicationReady(satisfied, backlog).blockers, ['1 backlog goal(s) left'])
 })
+
+test('a waiting loop carries the idle seats it was given', () => {
+  const loop = running()
+  assert.deepEqual(nextStep(loop, closedBoard(), ['agent-00000a']).idle, ['agent-00000a'])
+  assert.deepEqual(nextStep(loop, closedBoard()).idle, [])
+})

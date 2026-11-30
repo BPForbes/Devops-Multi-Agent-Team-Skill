@@ -1,6 +1,7 @@
 // Publication signatures, kept in an LRU cache per sprint (see devops-lru.mjs).
 import { need, normalizeBoard } from './devops-board.mjs'
 import { LruCache } from './devops-lru.mjs'
+import { holdsRole } from './devops-permissions.mjs'
 
 /** The chain, in the order the signatures are given. */
 export const CHAIN = Object.freeze([
@@ -26,20 +27,7 @@ function saved(board, sprint, cache, denials) {
   return next
 }
 
-/**
- * Whether `by` holds `role`. A job is held by the seat it was given to, or
- * promoted into. The BA holds `ba` (the loop's Business Analyst). The client
- * holds `client`, the person. The orchestration holds `orchestration`.
- */
-export function holdsRole(board, by, role, { ba } = {}) {
-  if (role === 'orchestration') return by === 'orchestration'
-  if (role === 'client') return by === 'client'
-  if (role === 'ba') return by === ba
-  const normal = normalizeBoard(board)
-  const given = Object.values(normal.assignments).some(w => w.agent === by && w.job === role)
-  const seat = normal.seatRoles[by]
-  return given || seat?.primary === role || seat?.current === role
-}
+export { holdsRole }
 
 /**
  * Where the chain stands for `tree`: complete, or the next role it waits for.
@@ -58,12 +46,12 @@ export function chainGate(board, sprint, tree) {
  * Records the signature of `role` on `tree`. Only the next role in the chain
  * may sign, and only the seat that holds it. The client signs through approveChain.
  */
-export function signChain(board, { sprint, role, by, tree, at, ba }) {
+export function signChain(board, { sprint, role, by, tree, at, ba, mayJudge }) {
   need(CHAIN.includes(role), `signature roles: ${CHAIN.join(', ')}`)
   need(role !== 'client', 'the client signs with publish-approve')
   need(typeof by === 'string' && by !== '', 'a signature names who signs')
   need(typeof tree === 'string' && tree !== '', 'a signature names the tree it signs')
-  need(holdsRole(board, by, role, { ba }), `${by} does not hold the ${role} role`)
+  need(holdsRole(board, by, role, { ba, mayJudge }), `${by} does not hold the ${role} role`)
   const gate = chainGate(board, sprint, tree)
   need(gate.next !== null, `sprint ${sprint} is already signed for this tree`)
   need(gate.next === role, `the next signature is ${gate.next}, not ${role}`)
@@ -89,10 +77,10 @@ export function approveChain(board, { sprint, tree, at }) {
  * tree are removed, so the chain is signed again from that role. The denial is
  * kept on the record. Signatures for other trees are left to LRU eviction.
  */
-export function denyChain(board, { sprint, role, by, reason, tree, at, ba }) {
+export function denyChain(board, { sprint, role, by, reason, tree, at, ba, mayJudge }) {
   need(CHAIN.includes(role), `signature roles: ${CHAIN.join(', ')}`)
   need(typeof reason === 'string' && reason.trim() !== '', 'a denial says why')
-  need(holdsRole(board, by, role, { ba }), `${by} does not hold the ${role} role`)
+  need(holdsRole(board, by, role, { ba, mayJudge }), `${by} does not hold the ${role} role`)
   const from = CHAIN.indexOf(role)
   const record = recordOf(board, sprint)
   const cache = cacheOf(record)

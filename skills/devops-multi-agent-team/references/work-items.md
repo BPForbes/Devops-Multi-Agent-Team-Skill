@@ -1,0 +1,162 @@
+# Work items: statuses, comments, hours, closure
+
+A **work item is a goal** ([goal-hashes.md](goal-hashes.md)). The assignment
+row (`work_assign`) is its per-seat child and carries the hours and the
+budget. Team-board items ([department-pods.md](department-pods.md)) are a
+different thing and are unchanged.
+
+Every word here is run as `runWord(dest, word, input)`. The caller is the
+agent hash of the bound seat, `orchestration`, or the person; how that is
+decided is in [board.md](board.md), Identity. A word a caller may not run is
+refused with the reason. Over MCP the new tools take no `caller`: the
+server's binding is the caller (a bound seat, or `orchestration` on an
+unbound server).
+
+## Who may do what
+
+| Word | Input | Who may run it |
+|------|-------|----------------|
+| `comment` | `goal` or `thread`, `text`, `kind?`, `checkin?` | assignees of the goal, its team lead, the BA, QA, reviewer, security, orchestration, the person; kinds are limited per role |
+| `hours` | `work`, `hours?`, `points?`, `note?` | the assignee of that work, for itself |
+| `budget` | `work`, `amount`, `unit?` | the lead of the work's team, or orchestration |
+| `reassign` | `work`, `agents`, `reason` | the lead of the work's team, only when over budget or stalled |
+| `status` | `goal` | anyone |
+| `concern` | `goal`, `kind`, `branch`, `commit`, `tree?` | orchestration only |
+| `closure` | `level?` | showing: anyone; setting: the person, through the hook |
+| `close` | `goal` | orchestration only |
+| `duty` | `assign?` | orchestration only |
+
+Anyone may read `status` and the closure level. Only the words above change
+anything. The full table, generated from the code: [permissions.md](permissions.md).
+
+## Status
+
+`status` derives a goal's status from its state; nothing stores it.
+
+| Goal state | Status |
+|------------|--------|
+| `backlog`, `ready` | `open`; `triaged` for a bug goal in the backlog |
+| `in_progress` | `in-development` |
+| `review` | `testing` |
+| `qa`, `security` | `qa` |
+| `done` | `ba-review`, then `human-signoff` once the merge report reaches the person |
+| closed (a stored `closed` record, or the client's sign-off) | `closed` |
+
+A `blocked` goal shows the status of the state it left. `done` is the lead
+step; it is not closed.
+
+## Comments and check-ins
+
+A comment is a message on a board thread ([board.md](board.md), Threads).
+The server stamps the writer's role on it. `kind` is `discussion` (default),
+`checkin`, `bug`, `repro` or `review`, and each role writes only some kinds:
+
+| Role | Kinds |
+|------|-------|
+| assignee | discussion, checkin, bug, repro |
+| lead, the person | all five |
+| BA | discussion, checkin |
+| QA | all five |
+| reviewer | discussion, review, repro |
+| security | discussion, review |
+| orchestration | discussion, checkin |
+
+A reply uses the thread's kind. A `checkin` carries `{ status, needs,
+summary }`: `status` is `ok`, `blocked`, `failed` or `done`; `needs` is
+`none`, `seat`, `manager`, `orchestrator` or `human`; `summary` is
+required; any other key is refused. Text must be a string of at most 10000
+characters; control characters are stripped when it is stored. A reviewer,
+QA or security seat comments as a judge only while it holds a judging row on
+the goal and may judge it; otherwise it is treated as an assignee. BA or QA asks for progress with
+a `checkin`; the lead or an assignee answers on the same thread. A comment
+changes nothing else.
+
+## Hours and budget
+
+A budget is `{ unit, amount }` on the assignment row: points (default) or
+hours, above 0 and at most 100000, two decimals. The lead may set hours for
+a row.
+
+A log entry is hours (above 0, at most 24) or points (above 0, at most
+1000), with a note of at most 500 characters. The log is append-only, holds
+at most 500 entries per row, and a seat logs only its own open work.
+
+Over budget is derived and judged only in the budget's unit: hours logged
+against a points budget do not count. No budget means never over budget.
+The first time a row goes over, one check-in thread to the lead is opened.
+
+`reassign` needs the row to be over budget or its goal stalled; without a
+`reason` the recorded reason is that condition (`over budget` or `stalled`).
+`released` is the list of released work ids (empty when the seat keeps the
+row), `assigned` the new work ids (a row past a seat's open-work limit is
+held). A seat listed twice is refused. The previous assignee's hours stay on
+its row. The dashboard shows a status column and, per work row, budget,
+logged amount and `OVER`.
+
+## Found in and fixed in
+
+`goal.concerns` holds `found` and `fixed`, each `{ branch, commit, tree }`.
+`commit` is a full hex id, `tree` is optional and the branch is checked as a
+git ref. `found` is recorded when the lead files the bug issue; `fixed` is
+recorded by the hook when the person's push-ok is consumed, from the pushed
+branch, commit and tree (a detached HEAD records no branch). The `concern`
+word lets orchestration write either by hand. Each key is overwritten, and
+`concerns.log` keeps the last 20 overwrites as `{ at, by, kind, to,
+replaced }`.
+
+## Closure
+
+A goal is closed when it carries a `closed` record, set by the client's
+signature or by the closure policy. The level is `devops.closure`, read from
+the repository's own local git config only (a global or second value is
+ignored); a missing or unknown value reads as `all`. Only the person sets
+it, through the hook with a token.
+
+| Level | Closes without the person |
+|-------|---------------------------|
+| `all` (default) | nothing: every goal needs the person |
+| `bugs-evidenced` | a bug goal with evidence |
+| `basic-evidenced` | a bug goal or a docs-only goal, with evidence |
+| `all-but-risky` | any goal the checks below allow |
+
+At every relaxed level a policy close needs all of these, and otherwise
+`close` refuses with `needs the person` and the reasons:
+
+- the changed paths, derived from git between the goal's found and fixed
+  trees, all inside an allowlist: tests, `docs/`, and the root `README*` and
+  `CHANGELOG*.md`. Hooks, `mcp/`, `.github/`, `.devops/`, `skills/`, agents,
+  commands, rules, `package*.json`, the guard modules and the "Sensitive
+  paths" line of `.devops/project.md` always wait for the person;
+- the goal's review, QA and a clear Security hand-off, from independent
+  seats, since the last send-back, and the Done chain at `ba_final`;
+- evidence of `{ type: 'check', ref }` (a hand-off id of this goal that
+  is `qa-to-security` or a clear `security-signoff`, with a `tree` equal to
+  `concerns.fixed.tree`) or `{ type: 'repro', note }`; a bug also needs a
+  fixed-in commit. Evidence for another tree is stale and waits;
+- `concerns.fixed.tree` equal to the merge report's pushed tree;
+- no override or recorded risk, and no open reported bug.
+
+Until hand-offs carry a `tree` field, no policy close can succeed, so every
+goal needs the person. A close by policy records `closed.by = 'policy'` with
+the level and evidence; a goal whose last sign-off is the client's closes
+`by: 'client'`. A policy close grants no push and skips no sign-off; the
+merge report stays live and `closed.awaits_push_ok` says so. No word
+reopens a closed goal: open a new goal instead.
+
+## Idle seats
+
+No seat sits idle. `duty` lists seats with no open work and, with `assign`,
+lends each one temporary work in another role.
+
+- Seats are known from the team boards (`.devops/teams/*.json`); team leads
+  are never lent. A seat with no recorded team can be lent a researcher or
+  coder job (it joins the goal's building team), never a judging job.
+- Lending runs only from orchestration's `loop-advance`, never from
+  `loop-sign`, and at most 4 seats per advance; the rest wait for the next.
+- A loan is temporary. When its work is done or released, the seat returns to
+  the role it came from. A loan never promotes a seat.
+- A seat is promoted along researcher, coder, reviewer, QA, security only when
+  it finishes its own stage work.
+- A seat never judges a goal it coded or researched; a coder loan makes the
+  seat an author of that goal for good. A seat with no role record is not lent.
+- The board records the primary, current and temporary role of each seat.

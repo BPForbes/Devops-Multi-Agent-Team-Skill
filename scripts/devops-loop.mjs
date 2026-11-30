@@ -129,15 +129,17 @@ export function nextTasks(board, loop) {
 /**
  * What the loop does next: nothing once the client is satisfied, wait while
  * paused or while the latest report is unsigned, pause at the sprint limit
- * or when no task is left, and otherwise draft the next sprint.
+ * or when no task is left, and otherwise draft the next sprint. A wait names
+ * the `idle` seats (idleSeats in devops-duty.mjs, passed in) so they can be put to work.
  */
-export function nextStep(loop, board) {
+export function nextStep(loop, board, idle = []) {
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
-  if (loop.pause) return { action: 'wait', reason: loop.pause.reason }
+  const wait = reason => ({ action: 'wait', reason, idle })
+  if (loop.pause) return wait(loop.pause.reason)
   const report = latestReport(loop)
   const open = loop.sprints.at(-1)
-  if (report?.sprint !== open) return { action: 'wait', reason: 'sprint-running' }
-  if (report.ba === null) return { action: 'wait', reason: 'ba-signature' }
+  if (report?.sprint !== open) return wait('sprint-running')
+  if (report.ba === null) return wait('ba-signature')
   if (loop.sprints.length >= loop.limit) return { action: 'pause', reason: 'limit' }
   const tasks = nextTasks(board, loop)
   if (tasks.length === 0) return { action: 'pause', reason: 'nothing-left' }

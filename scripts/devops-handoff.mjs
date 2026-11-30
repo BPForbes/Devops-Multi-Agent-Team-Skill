@@ -64,6 +64,7 @@ export function makeHandoff(kind, fields) {
     created: fields.created,
   }
   if (kind === 'security-signoff') payload.result = fields.result
+  if (fields.tree !== undefined) payload.tree = fields.tree
   return payload
 }
 
@@ -100,6 +101,9 @@ function isEmptyOr(value, check) {
   return value === '' || check(value)
 }
 
+/** A full git tree id, as `git rev-parse HEAD^{tree}` prints it (sha1 or sha256). */
+const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
 function extraErrors(payload, rule) {
   const present = payload.blame !== null && payload.blame !== undefined
   if (rule.sendBack && !isBlame(payload.blame)) {
@@ -108,6 +112,9 @@ function extraErrors(payload, rule) {
   if (!rule.sendBack && present) return ['only a send-back carries a blame tag']
   if (present && !isBlame(payload.blame)) {
     return ['blame must be {agent, team} with an agent hash and a team hash']
+  }
+  if (payload.tree !== undefined && !TREE_ID.test(payload.tree)) {
+    return ['tree must be a full git tree id (40 or 64 hex digits)']
   }
   if (payload.kind === 'security-signoff' && !SIGN_OFFS.includes(payload.result)) {
     return ['result must be clear or blocked']

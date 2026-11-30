@@ -1,0 +1,408 @@
+// Idle seats take temporary work and return to their role when it ends.
+// Wraps the work functions of devops-board.mjs; it adds no second assignment
+// or promotion rule. The board keeps the marker on the seat's role record:
+// `temporary: { job, goal, work, from, at }`.
+import { independenceOk, teamsOf } from './devops-ids.mjs'
+import { jobOfSeat } from './devops-seats.mjs'
+import {
+  JUDGING_JOBS, allocatedSprintOf, assignWork, completeWork, need, normalizeBoard, releaseWork,
+  roleView,
+  workInbox,
+} from './devops-board.mjs'
+
+/** The job each goal state is waiting for. */
+const STAGE_JOB = Object.freeze({
+  backlog: 'researcher', ready: 'researcher', in_progress: 'coder',
+  review: 'reviewer', qa: 'qa', security: 'security',
+})
+const STAGES = Object.freeze(['backlog', 'ready', 'in_progress', 'review', 'qa', 'security'])
+const OPEN = new Set(['assigned', 'accepted', 'held'])
+const ORCHESTRATION = 'orchestration'
+const PROBE_TIME = ''
+/** The most new loans one loop advance hands out; the rest wait for the next advance. */
+export const MAX_LOANS_PER_ADVANCE = 4
+
+const JUDGES = JUDGING_JOBS
+
+/** Handoff kinds by who wrote or judged the work (devops-board.mjs: AUTHORING, JUDGING, FORWARD_JUDGING). */
+const AUTHOR_KINDS = new Set(['coder-to-review', 'research-to-coder'])
+const JUDGED_BY_RECEIVER = new Set(['coder-to-review', 'review-to-qa', 'qa-to-security'])
+const JUDGED_BY_SENDER = new Set([
+  'triage', 'review-send-back', 'security-send-back', 'security-signoff',
+])
+
+const rowsOf = board => Object.entries(normalizeBoard(board).assignments)
+
+/** The marker on the seat's role record, only while its work is still open. */
+function liveMarker(board, seat) {
+  const mark = normalizeBoard(board).seatRoles[seat]?.temporary
+  const row = mark === undefined ? undefined : board.assignments[mark.work]
+  return row !== undefined && OPEN.has(row.state) ? mark : undefined
+}
+
+const knownOf = (known, seat) => known.find(entry => entry.agent === seat)
+
+/** The team the goal's open sprint allocation gave it to build. */
+function buildingTeam(board, goal) {
+  const sprint = allocatedSprintOf(board, goal)
+  return normalizeBoard(board).allocations[sprint]?.teams
+    .find(row => (row.goals ?? []).includes(goal))?.team
+}
+
+/**
+ * The team a seat works under on `goal`: its latest work row, else the team on
+ * its team boards that suits the job, else (producing jobs only) the goal's
+ * building team. Judging jobs reach here only after mayJudge, which refuses a
+ * seat with no team. On the boards a judge takes a team that did not author
+ * the goal; any other job takes the building team when the seat is on it;
+ * otherwise the lowest team hash, so the order of the files never decides.
+ */
+function teamFor(board, seat, known, { goal, job }) {
+  const fromRows = rowsOf(board).filter(([, row]) => row.agent === seat).at(-1)?.[1].team
+  if (fromRows !== undefined) return fromRows
+  const teams = [...(knownOf(known, seat)?.teams ?? [])].sort()
+  const authors = normalizeBoard(board).goals[goal]?.authors
+  const builds = buildingTeam(board, goal)
+  const free = teams.find(team => !(Array.isArray(authors) ? authors : []).includes(team))
+  const chosen = JUDGES.has(job) ? free : (teams.includes(builds) ? builds : teams[0])
+  return chosen ?? (JUDGES.has(job) ? undefined : builds)
+}
+
+/** Every team the seat ever worked for: its assignment rows, the handoffs it sent or got and its team boards. */
+function teamsSeen(board, seat, known = []) {
+  const handoffs = Object.values(normalizeBoard(board).handoffs)
+    .flatMap(({ payload }) => [payload?.from ?? {}, payload?.to ?? {}])
+  const teams = [...rowsOf(board).map(([, row]) => row), ...handoffs]
+    .filter(entry => entry.agent === seat).map(entry => entry.team)
+  return teamsOf({ teams: [...teams, ...(knownOf(known, seat)?.teams ?? [])] })
+}
+
+/** What each seat did on the goal: work rows in any state, handoffs and listed authors. */
+function stakesOn(board, goal) {
+  const b = normalizeBoard(board)
+  const fromRows = rowsOf(b).filter(([, row]) => row.goal === goal)
+    .map(([, row]) => ({
+      agent: row.agent, coded: row.job === 'coder', judged: JUDGES.has(row.job),
+    }))
+  const sent = Object.values(b.handoffs).map(h => h.payload).filter(p => p?.goal === goal)
+    .flatMap(p => [
+      {
+        agent: p.from?.agent, coded: AUTHOR_KINDS.has(p.kind),
+        judged: JUDGED_BY_SENDER.has(p.kind),
+      },
+      { agent: p.to?.agent, coded: false, judged: JUDGED_BY_RECEIVER.has(p.kind) },
+    ])
+  const named = b.goals[goal]?.author_agents
+  const listed = (Array.isArray(named) ? named : []).map(agent => ({ agent, coded: true }))
+  return [...fromRows, ...sent, ...listed].filter(entry => entry.agent)
+}
+
+const didAs = (stakes, seat, kind) => stakes.some(entry => entry.agent === seat && entry[kind])
+
+/** True when the seat judged the goal in any state or by handoff. */
+const judgedBefore = (board, seat, goal) => didAs(stakesOn(board, goal), seat, 'judged')
+
+/**
+ * Judging is allowed only to a seat that never coded the goal, in any state
+ * or handoff, and shares no team with its authors. A judging row the seat
+ * already holds does not disqualify it: independence is about authorship. Teams come from
+ * the seat's work, its handoffs and the team boards (`known`, knownSeats in
+ * devops-seats.mjs); a seat with none refuses: independence cannot be shown.
+ * Overlap is independenceOk (devops-ids.mjs).
+ */
+export function mayJudge(board, agent, goal, known = []) {
+  const stakes = stakesOn(board, goal)
+  const teams = teamsSeen(board, agent, known)
+  const authors = [...new Set(stakes.filter(entry => entry.coded).map(entry => entry.agent))]
+  const records = authors.map(author => ({ agent: author, teams: teamsSeen(board, author, known) }))
+  const listedTeams = normalizeBoard(board).goals[goal]?.authors
+  const authoring = Array.isArray(listedTeams) ? listedTeams : []
+  if (didAs(stakes, agent, 'coded')) return false
+  if (teams.some(team => authoring.includes(team))) return false
+  return records.length === 0 ? teams.length > 0 : independenceOk({ agent, teams }, records).ok
+}
+
+const holdsHeld = (board, seat) => rowsOf(board)
+  .some(([, row]) => row.agent === seat && row.state === 'held')
+
+/** Refuses a `known` list that is not a list of seat records (hashes were the old form). */
+function checkKnown(known) {
+  const ok = Array.isArray(known) && known.every(entry => entry !== null
+    && typeof entry === 'object' && typeof entry.agent === 'string')
+  need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
+}
+
+const isLead = (known, seat) => knownOf(known, seat)?.lead === true
+
+/**
+ * Seats with no open work, no held work and no live temporary assignment.
+ * `known` (knownSeats) adds registered seats with no work yet. A team lead is
+ * never idle for duty, whether it is on the boards or has a seatRoles record.
+ */
+export function idleSeats(board, known = []) {
+  checkKnown(known)
+  const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
+    ...known.map(entry => entry.agent)])
+  return [...seats].sort()
+    .filter(seat => workInbox(board, seat).length === 0 && !holdsHeld(board, seat)
+      && liveMarker(board, seat) === undefined && !isLead(known, seat))
+}
+
+/** The reason the seat may not take this job on the goal; undefined when it may. */
+function lendableReason(board, { seat, job, goal }, known = []) {
+  if (JUDGES.has(job)) {
+    if (judgedBefore(board, seat, goal)) return `${seat} already judged ${goal}`
+    return mayJudge(board, seat, goal, known) ? undefined : `${seat} cannot judge ${goal}`
+  }
+  return judgedBefore(board, seat, goal) ? `${seat} judged ${goal}: no coding` : undefined
+}
+
+/** The role a seat returns to: its current role, else the job it is registered for. */
+function roleOf(board, seat, known) {
+  const registered = knownOf(known, seat)
+  return normalizeBoard(board).seatRoles[seat]?.current
+    ?? (registered === undefined ? undefined : jobOfSeat(registered))
+}
+
+/** Refuses a loan the duty rules forbid; the board's own checks run in assignWork. */
+function assertLendable(board, request) {
+  const { seat, by, known = [] } = request
+  need(by === ORCHESTRATION, 'only orchestration lends a seat to temporary work')
+  need(idleSeats(board, known).includes(seat), `${seat} is not idle: it holds work or a loan`)
+  need(roleOf(board, seat, known) !== undefined, `${seat} has no role to return to`)
+  const reason = lendableReason(board, request, known)
+  need(reason === undefined, reason)
+}
+
+/** A coder loan makes the seat and its team authors of the goal at once, before any handoff. */
+function recordAuthor(board, { seat, goal, job, team }) {
+  if (job !== 'coder') return
+  const row = board.goals[goal]
+  row.author_agents = [...new Set([...(row.author_agents ?? []), seat])]
+  row.authors = [...new Set([...(row.authors ?? []), team])]
+}
+
+/**
+ * Gives an idle seat temporary work (assignWork does the judging checks)
+ * and marks it on the seat's role record: `temporary: { job, goal, work,
+ * from, at }`. Returns { id, board }.
+ */
+export function temporaryWork(given, args) {
+  const board = settleLoans(given).board
+  assertLendable(board, args)
+  const { seat, job, goal, at } = args
+  const known = args.known ?? []
+  const from = roleOf(board, seat, known)
+  const fresh = board.seatRoles[seat] === undefined
+  const team = args.team ?? teamFor(board, seat, known, args)
+  const made = assignWork(board, { ...args, agent: seat, team })
+  need(!made.held, `${seat} was given held work, not a temporary assignment`)
+  const role = made.board.seatRoles[seat]
+  if (fresh) role.primary = from
+  role.temporary = { job, goal, work: made.id, from, at }
+  role.history = [...role.history, { from, to: job, goal, at, temporary: true }]
+  recordAuthor(made.board, { seat, goal, job, team })
+  return { id: made.id, board: made.board }
+}
+
+/** The marker the finish or release call names, or a refusal. */
+function markerFor(board, seat, work) {
+  const mark = normalizeBoard(board).seatRoles[seat]?.temporary
+  need(mark !== undefined && mark.work === work, `${seat} has no temporary work ${work}`)
+  return mark
+}
+
+/** The role record with the marker cleared. */
+function settled(role, patch) {
+  const next = { ...role, ...patch }
+  delete next.temporary
+  return next
+}
+
+/** The role patch that puts the seat back where the loan found it, and logs the return. */
+function returnPatch(role, mark, at) {
+  if (mark.from === undefined) return {}
+  const step = { from: mark.job, to: mark.from, goal: mark.goal, at, temporary: true }
+  return { current: mark.from, doing: null, since: at, history: [...role.history, step] }
+}
+
+/** The history without the promotion step this stint's completeWork wrote, which follows its loan row. */
+function withoutStintPromotion(history, mark) {
+  const loan = history.findLastIndex(step => step.temporary && step.to === mark.job
+    && step.goal === mark.goal)
+  const own = history.findIndex((step, i) => i > loan && !step.temporary
+    && step.from === mark.job && step.goal === mark.goal)
+  return own === -1 ? history : history.filter((_, i) => i !== own)
+}
+
+/**
+ * Finishes temporary work (completeWork when it is still accepted) and puts
+ * the seat back in its `from` role. The board's promotion belongs to a seat's
+ * own stage work, so only the promotion step this stint wrote is dropped and
+ * `primary` is untouched. mayJudge still excludes the goal the stint coded.
+ * The given board is not changed.
+ */
+export function finishTemporary(given, { seat, work, at }) {
+  const board = structuredClone(normalizeBoard(given))
+  const mark = markerFor(board, seat, work)
+  const row = board.assignments[work]
+  const done = row.state === 'accepted' ? completeWork(board, { id: work, agent: seat, at }) : board
+  need(done.assignments[work].state === 'done', `work ${work} is ${row.state}, not done`)
+  const role = done.seatRoles[seat]
+  const stripped = { ...role, history: withoutStintPromotion(role.history, mark) }
+  done.seatRoles[seat] = settled(role, returnPatch(stripped, mark, at))
+  return done
+}
+
+/** Puts the seat back in its `from` role and clears the loan, whatever happened to the work row. */
+function endLoan(board, seat, at) {
+  const mark = markerFor(board, seat, board.seatRoles[seat].temporary?.work)
+  const role = board.seatRoles[seat]
+  board.seatRoles[seat] = settled(role, returnPatch(role, mark, at))
+  return board
+}
+
+/** Releases temporary work (releaseWork) and puts the seat back in its `from` role. */
+export function releaseTemporary(board, { seat, work, by, at }) {
+  markerFor(board, seat, work)
+  return endLoan(releaseWork(board, { id: work, agent: seat, by, at }), seat, at)
+}
+
+/**
+ * Closes every loan whose work row is no longer open: done work goes through
+ * finishTemporary, released or carried work just returns the seat. Without
+ * `at` the return is stamped with the row's own end time, so the result can
+ * be read without writing. The given board is not changed.
+ * A seat that cannot be settled is skipped with its reason.
+ * Returns { board, returned: [{ seat, work, to }], skipped: [{ seat, reason }] }.
+ */
+export function settleLoans(given, at) {
+  let next = structuredClone(normalizeBoard(given))
+  const returned = []
+  const skipped = []
+  for (const [seat, role] of Object.entries(next.seatRoles).sort()) {
+    const mark = role.temporary
+    const row = mark === undefined ? undefined : next.assignments[mark.work]
+    if (mark === undefined || OPEN.has(row?.state)) continue
+    const when = at ?? row?.done_at ?? row?.released_at ?? mark.at
+    try {
+      next = row?.state === 'done' ? finishTemporary(next, { seat, work: mark.work, at: when })
+        : endLoan(next, seat, when)
+      returned.push({ seat, work: mark.work, to: mark.from })
+    } catch (error) {
+      skipped.push({ seat, reason: error.message })
+    }
+  }
+  return { board: next, returned, skipped }
+}
+
+/** Goals waiting for a job nobody holds, closest to done first. */
+function openNeeds(board, goals) {
+  const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
+    .map(([, row]) => `${row.goal}/${row.job}`))
+  return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))
+    .filter(({ state }) => STAGE_JOB[state] !== undefined)
+    .map(({ goal, state }) => ({ goal, job: STAGE_JOB[state], rank: STAGES.indexOf(state) }))
+    .filter(entry => !taken.has(`${entry.goal}/${entry.job}`))
+    .sort((a, b) => b.rank - a.rank || a.goal.localeCompare(b.goal))
+}
+
+/** True when assignWork would accept the seat for this need; it owns the team independence rule. */
+function canTake(board, seat, { goal, job }, known) {
+  try {
+    if (lendableReason(board, { seat, job, goal }, known) !== undefined) return false
+    const team = teamFor(board, seat, known, { goal, job })
+    const probe = { goal, job, agent: seat, team, by: ORCHESTRATION }
+    assignWork(board, { ...probe, description: 'probe', at: PROBE_TIME })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The seat's best need: its own role first, else the one closest to done. Probes lazily. */
+function bestFor(board, seat, needs, known) {
+  const mine = roleOf(board, seat, known)
+  const fits = entry => canTake(board, seat, entry, known)
+  return needs.filter(entry => entry.job === mine).find(fits) ?? needs.find(fits)
+}
+
+/**
+ * Proposes work for the idle seats from the goals (default: all on the
+ * board), at most `limit` of them; `known` is knownSeats (devops-seats.mjs). A seat is never offered a goal it authored
+ * or coded to judge, and no two seats get the same goal and job. Loans that
+ * ended are read as returned first. Returns a list of work requests.
+ */
+export function dutyPlan(given, goals = Object.keys(given.goals), options = {}) {
+  need(options !== null && typeof options === 'object',
+    'dutyPlan options are { limit, known }, not a number')
+  const { limit = Infinity, known = [] } = options
+  const board = settleLoans(given).board
+  let needs = openNeeds(board, goals)
+  const plan = []
+  for (const seat of idleSeats(board, known)) {
+    if (plan.length >= limit) break
+    const pick = bestFor(board, seat, needs, known)
+    if (pick === undefined) continue
+    needs = needs.filter(entry => entry !== pick)
+    const description = `Temporary ${pick.job} work on ${pick.goal}`
+    plan.push({ seat, goal: pick.goal, job: pick.job, description, temporary: true })
+  }
+  return plan
+}
+
+/**
+ * Applies a plan with temporaryWork, one seat at a time: a seat that cannot be
+ * lent is skipped with its reason and the others go on.
+ * Returns { board, assigned: [{ seat, work, temporary }], skipped: [{ seat, reason }] }.
+ */
+export function applyDuty(board, plan, { at, mint, known = [] }) {
+  let next = board
+  const assigned = []
+  const skipped = []
+  for (const { seat, goal, job, description } of plan) {
+    try {
+      const request = { seat, goal, job, description, by: ORCHESTRATION, at, mint, known }
+      const made = temporaryWork(next, request)
+      next = made.board
+      assigned.push({ seat, work: made.id, temporary: true })
+    } catch (error) {
+      skipped.push({ seat, reason: error.message })
+    }
+  }
+  return { board: next, assigned, skipped }
+}
+
+/** The dashboard view: idle seats, live loans and every seat's role, with ended loans read as returned. */
+export function dutyView(given, known = []) {
+  const board = settleLoans(given).board
+  const idle = idleSeats(board, known)
+  const temporary = Object.keys(board.seatRoles).sort()
+    .map(seat => ({ seat, mark: liveMarker(board, seat) }))
+    .filter(({ mark }) => mark !== undefined)
+    .map(({ seat, mark }) => ({ seat, ...mark }))
+  const line = `duty: ${idle.length} idle, ${temporary.length} on temporary work`
+  return { idle, temporary, line, roles: roleView(board) }
+}
+
+/**
+ * One loop advance: returns seats whose loan ended, then lends the idle seats
+ * the plan finds. Returns { board, returned, assigned, log } where `log` has
+ * a readable line for each change, for the recent log.
+ */
+export function lendIdle(board, { at, mint, known = [] }) {
+  const after = settleLoans(board, at)
+  const plan = dutyPlan(after.board, undefined, { limit: MAX_LOANS_PER_ADVANCE, known })
+  const applied = applyDuty(after.board, plan, { at, mint, known })
+  const back = after.returned.map(({ seat, to }) => ({ note: `seat ${seat} returned to ${to}` }))
+  const lent = plan.filter(({ seat }) => applied.assigned.some(entry => entry.seat === seat))
+    .map(({ seat, goal, job }) => ({ note: `seat ${seat} lent to ${job} on goal ${goal}` }))
+  const left = [...after.skipped, ...applied.skipped].map(({ seat, reason }) => ({
+    note: `seat ${seat} skipped: ${reason}`,
+  }))
+  const log = [...back, ...lent, ...left]
+  return {
+    board: applied.board, returned: after.returned, assigned: applied.assigned,
+    skipped: [...after.skipped, ...applied.skipped], log,
+  }
+}

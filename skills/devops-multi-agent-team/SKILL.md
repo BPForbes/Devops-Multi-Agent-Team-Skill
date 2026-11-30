@@ -318,6 +318,20 @@ order (including push-ok without those seats) outranks that default
 invariants and the multi-branch merge rule:
 [virtual-git.md](references/virtual-git.md).
 
+### Work items, check-ins and closure
+
+A work item is a goal; the rules are in
+[work-items.md](references/work-items.md). A goal closes only with the
+client's sign-off unless the client set a closure level that allows less
+(default: `all`).
+
+**No seat sits idle.** A seat with no open work is lent temporary work in
+another role (`duty`), only on Orchestration's `loop-advance` and at most 4
+seats per advance. When the work ends the seat returns to its previous role;
+a loan never promotes it. Promotion along researcher, coder, reviewer, QA,
+security happens only when a seat finishes its own stage work. A seat never
+judges a goal it coded or researched, a loan included.
+
 ### More rules every seat reads
 
 | Topic | File |

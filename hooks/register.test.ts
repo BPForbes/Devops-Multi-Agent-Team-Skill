@@ -51,6 +51,9 @@ function fakeGit(argv: string[], git: Record<string, string | undefined>) {
 
 /** The fake session's notes and git output; a test sets only what it needs. */
 interface Setup {
+  seat?: { value?: string; fails?: boolean }
+  tokenFails?: boolean
+  echoArgv?: boolean
   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
   runs?: string[][]
   chainRefuses?: string
@@ -58,8 +61,11 @@ interface Setup {
   gate?: string
 }
 
+const TOKEN = 'tok-0123456789abcdef'
+
 function engine(on: any, note: string | undefined, setup: Setup = {}) {
   const { security, git = {}, cwd = '/work', runs, chainRefuses, chainWaiting, gate } = setup
+  const { seat, tokenFails, echoArgv } = setup
   const state = new Map<string, unknown>()
   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
@@ -82,6 +88,19 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
     if (argv.some(a => a.endsWith('devops-orchestrate.mjs')) && argv[2] === 'publication') {
       const stdout = gate === undefined ? undefined : `${gate}\n`
       return { value: stdout === undefined ? undefined : { exitCode: 0, stdout, stderr: '' } }
+    }
+    if (argv[0] === 'printenv') {
+      const bound = seat?.value
+      if (seat?.fails === true) return { value: { exitCode: 127, stdout: '', stderr: 'no' } }
+      const exitCode = bound === undefined ? 1 : 0
+      return { value: { exitCode, stdout: `${bound ?? ''}\n`, stderr: '' } }
+    }
+    if (argv.some(a => a.endsWith('devops-token.mjs'))) {
+      if (tokenFails === true) return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
+      return { value: { exitCode: 0, stdout: `${TOKEN}\n`, stderr: '' } }
+    }
+    if (echoArgv === true && argv.some(a => /devops-(chain|orchestrate)\.mjs$/.test(a))) {
+      return { value: { exitCode: 2, stdout: '', stderr: `failed: ${argv.join(' ')}\n` } }
     }
     if (argv.some(a => a.endsWith('devops-chain.mjs'))) {
       const refused = chainRefuses !== undefined
@@ -648,7 +667,7 @@ test('a push is refused when the shell\'s directory cannot be read', async ($, o
 /** The devops-chain.mjs runs among the fake session's process calls, without --dest. */
 const chainRuns = (runs: string[][]) => runs
   .filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
-  .map(argv => argv.slice(2, -2))
+  .map(argv => wordArgs(argv))
 
 const PERSON = { command: 'devops', origin: { kind: 'composer' } }
 const REPORT = 'report-abcabc'
@@ -857,9 +876,12 @@ test('a harmless read chain with an echo of $? runs without a refusal', async ($
 })
 
 /** The devops-loop.mjs runs among the fake session's process calls, without --dest. */
+const wordArgs = (argv: string[]) => argv.slice(2, -2)
+  .filter((a, i, all) => a !== '--person-token' && all[i - 1] !== '--person-token')
+
 const loopRuns = (runs: string[][]) => runs
   .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
-  .map(argv => argv.slice(2, -2))
+  .map(wordArgs)
 
 test('the person signs off the sprint loop; a seat may not', async ($, on) => {
   const runs: string[][] = []
@@ -876,9 +898,7 @@ test('the person signs off the sprint loop; a seat may not', async ($, on) => {
   ])
 })
 
-const visionRuns = (runs: string[][]) => runs
-  .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
-  .map(argv => argv.slice(2, -2))
+const visionRuns = loopRuns
 
 test('the person adds the client\'s vision and answers the BA; a seat may not', async ($, on) => {
   const runs: string[][] = []
@@ -977,4 +997,198 @@ test('a seat cannot name another caller or folder; the person may', async ($, on
     ['advance'],
     ['advance', '--as', 'agent-0b0b0b'],
   ])
+})
+
+const tokenFlags = (runs: string[][]) => runs
+  .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
+  .map(argv => argv.filter((a, i) => argv[i - 1] === '--person-token'))
+
+test('the person word carries the issued token; a seat word never does', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const forged = '--person-token forged'
+  await $.command.run({ ...PERSON, args: `satisfied ok ${forged}` })
+  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: `advance ${forged}` })
+  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: 'satisfied ok' })
+  expect(tokenFlags(runs)).toEqual([[TOKEN], []])
+  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(1)
+})
+
+test('closure is shown to anyone and set only by the person, with the token', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  await $.command.run({ ...agent, args: 'closure' })
+  const refused = await $.command.run({ ...agent, args: 'closure bugs-evidenced' })
+  expect(refused.text).toContain('only the person can run it')
+  await $.command.run({ ...PERSON, args: 'closure bugs-evidenced' })
+  expect(loopRuns(runs)).toEqual([['closure'], ['closure', 'bugs-evidenced']])
+  expect(tokenFlags(runs)).toEqual([[], [TOKEN]])
+})
+
+test('the role-checked words reach the script for a seat, without --as', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  const words = ['comment', 'hours', 'budget', 'reassign', 'concern', 'close', 'duty', 'open']
+  for (const word of words) {
+    await $.command.run({ ...agent, args: `${word} goal-111111 --as agent-0b0b0b` })
+  }
+  expect(loopRuns(runs)).toEqual(words.map(word => [word, 'goal-111111']))
+  expect(tokenFlags(runs).flat()).toEqual([])
+})
+
+test('a bound seat cannot run the scripts or write devops git config', async ($, on) => {
+  const seat: { value?: string } = {}
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const script = 'node scripts/devops-orchestrate.mjs publish-approve --dest .'
+  const config = 'git config devops.closure none'
+  for (const command of [script, config]) {
+    seat.value = 'agent-0b0b0b'
+    expect((await $.tool.call({ tool: 'Bash', command })).deny).toContain('a seat does not')
+    for (const other of ['orchestration', undefined]) {
+      seat.value = other
+      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
+    }
+  }
+  seat.value = 'agent-0b0b0b'
+  expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).deny).toBeUndefined()
+})
+
+test('the person chain words carry the token; a seat chain word does not', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  await $.command.run({ ...agent, args: 'merge-ok goal-111111' })
+  const flags = runs.filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
+    .map(argv => [argv[2], argv.includes('--person-token')])
+  expect(flags).toEqual([['approve', true], ['merge-ok', false]])
+})
+
+test('with no token the person word is not run and the user is told', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, tokenFails: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  expect(said.text).toContain('could not be issued')
+  const approved = await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
+  expect(approved.text).toContain('No push granted')
+  expect(loopRuns(runs)).toEqual([])
+  expect(runs.some(argv => argv.some(a => a.endsWith('devops-chain.mjs')))).toBe(false)
+})
+
+test('two person words in a row each get their own token', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...PERSON, args: 'satisfied one' })
+  await $.command.run({ ...PERSON, args: 'continue two' })
+  expect(tokenFlags(runs)).toEqual([[TOKEN], [TOKEN]])
+  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(2)
+})
+
+test('an undetermined seat is treated as bound: sealed commands are refused', async ($, on) => {
+  const seat = { fails: true }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const script = 'node scripts/devops-orchestrate.mjs publish-approve --dest .'
+  expect((await $.tool.call({ tool: 'Bash', command: script })).deny).toContain('a seat does not')
+  const write = await $.tool.call({ tool: 'Write', file_path: '/work/.git/config' })
+  expect(write.deny).toContain('a seat does not')
+  expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).deny).toBeUndefined()
+})
+
+test('a bound seat cannot write gate files with a file tool', async ($, on) => {
+  const seat: { value?: string } = {}
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const targets = [
+    ['Write', { file_path: '/work/.git/config' }],
+    ['Edit', { file_path: '.devops/standards.json' }],
+    ['Edit', { file_path: '/work/.claude/settings.json' }],
+    ['Write', { file_path: '/work/.git/hooks/pre-push' }],
+    ['NotebookEdit', { notebook_path: '/work/devops-skill/thoughts/non-final/board.json' }],
+    ['MultiEdit', { file_path: '/work/./.git/../.git/config' }],
+  ] as const
+  seat.value = 'agent-0b0b0b'
+  for (const [tool, input] of targets) {
+    expect((await $.tool.call({ tool, ...input })).deny).toContain('a seat does not')
+  }
+  const thoughts = '/work/devops-skill/thoughts/non-final'
+  for (const own of ['qa-sec-0a0a0a.md', 'push-agent-0a0a0a.json', 'review-agent-0a0a0a.md']) {
+    const write = await $.tool.call({ tool: 'Write', file_path: `${thoughts}/${own}` })
+    expect(write.deny).toBeUndefined()
+  }
+  const story = { tool: 'Edit', file_path: '/work/.devops/stories/DM-1.md' }
+  expect((await $.tool.call(story)).deny).toBeUndefined()
+  const code = { tool: 'Write', file_path: '/work/src/a.ts' }
+  expect((await $.tool.call(code)).deny).toBeUndefined()
+  for (const other of ['orchestration', undefined]) {
+    seat.value = other
+    const config = { tool: 'Write', file_path: '/work/.git/config' }
+    expect((await $.tool.call(config)).deny).toBeUndefined()
+  }
+})
+
+test('/devops identity shows the script facts and the hook probe', async ($, on) => {
+  const runs: string[][] = []
+  const seat: { value?: string; fails?: boolean } = { value: 'agent-0b0b0b' }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  const shown = await $.command.run({ ...agent, args: 'identity' })
+  expect(loopRuns(runs)).toEqual([['identity']])
+  expect(tokenFlags(runs)).toEqual([[]])
+  expect(shown.text).toContain('printenv DEVOPS_SEAT -> exit 0, value "agent-0b0b0b"')
+  expect(shown.text).toContain('a bound seat')
+  seat.value = undefined
+  const person = await $.command.run({ ...PERSON, args: 'identity' })
+  expect(person.text).toContain('exit 1, value ""')
+  expect(person.text).toContain('unbound or orchestration')
+  seat.fails = true
+  const unknown = await $.command.run({ ...PERSON, args: 'identity' })
+  expect(unknown.text).toContain('exit 127')
+  expect(unknown.text).toContain('a bound seat')
+})
+
+test('a write call with no recognised path field is refused for a bound seat', async ($, on) => {
+  const seat: { value?: string } = { value: 'agent-0b0b0b' }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) {
+    const odd = await $.tool.call({ tool, target: '/work/src/a.ts' })
+    expect(odd.deny).toContain('no file path the hook recognises')
+  }
+  seat.value = undefined
+  expect((await $.tool.call({ tool: 'Write', target: '/work/src/a.ts' })).deny).toBeUndefined()
+})
+
+test('identity says loudly that unbound may mean an invisible seat variable', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const shown = await $.command.run({ ...PERSON, args: 'identity' })
+  expect(shown.text).toContain('WARNING: "unbound" can also mean')
+  expect(shown.text).toContain('Run /devops identity once inside a seat session')
+})
+
+test('the token is issued for the typed word and never echoed into the output', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, echoArgv: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const word = await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  const chain = await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
+  expect(word.text).toContain('failed:')
+  expect(word.text).not.toContain(TOKEN)
+  expect(word.text).toContain('[token]')
+  expect(chain.text).not.toContain(TOKEN)
+  const issued = runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs')))
+    .map(argv => argv.slice(argv.indexOf('--word')))
+  expect(issued).toEqual([['--word', 'satisfied', '--dest', '/work'],
+    ['--word', 'approve', '--dest', '/work']])
 })

@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { VERBS, verbOf } from './devops-permissions.mjs'
+import {
+  TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken, personProof,
+  requireProof, requiresPerson,
+} from './devops-token.mjs'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const script = path.join(here, 'devops-token.mjs')
+const GROUP_AND_OTHER_BITS = 0o100
+const START = 1000
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'token-'))
+const issue = (dest, options = {}) => issueToken(dest, { env: {}, ...options })
+const CLEAN_ENV = { PATH: process.env.PATH }
+
+test('a token works once', () => {
+  const dest = tmp()
+  const token = issue(dest)
+  assert.equal(consumeToken(dest, token), true)
+  assert.equal(consumeToken(dest, token), false)
+})
+
+test('a wrong, empty or missing token is refused and does not spend the live one', () => {
+  const dest = tmp()
+  assert.equal(consumeToken(dest, 'x'), false)
+  const token = issue(dest)
+  for (const bad of [undefined, '', 'nope', token.slice(1), 7]) {
+    assert.equal(consumeToken(dest, bad), false)
+  }
+  assert.equal(consumeToken(dest, token), true)
+})
+
+test('a token expires', () => {
+  const dest = tmp()
+  const token = issue(dest, { now: START })
+  assert.equal(consumeToken(dest, token, { now: START + TOKEN_TTL_MS + 1 }), false)
+})
+
+test('a new token voids the earlier one', () => {
+  const dest = tmp()
+  const first = issue(dest)
+  const second = issue(dest)
+  assert.equal(consumeToken(dest, first), false)
+  assert.equal(consumeToken(dest, second), true)
+})
+
+test('only the hash is stored, and the file is the owner only', () => {
+  const dest = tmp()
+  const token = issue(dest)
+  const file = path.join(dest, TOKEN_FILE)
+  assert.ok(!fs.readFileSync(file, 'utf8').includes(token))
+  assert.equal(fs.statSync(file).mode % GROUP_AND_OTHER_BITS, 0)
+})
+
+test('the command line carries the token as --person-token', () => {
+  const dest = tmp()
+  const token = issue(dest, { word: 'vision' })
+  assert.equal(personProof(['vision', TOKEN_FLAG, 'bad'], dest, {}), false)
+  assert.equal(personProof(['vision', TOKEN_FLAG, token], dest, {}), true)
+  assert.throws(() => requireProof(false, 'satisfied'), /the person's/)
+  assert.doesNotThrow(() => requireProof(true, 'satisfied'))
+})
+
+test('person-only is the permission table: client alone, setting forms only when set', () => {
+  for (const word of ['vision', 'answer', 'satisfied', 'continue', 'publish-approve']) {
+    assert.equal(requiresPerson(word, {}), true)
+  }
+  assert.equal(requiresPerson('closure', {}), false)
+  assert.equal(requiresPerson('closure', { level: 'bugs-evidenced' }), true)
+  assert.equal(requiresPerson('publication', {}), false)
+  assert.equal(requiresPerson('publication', { branch: 'x' }), true)
+  assert.equal(requiresPerson('messages', {}), false)
+  assert.equal(requiresPerson('messages', { action: 'batches' }), true)
+  assert.equal(requiresPerson('hours', {}), false)
+  assert.equal(requiresPerson('no-such-word', {}), false)
+})
+
+test('every setting form the table names is a row of the table', () => {
+  const setting = [['publication', { branch: 'x' }], ['push-scope', { scope: 'x' }],
+    ['documents', { request: true }], ['messages', { action: 'batches' }],
+    ['closure', { level: 'all' }]]
+  for (const [word, input] of setting) {
+    assert.ok(VERBS[verbOf(word, input)] !== undefined, `${verbOf(word, input)} has a row`)
+  }
+})
+
+/** The hook's `const NAME = new Set([...])` words. */
+function hookSet(name) {
+  const text = fs.readFileSync(path.join(here, '..', 'hooks', 'register.ts'), 'utf8')
+  const body = text.match(new RegExp(`const ${name} = new Set\\(\\[([\\s\\S]*?)\\]\\)`))[1]
+  return new Set([...body.matchAll(/'([a-z-]+)'/g)].map(m => m[1]))
+}
+
+test('the hook PERSON_WORDS equal the client-only words of the permission table', () => {
+  const derived = new Set(Object.entries(VERBS)
+    .filter(([name, { who }]) => !name.startsWith('chain.') && !name.includes('_')
+      && who.join() === 'client')
+    .map(([name]) => name.replace(/\.(set|request)$/, '')))
+  assert.deepEqual([...hookSet('PERSON_WORDS')].sort(), [...derived].sort())
+  const wholeWord = hookSet('HUMAN_ONLY_WORDS')
+  for (const word of derived) {
+    if (word !== 'closure') assert.ok(wholeWord.has(word), `${word} is person-only in the hook`)
+  }
+})
+
+const cli = (args, env = CLEAN_ENV) =>
+  spawnSync('node', [script, ...args], { env, encoding: 'utf8' })
+
+test('the command line issues and verifies, for the word it was issued for', () => {
+  const dest = tmp()
+  const token = cli(['issue', '--dest', dest, '--word', 'vision']).stdout.trim()
+  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, 'bad']).status, 2)
+  assert.equal(cli(['verify', '--dest', dest, '--word', 'answer', TOKEN_FLAG, token]).status, 2)
+  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, token]).status, 0)
+  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, token]).status, 2)
+})
+
+test('issue refuses for any bound seat, orchestration included', () => {
+  const dest = tmp()
+  for (const seat of ['agent-0a0b0c', 'orchestration']) {
+    const ran = cli(['issue', '--dest', dest], { ...CLEAN_ENV, DEVOPS_SEAT: seat })
+    assert.equal(ran.status, 2)
+    assert.equal(ran.stdout, '')
+    assert.match(ran.stderr, /bound seat cannot issue/)
+  }
+  assert.equal(fs.existsSync(path.join(dest, TOKEN_FILE)), false)
+  assert.throws(() => issueToken(dest, { env: { DEVOPS_SEAT: 'orchestration' } }), /bound seat/)
+})
+
+test('a token works only for the word it was issued for, and the miss does not spend it', () => {
+  const dest = tmp()
+  const token = issue(dest, { word: 'satisfied' })
+  assert.equal(consumeToken(dest, token, { word: 'continue' }), false)
+  assert.equal(consumeToken(dest, token), false)
+  assert.equal(consumeToken(dest, token, { word: 'satisfied' }), true)
+})
+
+test('the lifetime is 60 seconds: one second inside is accepted, past it refused', () => {
+  const dest = tmp()
+  const SECOND = 1000
+  const LIFETIME = 60 * SECOND
+  assert.equal(TOKEN_TTL_MS, LIFETIME)
+  const token = issue(dest, { now: START })
+  assert.equal(consumeToken(dest, token, { now: START + LIFETIME + SECOND }), false)
+  const again = issue(dest, { now: START })
+  assert.equal(consumeToken(dest, again, { now: START + LIFETIME - SECOND }), true)
+  const edge = issue(dest, { now: START })
+  assert.equal(consumeToken(dest, edge, { now: START + LIFETIME }), true)
+})
+
+test('a token that differs only in its last character is refused and not spent', () => {
+  const dest = tmp()
+  const token = issue(dest)
+  const last = token.at(-1) === '0' ? '1' : '0'
+  assert.equal(consumeToken(dest, `${token.slice(0, -1)}${last}`), false)
+  assert.equal(consumeToken(dest, token), true)
+})
+
+test('the file is owner-only from creation, whatever the umask', () => {
+  const dest = tmp()
+  const before = process.umask(0)
+  try {
+    issue(dest)
+    const file = path.join(dest, TOKEN_FILE)
+    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
+    consumeToken(dest, 'wrong')
+    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
+  } finally {
+    process.umask(before)
+  }
+})
+
+test('a stale lock from a dead writer is taken over', () => {
+  const dest = tmp()
+  const lock = `${path.join(dest, TOKEN_FILE)}.lock`
+  fs.mkdirSync(path.dirname(lock), { recursive: true })
+  const DEAD_PID = 2 ** 22 + 12345
+  fs.writeFileSync(lock, JSON.stringify({ pid: DEAD_PID, at: Date.now() - 60000 }))
+  const token = issue(dest)
+  assert.equal(consumeToken(dest, token), true)
+  assert.equal(fs.existsSync(lock), false)
+})
+
+test('a bound seat is never the person and does not spend the token', () => {
+  const dest = tmp()
+  const token = issue(dest, { word: 'vision' })
+  const argv = ['vision', TOKEN_FLAG, token]
+  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: 'agent-0a0b0c' }), false)
+  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: 'orchestration' }), false)
+  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: '' }), true)
+})
+
+test('a refused token leaves the file owner-only', () => {
+  const dest = tmp()
+  issue(dest)
+  consumeToken(dest, 'wrong')
+  assert.equal(fs.statSync(path.join(dest, TOKEN_FILE)).mode % GROUP_AND_OTHER_BITS, 0)
+})
