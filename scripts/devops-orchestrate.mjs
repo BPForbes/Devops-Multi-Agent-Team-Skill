@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
   BOARD_FILE, emptyBoard, mintId, normalizeBoard,
@@ -306,34 +306,25 @@ function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }
   }))
   const scopes = Object.fromEntries(out.given.map(({ goal, scope }) => [goal, scope]))
   const deferred = draft.tasks.filter(task => task.deferred).map(taskInput)
-  const started = loop ?? startLoop({ ba: draft.ba, limit: draft.sprintLimit, at: now() })
-  const next = recordAllocation(started, {
-    sprint: out.sprint, carry: out.carry, scopes, deferred,
-  })
-  writeAtomic(loopFile, `${JSON.stringify(next, null, 2)}\n`)
-  writeDashboard(dest)
-  return {
-    sprint: out.sprint, launch: out.launch, overflow: out.overflow,
-    catalogs: catalogs.length, publication,
-  }
+  loopChange(dest, loop => ({
+    loop: recordAllocation(loop ?? startLoop({
+      ba: draft.ba, limit: draft.sprintLimit, at: now(),
+    }), { sprint: out.sprint, carry: out.carry, scopes, deferred }),
+  }))
+  const { launch, overflow } = out
+  const team = teamsEnabled() ? { team: teamPlanNow(dest) } : {}
+  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length, ...team }
 }
 
-/** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
-function allocateDraft(dest, roots, by, repo = dest) {
-  const loopFile = fileOf(dest, LOOP_FILE)
-  return withLock(loopFile, () => {
-    const draft = readDraft(dest)
-    if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-    const loop = readJson(loopFile, undefined)
-    need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
-    const versions = { node: process.versions.node, schema: '1' }
-    const mapStale = mapStaleAt(dest, roots)
-    const out = boardChange(dest, board => allocateAutopilot(board, draft, {
-      by, at: now(), versions, carry: loop?.carry, mapStale, waivers: loop?.waivers,
-    }))
-    return saveAllocation(dest, loopFile, {
-      draft, loop, out, roots, repo, first: loop === undefined,
-    })
+/** True when this session may start a team of teammates (16.33). */
+const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
+
+/** Who to start for the loop's latest sprint: a team plan, or the subagent launch list. */
+function teamPlanNow(dest) {
+  const board = readBoard(dest)
+  const { seats: known } = knownSeats(dest, board)
+  return teamPlan(board, readLoop(dest), {
+    known, enabled: teamsEnabled(), launch: readDraft(dest)?.launch,
   })
 }
 
@@ -659,7 +650,8 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest), seatsNow(dest)) }
+    const next = nextStep(loop, readBoard(dest), seatsNow(dest))
+    return { ...shown, next, team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
