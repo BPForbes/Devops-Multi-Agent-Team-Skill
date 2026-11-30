@@ -386,13 +386,13 @@ export function dutyView(given, known = []) {
 }
 
 /**
- * One loop advance: returns seats whose loan ended, then lends the idle seats
- * the plan finds. Returns { board, returned, assigned, log } where `log` has
+ * One lending pass: returns seats whose loan ended, then lends the idle seats
+ * the plan finds, at most `limit` (default MAX_LOANS_PER_ADVANCE). Returns { board, returned, assigned, log } where `log` has
  * a readable line for each change, for the recent log.
  */
-export function lendIdle(board, { at, mint, known = [] }) {
+export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
   const after = settleLoans(board, at)
-  const plan = dutyPlan(after.board, undefined, { limit: MAX_LOANS_PER_ADVANCE, known })
+  const plan = dutyPlan(after.board, undefined, { limit, known })
   const applied = applyDuty(after.board, plan, { at, mint, known })
   const back = after.returned.map(({ seat, to }) => ({ note: `seat ${seat} returned to ${to}` }))
   const lent = plan.filter(({ seat }) => applied.assigned.some(entry => entry.seat === seat))

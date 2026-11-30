@@ -19,7 +19,7 @@ function repo() {
 test('the publication readiness word names what still blocks publishing', () => {
   const dir = repo()
   setPublication(dir, 'feat/indepen-side-push')
-  const status = runWord(dir, 'publication', {}, [dir])
+  const status = runWord(dir, 'publication', {}, { roots: [dir] })
   assert.equal(status.branch, 'feat/indepen-side-push')
   assert.equal(status.ready, false)
   assert.match(status.blockers[0], /not signed off/)

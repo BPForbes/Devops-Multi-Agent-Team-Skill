@@ -765,9 +765,31 @@ export function gitignoreOk(root) {
   return modeOf(fs.readFileSync(file, 'utf8'), prefix) !== undefined
 }
 
+/** The folder of package `name`, found in the node_modules of `from` or of a folder above it. */
+function packageDir(from, name) {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const found = path.join(dir, 'node_modules', name)
+    if (lexists(path.join(found, 'package.json'))) return found
+    if (path.dirname(dir) === dir) return undefined
+  }
+}
+
+/** Each runtime dependency of the package at `from`, and theirs, as { name, dir }. */
+function runtimeDependencies(from, names, found = new Map()) {
+  for (const name of names.filter(each => !found.has(each))) {
+    const dir = packageDir(from, name)
+    if (dir === undefined) continue
+    found.set(name, dir)
+    const own = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+    runtimeDependencies(dir, Object.keys(own.dependencies ?? {}), found)
+  }
+  return found
+}
+
 /**
  * Copy the tools the project runs (MCP server, scripts, data) into devops-skill/kit/, so the project
- * needs nothing outside its own folder. The kit is never edited by hand, so it is always replaced.
+ * needs nothing outside its own folder: the package's runtime dependencies go with it, as the kit has
+ * no install step. The kit is never edited by hand, so it is always replaced.
  */
 function installKit(dest, opts) {
   const kit = path.join(dest, KIT_DIR)
@@ -775,13 +797,17 @@ function installKit(dest, opts) {
   const kitPath = lexists(kit) ? fs.realpathSync(kit) : kit
   if (fs.realpathSync(PACKAGE_ROOT) === kitPath) return kitReport
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+  const kitOpts = { ...opts, force: true, skip: TEST_FILE }
   for (const entry of ['package.json', ...pkg.files.filter(f => !KIT_LEAVE_OUT.has(f))]) {
     const source = path.join(PACKAGE_ROOT, entry)
     if (!lexists(source)) continue
     const target = path.join(kit, entry)
-    const kitOpts = { ...opts, force: true, skip: TEST_FILE }
     if (fs.statSync(source).isDirectory()) copyTree(source, target, kitOpts, kitReport)
     else copyFile(source, target, kitOpts, kitReport)
+  }
+  const wanted = Object.keys(pkg.dependencies ?? {})
+  for (const [name, dir] of runtimeDependencies(PACKAGE_ROOT, wanted)) {
+    copyTree(dir, path.join(kit, 'node_modules', name), kitOpts, kitReport)
   }
   return kitReport
 }

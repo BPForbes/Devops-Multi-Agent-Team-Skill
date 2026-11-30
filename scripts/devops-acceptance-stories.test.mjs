@@ -139,7 +139,7 @@ test('after a reassign the old hours stay on the old row and new rows start empt
 
 test('a level change is logged and applies only to later closes', () => {
   const { dest } = makeProject()
-  closableGoal(dest, GOAL, { kind: 'bug', files: ['src/parse.js'] })
+  closableGoal(dest, GOAL, { kind: 'bug', files: ['src/parse.test.js'] })
   refuses(() => call(dest, 'close', ORCHESTRATION, { goal: GOAL, evidence: CHECK }), /person/)
   personCall(dest, 'closure', { level: 'bugs-evidenced' })
   assert.equal(readBoard(dest).goals[GOAL].closed, undefined, 'no retroactive close')

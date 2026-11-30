@@ -7,8 +7,9 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, ORCHESTRATION, SEAT, makeProject, readBoard,
+  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
+import { makeHandoff } from '../scripts/devops-handoff.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
@@ -294,5 +295,23 @@ test('a seat that is not on a goal cannot comment on it through thread_open', as
     })
     assert.equal(out.isError, true)
     assert.match(out.text, /thread_open|needs/)
+  })
+})
+
+test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
+  const { dest } = makeProject()
+  const review = tree => makeHandoff('coder-to-review', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z', tree,
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const send = tree => c.call('handoff_send', { dest, caller: SEAT.coder, payload: review(tree) })
+    const bad = await send('not-a-tree')
+    assert.equal(bad.isError, true)
+    assert.match(bad.text, /tree must be a full git tree id/)
+    const sent = await send(SHA)
+    assert.equal(sent.isError, false, sent.text)
+    const kept = Object.values(readBoard(dest).handoffs).map(h => h.payload.tree)
+    assert.ok(kept.includes(SHA))
   })
 })

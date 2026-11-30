@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -344,7 +344,7 @@ test('cleanup through chat: a plain-English statement, a scan, a saved baseline 
   } finally { c.close() }
 })
 
-test('config_set plans by default, writes only with apply, refuses an invalid value', async () => {
+test('config_set plans over MCP; the person applies it through the CLI', async () => {
   const root = tmp({ 'a.py': 'print(1)\n' })
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   const file = path.join(root, '.devops', 'standards.json')
@@ -354,12 +354,19 @@ test('config_set plans by default, writes only with apply, refuses an invalid va
     assert.equal(plan.written, false)
     assert.equal(plan.now, 120)
     assert.ok(!fs.existsSync(file))
-    assert.equal((await c.call('config_set', { ...set, apply: true })).json().written, true)
-    const read = (await c.call('config_get', { path: 'defaults.lineLength.code' })).json()
-    assert.deepEqual([read.value, read.source], [120, '.devops/standards.json'])
-    const bad = (await c.call('config_set', { ...set, value: -5, apply: true })).json()
+    const applied = await c.call('config_set', { ...set, apply: true })
+    assert.equal(applied.isError, true, 'a tool call is never the person: apply is refused')
+    assert.match(applied.text, /config_set\.set: needs client/)
+    assert.ok(!fs.existsSync(file), 'nothing was written')
+    const bad = (await c.call('config_set', { ...set, value: -5 })).json()
     assert.equal(bad.written, false)
     assert.ok(bad.problems.length > 0)
+    const config = path.join(path.dirname(SERVER), '..', 'scripts', 'devops-config.mjs')
+    const person = spawnSync('node', [config, 'set', 'defaults.lineLength.code', '120',
+      '--dest', root], { encoding: 'utf8' })
+    assert.equal(person.status, 0, person.stderr)
+    const read = (await c.call('config_get', { path: 'defaults.lineLength.code' })).json()
+    assert.deepEqual([read.value, read.source], [120, '.devops/standards.json'])
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).defaults.lineLength.code, 120)
   } finally { c.close() }
 })
@@ -405,7 +412,11 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
   const inboxUri = `devops://inbox/${coder}`
   await c.call('board_add_goal', { goal: 'goal-3c9e41', title: 'Lint gate' })
   await c.rpc('resources/subscribe', { uri: inboxUri })
-  await c.call('handoff_send', {
+  const coding = await c.call('work_assign', {
+    goal: 'goal-3c9e41', job: 'coder', agent: coder, team: 'team-1a2b3c', description: 'Lint gate',
+  })
+  assert.notEqual(coding.isError, true, coding.text)
+  const sentReview = await c.call('handoff_send', {
     caller: coder,
     payload: {
       kind: 'coder-to-review', item: 'item-3c9e41', goal: 'goal-3c9e41', signed_by: coder,
@@ -414,10 +425,22 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
       reason: '', blame: null, created: '2026-11-23T10:00:00Z',
     },
   })
-  await c.call('thread_open', {
-    goal: 'goal-3c9e41', item: 'item-3c9e41', topic: 'Repro fails', agent: qa,
+  assert.notEqual(sentReview.isError, true, sentReview.text)
+  const open = agent => c.call('thread_open', {
+    goal: 'goal-3c9e41', item: 'item-3c9e41', topic: 'Repro fails', agent,
     team: 'team-4d5e6f', body: 'Step 3 gives exit 2',
   })
+  const early = await open(qa)
+  assert.equal(early.isError, true, 'a seat with no work on the goal does not comment on it')
+  assert.match(early.text, /thread_open: needs /)
+  seedLead(root, 'team-4d5e6f', 'agent-0e0e0e')
+  await registerSeat(c, { team: 'team-4d5e6f', lead: 'agent-0e0e0e', seat: qa, role: 'qa' })
+  const given = await c.call('work_assign', {
+    goal: 'goal-3c9e41', job: 'qa', agent: qa, team: 'team-4d5e6f', description: 'Repro',
+  })
+  assert.notEqual(given.isError, true, given.text)
+  const opened = await open(qa)
+  assert.notEqual(opened.isError, true, opened.text)
   const pushed = () => c.notes.some(n => n.method === 'notifications/resources/updated'
     && n.params.uri === inboxUri)
   const deadline = Date.now() + 8000
@@ -494,28 +517,33 @@ test('a team keeps its own board; nothing closes without security sign-off', asy
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   const team = 'team-1a2b3c'
   const members = [
-    { agent: 'agent-lead', role: 'manager' },
-    { agent: 'agent-dev', role: 'assignee' },
-    { agent: 'agent-rev', role: 'reviewer' },
-    { agent: 'agent-qa', role: 'qa' },
-    { agent: 'agent-sec', role: 'security' },
-    { agent: 'agent-srv', role: 'server' },
-    { agent: 'agent-hum', role: 'human' },
+    { agent: 'agent-0a0a01', role: 'manager' },
+    { agent: 'agent-0a0a02', role: 'assignee' },
+    { agent: 'agent-0a0a03', role: 'reviewer' },
+    { agent: 'agent-0a0a04', role: 'qa' },
+    { agent: 'agent-0a0a05', role: 'security' },
+    { agent: 'agent-0a0a06', role: 'server' },
+    { agent: 'agent-0a0a07', role: 'human' },
   ]
+  seedLead(root, team, 'agent-0a0a01')
   const call = (name, args) => c.call(name, { dest: root, team, ...args })
   const move = (caller, item, to) => call('team_item_move', { caller, item, to })
-  assert.equal((await call('team_board_open', { caller: 'agent-dev', members })).isError, true)
-  assert.equal((await call('team_board_open', { caller: 'agent-lead', members })).isError, false)
-  assert.equal((await call('team_board_open', { caller: 'agent-lead', members })).isError, true)
+  assert.equal((await call('team_board_open', { caller: 'agent-0a0a02', members })).isError, true)
+  const impostor = [{ agent: 'agent-0a0a09', role: 'manager' }]
+  const posed = await call('team_board_open', { caller: 'agent-0a0a09', members: impostor })
+  assert.equal(posed.isError, true, 'naming yourself manager does not make you the lead')
+  assert.match(posed.text, /team_board_open: needs lead/)
+  assert.equal((await call('team_board_open', { caller: 'agent-0a0a01', members })).isError, false)
+  assert.equal((await call('team_board_open', { caller: 'agent-0a0a01', members })).isError, true)
   const body = { goal: 'goal-7f0a12', job: 'coder', acceptance: ['tests pass'], points: 3 }
   const add = (caller, item) => call('team_item_add', { caller, item, ...body })
-  assert.equal((await add('agent-x', 'item-0000a1')).isError, true)
+  assert.equal((await add('agent-0a0a08', 'item-0000a1')).isError, true)
   for (const item of ['item-0000a1', 'item-0000a2']) {
-    assert.equal((await add('agent-dev', item)).isError, false)
+    assert.equal((await add('agent-0a0a02', item)).isError, false)
   }
   const steps = [
-    ['agent-srv', 'assigned'], ['agent-dev', 'in_progress'], ['agent-dev', 'in_review'],
-    ['agent-rev', 'in_qa'], ['agent-qa', 'in_security'],
+    ['agent-0a0a06', 'assigned'], ['agent-0a0a02', 'in_progress'], ['agent-0a0a02', 'in_review'],
+    ['agent-0a0a03', 'in_qa'], ['agent-0a0a04', 'in_security'],
   ]
   for (const item of ['item-0000a1', 'item-0000a2']) {
     for (const [caller, to] of steps) {
@@ -523,24 +551,24 @@ test('a team keeps its own board; nothing closes without security sign-off', asy
     }
   }
   const signoff = (caller, item) => call('team_item_signoff', { caller, item })
-  assert.equal((await signoff('agent-dev', 'item-0000a1')).isError, true)
-  assert.equal((await signoff('agent-sec', 'item-0000a1')).isError, false)
-  assert.equal((await move('agent-sec', 'item-0000a1', 'ready_for_human')).isError, false)
-  const byPerson = await move('agent-hum', 'item-0000a1', 'done')
+  assert.equal((await signoff('agent-0a0a02', 'item-0000a1')).isError, true)
+  assert.equal((await signoff('agent-0a0a05', 'item-0000a1')).isError, false)
+  assert.equal((await move('agent-0a0a05', 'item-0000a1', 'ready_for_human')).isError, false)
+  const byPerson = await move('agent-0a0a07', 'item-0000a1', 'done')
   assert.equal(byPerson.isError, true, 'the team lead signs an item off as done')
-  const done1 = await move('agent-lead', 'item-0000a1', 'done')
+  const done1 = await move('agent-0a0a01', 'item-0000a1', 'done')
   assert.equal(done1.isError, false, 'signed off, so the lead can close it')
-  assert.equal((await move('agent-sec', 'item-0000a2', 'ready_for_human')).isError, false)
-  const refused = await move('agent-lead', 'item-0000a2', 'done')
+  assert.equal((await move('agent-0a0a05', 'item-0000a2', 'ready_for_human')).isError, false)
+  const refused = await move('agent-0a0a01', 'item-0000a2', 'done')
   assert.equal(refused.isError, true)
   assert.match(refused.text, /security sign-off/)
   const teamFile = path.join(root, '.devops', 'teams', `${team}.json`)
   const saved = JSON.parse(fs.readFileSync(teamFile, 'utf8'))
   assert.equal(saved.refusals.at(-1).action, 'move', 'the refusal is kept on the team board')
-  assert.equal(saved.refusals.at(-1).by, 'agent-lead')
-  const notLead = await call('needs_attention', { caller: 'agent-dev' })
+  assert.equal(saved.refusals.at(-1).by, 'agent-0a0a01')
+  const notLead = await call('needs_attention', { caller: 'agent-0a0a02' })
   assert.equal(notLead.isError, true, 'only the lead')
-  const view = (await call('needs_attention', { caller: 'agent-lead' })).json()
+  const view = (await call('needs_attention', { caller: 'agent-0a0a01' })).json()
   assert.deepEqual(view.attention.map(a => [a.id, a.kind]), [['item-0000a2', 'awaiting_lead']])
   c.close()
 })
@@ -608,6 +636,16 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
     ...base, signedBy: sec, fromAgent: sec, fromTeam: 'team-d4d4d4',
     toAgent: '', toTeam: '', result: 'clear',
   })
+  const judges = [['reviewer', rev, 'team-b2b2b2'], ['qa', qa, 'team-c3c3c3'],
+    ['security', sec, 'team-d4d4d4']]
+  for (const [job, agent, jobTeam] of judges) {
+    await registerSeat(c, { team: jobTeam, lead: jobTeam.replace('team', 'agent'), seat: agent,
+      role: job })
+    const given = await c.call('work_assign', {
+      dest: root, goal, job, agent, team: jobTeam, description: `${job} of the parser fix`,
+    })
+    assert.notEqual(given.isError, true, given.text)
+  }
   for (const [caller, payload] of [[rev, reviewed], [qa, toSecurity], [sec, clear]]) {
     const sent = await c.call('handoff_send', { dest: root, caller, payload })
     assert.notEqual(sent.isError, true, sent.text)
@@ -772,10 +810,12 @@ test('a module outside the work waits for the lead, who keeps the team on course
   const root = tmp(CATALOG_PROJECT)
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   const work = await twoSeatsOnCore(c)
-  await c.call('team_board_open', {
+  seedLead(root, 'team-1a2b3c', LEAD)
+  const opened = await c.call('team_board_open', {
     team: 'team-1a2b3c', caller: LEAD,
     members: [{ agent: LEAD, roles: ['manager'] }, { agent: CODER, roles: ['coder'] }],
   })
+  assert.notEqual(opened.isError, true, opened.text)
   const asked = (await c.call('catalog_request', {
     agent: CODER, work: work[CODER], module: 'web',
   })).json()
@@ -795,6 +835,23 @@ test('a module outside the work waits for the lead, who keeps the team on course
 })
 
 const BOARD = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
+
+/** The seat joins its team's own board, opened by the team lead the allocation names. */
+async function registerSeat(c, { team, lead, seat, role }) {
+  const members = [{ agent: lead, roles: ['manager'] }, { agent: seat, roles: [role] }]
+  const opened = await c.call('team_board_open', { team, caller: lead, members })
+  assert.notEqual(opened.isError, true, opened.text)
+}
+
+/** The allocation names `lead` as the lead of `team`, as a spun-up sprint would. */
+function seedLead(root, team, lead) {
+  const file = path.join(root, BOARD)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const board = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+  const teams = [...(board.allocations?.['sprint-0000a1']?.teams ?? []), { team, lead, goals: [] }]
+  board.allocations = { ...board.allocations, 'sprint-0000a1': { teams } }
+  fs.writeFileSync(file, JSON.stringify(board))
+}
 
 /** Adds the coder's side-branch hand-off and the BA's two signatures to the board on disk. */
 function signTwice(root, goal) {
@@ -922,6 +979,7 @@ test('autopilot: only Orchestration drafts', async () => {
 const ORCHESTRATE_SCRIPT = path.resolve(
   path.dirname(SERVER), '..', 'scripts', 'devops-orchestrate.mjs',
 )
+const TOKEN_SCRIPT = path.resolve(path.dirname(SERVER), '..', 'scripts', 'devops-token.mjs')
 
 /** Closes the sprint on disk as the last retrospective does, with every planned goal unfinished. */
 function closeSprintOnDisk(root, sprint) {
@@ -965,9 +1023,14 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
     assert.equal(inbox.work.length, 1, 'the old work is carried, not doubled')
     const status = (await c.call('loop_status')).json()
     assert.equal(status.sprints.length, 2)
-    const { spawnSync } = await import('node:child_process')
     const words = ['satisfied', 'ship', 'it', '--dest', root]
-    const ran = spawnSync('node', [ORCHESTRATE_SCRIPT, ...words])
+    const bare = spawnSync('node', [ORCHESTRATE_SCRIPT, ...words])
+    assert.equal(bare.status, 2, 'the client\'s word without the person token is refused')
+    assert.match(String(bare.stderr), /is the person's/)
+    const token = spawnSync('node', [TOKEN_SCRIPT, 'issue', '--word', 'satisfied', '--dest', root])
+    assert.equal(token.status, 0, String(token.stderr))
+    const ran = spawnSync('node', [ORCHESTRATE_SCRIPT, ...words, '--person-token',
+      String(token.stdout).trim()])
     assert.equal(ran.status, 0, String(ran.stderr))
     assert.equal((await c.call('loop_status')).json().state, 'satisfied')
     assert.equal((await c.call('loop_advance')).json().action, 'none')

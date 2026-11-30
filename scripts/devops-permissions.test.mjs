@@ -9,6 +9,7 @@ import {
   TOOL_VERB, VERBS, actorOf, analystFor, authorize, checkRow, contextOf, guard, leadOf,
   needsPerson, rolesFor, verbOf,
 } from './devops-permissions.mjs'
+import { COMMENT_ROLES } from './devops-scrum.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const source = rel => fs.readFileSync(path.join(root, rel), 'utf8')
@@ -223,7 +224,8 @@ test('every /devops word, chain word and tool without readOnlyHint true has a ro
   const names = [...words.matchAll(/^ {2}(?:'([a-z-]+)'|([a-z]+))\(/gm)].map(m => m[1] ?? m[2])
   assert.ok(names.length > 20)
   assert.deepEqual(names.filter(n => VERBS[n] === undefined), [])
-  const tools = source('mcp/server.mjs').split("\n    name: '").slice(1)
+  const toolList = source('mcp/server.mjs').split('\nconst RESOURCES = [')[0]
+  const tools = toolList.split("\n    name: '").slice(1)
     .filter(block => !block.includes('readOnlyHint: true') && block.includes('inputSchema'))
     .map(block => block.split("'")[0])
   const missing = tools.filter(t => VERBS[TOOL_VERB[t] ?? t] === undefined)
@@ -272,4 +274,22 @@ test('comment returns the most specific role, not assignee for a judge with an o
   assert.equal(role(CODER), 'assignee')
   assert.equal(role('orchestration'), 'orch')
   assert.equal(guard(b, 'comment', { goal: GOAL }, { person: true }), 'client')
+})
+
+test('the comment row and the roles commentOn can stamp name the same roles', () => {
+  assert.deepEqual([...VERBS.comment.who].sort(), [...COMMENT_ROLES].sort())
+  for (const verb of ['thread_open', 'thread_reply']) {
+    assert.deepEqual([...VERBS[verb].who].sort(), [...COMMENT_ROLES].sort(), verb)
+  }
+})
+
+test('only the lead of the meeting\'s own team holds it; the team comes from the board', () => {
+  const held = caller => guard(board(), 'meeting_hold', { caller, id: 'meeting-aaaaaa' }, {})
+  assert.equal(held(LEAD), 'lead')
+  for (const other of [OTHER_LEAD, CODER, BA, STRANGER, 'orchestration']) {
+    assert.throws(() => held(other), /needs lead/, other)
+  }
+  const claimed = { caller: OTHER_LEAD, id: 'meeting-aaaaaa', team: OTHER_TEAM }
+  assert.throws(() => guard(board(), 'meeting_hold', claimed, {}), /needs lead/)
+  assert.equal(contextOf(board(), 'meeting_hold', { id: 'meeting-aaaaaa' }).team, TEAM)
 })

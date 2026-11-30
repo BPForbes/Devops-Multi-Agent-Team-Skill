@@ -132,6 +132,19 @@ function boardAt(root, board) {
   fs.writeFileSync(file, JSON.stringify(board))
 }
 
+test('a push the person proved is recorded as the client\'s, never with no pusher', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const board = waiting()
+  board.reports['report-aaaaa0'].state = 'approved'
+  boardAt(root, board)
+  const text = runPerson(['pushed', 'report-aaaaa0', '--tree', 'c'.repeat(40), '--dest', root])
+  assert.match(text, /Push recorded on report-aaaaa0 by client/)
+  const saved = JSON.parse(fs.readFileSync(path.join(root, BOARD_FILE), 'utf8'))
+  assert.equal(saved.reports['report-aaaaa0'].pushed_by, 'client')
+  assert.throws(() => decide(board, { command: 'pushed', ids: ['report-aaaaa0'], at: AT }),
+    /unbound/)
+})
+
 test('waiting lists the merge reports a bare push-ok must name', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
   boardAt(root, waiting([GOAL, OTHER]))

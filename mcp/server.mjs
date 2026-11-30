@@ -34,7 +34,8 @@ import {
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, need, blameFor, closeHandoff,
-  completeWork, createSprint, emptyBoard, GOAL_STATES, inboxFor, markThreadRead, moveGoal,
+  completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
+  moveGoal,
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS, mintId,
 } from '../scripts/devops-board.mjs'
@@ -45,7 +46,6 @@ import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import Ajv2020 from 'ajv/dist/2020.js'
-import { LOCAL_JUDGING_JOBS, mayJudge } from '../scripts/devops-duty.mjs'
 import { TOOL_VERB, VERBS, guard } from '../scripts/devops-permissions.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
@@ -149,7 +149,8 @@ const COMMENT_KINDS = ['discussion', 'checkin', 'bug', 'repro', 'review']
 
 /** Runs a work-item word as the server's seat; the schema has no caller to type. */
 const runAsSeat = (args, word) => orch.runWord(
-  projectDir(args), word, { ...args, caller: seatCaller() }, allowedRoots(),
+  projectDir(args), word, { ...args, caller: seatCaller() },
+  { roots: allowedRoots() },
 )
 
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
@@ -1742,8 +1743,8 @@ const TOOLS = [
     run: args => {
       onlyOrchestration('may assign work')
       const assigned = boardChange(args, board => {
-        const judging = LOCAL_JUDGING_JOBS.includes(args.job)
-        need(!judging || mayJudge(board, args.agent, args.goal),
+        const judging = JUDGING_JOBS.has(args.job)
+        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal),
           `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
         return assignWork(board, {
           goal: args.goal, job: args.job, agent: args.agent, team: args.team,
@@ -2056,7 +2057,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
       onlyOrchestration('starts autopilot')
-      return orch.runWord(projectDir(args), 'draft', claimed(args), allowedRoots())
+      return orch.runWord(projectDir(args), 'draft', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2095,7 +2096,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'steer', claimed(args), allowedRoots())
+      return orch.runWord(projectDir(args), 'steer', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2117,7 +2118,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'allocate', claimed(args), allowedRoots())
+      return orch.runWord(projectDir(args), 'allocate', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2261,7 +2262,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'loop-sign', claimed(args), allowedRoots())
+      return orch.runWord(projectDir(args), 'loop-sign', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2275,7 +2276,8 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
       onlyOrchestration('moves the loop on')
-      return orch.runWord(projectDir(args), 'loop-advance', claimed(args), allowedRoots())
+      const options = { roots: allowedRoots() }
+      return orch.runWord(projectDir(args), 'loop-advance', claimed(args), options)
     },
   },
   {
@@ -2822,10 +2824,9 @@ function authorizeCall(tool, args) {
   const caller = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
   const dir = dirOf(args)
   const board = orch.readBoard(dir)
-  const team = args.team ?? board.meetings?.[args.id]?.team
-  const trusted = { person: false, loopBa: orch.analystOf(dir), mayJudge }
+  const trusted = { person: false, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
   try {
-    return { role: guard(board, tool.name, { ...args, team, caller }, trusted) }
+    return { role: guard(board, tool.name, { ...args, caller }, trusted) }
   } catch (error) {
     if (!onlyOrch(tool)) throw error
     throw new Error(`only Orchestration may use ${tool.name} (${error.message})`)

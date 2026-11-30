@@ -149,7 +149,8 @@ function whyOf(board, work, reason) {
  * Hands an open work row to `agents`, the full set that holds it afterwards:
  * the current seat is released unless it is listed. Allowed only while the
  * row is over budget or its goal is in `stalled` (goal hashes from
- * stalledGoals, which devops-vision.mjs owns). `mayJudge` is the duty check
+ * stalledGoals, which devops-vision.mjs owns). The released row keeps the
+ * reason (`released_reason`). `mayJudge` is the duty check
  * (devops-duty.mjs). `stalled` is trusted as given: only the word (runWord)
  * may call this, computing it from the board. Returns { board, released: [work
  * ids], assigned }.
@@ -179,5 +180,6 @@ export function reassignWork(board, args) {
   }
   next = normalizeBoard(structuredClone(next))
   for (const agent of newcomers) recordAuthor(next, row, agent)
+  if (!keeps) next.assignments[work].released_reason = why
   return { board: next, released: keeps ? [] : [work], assigned }
 }
