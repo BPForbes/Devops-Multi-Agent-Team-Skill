@@ -940,6 +940,7 @@ test('autopilot: draft from tasks, the BA steers, then one call allocates every 
   const root = tmp(CATALOG_PROJECT)
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
+    await c.call('mindmap_build', { save: true })
     const drafted = (await c.call('autopilot_draft', {
       ba: AUTOPILOT_BA, title: 'Sprint 1',
       tasks: [
@@ -1020,6 +1021,7 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
   const root = tmp(CATALOG_PROJECT)
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
+    await c.call('mindmap_build', { save: true })
     await c.call('autopilot_draft', {
       ba: AUTOPILOT_BA, tasks: [{ title: 'Make slugify safe' }, { title: 'Use pageTitle' }],
     })
@@ -1068,6 +1070,7 @@ test('dashboard: files and hashes, vision, and a deadlock raised and forwarded',
   const root = tmp(CATALOG_PROJECT)
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
+    await c.call('mindmap_build', { save: true })
     const tasks = [{ title: 'Make slugify safe' }]
     await c.call('autopilot_draft', { ba: AUTOPILOT_BA, tasks })
     const allocated = (await c.call('autopilot_allocate', { caller: AUTOPILOT_BA })).json()

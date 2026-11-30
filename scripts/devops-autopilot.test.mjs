@@ -38,8 +38,9 @@ const counter = () => {
   }
 }
 const draftOf = (tasks, map = mapOf()) => draftAutopilot(map, {
-  title: 'Sprint 1', ba: BA, tasks, mint: counter(),
+  title: 'Sprint 1', ba: BA, tasks, mint: counter(), mapStale: false,
 })
+const asBa = () => ({ by: BA, at: AT, mint: counter(), mapStale: false })
 const steerAs = (by, draft, task, decision) => steerAutopilot(draft, {
   by, decisions: [{ task, ...decision }],
 })
@@ -64,7 +65,7 @@ test('a task the map cannot place, or that spans modules, waits for the BA', () 
   ])
   assert.deepEqual(draft.questions.map(q => q.ask), ['scope', 'owner'])
   assert.equal(draft.questions[1].suggested, 'api')
-  assert.throws(() => allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint: counter() }),
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft, asBa()),
     /answer first/)
 })
 
@@ -100,10 +101,10 @@ test('allocation mints seats, records the BA\'s specs, and hands out work within
   const later = draft.tasks.at(-1).id
   const decisions = [{ task: later, defer: true }]
   draft = steerAutopilot(draft, { by: BA, caps: { core: 1 }, decisions })
-  const asOther = { by: 'agent-0c0c0c', at: AT, mint: counter() }
+  const asOther = { by: 'agent-0c0c0c', at: AT, mint: counter(), mapStale: false }
   assert.throws(() => allocateAutopilot(emptyBoard(), draft, asOther),
     /only the Business Analyst/)
-  const out = allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint: counter() })
+  const out = allocateAutopilot(emptyBoard(), draft, asBa())
   const first = Object.values(out.board.goals).find(goal => goal.title === 'slugify a')
   assert.equal(first.objective, 'Safe slugs')
   assert.equal(first.priority, 1)
@@ -129,6 +130,17 @@ test('allocation refuses a plan whose building team lacks a required seat', () =
   const draft = draftOf([{ title: 'slugify a' }])
   assert.equal(draft.plan.teams[0].authors.researcher, 1, 'the plan gives every team a researcher')
   draft.plan.teams[0].authors.researcher = 0
-  assert.throws(() => allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint: counter() }),
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft, asBa()),
     /required seats are missing: team-[0-9a-f]{6} lacks researcher/)
+})
+
+test('drafting and allocating refuse a stale or unsaved mind map, naming the refresh', () => {
+  const stale = mapStale => draftAutopilot(mapOf(), {
+    title: 'Sprint 1', ba: BA, tasks: [{ title: 'slugify a' }], mint: counter(), mapStale,
+  })
+  assert.throws(() => stale(true), /mind map is stale or unsaved: refresh it with mindmap_build/)
+  assert.throws(() => stale(undefined), /mind map is stale/)
+  const draft = stale(false)
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft,
+    { by: BA, at: AT, mint: counter(), mapStale: true }), /mind map is stale/)
 })
