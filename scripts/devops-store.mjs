@@ -62,6 +62,9 @@ function acquire(lock, file, staleMs, id) {
   }
 }
 
+const MAX_CLAIMS = 64
+const KEY_LENGTH = 16
+
 function writerAlive(pid) {
   try {
     process.kill(pid, 0)
@@ -71,67 +74,54 @@ function writerAlive(pid) {
   }
 }
 
+/** The takeover file for stale lock content `raw`, attempt `n`: one per stale lock, never reused. */
+export function guardPath(lock, raw, n) {
+  const key = crypto.createHash('sha256').update(raw).digest('hex').slice(0, KEY_LENGTH)
+  return `${lock}.takeover.${key}.${n}`
+}
+
 /**
- * Removes a stale lock and says whether it did. Only one contender at a time
- * holds the `.takeover` file, so the check and the removal act on the same
- * lock: a second contender re-reads and finds the fresh one. A takeover file
- * whose contender process is gone is cleared; one held by a paused live
- * contender stays, so two contenders never both take over.
+ * Removes a stale lock and says whether it did. A contender first claims a
+ * takeover file named for that exact stale lock. A claim is never removed by
+ * anyone else: a contender that finds one held by a live process waits, and
+ * one that finds it held by a dead process claims the next attempt number. So
+ * at most one live contender holds a claim on a given stale lock, and only
+ * that one removes it; a fresh lock has different content and other names.
  */
 function takeOverIfStale(lock, staleMs) {
-  const guard = `${lock}.takeover`
-  const mine = crypto.randomUUID()
-  if (!tryCreate(guard, mine)) {
-    clearDeadGuard(guard)
+  let raw
+  try {
+    raw = fs.readFileSync(lock, 'utf8')
+    const { pid, at } = JSON.parse(raw)
+    if (Date.now() - at <= staleMs || writerAlive(pid)) return false
+  } catch {
     return false
   }
+  const claim = claimTakeover(lock, raw)
+  if (!claim) return false
   try {
-    const { pid, at } = JSON.parse(fs.readFileSync(lock, 'utf8'))
-    if (Date.now() - at <= staleMs || writerAlive(pid)) return false
-    if (!holds(guard, mine)) return false
+    if (fs.readFileSync(lock, 'utf8') !== raw) return false
     fs.rmSync(lock, { force: true })
     return true
   } catch {
     return false
   } finally {
-    if (holds(guard, mine)) fs.rmSync(guard, { force: true })
+    fs.rmSync(claim, { force: true })
   }
 }
 
-function holds(file, id) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8')).id === id
-  } catch {
-    return false
+/** Claims the first free takeover attempt for this stale lock; null while a live process holds one. */
+function claimTakeover(lock, raw) {
+  for (let n = 0; n < MAX_CLAIMS; n++) {
+    const file = guardPath(lock, raw, n)
+    if (tryCreate(file)) return file
+    try {
+      if (writerAlive(JSON.parse(fs.readFileSync(file, 'utf8')).pid)) return null
+    } catch {
+      return null
+    }
   }
-}
-
-/**
- * Clears a takeover file only when the contender that made it is gone. The
- * file is first moved aside, which one contender wins, and judged there: a
- * live guard that a newer contender put at the path in the meantime is put
- * back, never removed. `between` runs after the first read, for tests.
- */
-export function clearDeadGuard(file, between = () => {}) {
-  try {
-    const { pid } = JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (writerAlive(pid)) return
-    between()
-    const aside = `${file}.${crypto.randomUUID()}.aside`
-    fs.renameSync(file, aside)
-    restoreIfLive(aside, file)
-  } catch {
-    // Gone already, or not yet written.
-  }
-}
-
-function restoreIfLive(aside, file) {
-  try {
-    if (writerAlive(JSON.parse(fs.readFileSync(aside, 'utf8')).pid)) fs.linkSync(aside, file)
-  } catch {
-    // Dead, damaged, or a newer guard took the path: nothing to restore.
-  }
-  fs.rmSync(aside, { force: true })
+  return null
 }
 
 /** Creates the lock file holding this holder's id; false when it exists. */

@@ -399,6 +399,7 @@ test('a hostile profile pattern makes every path sensitive and returns at once',
   const hostile = [
     'Sensitive paths: `(a+)+$`', 'Sensitive paths: `^(a|aa)+$`', 'Sensitive paths: `(`',
     'Sensitive paths: `((a+))+$`', 'Sensitive paths: `a*a*a*a*a*a*a*a*b`',
+    'Sensitive paths: `^docs/.*.*.*.*Z$`', 'Sensitive paths: `^docs/.*.*.*Z$`',
     `Sensitive paths: \`^docs/${'(a?)?'.repeat(25)}$\``,
     `Sensitive paths: \`^${'a?'.repeat(25)}${'a'.repeat(25)}$\``,
     `Sensitive paths: \`${'a'.repeat(201)}\``, `Sensitive paths: \`x\` ${'y'.repeat(2000)}`,
@@ -409,6 +410,10 @@ test('a hostile profile pattern makes every path sensitive and returns at once',
     assert.throws(() => closeFor(made.dest, goalFor(made), INPUT), /sensitive path/, line)
     assert.ok(Date.now() - started < 2000, 'returns promptly')
   }
+  profile('Sensitive paths: `^docs/.*/.*Z$`')
+  const slow = Date.now()
+  assert.equal(closeFor(made.dest, goalFor(made), INPUT).goals[GOAL].closed.by, 'policy')
+  assert.ok(Date.now() - slow < 2000, 'an accepted pattern stays quick')
   profile('Sensitive paths: `^docs/b`')
   assert.equal(closeFor(made.dest, goalFor(made), INPUT).goals[GOAL].closed.by, 'policy')
   profile('Sensitive paths: `^docs/`')

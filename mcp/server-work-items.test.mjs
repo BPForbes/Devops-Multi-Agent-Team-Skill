@@ -361,7 +361,30 @@ test('a server bound as orchestration may assign work to another seat', async ()
     const out = await c.call('work_assign', {
       dest, goal: GOAL, job: 'coder', agent: SEAT.idle, team: TEAM, description: 'more',
     })
-    assert.doesNotMatch(out.text, /bound to|cannot act as/)
+    assert.equal(out.isError, false, out.text)
+    const { id } = JSON.parse(out.text)
+    const row = Object.values(readBoard(dest)).map(part => part?.[id]).find(Boolean)
+    assert.equal(row?.agent, SEAT.idle, 'the assignment records the intended seat')
+    assert.equal(row?.job, 'coder')
+  })
+})
+
+test('a server bound as orchestration routes a handoff to another seat', async () => {
+  const { dest } = makeProject()
+  const payload = makeHandoff('coder-to-review', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z',
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const sent = await c.call('handoff_send', { dest, caller: SEAT.coder, payload })
+    assert.equal(sent.isError, false, sent.text)
+  })
+  const [id] = Object.keys(readBoard(dest).handoffs)
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const out = await c.call('handoff_route', { dest, id, agent: SEAT.idle, team: 'team-7a8b9c' })
+    assert.doesNotMatch(out.text, /bound to|cannot act as/, out.text)
+    const routed = readBoard(dest).handoffs[id]
+    assert.equal(routed.payload.to.agent, SEAT.idle, out.text)
   })
 })
 

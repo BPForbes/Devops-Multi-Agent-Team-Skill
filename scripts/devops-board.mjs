@@ -607,3 +607,33 @@ export function cleanText(text, { max, what }) {
   need(clean.length <= max, `${what} is at most ${max} characters`)
   return clean
 }
+
+const OPEN_ROW = new Set(['assigned', 'accepted'])
+
+/** The seat's other open work, newest assignment last. */
+const openWorkOf = (board, agent, except) => Object.entries(board.assignments)
+  .filter(([id, w]) => id !== except && w.agent === agent && OPEN_ROW.has(w.state))
+  .map(([, w]) => w)
+
+/**
+ * After a seat finishes work: with other work still open the seat keeps acting
+ * on it; with none left it is promoted to the next stage of the finished task
+ * and does nothing until its next work is given. A board from before role
+ * tracking gets its role record from the finished work first, so the primary
+ * role is the job the seat was given.
+ */
+function settleSeatRole(board, { agent, row, id, at }) {
+  if (board.seatRoles[agent] === undefined) {
+    setSeatRole(board, agent, { current: row.job, doing: row.description, since: row.assigned_at })
+  }
+  const history = board.seatRoles[agent].history ?? []
+  const remaining = openWorkOf(board, agent, id)
+  if (remaining.length > 0) {
+    const still = remaining.at(-1)
+    setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
+    return
+  }
+  const to = NEXT_JOB[row.job] ?? row.job
+  const step = { from: row.job, to, goal: row.goal, work: id, at }
+  setSeatRole(board, agent, { current: to, doing: null, since: at, history: [...history, step] })
+}

@@ -238,6 +238,31 @@ test('finishing a loan keeps an earlier real promotion on the same goal', () => 
   assert.deepEqual(shown, [`coder>reviewer ${G2}`])
 })
 
+test('settlement drops only the promotion its own loan wrote, whichever finished first', () => {
+  const real = board => board.seatRoles[A].history.filter(step => !step.temporary)
+  const lend = () => {
+    const base = seatDid(boardWith(G1, G2), { agent: A, job: 'researcher', goal: G2 })
+    const made = temporaryWork(base, ask(A, 'coder', G1))
+    return { ...made, board: acceptWork(made.board, { id: made.id, agent: A, at: AT }) }
+  }
+  // The loan completes while same-goal, same-job ordinary work is open.
+  const first = lend()
+  const ordinary = give(first.board, { agent: A, job: 'coder', goal: G1 })
+  let board = acceptWork(ordinary.board, { id: ordinary.id, agent: A, at: AT })
+  board = completeWork(board, { id: first.id, agent: A, at: AT })
+  board = completeWork(board, { id: ordinary.id, agent: A, at: AT })
+  const kept = real(settleLoans(board, AT).board).filter(step => step.goal === G1)
+  assert.deepEqual(kept.map(step => step.work), [ordinary.id], 'the ordinary promotion stays')
+  // Loan done before ordinary work is given: only its promotion goes.
+  const second = lend()
+  board = completeWork(second.board, { id: second.id, agent: A, at: AT })
+  const later = give(board, { agent: A, job: 'coder', goal: G1 })
+  board = acceptWork(later.board, { id: later.id, agent: A, at: AT })
+  board = completeWork(board, { id: later.id, agent: A, at: AT })
+  const after = real(settleLoans(board, AT).board).filter(step => step.goal === G1)
+  assert.deepEqual(after.map(step => step.work), [later.id])
+})
+
 test('a seat that cannot be lent is skipped and the others go on', () => {
   const base = seatDid(seatDid(boardWith(G1, G2), { agent: A, job: 'researcher' }),
     { agent: B, job: 'researcher', goal: G2 })
@@ -399,4 +424,13 @@ test('an allowance lifts only the shared team; other refusals stay', () => {
   const qa = seatDid(authoredBy(TEAM, OTHER), { agent: B, job: 'qa', goal: G2, team: TEAM })
   const both = seatDid(qa, { agent: B, job: 'reviewer', goal: G2, team: OTHER })
   assert.equal(allowed(both, B), false, 'an author team the allowance does not cover')
+})
+
+test('an allowance still refuses when an author has no known team', () => {
+  let board = seatDid(boardWith(G1, G2), { agent: B, job: 'qa', goal: G2, team: TEAM })
+  board = seatDid(board, { agent: 'agent-0000a1', job: 'coder', team: TEAM })
+  assert.equal(mayJudgeAllowed(board, B, G1, { team: TEAM }), true)
+  const stray = structuredClone(board)
+  stray.goals[G1].author_agents = ['agent-0000a9']
+  assert.equal(mayJudgeAllowed(stray, B, G1, { team: TEAM }), false, 'an author of unknown team')
 })

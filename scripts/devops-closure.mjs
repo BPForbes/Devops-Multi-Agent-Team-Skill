@@ -43,7 +43,7 @@ const MAX_PATTERN_LENGTH = 200
 const MAX_PROFILE_LINE = 2000
 const QUANTIFIERS = new Set(['*', '+', '?', '{'])
 const LAZY_AFTER = new Set(['*', '+', '?', '}'])
-const MAX_QUANTIFIERS = 4
+const MAX_QUANTIFIERS = 2
 const CLOSURE_SETTING = { key: CLOSURE_KEY, choices: CLOSURE_LEVELS, label: 'closure level' }
 const FALLBACK = 'all'
 /** The integration base a change is measured against when the goal has no found commit. */
