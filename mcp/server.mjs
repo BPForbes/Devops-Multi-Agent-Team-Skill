@@ -2120,6 +2120,7 @@ const TOOLS = [
       'any seat\'s open-work limit (the rest waits on the backlog for the lead and the BA);',
       'and delivers each piece of work its mind-map catalog. Returns the launch list: each',
       'seat\'s subagent, settings and work, and each lead\'s brief of the client\'s specs.',
+      'With agent teams enabled it also returns `team`: the teammates to spawn (at most 5).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2244,7 +2245,9 @@ const TOOLS = [
     description: [
       'The sprint loop: running, paused (why) or satisfied; its sprints, the sprint limit,',
       'each sprint\'s report with the BA\'s signature and the client\'s sign-off, and what the',
-      'loop does next.',
+      'loop does next, and `team`: the teammates to spawn for the latest sprint when agent',
+      'teams are enabled (each with its agent type and prompt, at most 5, the rest',
+      'deferred), else the subagent launch list.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
   BOARD_FILE, emptyBoard, mintId, normalizeBoard,
@@ -299,7 +299,20 @@ function allocateDraft(dest, roots, by, repo = dest) {
     }), { sprint: out.sprint, carry: out.carry, scopes, deferred }),
   }))
   const { launch, overflow } = out
-  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length }
+  const team = teamsEnabled() ? { team: teamPlanNow(dest) } : {}
+  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length, ...team }
+}
+
+/** True when this session may start a team of teammates (16.33). */
+const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
+
+/** Who to start for the loop's latest sprint: a team plan, or the subagent launch list. */
+function teamPlanNow(dest) {
+  const board = readBoard(dest)
+  const { seats: known } = knownSeats(dest, board)
+  return teamPlan(board, readLoop(dest), {
+    known, enabled: teamsEnabled(), launch: readDraft(dest)?.launch,
+  })
 }
 
 /** Files the report on a closed sprint into the loop, once. */
@@ -603,7 +616,8 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest), seatsNow(dest)) }
+    const next = nextStep(loop, readBoard(dest), seatsNow(dest))
+    return { ...shown, next, team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {

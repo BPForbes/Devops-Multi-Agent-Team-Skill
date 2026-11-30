@@ -292,6 +292,13 @@ export function openNeeds(board, goals) {
     .sort((a, b) => b.rank - a.rank || a.goal.localeCompare(b.goal))
 }
 
+/** The role each open goal's stage calls for, under the team that answers it. */
+export function stageRoles(board, goals = Object.keys(board.goals)) {
+  return goals.map(goal => ({ goal, job: STAGE_JOB[board.goals[goal]?.state] }))
+    .filter(entry => entry.job !== undefined)
+    .map(entry => ({ goal: entry.goal, role: entry.job, team: needTeam(board, entry) }))
+}
+
 /** True when assignWork would accept the seat for this need; it owns the team independence rule. */
 function canTake(board, seat, { goal, job }, known) {
   try {
@@ -309,6 +316,9 @@ function canTake(board, seat, { goal, job }, known) {
 const JUDGED_LIST = Object.freeze({
   reviewer: 'review_goals', qa: 'qa_goals', security: 'security_goals',
 })
+
+/** The goals an allocation row gives `role`: its judged list for a judge, else its built goals. */
+export const goalsOfRole = (row, role) => row?.[JUDGED_LIST[role] ?? 'goals'] ?? []
 
 /** The team a need falls to: the team allocated to judge it, else the team building it. */
 function needTeam(board, { goal, job }) {
@@ -356,6 +366,13 @@ export function roleBalance(board, { known = [] } = {}) {
   return [...tally.values()].map(entry => ({ ...entry, gap: entry.demand - entry.supply }))
     .sort((a, b) => b.gap - a.gap || a.team.localeCompare(b.team)
       || a.role.localeCompare(b.role))
+}
+
+/** A seat on `team` acting in `role`: a member first, its lead only when no member does. */
+export function seatFor(board, { team, role, known = [] }) {
+  const onTeam = known.filter(entry => (entry.teams ?? [entry.team]).includes(team)
+    && roleOf(board, entry.agent, known) === role)
+  return (onTeam.find(entry => !entry.lead) ?? onTeam[0])?.agent
 }
 
 const isStandard = role => standardRoles().includes(role)
