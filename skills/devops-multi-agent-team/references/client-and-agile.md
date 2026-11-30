@@ -80,7 +80,13 @@ Reviewer, QA, Security, Business Analyst, and every other role).
 | **Orchestrator** | manager of managers | Allocates teams; prepares the big-picture merge report (branch, design fit, implementation, risks) for the client; never codes; never blocks the client |
 | **Team lead** | manager on a team | Runs that team's meetings; reallocates under stress/strain at Daily Scrum; signs team Done after a peer verified it |
 | **Business Analyst** | `business-analyst` | Tracks client objectives vs delivery; cost; attendance and demo roster for Sprint Review; present at Planning, Daily Scrum, Refinement, Review; signs Done goals twice (when the goal goes on the scheduled Sprint Review's demo list, then while Orchestration prepares the merge presentation); files the new approach when the client denies a merge, and notes client feedback on the mind map |
-| **Researcher / Coder / Reviewer / QA / Security / …** | as today | Deliver and judge work; yield immediately to client orders |
+| **CI Engineer** | `ci` | Advisory. Runs the checks on the change and reports failing checks to `coder`; QA's Publish gate decides |
+| **Verifier** | `verifier` | Advisory. Checks the result against the acceptance criteria before QA; QA reads the result |
+| **Integrator** | `integrator` | Blocking through the BA's merge-ok or merge-deny. Merges side branches onto the integration branch; reports conflicts to `coder` or `researcher` |
+| **Cleaner** | `cleaner` | Blocking in timing. Behaviour-preserving cleanup, only after QA PASS and Security Clear |
+| **Communicator** | `communicator` | Advisory. Client-facing summaries at Sprint Review and in the merge report; the client's push-ok decides |
+| **Ticket Lead** | `ticket-lead` | Advisory. Triages the board and the bug flow; the BA reports bugs to the person |
+| **Researcher / Coder / Reviewer / QA / Security / …** | `researcher`, `coder`, `reviewer`, `qa`, `security` | Deliver and judge work; yield immediately to client orders |
 
 The role ids are the `role:` lines of `agents/`. A role discovered there beyond
 the standard set has no authority until the permission table names it.
