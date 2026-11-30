@@ -108,6 +108,12 @@ asynchronously in pods (`is_background: true` /
 do not push. Orchestrator pushes only after QA PASS. Agent table:
 [SKILL.md](../SKILL.md).
 
+With agent teams on, the sprint's teammates come from the `team` plan that
+`loop_status` and `autopilot_allocate` return: spawn each with its `name`,
+`type` and `prompt`, at most 5, and mirror the board's work items into the
+shared task list ([autopilot.md](autopilot.md) section 6). With teams off,
+use the subagent launch list.
+
 ## `/code-review`
 
 **Owner: QA.** Inspect only. Confirm Coder Push JSON and

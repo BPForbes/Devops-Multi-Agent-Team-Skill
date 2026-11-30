@@ -1255,3 +1255,46 @@ and every agent file a role; `npm test` runs it with `--check`. Setup renders
 the same frontmatter and body for each host: `.claude/agents/*.md`,
 `.cursor/agents/*.md` (name, description, model, is_background) and
 `.codex/agents/*.toml` (the body as `developer_instructions`).
+
+## 16.33 Sprint agent teams
+
+When the session has Claude Code agent teams on
+(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, which setup writes into
+`.claude/settings.local.json`), `teamPlan` in `scripts/devops-autopilot.mjs`
+chooses who to start for the loop's latest sprint. `loop_status` returns it
+as `team`, and `autopilot_allocate` too when teams are on. With teams off,
+`team` is the subagent launch list (`mode: 'subagents'`).
+
+**Choice.** The candidates are the (team, role) pairs of the sprint's
+allocation rows, in this order: every role whose stage a goal is in now
+(`stageRoles` in `devops-duty.mjs`), then open demand by the largest
+`roleBalance` gap, then the required roles (`REQUIRED_ROLES` less the BA,
+who is the loop's) that a row has goals for. At most `MAX_TEAMMATES` (5)
+are chosen; the rest are listed as `deferred` with the flow stage that will
+need them, and the Orchestrator spawns a deferred role when that stage
+comes.
+
+**Teammate.** Each has a `name` (`<role>-<team hash without team->`), its
+role, team and seat (`seatFor`: a member in that role, the lead only when no
+member is), its `type` (`devops-multi-agent-team:devops-<stem>` from the
+plugin, `devops-<stem>` when installed into `.claude/agents`), a `prompt`
+built from the role registry (description, the sprint's goals for that role
+on that team, its meetings, handoffs, feedback routes and gate), and the
+seat binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`).
+
+**Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
+`hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;
+the mod API (`register.ts`) has no event for them. It reads the hook input
+for a `goal-` or `work-` id and the teammate name, and exits 2 (the reason
+on stderr) when:
+
+| Event | Refuses |
+|-------|---------|
+| `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, a lead step missing its Review, QA or Security verdicts, or no Sprint Planning held by its team, each unless the client waived that gate); a work row that is not accepted. |
+| `TaskCreated` | a task for a work row whose role no teammate in the plan holds on that team. |
+| `TeammateIdle` | a teammate going idle while its seat holds accepted work. |
+
+Anything it cannot read, or a project with no loop, is allowed. The board's
+words (`goal_done`, `goal_signoff`, the retrospective that closes a sprint,
+allocation) stay the authority; the hooks only keep the shared task list
+from running ahead of them.

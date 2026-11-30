@@ -60,6 +60,9 @@ Once the BA has signed, the loop moves on at once, with no further step:
    (`carried`), so no seat holds it twice.
 4. **Launch:** the launch list names the new seats to spawn and the retired
    ones to stop. Carried seats go on with their context.
+   With agent teams on, spawn the `team` plan instead: at most 5
+   teammates by demand, the deferred roles when their stage comes
+   ([autopilot.md](autopilot.md) section 6).
 
 ## 5. When the loop pauses
 
