@@ -1,6 +1,5 @@
-// The typed forms of the work-item words and the rules around them: the
-// command line's caller and refusals, the comment roles, and lending from the
-// loop.
+// Typed forms of the work-item words: the command line's caller and
+// refusals, the comment roles, and lending from the loop.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
