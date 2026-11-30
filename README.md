@@ -41,8 +41,8 @@ In a Claude Code project that uses this plugin:
 |------|------|
 | `skills/project-mindmap/` | Plain-chat skill: answer questions about the project from the mind map, no team needed. |
 | `skills/devops-multi-agent-team/` | The skill: `SKILL.md` and `references/` (team/agent/job/item hashes, pods, side worktrees, Push JSON, QA policy, SOC 2 review, templates). Language-neutral. |
-| `roles/` | The role registry (`roles.json`, schema, one prompt per role in `prompts/`): the source of every agent file. See [`roles/README.md`](roles/README.md). |
-| `agents/` | Claude Code agent files generated from `roles/` by `scripts/sync-agents.mjs` (do not edit by hand): researcher, coder, reviewer, CI, quality (QA), security, cleaner, ticket lead, business analyst, verifier, integrator, communicator. |
+| `roles/` | The role registry (`roles.json` and its schema, which describes each field): every role's data. |
+| `agents/` | Role prompts, one per role: researcher, coder, reviewer, CI, quality (QA), security, cleaner, ticket lead, business analyst, verifier, integrator, communicator. The prose is hand-written; the frontmatter and the `Feedback to:` line are generated from `roles/roles.json` by `scripts/sync-agents.mjs`. |
 | `commands/` | `/goal`, `/create-subagent`, `/code-review`, `/repro`, `/triage`. |
 | `languages.json`, `LANGUAGES.md` | The language setup file (40 languages) and its guide. |
 | `standards.json` | Project standards: line length, function size and nesting, parameters, duplicates, comment density, per-language overrides, and linter settings. Copied as `.devops/standards.json`, where a project overrides only the keys it sets. |
