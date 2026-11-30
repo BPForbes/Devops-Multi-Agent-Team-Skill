@@ -1,6 +1,4 @@
 // The one permission table: which role may run which verb. Every write path
-// (runWord, the MCP dispatcher, devops-chain's decide) asks `authorize`; none
-// keeps a table of its own. Pure: it reads the board it is given.
 import { isExempt, normalizeBoard } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
@@ -12,24 +10,17 @@ const OPEN_STATES = Object.freeze(['assigned', 'accepted'])
 const JOB_ROLES = Object.freeze(['qa', 'reviewer', 'security'])
 const LEAD_TOOL_ROLE = 'manager'
 
-/** Tools a role may not use even when a row lists it (devops-identity ROLE_DENIED). */
 const TOOL_OF = Object.freeze({
   'publish-approve': 'approve', 'chain.approve': 'approve', 'publication.set': 'push',
   'push-scope.set': 'push', 'chain.pushed': 'push', 'closure.set': 'gate', concern: 'gate',
   close: 'gate', 'config_set.set': 'gate',
 })
 
-/** Most specific first: `guard` returns the first role the caller holds, and comment kinds follow it. */
 const COMMENTERS = ['lead', 'ba', 'qa', 'reviewer', 'security', 'assignee', 'orch', 'client']
 const row = (scope, ...who) => Object.freeze({ scope, who })
 const open = () => row('none', 'anyone')
 
-/**
- * verb -> { scope, who }. `scope` says where the role is looked up (the goal,
- * the work row, the team, or nowhere). `who` lists the roles that may run it;
- * 'anyone' is a read, 'seat' is any bound seat whose own step the function
- * then checks itself. A verb missing here is refused.
- */
+/** verb -> { scope, who }. */
 export const VERBS = Object.freeze({
   // The /devops words (devops-orchestrate WORDS).
   draft: row('none', 'orch', 'ba'), steer: row('none', 'ba'), allocate: row('none', 'ba'),
@@ -93,7 +84,6 @@ export const VERBS = Object.freeze({
   config_set: open(), 'config_set.set': row('none', 'client'),
 })
 
-/** MCP tools that run a /devops word map to that word's row. */
 export const TOOL_VERB = Object.freeze({
   autopilot_draft: 'draft', autopilot_steer: 'steer', autopilot_allocate: 'allocate',
   autopilot_status: 'status', goal_vision: 'goal-vision', deadlock_scan: 'deadlock-scan',
@@ -105,24 +95,18 @@ export const TOOL_VERB = Object.freeze({
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty',
 })
 
-/** Words whose setting form is another verb: the input field that sets, and its non-setting value. */
 export const SETTERS = Object.freeze({
   publication: { field: 'branch' }, 'push-scope': { field: 'scope' },
   documents: { field: 'request' }, messages: { field: 'action', shows: 'show' },
   closure: { field: 'level' }, config_set: { field: 'apply' },
 })
 
-/** Hand-off kinds whose sender must hold the job the kind names on the goal. */
 const JUDGE_KINDS = Object.freeze([
   'coder-to-review', 'review-to-qa', 'qa-to-security', 'security-signoff', 'review-send-back',
   'security-send-back', 'research-send-back', 'triage',
 ])
 
-/**
- * The verb a word or tool runs with this input (`closure` shows, `closure.set`
- * sets; a vision note's source names its verb, so only a source's own role may
- * write it and the client's source is not reachable by a seat).
- */
+/** The verb a word or tool runs with this input (`closure` shows, `closure.set` sets. */
 export function verbOf(name, input = {}) {
   const word = TOOL_VERB[name] ?? name
   if (word === 'goal-vision') return `${word}.${input.source}`
@@ -157,19 +141,12 @@ function placeOf(board, ctx) {
   return { work, goal, team }
 }
 
-/** The states in which a seat holds the work it was given: taken up, or finished. */
 const HOLDING = new Set(['accepted', 'done'])
 
 const worksOn = (board, id) => Object.values(board.assignments ?? {})
   .filter(w => w.agent === id && w.state !== 'released' && w.state !== 'declined')
 
-/**
- * Whether `id` may judge `goal` in `role`: it acts in that role now and not on
- * loan (`seatRoles.temporary`), and the injected `mayJudge(board, id, goal)`
- * (devops-duty.mjs) says it did not author the goal; an allowSameTeam
- * allowance for the row's team is passed on as `{ exempt, team }`. Without
- * `mayJudge` the answer is no: the check fails closed.
- */
+/** Whether `id` may judge `goal` in `role`: it acts in that role now and not on loan. */
 function judgesGoal(board, { id, role, team }, goal, mayJudge) {
   const seat = board.seatRoles?.[id]
   const exempt = team !== undefined && isExempt(board, goal, { team, agent: id, job: role })
@@ -184,11 +161,7 @@ const jobRoles = (board, id, goal, mayJudge) => {
     && judgesGoal(board, { id, role, team: w.team }, goal, mayJudge)))
 }
 
-/**
- * Whether `by` holds `role` for the publication chain, by the same rules as
- * `rolesFor`. A judging role holds only if every goal the seat was given that
- * job on passes `judgesGoal`. The BA is the loop's (`ba`).
- */
+/** Whether `by` holds `role` for the publication chain, by the same rules as `rolesFor`. */
 export function holdsRole(board, by, role, { ba, mayJudge } = {}) {
   if (role === 'orchestration') return by === 'orchestration'
   if (role === 'client') return by === 'client'
@@ -210,12 +183,7 @@ function researches(board, id) {
   return acting || openRows(board, w => w.agent === id && w.job === 'researcher').length > 0
 }
 
-/**
- * Whether `id` may send a hand-off of the job `ctx.job` from team
- * `ctx.fromTeam` on `ctx.goal`: it holds that job there in that team (its work
- * row), and a judging job also needs the injected `mayJudge`. The sender's
- * team is the one the board knows, never the one the payload claims.
- */
+/** Whether `id` may send a hand-off of the job `ctx.job` from team `ctx.fromTeam` on `ctx.goal`. */
 function sends(board, id, ctx) {
   if (ctx.job === undefined || ctx.goal === undefined) return false
   const given = worksOn(board, id).some(w => w.goal === ctx.goal && w.job === ctx.job
@@ -255,12 +223,7 @@ export function rolesFor(board, actor, ctx = {}) {
 
 const refuse = (verb, reason) => ({ ok: false, reason: `${verb}: ${reason}` })
 
-/**
- * Whether a caller holding `roles` may run `verb` by the table alone: some
- * listed role is held, and `roleMayUse` (devops-identity.mjs) lets that role
- * use the verb's tool. `entry` defaults to the verb's row. A refusal has a
- * `reason`.
- */
+/** Whether a caller holding `roles` may run `verb` by the table alone: some listed role is held. */
 export function checkRow(verb, roles, entry = VERBS[verb]) {
   if (entry === undefined) return refuse(verb, 'unknown verb')
   if (entry.who.includes('anyone')) return { ok: true, role: 'anyone' }
@@ -273,12 +236,7 @@ export function checkRow(verb, roles, entry = VERBS[verb]) {
   return { ok: true, role }
 }
 
-/**
- * The one decision. Returns { ok, role } or { ok: false, reason }. Unknown
- * verbs, unbound callers and callers who hold no listed role are refused.
- * `ctx`: goal, work, team, loopBa (the loop's BA), mayJudge (injected, see
- * jobRoles); `person` is true only when the caller verified the person's token.
- */
+/** The one decision. */
 export function authorize(verb, caller, board, ctx = {}) {
   if (VERBS[verb]?.who.includes('anyone')) return checkRow(verb, new Set())
   const actor = actorOf(caller, ctx)
@@ -306,12 +264,7 @@ function goalOf(input, named) {
   return threadGoal ?? input.goal ?? named
 }
 
-/**
- * The goal and work row a call's input names. The team comes from the board
- * (the work row, the goal's allocation, a deadlock or report), never from
- * input, except for a verb scoped to a team, where the named team is the
- * subject the caller must lead.
- */
+/** The goal and work row a call's input names. */
 export function contextOf(board, name, input = {}) {
   const named = board.threads?.[input.thread]?.goal ?? board.deadlocks?.[input.id]?.goal
   const goal = goalOf(input, named)
@@ -323,11 +276,7 @@ export function contextOf(board, name, input = {}) {
   return { goal, work, team, handoff: input.id, ...sent }
 }
 
-/**
- * The goal, job and team a judging hand-off claims. An item that already has
- * hand-offs belongs to their goal: a payload naming another goal gets no job,
- * so no seat holds the sender role for it.
- */
+/** The goal, job and team a judging hand-off claims. */
 function sentContext(board, payload) {
   const known = Object.values(board.handoffs ?? {}).find(h => h.payload.item === payload.item)
   const moved = known !== undefined && known.payload.goal !== payload.goal
@@ -337,13 +286,7 @@ function sentContext(board, payload) {
   }
 }
 
-/**
- * The single call for a word, tool or chain word: names its verb and context
- * from the input, then asserts. `trusted` is set by the caller of this
- * function and never read from `input`: `person` (the verified token),
- * `loopBa` (the loop's BA) and `mayJudge` (devops-duty.mjs). Returns the role
- * that granted the call.
- */
+/** The single call for a word, tool or chain word: names its verb and context from the input. */
 export function guard(board, name, input = {}, trusted = {}) {
   const { person = false, loopBa, mayJudge } = trusted
   const ctx = { ...contextOf(board, name, input), person, loopBa, mayJudge }

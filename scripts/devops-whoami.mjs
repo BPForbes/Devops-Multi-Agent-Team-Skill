@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // A read-only diagnostic: how a command run by THIS process is identified, and
-// what guards the gate files. It grants and changes nothing, never reads the
-// token file, and says "(unverified)" for what a process cannot know. Run by
-// the hook, it shows what the hook's child process sees.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,7 +26,6 @@ const MODE_DIGITS = 3
 const GROUP_OTHER_WRITE = 0o022
 const GROUP_OTHER_ANY = 0o077
 
-/** Project files the Bash and file-tool seal protects, relative to the project. */
 export const SEALED_FILES = Object.freeze([
   BOARD_FILE, TOKEN_FILE, LOOP_FILE, AUTOPILOT_FILE, CATALOG_FILE, MESSAGES_FILE, LOG_FILE,
   SEEN_FILE, path.join(TEAM_DIR, 'team-000000.json'), '.devops/standards.json',

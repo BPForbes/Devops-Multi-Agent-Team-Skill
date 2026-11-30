@@ -2,11 +2,6 @@
 // (see references/handoff-payloads.md). Pure functions, no file access.
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 
-/**
- * kind → the seat that signs it, the seat it goes to, whether teams must
- * differ, whether it needs a one-line reason, and whether it is a send-back.
- * A send-back returns work to its author and must carry a blame tag.
- */
 export const HANDOFF_KINDS = Object.freeze({
   'triage': {
     from: 'qa', to: 'coder', mustDiffer: true, needsReason: true, sendBack: true,
@@ -79,10 +74,7 @@ function timestampErrors(payload) {
   return isTimestamp(payload.created) ? [] : ['created must be a UTC timestamp, ending in Z']
 }
 
-/**
- * A judging hand-off names a receiving team. It must differ from the sender
- * unless Orchestration allowed a same-team review.
- */
+/** A judging hand-off names a receiving team. */
 function judgeTeamErrors(payload, rule, allowSameTeam) {
   if (!rule.mustDiffer) return []
   if (!isTeamId(payload.to?.team)) return ['a judging hand-off must name the receiving team']
@@ -101,7 +93,6 @@ function isEmptyOr(value, check) {
   return value === '' || check(value)
 }
 
-/** A full git tree id, as `git rev-parse HEAD^{tree}` prints it (sha1 or sha256). */
 const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 function extraErrors(payload, rule) {
@@ -122,10 +113,7 @@ function extraErrors(payload, rule) {
   return []
 }
 
-/**
- * Validates a payload. `allowSameTeam` is set only by the board, when
- * Orchestration has approved a same-team review for this goal.
- */
+/** Validates a payload. */
 export function validateHandoff(payload, { allowSameTeam = false } = {}) {
   const errors = []
   const rule = ruleFor(payload?.kind)

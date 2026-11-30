@@ -1,10 +1,5 @@
-/**
- * Fences text that a seat or the repo wrote as untrusted data, rule for rule
- * as scripts/devops-untrusted.mjs does, because a hooks module imports only
- * its own files.
- */
+/** Fences text that a seat or the repo wrote as untrusted data. */
 
-/** The longest text one fenced block carries; the rest is cut and marked. */
 export const MAX_UNTRUSTED_CHARS = 4000
 const CUT_MARK = '[cut]'
 const SOURCE_CHARS = /[^a-z0-9._-]/gi
@@ -60,10 +55,7 @@ function fenceJson(value: unknown, key: string | undefined): unknown {
   }))
 }
 
-/**
- * What a word printed, made safe to show a model: JSON keeps its shape with
- * its strings fenced; any other text is fenced whole.
- */
+/** What a word printed, made safe to show a model: JSON keeps its shape with its strings fenced. */
 export function fencedOutput(out: string): string {
   try {
     return JSON.stringify(fenceJson(JSON.parse(out), undefined))

@@ -7,14 +7,7 @@ const DEFERRING = ['--no-commit', '--squash', '--continue']
 const VALUE_FLAGS = ['-m', '-F', '-s', '-X', '--into-name', '--file', '--message']
 const STRATEGY_FLAG = /^(?:-[sX]\S*|--strategy(?:-option)?(?:=.*)?)$/
 
-/**
- * What one `git merge` call brings in: the one non-option word after `merge`.
- * The words that are the value of a flag (`-m --abort` is a message) are set
- * aside before any flag is read. `noop` is `--abort` or `--quit`; `deferred`
- * stops before its commit or commits an index prepared by hand; `strategy`
- * picks a merge strategy or option, which can commit a tree other than the one
- * merge-tree computes.
- */
+/** What one `git merge` call brings in: the one non-option word after `merge`. */
 export function mergeOf(call: GitCall): MergeOf {
   const rest = call.args
   const own = rest.filter((word, i) => !VALUE_FLAGS.includes(rest[i - 1]))
@@ -31,17 +24,11 @@ export function mergeOf(call: GitCall): MergeOf {
 export const mergeCalls = (reading: Reading): GitCall[] => reading.calls
   .filter(call => call.sub === 'merge')
 
-/**
- * True when the command runs `git merge`, however it is wrapped, quoted or
- * spelled.
- */
+/** True when the command runs `git merge`, however it is wrapped, quoted or spelled. */
 export const isMerge = (command: string, aliases?: ReadonlyMap<string, string>): boolean =>
   mergeCalls(read(command, aliases)).length > 0
 
-/**
- * The branches a command checks out or switches to, so a merge after one can be
- * told apart.
- */
+/** The branches a command checks out or switches to, so a merge after one can be told apart. */
 export function checkoutTargets(command: string): string[] {
   return read(command).calls
     .filter(call => call.sub === 'checkout' || call.sub === 'switch')
@@ -60,17 +47,10 @@ const STOPS = ['--abort', '--quit', '--help', '-h', '--show-current-patch']
 const refspecTargets = (args: string[]): string[] => positional(args)
   .filter(word => word.includes(':')).map(word => branchOf(word.split(':').pop() ?? ''))
 
-/**
- * True when a push names this repository (`.` or a path), not a configured
- * remote.
- */
 const LOCAL_REMOTE = /^(?:\.\.?(?:\/.*)?|\/.*|file:.*)$/
 const localRemote = (args: string[]): boolean => LOCAL_REMOTE.test(positional(args)[0] ?? '')
 
-/**
- * `git reset` that only unstages (no mode, no commit but HEAD) cannot move the
- * branch.
- */
+/** `git reset` that only unstages (no mode, no commit but HEAD) cannot move the branch. */
 const RESET_MODES = ['--hard', '--soft', '--keep', '--merge']
 const resetHarmless = (args: string[]): boolean => !has(args, ...RESET_MODES)
   && positional(args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--')))
@@ -128,11 +108,7 @@ function updateRefTargets(args: string[]): string[] {
   return has(args, '--stdin') ? ['*'] : positional(args).slice(0, 1).map(branchOf)
 }
 
-/**
- * Whether a mover refuses near `publication`: it always does when it names
- * the branch, and when it has no named target and lands on it, unless it is
- * provably harmless (an abort, a plain fetch, an unstaging reset).
- */
+/** Whether a mover refuses near `publication`: it always does when it names the branch. */
 export function nearPublication(
   mover: Mover, { publication, landing }: { publication: string; landing: string | undefined },
 ): boolean {
@@ -145,9 +121,7 @@ export function nearPublication(
   return landing === publication
 }
 
-/**
- * The settings only the person sets: the publication branch and the push scope.
- */
+/** The settings only the person sets: the publication branch and the push scope. */
 const PERSON_SETTING = /^devops(?:\.|$)/i
 
 const WRITE_FLAGS = ['--unset', '--unset-all', '--add', '--replace-all', '--rename-section',
@@ -156,18 +130,12 @@ const READ_FLAGS = ['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--l
   '--get-color', '--get-colorbool']
 const VALUE_OPTIONS = ['--file', '-f', '--blob', '--type', '--default', '--comment']
 
-/**
- * The words of a `git config` call that are keys or values (options and their
- * values removed).
- */
+/** The words of a `git config` call that are keys or values (options and their values removed). */
 function configWords(args: string[]): string[] {
   return args.filter((word, i) => !word.startsWith('-') && !VALUE_OPTIONS.includes(args[i - 1]))
 }
 
-/**
- * True when a `git config` call writes: a write flag, or a key with a value and
- * no read flag.
- */
+/** True when a `git config` call writes: a write flag, or a key with a value and no read flag. */
 function configWrites(args: string[]): boolean {
   if (has(args, ...WRITE_FLAGS)) return true
   return !has(args, ...READ_FLAGS) && configWords(args).length >= 2
@@ -176,11 +144,7 @@ function configWrites(args: string[]): boolean {
 const CONFIG_REFUSAL = 'the devops.* settings (publication branch, push scope) are the '
   + "person's to set; an agent may read them with git config --get"
 
-/**
- * Keys that change what git reads or runs: an include file can supply a
- * devops.* value, a hooks path, alias, remote, URL rewrite, credential helper,
- * filter, pager or editor can run code or redirect a push.
- */
+/** Keys that change what git reads or runs: an include file can supply a devops.* value, a hooks path. */
 const REDIRECTING_KEY = new RegExp('^(?:include|includeif)(?:\\.|$)|^core\\.(?:hookspath|fsmonitor'
   + '|sshcommand|editor|pager|askpass|gitproxy|attributesfile)$|^(?:alias|remote|url|credential'
   + '|filter|protocol|gpg|safe|uploadpack|receive|pager|http|submodule|difftool|trailer)\\.'
@@ -189,11 +153,7 @@ const REDIRECTING_KEY = new RegExp('^(?:include|includeif)(?:\\.|$)|^core\\.(?:h
 const DYNAMIC_CONFIG = 'git config with an expansion in its arguments is refused: the key it '
   + 'sets cannot be read from the text'
 
-/**
- * The reason a git command would change a devops.* setting, or undefined: a
- * `git config` write naming the key (any file, scope or alias), or a
- * `-c devops.…` / `--config-env` option that overrides it for one command.
- */
+/** The reason a git command would change a devops.* setting, or undefined. */
 export function configProblem(reading: Reading): string | undefined {
   for (const call of reading.calls) {
     const guarded = (word: string): boolean => PERSON_SETTING.test(word)
@@ -213,16 +173,11 @@ const READERS = new Set([
   'cat', 'grep', 'rg', 'head', 'tail', 'less', 'more', 'ls', 'wc', 'stat', 'diff',
 ])
 const CONFIG_FILE = /\.git[\\/]config|[\\/]config\.worktree\b/
-/** A path inside the git directory, or a file named `config`, wherever the shell stands. */
 const GIT_DIR_PATH = /(?:^|[\\/])\.git(?:[\\/]|$)|(?:^|[\\/])config(?:\.worktree)?$/
-/** Programs that write the file named by an argument. */
 const FILE_WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'sed',
   'perl', 'truncate', 'touch'])
 
-/**
- * The reason a command could write the repository's config file directly, or
- * undefined.
- */
+/** The reason a command could write the repository's config file directly, or undefined. */
 export function configFileProblem(reading: Reading): string | undefined {
   const writesFile = (cmd: Reading['cmds'][number]): boolean => cmd.writes.some(word =>
     GIT_DIR_PATH.test(word)) || (FILE_WRITERS.has(cmd.head) && cmd.args.some(word =>
@@ -234,20 +189,11 @@ export function configFileProblem(reading: Reading): string | undefined {
     : undefined
 }
 
-/**
- * Settings that make a merge commit a tree other than the one merge-tree
- * computes.
- */
 const MERGE_SETTING = new RegExp('^(?:merge\\.(?:renormalize|renames)'
   + '|merge\\.[^.]+\\.(?:driver|recursive)|rerere\\.(?:enabled|autoupdate))$', 'i')
 const BOOLEAN_OFF = ['false', 'no', 'off', '0']
 
-/**
- * The first setting in `config` (`key value` lines from `git config
- * --get-regexp`) that changes what a merge into `landing` commits, or
- * undefined: the branch's mergeOptions, a merge driver, renormalize, rename
- * detection, rerere.
- */
+/** The first setting in `config`. */
 export function mergeSettingIn(config: string, landing: string): string | undefined {
   for (const line of config.split('\n')) {
     const [key = '', value = ''] = line.split(/ (.*)/s)

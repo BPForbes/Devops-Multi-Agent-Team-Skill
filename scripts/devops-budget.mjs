@@ -1,16 +1,11 @@
 // Budget, hours log and reassignment of a work row (an assignment on a goal).
-// Over budget is derived from the log, never stored. Who may call these is
-// decided by the permission table (devops-permissions.mjs); the functions
-// here keep only the data rules.
 import {
   JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, assignWork, cleanText, need, normalizeBoard,
   ownWork, releaseWork,
 } from './devops-board.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
-/** The units a work budget is counted in; points is the default. */
 export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
-/** Limits on what one log entry, one budget and one row's log may hold. */
 export const MAX_LOG_HOURS = 24
 export const MAX_LOG_POINTS = 1000
 export const MAX_BUDGET = 100000
@@ -59,10 +54,7 @@ function logAmounts({ hours, points }) {
   }
 }
 
-/**
- * The unit a row counts in: its budget's, or with no budget the unit of its
- * first log entry; undefined while it has neither.
- */
+/** The unit a row counts in: its budget's, or with no budget the unit of its first log entry. */
 function unitOf(row) {
   if (row.budget !== undefined) return row.budget.unit
   const first = (row.log ?? [])[0]
@@ -92,12 +84,7 @@ export function logWork(board, { work, agent, hours, points, note, at }) {
 const centsIn = (row, unit) => (row.log ?? [])
   .reduce((sum, entry) => sum + Math.round((entry[unit] ?? 0) * SCALE), 0)
 
-/**
- * What a work row has logged in its unit (see unitOf) against its budget; the
- * sums are exact. `totals` also gives each unit's sum, so a row from before
- * the one-unit rule that holds both hours and points still shows both; `over`
- * is judged in the row's unit only.
- */
+/** What a work row has logged in its unit (see unitOf) against its budget; the sums are exact. */
 export function budgetOf(board, work) {
   const row = workRow(board, work)
   const unit = unitOf(row)
@@ -145,16 +132,7 @@ function whyOf(board, work, reason) {
   return overBudget(board, work) ? 'over budget' : 'stalled'
 }
 
-/**
- * Hands an open work row to `agents`, the full set that holds it afterwards:
- * the current seat is released unless it is listed. Allowed only while the
- * row is over budget or its goal is in `stalled` (goal hashes from
- * stalledGoals, which devops-vision.mjs owns). The released row keeps the
- * reason (`released_reason`). `mayJudge` is the duty check
- * (devops-duty.mjs). `stalled` is trusted as given: only the word (runWord)
- * may call this, computing it from the board. Returns { board, released: [work
- * ids], assigned }.
- */
+/** Hands an open work row to `agents`, the full set that holds it afterwards. */
 export function reassignWork(board, args) {
   const { work, agents, by, reason, stalled = [], mayJudge, at, mint } = args
   const row = workRow(board, work)

@@ -1,7 +1,4 @@
 // The size and shape limits of a tool's input schema, checked without ajv:
-// type, maxItems, maxLength, required and additionalProperties, walked through
-// properties and items. The plugin copy has no ajv, and an unbounded array or
-// text must be refused either way. Anything else in a schema is ajv's to check.
 
 const KIND_OF = Object.freeze({
   object: v => v !== null && typeof v === 'object' && !Array.isArray(v),

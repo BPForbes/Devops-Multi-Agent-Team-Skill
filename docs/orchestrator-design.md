@@ -876,3 +876,56 @@ skill protocol, seats and the mod obey the human.
 - Built (mod): push-ok is bound to HEAD^{tree}, any later commit voids it,
   a push may send only HEAD, and a human grant overrides a missing seat
   verdict (recorded).
+
+### 16.18 Contract notes for the board, duty and sign-off code
+
+- Duty: a judging job goes to a team that did not author the goal; a seat with
+  no known team refuses, since independence cannot be shown. A judging row the seat
+  already holds does not disqualify it, because independence is about authorship.
+- Sign-off: a BA step signs over an open reported bug only with `override` and a
+  reason. A hold or denial blocks merge-ok on that step until the BA's next scan.
+  A goal done before a client review is flagged, so feedback stays in force.
+- Held work: work past the open-work limit is `held`, and the BA checks it
+  against the client's objectives before the seat sees it.
+- Closure: the level and the paths come from git config and git, never from
+  input; a supplied path list only narrows what git reports. The local `main` is
+  never read; the remote branch is the reference.
+- Returns: each exported function's return shape is in its code signature and
+  test; the shapes are not repeated here.
+
+### 16.19 Enforcement notes for the hooks and the scripts
+
+- Push command shape: a push must be its own command, since the check reads HEAD
+  before the command runs. A lone `&` splits a chain so a backgrounded push cannot
+  hide behind a read. `diff` and `show` are not read-only here: their diff drivers
+  can run a program. The one allowed push is `git push <remote> HEAD` or
+  `HEAD:<branch>`; a lease only narrows what is sent.
+- Git settings: keys that change what git reads or runs (includes, hooks path,
+  aliases, remotes, URL rewrites, credential helpers, filters, pager, editor) are
+  refused for a seat. Only the person sets the publication branch and push scope.
+- Person word: only the person's own composer message counts as a push approval.
+  A bound seat never proves the person; the token is spent once, before the board
+  is read.
+- Seat identity: the host's `DEVOPS_SEAT` is read through a child process (the hook
+  has no `process`). It fails closed: an unset variable is the person or
+  orchestrator, any other outcome is a seat. Not verified on a real host.
+- Friction, not a boundary: the bound-seat text check reads text, so a disguised
+  run can pass it. `scripts/devops-token.mjs` states the limit.
+- Profiles and paths: a repo-controlled path is never followed or read unchecked.
+  A sensitive-path profile that is a symlink, oversized, malformed or backtracking
+  makes every path sensitive, so it cannot loosen the floor. A pattern scan allows
+  at most two quantifiers and no quantifier on a group that holds one.
+- Store locks: locks are not broken by default. With a stale age, a lock is taken
+  over only when its writer is gone, through a takeover claim that one contender
+  holds. Every write names its fence. Event links are computed under the lock so
+  concurrent writers cannot fork the chain.
+- Untrusted text: strings a seat or the repo wrote are fenced at one choke point
+  for tool results; the stored board keeps the original text.
+- Publication setting: only `.git/config` is read for a guarding setting, since
+  seats can write system and global config. A missing or unknown value reads as
+  `fallback`.
+- Setup: `.git/info/exclude` keeps local ignores out of tracked files. The `auto`
+  language detection suggests languages and installs none.
+- Shell reader: `hooks/shell.ts` never runs anything. Whatever it cannot read (an
+  expansion where a word is needed) is marked `opaque`, so a caller refuses
+  instead of guessing.

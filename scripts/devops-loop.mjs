@@ -5,11 +5,8 @@ import path from 'node:path'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
 
-/** The loop file, relative to the project folder. */
 export const LOOP_FILE = path.join('.devops', 'loop.json')
-/** Sprints the loop runs before it pauses to ask the client. */
 export const DEFAULT_SPRINT_LIMIT = 10
-/** The most sprints a loop may be set to run before it pauses. */
 export const MAX_SPRINT_LIMIT = 100
 
 const filled = text => typeof text === 'string' && text.trim() !== ''
@@ -24,10 +21,7 @@ export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, at }) {
   }
 }
 
-/**
- * Records an allocated sprint: its teams carry over to the next one, each
- * goal keeps its scope for the next draft, and deferred tasks wait for it.
- */
+/** Records an allocated sprint: its teams carry over to the next one. */
 export function recordAllocation(loop, { sprint, carry, scopes, deferred }) {
   const sprints = loop.sprints.includes(sprint) ? loop.sprints : [...loop.sprints, sprint]
   return { ...loop, sprints, carry, scopes: { ...loop.scopes, ...scopes }, deferred }
@@ -38,12 +32,7 @@ const meetingsOf = (board, sprint, kind) => heldMeetings(board, { sprint, kinds:
 const returnedFrom = (goal, sprint) => (goal.history ?? [])
   .some(event => event.event === 'returned' && event.from === sprint)
 
-/**
- * The Orchestrator's report on a closed sprint: the goals done and the ones
- * the client approved, the ones that go back to the backlog, the Sprint
- * Review's feedback and new goals, the retrospectives' actions, and what the
- * next sprint can draw on.
- */
+/** The Orchestrator's report on a closed sprint: the goals done and the ones the client approved. */
 export function sprintReport(board, { sprint, at }) {
   const row = board.sprints[sprint]
   need(row?.status === 'closed', `sprint ${sprint} is not closed`)
@@ -71,11 +60,7 @@ export function addReport(loop, report) {
 
 const latestReport = loop => loop.reports[loop.sprints.findLast(s => loop.reports[s])]
 
-/**
- * The Business Analyst signs the sprint report: its view of how the vision
- * was carried out. A question for the client (`askClient`), when the vision
- * is unclear, pauses the loop until the client answers.
- */
+/** The Business Analyst signs the sprint report: its view of how the vision was carried out. */
 export function signReport(loop, { sprint, by, notes, askClient, at }) {
   need(by === loop.ba, `only the Business Analyst (${loop.ba}) signs the sprint report`)
   const report = loop.reports[sprint]
@@ -88,11 +73,7 @@ export function signReport(loop, { sprint, by, notes, askClient, at }) {
   return { ...next, pause: { reason: 'ask-client', sprint, question: ba.askClient } }
 }
 
-/**
- * The client signs off on the latest report: `satisfied` ends the loop;
- * `continue` lifts a pause (answering the BA's question in `note`) and, past
- * the sprint limit, allows `more` sprints.
- */
+/** The client signs off on the latest report: `satisfied` ends the loop; `continue` lifts a pause. */
 export function clientDecision(loop, { decision, note, more, at }) {
   need(decision === 'satisfied' || decision === 'continue', 'the client is satisfied or continues')
   need(loop.state !== 'satisfied', 'the client is already satisfied; the loop has ended')
@@ -106,11 +87,7 @@ export function clientDecision(loop, { decision, note, more, at }) {
   return { ...loop, reports, pause: null, limit: loop.limit + extra }
 }
 
-/**
- * The tasks for the next sprint: every backlog goal (unfinished work, review
- * feedback and the client's new approach), with the client's fields and the
- * scope it had, then the tasks deferred so far.
- */
+/** The tasks for the next sprint: every backlog goal (unfinished work. */
 export function nextTasks(board, loop) {
   const backlog = Object.entries(board.goals)
     .filter(([, goal]) => goal.state === 'backlog' && !goal.sprint)
@@ -124,13 +101,7 @@ export function nextTasks(board, loop) {
   return [...backlog, ...loop.deferred]
 }
 
-/**
- * What the loop does next: nothing once the client is satisfied, wait while
- * paused or while the latest report is unsigned, pause at the sprint limit or
- * when no task is left, and otherwise draft the next sprint. A wait names the
- * `idle` seats (idleSeats in devops-duty.mjs, passed in) so they can be put to
- * work.
- */
+/** What the loop does next: nothing once the client is satisfied. */
 export function nextStep(loop, board, idle = []) {
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
   const wait = reason => ({ action: 'wait', reason, idle })
@@ -152,12 +123,7 @@ export function pauseLoop(loop, reason) {
 
 const OPEN_STATES = new Set(['assigned', 'accepted', 'held'])
 
-/**
- * Whether the finished work may be published to the publication branch. It
- * needs the board cleared (no open work, no backlog goal) and the client's
- * signature (the loop satisfied). Each blocker is named. The person's push-ok
- * is still needed for the publish itself (the git hook checks it).
- */
+/** Whether the finished work may be published to the publication branch. */
 export function publicationReady(loop, board) {
   const blockers = []
   if (loop?.state !== 'satisfied') {

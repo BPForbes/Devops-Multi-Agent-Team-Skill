@@ -2,12 +2,10 @@
 // Nothing is stored: the goal's state, sign-offs and done report say it.
 import { need, normalizeBoard } from './devops-board.mjs'
 
-/** The status words, in the order a goal passes them. */
 export const STATUSES = Object.freeze([
   'triaged', 'open', 'in-development', 'testing', 'qa', 'ba-review', 'human-signoff', 'closed',
 ])
 
-/** Goal states before the lead's Done, and the status each shows. `review` is `testing`. */
 const BY_STATE = Object.freeze({
   backlog: 'open', ready: 'open', in_progress: 'in-development', review: 'testing',
   qa: 'qa', security: 'qa',
@@ -23,11 +21,7 @@ const isClosed = row => row.closed !== undefined || row.signoffs?.at(-1)?.step =
 const afterDone = (board, goal) => (reportOf(board, goal)?.state === 'to_person'
   ? 'human-signoff' : 'ba-review')
 
-/**
- * The client's word for `goal`. A blocked goal shows the status it left. A
- * done goal is in BA review until its report reaches the person; `done` is the
- * lead's step, so it is never `closed` by itself.
- */
+/** The client's word for `goal`. */
 export function statusOf(board, goal) {
   const normal = normalizeBoard(board)
   const row = Object.hasOwn(normal.goals, goal) ? normal.goals[goal] : undefined

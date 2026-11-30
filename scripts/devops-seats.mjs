@@ -1,7 +1,4 @@
 // The seats registered on the team boards (.devops/teams/<team>.json), with
-// their team and roles; devops-duty.mjs takes the list as `known`. The folder
-// is data from writers this module does not trust, so a seat counts only when
-// its hash and team are well formed and Orchestration allocated the team.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -49,16 +46,7 @@ function need(condition, message) {
   if (!condition) throw new Error(message)
 }
 
-/**
- * The seats on the team boards, sorted by hash, each with its first team, all
- * its teams, its roles and `lead` (true when it is a manager on any board).
- * `board` supplies the allocations: a file counts only when it is named for a
- * team hash that Orchestration allocated. A damaged or refused file is skipped
- * and returned in `skipped` as `{ file, reason }`; this never throws.
- * A seat on no board has no team: duty lends it only to a researcher or coder
- * job, because a judging job needs a team to show independence and fails
- * closed. Returns `{ seats, skipped }`.
- */
+/** The seats on the team boards, sorted by hash, each with its first team, all its teams. */
 export function knownSeats(dest, board) {
   const allocated = allocatedTeams(board)
   const found = new Map()
