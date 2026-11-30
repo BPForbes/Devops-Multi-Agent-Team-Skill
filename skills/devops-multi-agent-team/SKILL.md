@@ -108,8 +108,9 @@ itself up)
 measures each task against the mind map and plans one team per module, the
 Business Analyst answers its questions and steers it (`autopilot_steer`),
 and `autopilot_allocate` opens the sprint, the team boards and the work in
-one step and returns a launch list; spawn one subagent per seat from it
-([autopilot.md](references/autopilot.md)). Then the **sprint loop** runs
+one step and returns a launch list; spawn one subagent per seat from it,
+or, with Claude Code agent teams on, one teammate per entry of its `team`
+plan (at most 5; [autopilot.md](references/autopilot.md) section 6). Then the **sprint loop** runs
 sprints until the client is satisfied: each closed sprint gets the
 Orchestrator's report, the BA signs it (`loop_report_sign`, asking the client
 when the vision is unclear), the next sprint is drafted from the backlog and
