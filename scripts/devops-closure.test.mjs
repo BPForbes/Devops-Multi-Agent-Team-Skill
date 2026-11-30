@@ -515,7 +515,8 @@ test('after the push the recorded base still shows a sensitive path a late claim
   writeFileSync(join(made.dest, 'docs/a.md'), 'two')
   git(made.dest, 'add', '-A')
   git(made.dest, 'commit', '-q', '-m', 'docs')
-  const fixed = { ...made.fixed, commit: git(made.dest, 'rev-parse', 'HEAD'), tree: treeOf(made.dest) }
+  const tip = git(made.dest, 'rev-parse', 'HEAD')
+  const fixed = { ...made.fixed, commit: tip, tree: treeOf(made.dest) }
   git(made.dest, 'branch', '-q', 'trunk', '-f', fixed.commit)
   git(made.dest, 'config', 'devops.publication', 'trunk')
   git(made.dest, 'update-ref', '-d', 'refs/remotes/origin/main')

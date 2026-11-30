@@ -42,11 +42,6 @@ export function untrusted(text, { source = 'text', seat, max } = {}) {
   return `<untrusted source="${label(source)}"${who}>\n${cleanUntrusted(text, max)}\n</untrusted>`
 }
 
-/** `untrusted` for a value that may be absent: nothing stays nothing. */
-export function untrustedOrNone(text, options) {
-  return text === undefined || text === null || text === '' ? text : untrusted(text, options)
-}
-
 /** The fields that hold text a seat or the repo wrote (descriptions, notes, bodies, claims). */
 const FREE_TEXT_FIELDS = new Set([
   'description', 'body', 'topic', 'reason', 'summary', 'doing', 'note', 'text', 'objective',
