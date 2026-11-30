@@ -1800,8 +1800,9 @@ function addInterested(next, thread, goal) {
   return next
 }
 
+const TOPIC_CHARS = 60
 /** One line for a thread title: no control characters, one space between words. */
-const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, 60)}`
+const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, TOPIC_CHARS)}`
 
 /**
  * The one gate in front of openThread and replyThread, after the permission

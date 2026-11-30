@@ -84,6 +84,8 @@ const ID = /^[a-z][a-z0-9-]*$/
 const MINDMAP_TEXT = loadText()
 /** The longest text a mind-map reply carries inline; the saved files hold the rest. */
 const MAX_REPLY_CHARS = 6000
+/** The largest entry a local-language write accepts, as JSON text. */
+const MAX_ENTRY_JSON = 64 * 1024
 /** Cuts long text to the reply limit and says where the rest is. */
 const capReply = (text = '') => {
   if (text.length <= MAX_REPLY_CHARS) return text
@@ -587,8 +589,13 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => {
-      if (typeof args.entry !== 'object' || args.entry === null || JSON.stringify(args.entry).length > 65536) throw new Error('entry must be an object under 64 KB')
-      return addLocalLanguage(projectDir(args), args.entry, { apply: optionalBool(args, 'apply', false) })
+      const entry = args.entry
+      if (typeof entry !== 'object' || entry === null
+        || JSON.stringify(entry).length > MAX_ENTRY_JSON) {
+        throw new Error('entry must be an object under 64 KB')
+      }
+      const apply = optionalBool(args, 'apply', false)
+      return addLocalLanguage(projectDir(args), entry, { apply })
     },
   },
   {
