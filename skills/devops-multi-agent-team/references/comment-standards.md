@@ -43,7 +43,7 @@ block (`npm run rules`); edit it here.
   assumptions) is not obvious from the name and signature, and then one line.
 - **Keep the comment short**: one line for a reason, a constraint or a trap. A
   multi-paragraph block in code is a defect; the explanation moves to `docs/`.
-- **Reviewers flag any comment that belongs in docs** (`docs/comment-to-docs-migration.md`):
+- **Reviewers flag any comment that belongs in docs** (`docs/orchestrator-design.md` 16.21):
   a multi-line explanation in code, a variable comment or a restating export
   block is blocking, with the destination named.
 - Follow the language's standard style guide for comments (profile
@@ -148,39 +148,87 @@ Further rules every comment must pass:
   from `languages.json` `docs.guide`). Where the project's own style guide is
   stricter, it wins.
 
-## 0c. When a comment is needed, how it is formatted, and when it moves to docs
+## 0c. When a comment is inserted, how it is formatted, and when it moves to docs
 
-Sources and the migration steps: `docs/clean-code-comment-resources.md` and
-`docs/comment-to-docs-migration.md`. This section is the rule the coder and the
-reviewer apply.
+Each rule names its source. The reading list and the migration steps are in `docs/orchestrator-design.md`
+sections 16.20 and 16.21. Sources that could not be
+loaded are listed at the end of this section; no rule is taken from them.
 
-**When a coder inserts a comment (all must hold):**
-1. The code cannot say it: a reason, an invariant, a constraint, a gotcha or an
-   external rule.
-2. It is local: only someone editing these lines needs it. Anything that spans
-   files, or explains how to use or run something, goes to docs (section 6b).
-3. It is not a restatement of the signature, the names or the test.
+**When a coder inserts a comment** (all three must hold):
+1. The names and types cannot say it: a reason, an invariant, a constraint, a
+   gotcha or a sentinel value. Parlante: "The best commenting comes from giving
+   ... meaningful names ... Add in a few comments where things still need to be
+   explained." Google C++ (Comments): "the best code is self-documenting."
+2. It is local to the code it sits beside. Text spanning several files, or
+   explaining how to use or run something, goes to docs (section 6b).
+3. It says more than the code. Restating the next line is noise (Parlante:
+   "fluffy mounds of low-content comments"; docsio: "Do not narrate").
 
-**Format:**
-- One line where one line is enough. A comment on a variable or constant is not
-  written: its name says what it holds.
-- An export gets a doc block only when its contract (units, errors, side effects,
-  security assumptions) is not obvious from the name and signature, and then a
-  single summary line first, third person, complete sentence.
-- Every comment is a complete sentence, capitalised, ending with a full stop,
-  within the comment line limit (80 columns).
-- Indent a comment to the code it describes. No "see the comment above" chains.
+**Where a comment is required** (Google C++ and UW CSE 143 unless noted):
+- **Non-obvious class**: what it is for and how a client uses it; the
+  synchronisation assumptions, if any (Google C++, Class Comments).
+- **Public or exported function**: what the inputs and outputs are; errors and
+  exceptions and the conditions that raise them; preconditions (UMBC, "not just a
+  restatement of the parameter names and types"); whether the caller must free a
+  result or the callee keeps a reference; null-pointer arguments; re-entrancy
+  (Google C++, Function Declarations).
+- **Tricky implementation**: before the block, the overall flow or why this
+  approach was chosen over the alternative (Google C++, Explanatory Comments and
+  Function Definitions; Parlante, Implementation).
+- **Data member, global, sentinel**: only where the type and name do not carry
+  the invariant or the sentinel (`-1` means "not yet known") (Google C++, Class
+  Data Members and Global Variables).
+- **Not required**: a simple accessor, a trivial destructor, an override whose
+  contract is the base method's, a private helper whose name says it (Google C++,
+  Function Declarations; UW CSE 143 keeps implementation detail from clients).
 
-**Moving a comment to docs (mandatory when the explanation is longer than one
-line or spans files):** the explanation goes to `docs/` (extend an existing page
-first; a new page only for a new system or module), and the code keeps at most a
-one-line pointer. Long rationale and history go to an ADR under `docs/adr`.
-Commented-out code is deleted, not moved.
+**Format**
+- **Summary first, one line.** Rust (RFC 505) and rustdoc: a single short sentence,
+  punctuated, third person ("Returns ..."). PEP 257: a one-line phrase ending in a
+  period, written as a command ("Return that"), used only for obvious cases.
+  Follow the language; never mix the two in one file.
+- **Blank line, then detail** (PEP 257, rustdoc). Detail says the behaviour that a
+  caller sees, not the algorithm, unless the algorithm is the point (UW CSE 143).
+- **Document each argument on its own line**, with its effect (PEP 257; UW CSE 143).
+- **Declaration comments are descriptive**: "Opens the file", not "Open the file"
+  (Google C++). Implementation comments describe how.
+- **Examples are short** and at most one per public item; a Rust example is a
+  doctest that runs (rustdoc; Google C++, Class Comments).
+- **Full sentences, punctuation, within 80 columns** (this repo's
+  `lineLength.comment`; Google C++ limits lines to 80 and Java to 100).
+- **Line comments for internal notes; a doc block only for the public contract**
+  (RFC 505: "Avoid block comments. Use line comments instead"). Same indentation as
+  the code it describes (Google Java and Google C++ formatting rules).
+- **Do not comment a file more than it contains**: a file that declares one
+  documented abstraction needs no file comment. A file comment is 1 or 2 sentences
+  (Google C++, File Comments and File Contents). Do not duplicate a comment in the
+  header and the source; duplicates diverge (Google C++).
 
-**Reviewers flag, as blocking, any comment that belongs in docs** (a
-multi-line explanation in code, a variable comment, an export block that
-restates the signature, or an explanation of a concept that spans files), and
-name the destination from section 6b.
+**Moving an explanation to docs** (Diataxis; Fowler ADR; Reverb; Sourcegraph; docsio):
+- **Concept or flow across files** (how modules fit together): `docs/explanation`,
+  with at most a one-line pointer in code.
+- **Usage, configuration, running**: `docs/how-to`.
+- **Public contract**: a doc comment, with reference pages generated from it.
+- **A design decision with alternatives**: an ADR in `docs/adr`. Fowler: short,
+  one page, the rationale and the serious alternatives, numbered, and once accepted
+  it is not edited, only superseded by a new ADR. Reverb: document the decision,
+  not the state.
+- **Docs live beside the code and change in the same pull request** (Sourcegraph:
+  "Proximity is the mechanism"; docsio: `/docs` folder of Markdown in the repo).
+- **Commented-out code is deleted**, not moved (version control keeps history).
+
+**Reviewers flag, as blocking, a comment that belongs in docs:**
+- a multi-line explanation in code (rustdoc, Google C++ Class Comments);
+- a comment on a variable or constant where the name carries the meaning
+  (Google C++, Class Data Members);
+- a doc block on an export that restates the signature (UW CSE 143; docsio);
+- a comment that explains a concept spanning files (Diataxis, section 6b);
+- the same comment in the header and the source (Google C++, File Contents).
+
+**Sources that could not be loaded** (this session): Real Python and Oracle Java Code
+Conventions (HTTP 403), Reverb (HTTP 503), Google Java Style Guide (access denied),
+UMich EECS 381 (HTTP 403), Montana Tech (host not found). Read with no comment rule:
+Doxygen Markdown (a syntax reference) and Sourcegraph (docs-as-code workflow).
 
 ## 1. Core philosophy
 
