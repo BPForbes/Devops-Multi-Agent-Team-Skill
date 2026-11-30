@@ -7,7 +7,7 @@ import { isMain } from './devops-main.mjs'
 import { scheduleMeeting } from './devops-scrum.mjs'
 
 /** At most this many seats per job on one team (the department-pods ceiling). */
-const CEILING = 3
+export const CEILING = 3
 /** A stream at or above this many points gets its own research seat. */
 const RESEARCH_FROM = 3
 /** A group at or above this many points gets a second coder. */
