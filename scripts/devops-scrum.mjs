@@ -46,17 +46,40 @@ function sprintHasReview(board, sprint) {
 function checkOrder(kinds, kind, { board, sprint } = {}) {
   const has = k => kinds.includes(k)
   if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
-  else need(has('planning'), 'hold Sprint Planning first')
+  else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
   if (kind === 'daily' || kind === 'refinement') {
     need(!sprintHasReview(board, sprint), 'the sprint is in review')
   }
   if (kind === 'review') {
     need(!sprintHasReview(board, sprint), 'this sprint already held its joint Sprint Review')
   }
-  if (kind === 'retro') {
-    need(sprintHasReview(board, sprint) && !has('retro'),
-      'the retrospective comes once, after the joint Sprint Review')
-  }
+  if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
+}
+
+/** The first held meeting of `kind` in the sprint, of `team` when one is named. */
+const firstHeld = (next, sprint, kind, team) =>
+  heldMeetings(next, { sprint, team, kinds: [kind] })[0]
+
+/** The allocated teams the joint Sprint Review records as neither attending nor excused. */
+function unaccounted(next, sprint, review) {
+  const record = review.record ?? {}
+  const seen = new Set([...(record.teams ?? []), ...(record.excused ?? []).map(e => e.team)])
+  return allocatedTeams(next, sprint).map(t => t.team).filter(team => !seen.has(team))
+}
+
+/** Refuses a team's retrospective, which closes its sprint, out of order (16.31). */
+function checkClosing(next, { sprint, team }) {
+  const refusal = why => `${team} cannot close ${sprint}: ${why}`
+  const planned = firstHeld(next, sprint, 'planning', team)
+  need(planned !== undefined, refusal('hold its Sprint Planning first'))
+  const review = firstHeld(next, sprint, 'review')
+  need(review !== undefined,
+    refusal('its retrospective comes after the joint Sprint Review; hold that first'))
+  need(String(planned.held_at) <= String(review.held_at),
+    refusal('its Sprint Planning must come before the joint Sprint Review'))
+  const absent = unaccounted(next, sprint, review)
+  need(absent.length === 0, refusal('the joint Sprint Review records neither attendance '
+    + `nor an excuse for ${absent.join(', ')}`))
 }
 
 /** Every team the sprint's allocation names, authoring and judging, with its lead. */
@@ -392,12 +415,28 @@ function addReviewGoals(board, added, at, { required = false } = {}) {
   return next
 }
 
+/** The allocated teams with a seat among the review's attendance. */
+function attendingTeams(next, sprint, attendance) {
+  return allocatedTeams(next, sprint).map(t => t.team)
+    .filter(team => attendance.some(agent => teamSeats(next, team).has(agent)))
+}
+
+/** The teams excused from the joint Sprint Review: allocated teams, each with a reason. */
+function parseExcused(next, sprint, excused = []) {
+  const allocated = allocatedTeams(next, sprint).map(t => t.team)
+  const valid = e => allocated.includes(e?.team) && filled(e.reason)
+  need(Array.isArray(excused) && excused.every(valid),
+    'an excused team is an allocated team with a reason')
+  return excused.map(e => ({ team: e.team, reason: String(e.reason).trim() }))
+}
+
 /** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
 function review(next, meeting, record) {
   requireBa(meeting, record, 'Sprint Review')
   const attendance = record.attendance ?? meeting.attendees
   need(Array.isArray(attendance) && attendance.every(isAgentId),
     'Sprint Review attendance is a list of agent hashes')
+  const excused = parseExcused(next, meeting.sprint, record.excused)
   need(record.demo === undefined, 'the demos come from the roster; drop record.demo')
   const { roster, demo } = parseRoster(next, meeting, record.roster ?? [])
   const added = record.newGoals ?? []
@@ -406,6 +445,8 @@ function review(next, meeting, record) {
     board,
     record: {
       attendance: [...attendance],
+      teams: attendingTeams(next, meeting.sprint, attendance),
+      excused,
       roster,
       demo,
       questions: parseQuestions(record.questions),
@@ -452,6 +493,9 @@ function retro(next, meeting, record) {
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
   }
+  checkClosing(next, meeting)
+  const row = next.sprints[meeting.sprint]
+  row.team_closed = { ...(row.team_closed ?? {}), [meeting.team]: meeting.held_at }
   if (allRetrosHeld(next, meeting)) closeSprint(next, meeting.sprint, meeting.held_at)
   return { board: next, record: outcome }
 }
