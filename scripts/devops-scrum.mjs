@@ -1358,7 +1358,9 @@ function approveOne(next, id, at, client) {
     : dependencyRisk(next, row.goal, { at, client, blocker, report: id })
   recordVerdict(next, row.goal, { step: 'client', by: 'client', verdict: 'ok', at, ...carried })
   sign(next, row.goal, { step: 'client', by: 'client', at, report: id, ...carried })
-  Object.assign(row, { state: 'approved', decided_at: at })
+  const covered = next.goals[row.goal].concerns?.fixed?.tree
+  const tree = covered ? { approved_tree: covered } : {}
+  Object.assign(row, { state: 'approved', decided_at: at, ...tree })
   return blocker === undefined ? 0 : 1
 }
 
@@ -1444,6 +1446,8 @@ export function recordPush(board, { ids, by, tree, branch, commit, at }) {
   for (const id of ids) {
     const row = next.reports[id]
     need(row?.state === 'approved', `report ${id} is not approved`)
+    need(row.approved_tree === undefined || row.approved_tree === tree,
+      `report ${id}: the pushed tree is not the tree the push-ok covered`)
     Object.assign(row, { pushed_by: by, pushed_at: at, pushed_tree: tree })
     next.goals[row.goal].history.push({ at, event: 'pushed', by, report: id, tree })
     writeConcern(next.goals[row.goal], 'fixed', placeOf({ branch, commit, tree }), { at, by })

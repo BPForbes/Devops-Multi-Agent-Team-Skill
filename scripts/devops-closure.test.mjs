@@ -276,7 +276,7 @@ function fixRepo(changes) {
   git(dest, 'add', '.')
   git(dest, 'commit', '-q', '-m', 'base')
   const base = git(dest, 'rev-parse', 'HEAD')
-  git(dest, 'branch', 'main')
+  git(dest, 'update-ref', 'refs/remotes/origin/main', base)
   git(dest, 'checkout', '-q', '-b', 'side/x')
   changes(dest)
   git(dest, 'add', '-A')
@@ -304,8 +304,8 @@ test('closeFor reads the level from git config and the paths from git', () => {
   assert.throws(() => closeFor(made.dest, mine, { ...INPUT, paths: ['hooks/guard.ts'] }),
     /not in the goal/)
   const bare = goalFor(made, { bare: true })
-  git(made.dest, 'branch', '-q', '-D', 'main')
-  assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare main/)
+  git(made.dest, 'update-ref', '-d', 'refs/remotes/origin/main')
+  assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare origin\/main/)
 })
 
 test('a supplied narrow list never hides a sensitive file git reports', () => {
@@ -335,7 +335,7 @@ test('git-derived paths: spaces, quotes, unicode, a rename out of hooks, a mode 
 test('an empty diff and a goal without a fixed tree are refused', () => {
   const same = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
   setClosure(same.dest, 'all-but-risky')
-  git(same.dest, 'branch', '-q', '-f', 'main', same.fixed.commit)
+  git(same.dest, 'update-ref', 'refs/remotes/origin/main', same.fixed.commit)
   const noChange = goalFor({ base: same.fixed.commit, fixed: same.fixed })
   assert.throws(() => closeFor(same.dest, noChange, INPUT), /paths are not known/)
   const noTree = board({ concerns: { fixed: { branch: 'side/x', commit: HASH } } })
@@ -352,8 +352,8 @@ test('the base is the publication branch fork when set, and refuses naming main 
   const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
   setClosure(made.dest, 'all-but-risky')
   const bare = goalFor(made, { bare: true })
-  git(made.dest, 'branch', '-q', '-D', 'main')
-  assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare main/)
+  git(made.dest, 'update-ref', '-d', 'refs/remotes/origin/main')
+  assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare origin\/main/)
   git(made.dest, 'config', 'devops.publication', 'trunk')
   assert.equal(closeFor(made.dest, bare, INPUT).goals[GOAL].closed.by, 'policy')
 })
@@ -506,6 +506,47 @@ test('a stored found commit cannot hide a sensitive path the server base shows',
   const mine = retree(board({ concerns: { found, fixed } }), fixed.tree)
   setClosure(made.dest, 'all-but-risky')
   assert.throws(() => closeFor(made.dest, mine, INPUT), /sensitive path: hooks\/x.ts/)
-  git(made.dest, 'branch', '-q', '-D', 'main')
-  assert.throws(() => closeFor(made.dest, mine, INPUT), /cannot compare main/)
+  git(made.dest, 'update-ref', '-d', 'refs/remotes/origin/main')
+  assert.throws(() => closeFor(made.dest, mine, INPUT), /cannot compare origin\/main/)
+})
+
+test('after the push the recorded base still shows a sensitive path a late claim hides', () => {
+  const made = fixRepo(dest => writeFileSync(join(dest, 'hooks/x.ts'), 'two'))
+  writeFileSync(join(made.dest, 'docs/a.md'), 'two')
+  git(made.dest, 'add', '-A')
+  git(made.dest, 'commit', '-q', '-m', 'docs')
+  const fixed = { ...made.fixed, commit: git(made.dest, 'rev-parse', 'HEAD'), tree: treeOf(made.dest) }
+  git(made.dest, 'branch', '-q', 'trunk', '-f', fixed.commit)
+  git(made.dest, 'config', 'devops.publication', 'trunk')
+  git(made.dest, 'update-ref', '-d', 'refs/remotes/origin/main')
+  const found = { branch: 'side/x', commit: fixed.commit }
+  const late = retree(board({ concerns: { found, fixed } }), fixed.tree)
+  setClosure(made.dest, 'all-but-risky')
+  assert.throws(() => closeFor(made.dest, late, INPUT), /paths are not known/)
+  late.goals[GOAL].base_commit = made.base
+  assert.throws(() => closeFor(made.dest, late, INPUT), /sensitive path: hooks\/x.ts/)
+})
+
+test('the first accept records the base commit and a later accept cannot move it', () => {
+  const first = 'a'.repeat(40)
+  let b = board()
+  const made = assignWork(b, {
+    goal: GOAL, job: 'coder', agent: LEAD, team: BUILD, description: 'x', by: LEAD, at: 1,
+  })
+  b = acceptWork(made.board, { id: made.id, agent: LEAD, at: 2, base: first })
+  assert.equal(b.goals[GOAL].base_commit, first)
+  const again = assignWork(b, {
+    goal: GOAL, job: 'coder', agent: LEAD, team: BUILD, description: 'y', by: LEAD, at: 3,
+  })
+  b = acceptWork(again.board, { id: again.id, agent: LEAD, at: 4, base: 'b'.repeat(40) })
+  assert.equal(b.goals[GOAL].base_commit, first)
+})
+
+test('a push of a tree other than the one the push-ok covered is refused', () => {
+  const b = board()
+  b.reports['report-000001'].state = 'approved'
+  b.reports['report-000001'].approved_tree = TREE
+  const push = tree => recordPush(b, { ids: ['report-000001'], by: LEAD, tree, at: 't' })
+  assert.throws(() => push('e'.repeat(40)), /not the tree the push-ok covered/)
+  assert.ok(push(TREE))
 })

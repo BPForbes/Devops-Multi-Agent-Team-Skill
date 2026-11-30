@@ -545,13 +545,23 @@ export function ownWork(board, id, agent) {
   return row
 }
 
-/** The assigned seat accepts the work it was given. */
-export function acceptWork(board, { id, agent, at }) {
+const COMMIT_HASH = /^[0-9a-f]{40,64}$/
+
+/**
+ * The assigned seat accepts the work it was given. The first accept on a goal
+ * also records `base` (a commit hash the server read from git) as the goal's
+ * `base_commit`; it is never replaced, so a later claim cannot move it.
+ */
+export function acceptWork(board, { id, agent, at, base }) {
   const row = ownWork(board, id, agent)
   need(row.state === 'assigned', `work ${id} is ${row.state}, not assigned`)
   const next = normalizeBoard(structuredClone(board))
   next.assignments[id].state = 'accepted'
   next.assignments[id].accepted_at = at
+  const goal = next.goals[row.goal]
+  if (goal !== undefined && goal.base_commit === undefined && COMMIT_HASH.test(base ?? '')) {
+    goal.base_commit = base
+  }
   return next
 }
 
