@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A read-only diagnostic: how a command run by THIS process is identified, and
+// A read-only diagnostic: how a command run by THIS process is identified, and.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

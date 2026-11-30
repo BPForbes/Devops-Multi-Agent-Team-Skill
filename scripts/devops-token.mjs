@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// The person token: issued by the hook, spent once for the word and arguments
+// The person token: issued by the hook, spent once for the word and arguments.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
