@@ -1,4 +1,4 @@
-// The seats registered on the team boards (.devops/teams/<team>.json), with.
+// The seats registered on the team boards (.devops/teams/<team>.json), with their roles.
 import fs from 'node:fs'
 import path from 'node:path'
 
