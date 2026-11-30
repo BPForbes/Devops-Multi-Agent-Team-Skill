@@ -52,6 +52,7 @@
     "scripts/devops-catalog.mjs",
     "scripts/devops-autopilot.mjs",
     "scripts/devops-loop.mjs",
+    "scripts/devops-gates.mjs",
     "scripts/devops-vision.mjs",
     "scripts/devops-orchestrate.mjs",
     "scripts/devops-publication.mjs",

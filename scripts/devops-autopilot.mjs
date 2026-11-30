@@ -3,6 +3,7 @@ import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
+import { describeGaps, seatGaps } from './devops-gates.mjs'
 import { clientFields } from './devops-scrum.mjs'
 import { openBoard } from './devops-teams.mjs'
 
@@ -400,7 +401,17 @@ export function allocateAutopilot(board, draft, { by, at, mint, versions, carry 
   const spun = spinUp(board, draft.plan, {
     name: draft.title, weeks: draft.weeks, goals, teams: leads, at, mint, versions,
   })
+  checkSeats(spun, { teams, ba: draft.ba })
   return finishAllocation(spun, { draft, teams, goals, at, mint, carry })
+}
+
+/** Refuses an allocation whose building teams lack a required seat (seatGaps). */
+function checkSeats(spun, { teams, ba }) {
+  const rows = spun.board.allocations[spun.sprint].teams
+  const seats = Object.values(teams)
+    .flatMap(t => t.seats.map(seat => ({ teams: [t.team], roles: seat.roles })))
+  const gaps = seatGaps(rows, seats, { ba })
+  need(gaps.length === 0, `required seats are missing: ${describeGaps(gaps)}`)
 }
 
 function finishAllocation(spun, { draft, teams, goals, at, mint, carry = {} }) {

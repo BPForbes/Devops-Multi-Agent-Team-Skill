@@ -229,10 +229,11 @@ export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {})
   return mayJudge(board, id, goal, seats)
 }
 
-/** The seats with no open work, read from the project's board and team boards. */
-function idleNow(dest) {
+/** The seats with no open work and every seat, read from the board and team boards. */
+function seatsNow(dest) {
   const board = readBoard(dest)
-  return idleSeats(board, knownSeats(dest, board).seats)
+  const { seats } = knownSeats(dest, board)
+  return { idle: idleSeats(board, seats), seats }
 }
 
 function draftView(draft) {
@@ -343,7 +344,7 @@ function advanceLoop(dest, roots, repo = dest) {
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
-  const step = nextStep(loop, readBoard(dest), idleNow(dest))
+  const step = nextStep(loop, readBoard(dest), seatsNow(dest))
   if (step.action === 'pause') {
     loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
     return { action: 'paused', reason: step.reason }
@@ -364,7 +365,8 @@ function advanceLoop(dest, roots, repo = dest) {
 function stepLoop(dest, roots, repo = dest) {
   const draft = readDraft(dest)
   const loop = readLoop(dest)
-  const open = loop !== undefined && nextStep(loop, readBoard(dest)).action === 'draft'
+  const open = loop !== undefined
+    && nextStep(loop, readBoard(dest), seatsNow(dest)).action === 'draft'
   if (draft?.state === 'steering' && draft.questions.length === 0 && open) {
     return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
   }
@@ -591,7 +593,7 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest), idleNow(dest)) }
+    return { ...shown, next: nextStep(loop, readBoard(dest), seatsNow(dest)) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -610,7 +612,7 @@ const WORDS = {
     const step = stepLoop(dest, roots, repoOf(dest, input))
     if (NO_LENDING.has(step.action)) return { ...step, busy: [] }
     const lent = keepSeatsBusy(dest)
-    return { ...step, ...(step.idle === undefined ? {} : { idle: idleNow(dest) }), ...lent }
+    return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
   },
   'deadlock-scan'({ dest }) {
     return { stalled: stalledGoals(readBoard(dest)) }

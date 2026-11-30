@@ -84,15 +84,16 @@ function authorSeats(group) {
   const deep = scored
     .filter(s => s.points >= RESEARCH_FROM || s.stream.unknowns || s.stream.newSurface)
   const coder = capped(Math.max(group.length, total >= PAIR_FROM ? 2 : 1))
+  const researcher = capped(Math.max(1, deep.length))
   return {
     streams: group.map(s => s.name),
     points: total,
-    researcher: capped(deep.length),
+    researcher,
     coder,
     reasons: [
       ...scored.map(s => `${s.stream.name}: ${s.points} point(s)${because(s.reasons)}`),
-      `researcher ${capped(deep.length)}: one per stream with unknowns, a new surface`
-        + ` or ${RESEARCH_FROM}+ points`,
+      `researcher ${researcher}: one per stream with unknowns, a new surface`
+        + ` or ${RESEARCH_FROM}+ points, and at least one for the team's research brief`,
       `coder ${coder}: one per stream, two when the team has ${PAIR_FROM}+ points`,
     ],
   }

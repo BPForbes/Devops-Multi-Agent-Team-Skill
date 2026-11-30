@@ -124,3 +124,11 @@ test('allocation mints seats, records the BA\'s specs, and hands out work within
   assert.ok(out.teamBoards.every(board => board.members[0].roles.includes('manager')))
   assert.equal(out.launch.ba.agent, BA)
 })
+
+test('allocation refuses a plan whose building team lacks a required seat', () => {
+  const draft = draftOf([{ title: 'slugify a' }])
+  assert.equal(draft.plan.teams[0].authors.researcher, 1, 'the plan gives every team a researcher')
+  draft.plan.teams[0].authors.researcher = 0
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint: counter() }),
+    /required seats are missing: team-[0-9a-f]{6} lacks researcher/)
+})
