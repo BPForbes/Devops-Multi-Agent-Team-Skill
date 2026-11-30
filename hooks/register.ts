@@ -567,9 +567,10 @@ async function mergeGate(
     ? home : new URL(merge.dir, `file://${await $.session.cwd()}/`).pathname
   const landing = where === home ? here : await branchIn($, merge.dir)
   if (landing !== publication) return {}
-  if (merge.deferred) {
+  if (merge.deferred || merge.strategy) {
     return { deny: `${PLUGIN}: a merge into the publication branch ${publication} commits in one `
-      + 'step: no --no-commit, --squash or --continue, so the gate sees the tree that lands.' }
+      + 'step with the default strategy: no --no-commit, --squash, --continue, -s or -X, so the '
+      + 'gate sees the tree that lands.' }
   }
   const tree = merge.branch === undefined || where === undefined
     ? undefined : await mergedTree($, where, merge.branch)
@@ -600,11 +601,20 @@ async function mergedTree(
   return /^[0-9a-f]{40}$/.test(tree) ? tree : undefined
 }
 
-/** The person's words typed through the script from a seat's shell instead of through /devops. */
+/** The refusal for a person word typed through the script, or an expansion. */
 function runsPersonWord(command: string): string | undefined {
-  const words = shellWords(asGitSeesIt(command).replace(/[;&|]/g, ' '))
+  const plain = asGitSeesIt(command)
+  const words = shellWords(plain.replace(/[;&|]/g, ' '))
   const at = words.findIndex(word => /(?:^|\/)devops-orchestrate\.mjs$/.test(word))
-  return at === -1 ? undefined : words.slice(at + 1).find(word => PERSON_WORDS.has(word))
+  if (at === -1) return undefined
+  // A word built by an expansion cannot be read from the text: refuse it.
+  if (/[$`]|[<>]\(/.test(plain)) {
+    return 'the orchestrator script is refused with an expansion in the command: the word it '
+      + "would run cannot be read, and the person's words are typed as /devops WORD."
+  }
+  const word = words.slice(at + 1).find(each => PERSON_WORDS.has(each))
+  return word === undefined ? undefined
+    : `${word} is the person's: type /devops ${word}, not the script.`
 }
 
 /** The push scope the person set (`devops.pushScope`): `publication` by default, or `all`. */
@@ -1107,10 +1117,7 @@ export const register: Register = on => {
     if (merged.deny !== undefined) return { deny: merged.deny }
     if (merged.consume) consumeAuthorization = true
     const personWord = runsPersonWord(e.command)
-    if (personWord !== undefined) {
-      const typed = `/devops ${personWord}`
-      return { deny: `${PLUGIN}: ${personWord} is the person's: type ${typed}, not the script.` }
-    }
+    if (personWord !== undefined) return { deny: `${PLUGIN}: ${personWord}` }
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
       // The specific reason goes first: a read-only command with a `$`
