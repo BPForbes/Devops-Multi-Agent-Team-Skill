@@ -90,11 +90,6 @@ export function roleEntry(id) {
   return REGISTRY.roles.find(role => role.id === id)
 }
 
-/** The instruction prose of a registry entry. */
-export function roleBody(entry, root = ROOT) {
-  return fs.readFileSync(path.join(root, entry.body), 'utf8')
-}
-
 /** Words the permission table and the publication chain use as roles. A file may not take one. */
 const RESERVED_ROLES = new Set([
   'idle', 'orchestration', 'client', 'ba', 'orch', 'lead', 'seat', 'manager',

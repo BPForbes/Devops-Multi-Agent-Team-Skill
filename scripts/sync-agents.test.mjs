@@ -1,11 +1,27 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { AGENT_TYPE } from './devops-autopilot.mjs'
 import { roleEntry, standardRoles } from './devops-roles.mjs'
 import {
   agentBody, renderCodexAgent, renderCursorAgent, roleTable, syncAgents, tomlMultiline,
+  unmatchedAgents,
 } from './sync-agents.mjs'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/** A copy of the package's agents and commands to sync in. */
+function packageCopy() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-agents-'))
+  for (const dir of ['agents', 'commands']) {
+    fs.cpSync(path.join(ROOT, dir), path.join(root, dir), { recursive: true })
+  }
+  return root
+}
 
 const VERIFIER = roleEntry('verifier')
 const BODY = 'You are the DevOps Verifier.\n\nSmoke the UI.\n'
@@ -66,4 +82,31 @@ test('the role table and the autopilot agent map cover every standard role', () 
   assert.equal(Object.keys(AGENT_TYPE).length, standardRoles().length)
   assert.equal(AGENT_TYPE.cleaner, 'devops-cleaner')
   assert.equal(AGENT_TYPE.qa, 'devops-quality-engineer')
+})
+
+test('a sync rewrites only the frontmatter and the Feedback line', () => {
+  const root = packageCopy()
+  const file = path.join(root, 'agents', 'devops-cleaner.md')
+  const original = fs.readFileSync(file, 'utf8')
+  const edited = original.replace('name: devops-cleaner', 'name: devops-other')
+    .replace(/^\*\*Feedback to:\*\*.*$/m, '**Feedback to:** nobody.')
+    .replace('You are a DevOps **cleaner**', 'You are a careful DevOps **cleaner**')
+  fs.writeFileSync(file, edited)
+  assert.deepEqual(syncAgents({ root }), ['agents/devops-cleaner.md'])
+  syncAgents({ root, write: true })
+  const synced = fs.readFileSync(file, 'utf8')
+  fs.rmSync(root, { recursive: true })
+  assert.equal(synced, original.replace('You are a DevOps', 'You are a careful DevOps'))
+})
+
+test('an agent file with no role, or a role with no file, is refused', () => {
+  const root = packageCopy()
+  fs.writeFileSync(path.join(root, 'agents', 'devops-scout.md'), '---\nname: devops-scout\n---\n')
+  fs.rmSync(path.join(root, 'agents', 'devops-verifier.md'))
+  const unmatched = unmatchedAgents(root)
+  assert.throws(() => syncAgents({ root }), /devops-scout\.md: not in roles\/roles\.json/)
+  fs.rmSync(root, { recursive: true })
+  assert.deepEqual(unmatched, [
+    'agents/devops-scout.md: not in roles/roles.json', 'agents/devops-verifier.md: missing',
+  ])
 })

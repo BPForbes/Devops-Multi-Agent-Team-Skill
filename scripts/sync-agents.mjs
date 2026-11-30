@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './devops-main.mjs'
-import { agentNameOf, registryError, registryRoles, roleBody } from './devops-roles.mjs'
+import { agentNameOf, registryError, registryRoles } from './devops-roles.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const WRAP = 76
@@ -14,6 +14,9 @@ const TABLE_END = '<!-- roles:end -->'
 const TOML_LITERAL = "'''"
 const TOML_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 const HAS_TOML_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n\n?/
+const FEEDBACK_LINE = /^\*\*Feedback to:\*\*.*$/m
+const AGENT_FILE = /^devops-[a-z-]+\.md$/
 
 /** `a`, `a` and `b`, or `a`, `b` and `c`; `none` for an empty list. */
 function roleList(ids) {
@@ -28,11 +31,19 @@ export function feedbackLine(role) {
   return `**Feedback to:** sends to ${sends}; receives from ${roleList(role.feedbackFrom)}.`
 }
 
-/** A role's instructions: its body with the Feedback line after the opening paragraph. */
+const agentRel = role => path.join('agents', `${agentNameOf(role.id)}.md`)
+
+/**
+ * A role's instructions: the hand-written text of agents/<name>.md below the
+ * frontmatter, with the generated Feedback line put in (after the opening
+ * paragraph when the file has none yet).
+ */
 export function agentBody(role, root = ROOT) {
-  const body = roleBody(role, root)
+  const body = fs.readFileSync(path.join(root, agentRel(role)), 'utf8').replace(FRONTMATTER, '')
+  const line = feedbackLine(role)
+  if (FEEDBACK_LINE.test(body)) return body.replace(FEEDBACK_LINE, line)
   const cut = body.indexOf('\n\n') + 2
-  return `${body.slice(0, cut)}${feedbackLine(role)}\n\n${body.slice(cut)}`
+  return `${body.slice(0, cut)}${line}\n\n${body.slice(cut)}`
 }
 
 /** `text` as a YAML folded block under `key`, wrapped at WRAP columns. */
@@ -117,30 +128,53 @@ function withTable(text) {
 /** Each generated file in the package, relative to `root`, with the text it must hold. */
 export function generatedFiles(root = ROOT) {
   const agents = registryRoles().map(role => ({
-    rel: `agents/${agentNameOf(role.id)}.md`,
-    text: renderClaudeAgent(role, agentBody(role, root)),
+    rel: agentRel(role), text: renderClaudeAgent(role, agentBody(role, root)),
   }))
   const table = fs.readFileSync(path.join(root, TABLE_FILE), 'utf8')
   return [...agents, { rel: TABLE_FILE, text: withTable(table) }]
 }
 
-/** Generated files that differ from the registry; writes them when `write`. */
+/** Agent files with no registry role, and registry roles with no agent file. */
+export function unmatchedAgents(root = ROOT) {
+  const dir = path.join(root, 'agents')
+  const listed = new Set(registryRoles().map(role => `${agentNameOf(role.id)}.md`))
+  const present = fs.readdirSync(dir).filter(name => AGENT_FILE.test(name))
+  return [
+    ...present.filter(name => !listed.has(name)).map(name => `agents/${name}: not in roles/roles.json`),
+    ...[...listed].filter(name => !present.includes(name)).map(name => `agents/${name}: missing`),
+  ]
+}
+
+/**
+ * Files whose generated parts (frontmatter, Feedback line, role table) differ from
+ * the registry; `write` rewrites those parts and keeps the hand-written text.
+ * Throws when the registry is invalid or an agent file and a role do not match.
+ */
 export function syncAgents({ write = false, root = ROOT } = {}) {
   if (registryError() !== undefined) throw new Error(`roles/roles.json: ${registryError()}`)
+  const unmatched = unmatchedAgents(root)
+  if (unmatched.length > 0) throw new Error(unmatched.join('; '))
   return generatedFiles(root).filter(({ rel, text }) => {
     const file = path.join(root, rel)
-    const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
-    if (current === text) return false
+    if (fs.readFileSync(file, 'utf8') === text) return false
     if (write) fs.writeFileSync(file, text)
     return true
   }).map(({ rel }) => rel)
 }
 
-if (isMain(import.meta.url)) {
-  const check = process.argv.includes('--check')
+function main(check) {
   const changed = syncAgents({ write: !check })
   if (check && changed.length > 0) {
     console.error(`out of date (run node scripts/sync-agents.mjs): ${changed.join(', ')}`)
     process.exitCode = 1
   } else console.log(changed.length > 0 ? `wrote ${changed.join(', ')}` : 'agents are in sync')
+}
+
+if (isMain(import.meta.url)) {
+  try {
+    main(process.argv.includes('--check'))
+  } catch (err) {
+    console.error(`sync-agents: ${err.message}`)
+    process.exitCode = 1
+  }
 }

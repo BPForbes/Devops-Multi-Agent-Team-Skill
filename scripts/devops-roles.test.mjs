@@ -103,7 +103,7 @@ test('a broken registry is refused with its reason, so the built-in list is used
     [registry => { registry.roles[0].gate = 'maybe' }, /gate must be one of/],
     [registry => { registry.roles[0].feedbackTo.push('cleaner') }, /does not receive it/],
     [registry => { registry.roles[1].stem = registry.roles[0].stem }, /unique/],
-    [registry => { delete registry.roles[0].body }, /needs body/],
+    [registry => { delete registry.roles[0].gate }, /needs gate/],
   ]
   for (const [edit, reason] of cases) {
     const root = registryCopy(edit)
