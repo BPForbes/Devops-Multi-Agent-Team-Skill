@@ -96,6 +96,7 @@ and a person word typed through a script.
 | `reassign` | the team lead | the work row | - |
 | `roles` | Orchestration | - | - |
 | `satisfied` | the person (verified token) | - | - |
+| `sprint-waive` | the person (verified token) | - | - |
 | `status` | anyone | - | - |
 | `steer` | the Business Analyst | - | - |
 | `vision` | the person (verified token) | - | - |

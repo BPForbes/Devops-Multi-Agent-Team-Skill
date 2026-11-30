@@ -30,6 +30,7 @@ import {
   sprintView,
   threadsFor,
 } from './devops-board.mjs'
+import { addWaiver } from './devops-gates.mjs'
 import { makeHandoff } from './devops-handoff.mjs'
 
 const AT = '2026-11-23T10:00:00Z'
@@ -610,13 +611,13 @@ test('teamSeats counts a seat only while its work on the team stands', async () 
 const SECURITY_SEAT = 'agent-0d0d0d'
 const T_SECURITY = 'team-5e5e5e'
 
-function fromSecurity(board, kind, extra) {
+function fromSecurity(board, kind, extra, waivers) {
   const payload = makeHandoff(kind, {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
     fromTeam: T_SECURITY, created: AT, ...extra,
   })
   const mint = () => (kind === 'security-signoff' ? '666666' : '555555')
-  return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint })
+  return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint, waivers })
 }
 
 const BLOCKED = { result: 'blocked' }
@@ -642,4 +643,17 @@ test('a send-back stays open until the coder resubmits or the addressee closes i
   assert.deepEqual(openSendBacks(acked, GOAL), [sent.id])
   const closed = closeHandoff(acked, { id: sent.id, agent: CODER, at: AT })
   assert.deepEqual(openSendBacks(closed, GOAL), [])
+})
+
+test('the client\'s send-back waiver admits a blocked verdict, for that team and sprint', () => {
+  const { sprint, board } = withGoal()
+  board.allocations[sprint] = { teams: [{ team: T_CODER, goals: [GOAL] }] }
+  const waived = (team, inSprint) => addWaiver({ sprints: [sprint, 'sprint-0000ff'] }, {
+    by: 'client', team, sprint: inSprint, gate: 'sendback', reason: 'known issue', at: AT,
+  }).waivers
+  const blocked = waivers => fromSecurity(board, 'security-signoff', BLOCKED, waivers)
+  assert.throws(() => blocked(), /sprint-waive team-1a2b3c sprint-111111 sendback REASON/)
+  assert.doesNotThrow(() => blocked(waived(T_CODER, sprint)))
+  assert.throws(() => blocked(waived(T_QA, sprint)), /needs a security-send-back/)
+  assert.throws(() => blocked(waived(T_CODER, 'sprint-0000ff')), /needs a security-send-back/)
 })

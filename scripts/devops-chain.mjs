@@ -4,6 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
+import { LOOP_FILE } from './devops-loop.mjs'
 import { isMain } from './devops-main.mjs'
 import { assertAllowed } from './devops-permissions.mjs'
 import { placeAt, publicationOf } from './devops-publication.mjs'
@@ -11,7 +12,7 @@ import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
 } from './devops-scrum.mjs'
-import { UNFENCED, projectPath, updateJson } from './devops-store.mjs'
+import { UNFENCED, projectPath, readJson, updateJson } from './devops-store.mjs'
 import { TEAM_DIR, readMembers } from './devops-teams.mjs'
 import { TOKEN_FLAG, personProof } from './devops-token.mjs'
 
@@ -310,6 +311,7 @@ export function main(argv, { person = false } = {}) {
     kind: one('--kind'), surface: one('--surface'), demoer: one('--demoer'), meets: flag('--meets'),
     override: one('--override'), alternative: one('--alternative'),
     proposal: proposal === undefined ? undefined : Number(proposal),
+    waivers: readJson(projectPath(root, LOOP_FILE), undefined)?.waivers,
   }
   let done
   updateJson(file, emptyBoard(), current => {

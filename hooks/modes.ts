@@ -378,6 +378,8 @@ const COMMAND_HELP: string[] = [
   '                     Review/QA/Security check or dependency; not a pass. Seats cannot',
   '/devops push-reset | withdraw   (you) withdraw that permission',
   '/devops satisfied [NOTE]   (you) sign off the latest sprint report: the sprint loop ends',
+  '/devops sprint-waive TEAM SPRINT|next seats|meetings|sendback|mindmap REASON   (you) lift',
+  '                     one sprint gate for one team in one sprint',
   '/devops vision GOAL TEXT   (you) add the client\'s words to a goal\'s vision',
   '                     (the dashboard shows it)',
   '/devops answer DEADLOCK TEXT   (you) answer the BA\'s question about a stalled goal',

@@ -7,6 +7,7 @@ import {
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
+import { isWaived, waiverHint } from './devops-gates.mjs'
 import { checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 
@@ -69,8 +70,10 @@ function unaccounted(next, sprint, review) {
 }
 
 /** Refuses a team's retrospective, which closes its sprint, out of order (16.31). */
-function checkClosing(next, { sprint, team }) {
-  const refusal = why => `${team} cannot close ${sprint}: ${why}`
+function checkClosing(next, { sprint, team }, waivers) {
+  if (isWaived(waivers, { sprint, teams: team, gate: 'meetings' })) return
+  const hint = waiverHint(team, sprint, 'meetings')
+  const refusal = why => `${team} cannot close ${sprint}: ${why}${hint}`
   const planned = firstHeld(next, sprint, 'planning', team)
   need(planned !== undefined, refusal('hold its Sprint Planning first'))
   const review = firstHeld(next, sprint, 'review')
@@ -494,7 +497,6 @@ function retro(next, meeting, record) {
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
   }
-  checkClosing(next, meeting)
   const row = next.sprints[meeting.sprint]
   row.team_closed = { ...(row.team_closed ?? {}), [meeting.team]: meeting.held_at }
   if (allRetrosHeld(next, meeting)) closeSprint(next, meeting.sprint, meeting.held_at)
@@ -515,7 +517,7 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
 }
 
 /** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
-export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at }) {
+export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at, waivers }) {
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
@@ -524,6 +526,7 @@ export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at
   checkOrder(held(next, meeting.sprint, meeting.team), meeting.kind, {
     board: next, sprint: meeting.sprint,
   })
+  if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
   const done = HOLD[meeting.kind](next, meeting, record)
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
@@ -933,13 +936,14 @@ function checkPeer(next, goal) {
 }
 
 /** The lead step's "done": the team lead. */
-export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint }) {
+export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint, waivers }) {
   const next = normalizeBoard(structuredClone(board))
   need(next.goals[goal]?.sprint === sprint, `${goal} is not in this sprint`)
   const acting = { by: lead, team: team ?? buildingTeam(next, sprint, goal).team, members }
   const { row } = checkSigner(next, goal, 'lead', acting)
   const waived = checkVerdicts(next, sprint, goal)
-  checkSendBacks(next, goal)
+  const sendBackWaived = isWaived(waivers, { sprint, teams: row.team, gate: 'sendback' })
+  if (!sendBackWaived) checkSendBacks(next, goal, waiverHint(row.team, sprint, 'sendback'))
   checkPeer(next, goal)
   return fileDone(next, {
     sprint, goal, team: row.team, lead: row.lead, by: lead, at, mint, risk: waived,
@@ -947,10 +951,10 @@ export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint
 }
 
 /** Refuses done while a send-back on the goal is open (openSendBacks). */
-function checkSendBacks(next, goal) {
+function checkSendBacks(next, goal, hint) {
   const open = openSendBacks(next, goal)
   need(open.length === 0, `${goal} has an open send-back (${open.join(', ')}): the coder `
-    + 'resubmits with coder-to-review, or the addressee closes it')
+    + `resubmits with coder-to-review, or the addressee closes it${hint}`)
 }
 
 /** The allocated team that builds `goal` in an open `sprint`, the goal being in it. */
@@ -1115,14 +1119,15 @@ function demoEntry(next, sprint, { kind, surface, demoer }) {
 
 /** The "done" of the step a goal waits for, run by that step's signer: peer, lead. */
 export function goalDone(board, {
-  goal, by, team, members, kind, surface, demoer, meets, override, at, mint,
+  goal, by, team, members, kind, surface, demoer, meets, override, at, mint, waivers,
 }) {
   const target = normalizeBoard(board).goals[goal]
   need(target !== undefined, `goal is not on the board: ${goal}`)
   const step = nextStep(target)
   if (step === 'peer') return { board: peerVerify(board, { goal, peer: by, team, members, at }) }
   if (step === 'lead') {
-    return leadSignOff(board, { sprint: target.sprint, goal, lead: by, team, members, at, mint })
+    const sprint = target.sprint
+    return leadSignOff(board, { sprint, goal, lead: by, team, members, at, mint, waivers })
   }
   need(step === 'ba' || step === 'ba_final',
     step === 'client' ? "the client's push-ok signs the merge report" : `${goal} is fully signed`)

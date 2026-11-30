@@ -3,7 +3,9 @@ import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
-import { describeGaps, seatGaps } from './devops-gates.mjs'
+import {
+  NEXT_SPRINT, describeGaps, isWaived, seatGaps, waiverHint,
+} from './devops-gates.mjs'
 import { clientFields } from './devops-scrum.mjs'
 import { openBoard } from './devops-teams.mjs'
 
@@ -175,17 +177,26 @@ export function planDraft(draft) {
   return plan
 }
 
-/** Refuses to measure or allocate from a mind map that mindMapStatus calls stale. */
-function checkMap(mapStale) {
-  need(mapStale === false, 'the mind map is stale or unsaved: refresh it with mindmap_build '
-    + 'save=true (node scripts/devops-mindmap.mjs build --save), then retry')
+/**
+ * Refuses to measure or allocate from a mind map that mindMapStatus calls
+ * stale, unless the client waived it for the next sprint for every team:
+ * `teams` holds each team's names (hash, module or plan name).
+ */
+function checkMap(mapStale, { teams, waivers }) {
+  if (mapStale === false) return
+  const waived = names => isWaived(waivers, { sprint: NEXT_SPRINT, teams: names, gate: 'mindmap' })
+  const left = teams.filter(names => !waived(names))
+  need(left.length === 0, 'the mind map is stale or unsaved: refresh it with mindmap_build '
+    + 'save=true (node scripts/devops-mindmap.mjs build --save), then retry'
+    + waiverHint(left[0]?.findLast(Boolean) ?? 'TEAM', NEXT_SPRINT, 'mindmap'))
 }
 
 /** A draft: the tasks measured and an id each, the plan, and what the BA still has to answer. */
-export function draftAutopilot(map, { title, tasks, weeks = DEFAULT_WEEKS, ba, mint, mapStale }) {
+export function draftAutopilot(map, {
+  title, tasks, weeks = DEFAULT_WEEKS, ba, mint, mapStale, waivers,
+}) {
   need(Array.isArray(tasks) && tasks.length > 0, 'autopilot needs one task or more')
   need(isAgentId(ba), `the Business Analyst is an agent hash: ${ba}`)
-  checkMap(mapStale)
   const taken = {}
   const measured = tasks.map(task => {
     need(String(task.title ?? '').trim() !== '', 'every task needs a title')
@@ -196,6 +207,8 @@ export function draftAutopilot(map, { title, tasks, weeks = DEFAULT_WEEKS, ba, m
     const fields = clientFields({ objective, acceptance, priority })
     return { ...task, ...fields, id, measure, owner: measure.owner, deferred: false }
   })
+  const owners = measured.map(task => [task.owner ?? task.measure.suggestedOwner])
+  checkMap(mapStale, { teams: owners, waivers })
   const name = String(title ?? 'Sprint 1')
   const draft = { title: name, weeks, ba, state: 'steering', tasks: measured }
   return withPlan(draft)
@@ -387,9 +400,9 @@ function recordSpecs(board, { draft, plan, goals, teams }) {
  * board, the team boards to open, the work given (with each task's scope, for
  * its catalog), the overflow per team and the launch list.
  */
-export function allocateAutopilot(board, draft, { by, at, mint, versions, carry, mapStale }) {
+export function allocateAutopilot(board, draft, options) {
+  const { by, at, mint, versions, carry } = options
   need(by === draft.ba, `only the Business Analyst (${draft.ba}) allocates`)
-  checkMap(mapStale)
   need(draft.state === 'steering', `the draft is already ${draft.state}`)
   need(draft.questions.length === 0,
     `answer first: ${draft.questions.map(q => `${q.task} (${q.ask})`).join(', ')}`)
@@ -409,17 +422,28 @@ export function allocateAutopilot(board, draft, { by, at, mint, versions, carry,
   const spun = spinUp(board, draft.plan, {
     name: draft.title, weeks: draft.weeks, goals, teams: leads, at, mint, versions,
   })
-  checkSeats(spun, { teams, ba: draft.ba })
+  checkAllocation(spun, { draft, teams, ...options })
   return finishAllocation(spun, { draft, teams, goals, at, mint, carry })
 }
 
-/** Refuses an allocation whose building teams lack a required seat (seatGaps). */
-function checkSeats(spun, { teams, ba }) {
+/** Each minted team's names a next-sprint waiver may use: its hash, then its module or plan name. */
+const namesOf = teams => Object.fromEntries(Object.entries(teams)
+  .map(([name, t]) => [t.team, [t.team, t.module ?? name]]))
+
+/** The allocation's gates: a current mind map, and every required seat (16.31). */
+function checkAllocation(spun, { draft, teams, mapStale, waivers }) {
+  const names = namesOf(teams)
   const rows = spun.board.allocations[spun.sprint].teams
+  const building = rows.filter(row => (row.goals ?? []).length > 0)
+  checkMap(mapStale, { teams: building.map(row => names[row.team]), waivers })
   const seats = Object.values(teams)
     .flatMap(t => t.seats.map(seat => ({ teams: [t.team], roles: seat.roles })))
-  const gaps = seatGaps(rows, seats, { ba })
-  need(gaps.length === 0, `required seats are missing: ${describeGaps(gaps)}`)
+  const waived = gap => isWaived(waivers, {
+    sprint: NEXT_SPRINT, teams: names[gap.team], gate: 'seats',
+  })
+  const gaps = seatGaps(rows, seats, { ba: draft.ba }).filter(gap => !waived(gap))
+  need(gaps.length === 0, `required seats are missing: ${describeGaps(gaps)}`
+    + waiverHint(names[gaps[0]?.team]?.[1], NEXT_SPRINT, 'seats'))
 }
 
 function finishAllocation(spun, { draft, teams, goals, at, mint, carry = {} }) {

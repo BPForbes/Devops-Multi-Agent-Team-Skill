@@ -1,7 +1,7 @@
 // The sprint loop rules: pure functions, persisted by the words.
 import path from 'node:path'
 
-import { seatGaps } from './devops-gates.mjs'
+import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
 
@@ -17,7 +17,7 @@ export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, at }) {
     `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}`)
   return {
     state: 'running', ba, limit, started: at, sprints: [], reports: {},
-    carry: {}, scopes: {}, deferred: [], pause: null,
+    carry: {}, scopes: {}, deferred: [], pause: null, waivers: {},
   }
 }
 
@@ -25,7 +25,8 @@ export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, at }) {
 export function recordAllocation(loop, { sprint, carry, scopes, deferred }) {
   need(loop.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
   const sprints = loop.sprints.includes(sprint) ? loop.sprints : [...loop.sprints, sprint]
-  return { ...loop, sprints, carry, scopes: { ...loop.scopes, ...scopes }, deferred }
+  const waivers = bindNextWaivers(loop.waivers, sprint, carry)
+  return { ...loop, sprints, carry, scopes: { ...loop.scopes, ...scopes }, deferred, waivers }
 }
 
 const meetingsOf = (board, sprint, kind) => heldMeetings(board, { sprint, kinds: [kind] })
@@ -102,10 +103,11 @@ export function nextTasks(board, loop) {
   return [...backlog, ...loop.deferred]
 }
 
-/** The open sprint's building teams that lack a required seat among `seats` (knownSeats). */
+/** The open sprint's building teams lacking a required seat among `seats`, unless waived. */
 function openSeatGaps(loop, board, sprint, seats) {
   const teams = board.allocations?.[sprint]?.teams ?? []
-  return seatGaps(teams, seats, { ba: loop.ba })
+  const waived = gap => isWaived(loop.waivers, { sprint, teams: gap.team, gate: 'seats' })
+  return seatGaps(teams, seats, { ba: loop.ba }).filter(gap => !waived(gap))
 }
 
 /** What the loop does next: nothing once the client is satisfied. */

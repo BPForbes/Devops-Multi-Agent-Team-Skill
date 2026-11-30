@@ -37,6 +37,7 @@ export const VERBS = Object.freeze({
   open: open(),
   vision: row('none', 'client'), answer: row('none', 'client'),
   satisfied: row('none', 'client'), continue: row('none', 'client'),
+  'sprint-waive': row('none', 'client'),
   messages: open(), 'messages.set': row('none', 'client'),
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),

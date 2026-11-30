@@ -64,7 +64,7 @@ const CONTRACT = {
     'version_check', 'cleanup_scan', 'story_guidance', 'config_set'],
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
     'answer', 'satisfied', 'continue', 'messages.set', 'closure.set', 'chain.approve',
-    'chain.deny', 'chain.bug', 'chain.load', 'config_set.set'],
+    'chain.deny', 'chain.bug', 'chain.load', 'config_set.set', 'sprint-waive'],
   'orch,seat': ['publish-sign', 'publish-deny'],
   'orch,researcher': ['mindmap_note', 'story_new', 'story_link'],
   orch: ['loop-advance', 'concern', 'close', 'duty', 'roles', 'board_create_sprint',

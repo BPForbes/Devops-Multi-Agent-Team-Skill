@@ -286,6 +286,8 @@ const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
 const readLedger = args => orch.readLedger(dirOf(args))
 const ledgerChange = (args, change) => orch.ledgerChange(dirOf(args), change)
 const readLoop = args => orch.readLoop(dirOf(args))
+/** The client's sprint-gate waivers, read from the loop for each gate a tool runs. */
+const waiversOf = args => readLoop(args)?.waivers
 const loopChange = (args, change) => orch.loopChange(dirOf(args), change)
 const readDraft = args => orch.readDraft(dirOf(args))
 const draftChange = (args, change) => orch.draftChange(dirOf(args), change)
@@ -1151,7 +1153,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => sendHandoff(board, {
-      payload: args.payload, caller: args.caller, at: now(),
+      payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
     })),
   },
   {
@@ -1358,7 +1360,7 @@ const TOOLS = [
       const held = boardChange(args, board => ({
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
-          record: args.record, at: now(),
+          record: args.record, at: now(), waivers: waiversOf(args),
         }),
       }))
       const report = orch.reportClosed(dirOf(args), args.id)
@@ -1454,7 +1456,7 @@ const TOOLS = [
       const signed = boardChange(args, board => goalDone(board, {
         goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
         kind: args.kind, surface: args.surface, demoer: args.demoer, meets: args.meets,
-        override: args.override, at: now(),
+        override: args.override, at: now(), waivers: waiversOf(args),
       }))
       const final = finalizeGoal(args, args.goal)
       return final === undefined ? signed : { ...signed, final }
@@ -1503,7 +1505,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => leadSignOff(board, {
       sprint: args.sprint, goal: args.goal, lead: args.caller, team: args.team,
-      members: teamMembers(args), at: now(),
+      members: teamMembers(args), at: now(), waivers: waiversOf(args),
     })),
   },
   {

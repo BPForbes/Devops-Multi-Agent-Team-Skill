@@ -28,6 +28,7 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
+import { addWaiver } from './devops-gates.mjs'
 import {
   dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed, roleBalance,
 } from './devops-duty.mjs'
@@ -286,8 +287,9 @@ function allocateDraft(dest, roots, by, repo = dest) {
   const versions = { node: process.versions.node, schema: '1' }
   const carry = readLoop(dest)?.carry
   const mapStale = mapStaleAt(dest, roots)
+  const waivers = readLoop(dest)?.waivers
   const out = boardChange(dest, board => allocateAutopilot(board, draft, {
-    by, at: now(), versions, carry, mapStale,
+    by, at: now(), versions, carry, mapStale, waivers,
   }))
 // The first sprint makes the publication branch after acceptance.
   if (first) ensurePublication(repo, { title: draft.title })
@@ -399,6 +401,7 @@ function advanceLoop(dest, roots, repo = dest) {
   const weeks = readDraft(dest)?.weeks
   const draft = draftAutopilot(currentMap(dest, roots), {
     title: step.title, tasks: step.tasks, weeks, ba: loop.ba, mapStale: mapStaleAt(dest, roots),
+    waivers: loop.waivers,
   })
   draftChange(dest, () => ({ draft: { ...draft, sprintLimit: loop.limit } }))
   if (draft.questions.length > 0) {
@@ -430,12 +433,14 @@ const WORDS = {
   draft({ dest, roots, input }) {
     const map = currentMap(dest, roots)
     const mapStale = mapStaleAt(dest, roots)
+    const waivers = readLoop(dest)?.waivers
     return draftChange(dest, current => {
       if (current !== null && (current.state !== 'steering' || !input.replace)) {
         throw new Error(`a draft is already ${current.state}; pass replace while it is steering`)
       }
       const drafted = draftAutopilot(map, {
         title: input.title, tasks: input.tasks, weeks: input.weeks, ba: input.ba, mapStale,
+        waivers,
       })
       const limit = input.sprintLimit === undefined ? {} : { sprintLimit: input.sprintLimit }
       const draft = { ...drafted, ...limit }
@@ -662,6 +667,15 @@ const WORDS = {
     })
     return { signed: input.sprint, next: advanceLoop(dest, roots, repoOf(dest, input)) }
   },
+  // The client lifts one sprint gate for one team in one sprint (16.31).
+  'sprint-waive'({ dest, input }) {
+    const { team, sprint, gate, reason } = input
+    const next = updateJson(fileOf(dest, LOOP_FILE), null, loop => {
+      need(loop !== null, 'no sprint loop yet: it starts when the first sprint is allocated')
+      return addWaiver(loop, { by: input.granted, team, sprint, gate, reason, at: now() })
+    }, UNFENCED)
+    return { waived: { sprint, team, ...next.waivers[sprint][team] } }
+  },
   // Lends idle seats work after the step, unless the client is done.
   'loop-advance'({ dest, roots, input }) {
     const step = stepLoop(dest, roots, repoOf(dest, input))
@@ -757,7 +771,7 @@ function loopSignOff(dest, decision, input) {
   return { state: next.state, limit: next.limit }
 }
 
-/** Inputs of the publication and document words; undefined for any other word. */
+/** Inputs of the publication, document and waiver words; undefined for any other word. */
 function governanceInput(word, words) {
   const [first, ...rest] = words
   switch (word) {
@@ -775,6 +789,8 @@ function governanceInput(word, words) {
     }
     case 'ba-pass': return {}
     case 'log': return { limit: first === undefined ? undefined : Number(first) }
+    case 'sprint-waive': return { team: first, sprint: rest[0], gate: rest[1],
+      reason: rest.slice(2).join(' ') }
     default: return undefined
   }
 }
