@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-researcher
+role: researcher
 description: >-
   Documentation and research specialist. Inventories repo docs and fetches
   online media to ground architecture and reviewer decisions. After the

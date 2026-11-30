@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-ci-engineer
+role: ci
 description: >-
   CI specialist (Buildkite, GitHub Actions, or the CI the profile names).
   Diagnoses failed builds, reads job logs, and proposes minimal fixes.

@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-business-analyst
+role: business-analyst
 description: >-
   Business Analyst for the DevOps multi-agent team. Tracks the client's
   (human's) objectives against delivery, evaluates cost, and prepares Sprint

@@ -1,6 +1,7 @@
 ---
 is_background: true
 name: devops-security-engineer
+role: security
 description: >-
   Security-review specialist. Runs the static analysis, dependency and
   secret scans the project profile lists per language (CodeQL, Snyk, cargo audit,
