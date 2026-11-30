@@ -3,9 +3,9 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Found } from '../types'
 import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
-  interpretDevopsIntent, isMerge, isProtectedPath, isSideBranch, isSingleCommand, namesPush,
-  PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords, splitArgs, treeOf,
-  verdictOf,
+  interpretDevopsIntent, isMerge, isProtectedPath, isSideBranch, isSingleCommand, mergeOf,
+  namesPush, PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords,
+  splitArgs, treeOf, verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
@@ -242,7 +242,10 @@ function fileTargetOf(e: unknown): string | undefined {
  * satisfied, continue, messages). One script applies them all.
  */
 async function wordRun($: EngineInterface, word: string, args: string[]): Promise<string> {
-  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args])
+  // The publication words read the gate's checkout, wherever the root is.
+  const repo = REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
+  const where = repo === undefined ? [] : ['--repo', repo]
+  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args, ...where])
   return ran.out ?? `/devops ${word} could not be applied`
 }
 
@@ -284,9 +287,11 @@ async function personChain($: EngineInterface, args: string[]) {
 }
 
 /** Typed flags dropped for the person: the hook sets the folder and the token itself. */
-const PERSON_DROPPED = ['--dest', TOKEN_FLAG] as const
+const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 /** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
-const OTHER_DROPPED = ['--dest', '--as', TOKEN_FLAG] as const
+const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
+/** The words that stand for the checkout's tree. */
+const REPO_WORDS = new Set(['publication', 'publish-sign', 'publish-deny', 'publish-approve'])
 
 /**
  * Whether the hook's caller must be treated as a bound seat. The host's
@@ -325,9 +330,12 @@ async function identityText($: EngineInterface): Promise<string> {
     + `the Bash seal treats this caller as ${bound ? 'a bound seat' : 'unbound or orchestration'}`
 }
 
-/** The words without the named flags and their values. */
+/** The words without the named flags and their values; a body after `--` is kept as typed. */
 function withoutFlags(words: string[], names: readonly string[]): string[] {
-  return words.filter((w, i) => !names.includes(w) && !names.includes(words[i - 1]))
+  const stop = words.indexOf('--')
+  const head = stop === -1 ? words : words.slice(0, stop)
+  const body = stop === -1 ? [] : words.slice(stop)
+  return [...head.filter((w, i) => !names.includes(w) && !names.includes(head[i - 1])), ...body]
 }
 
 const LOAD_USAGE = 'Usage: /devops load REPORT approve|decline [REASON]'
@@ -604,10 +612,61 @@ async function currentBranch($: EngineInterface): Promise<string | undefined> {
  * unknown target (a detached HEAD) is not a side branch, so it still needs one.
  */
 async function sidePush($: EngineInterface, command: string): Promise<boolean> {
+  // Only a git push is the seat's own work; a PR still needs push-ok.
+  if (!/(?:^|[;&|]\s*)git\s/.test(command) || !namesPush(command)) return false
   const publication = await publicationOf($)
   const target = pushTarget(command) ?? await currentBranch($)
   if (target === undefined || !isSideBranch(target, publication)) return false
   return await pushScopeSetting($) !== 'all'
+}
+
+/**
+ * What a `git merge` needs when it lands on the publication branch: every
+ * signature on the tree the merge will make, then the person's push-ok. A merge
+ * into any other branch is ordinary side work. A merge in a longer command, or
+ * one in another worktree, is matched to its branch here, or refused when that
+ * cannot be told.
+ */
+async function mergeGate(
+  $: EngineInterface, command: string,
+): Promise<{ deny?: string; consume?: boolean }> {
+  const publication = isMerge(command) ? await publicationOf($) : undefined
+  if (publication === undefined) return {}
+  const merge = mergeOf(command)
+  if (merge.noop) return {}
+  const here = await currentBranch($)
+  if (!isSingleCommand(command)) {
+    const reaches = here === publication || checkoutTargets(command).includes(publication)
+    return reaches
+      ? { deny: `${PLUGIN}: a merge near the publication branch is refused in a longer command: `
+        + 'run the merge as a command of its own, on the branch it is meant for.' }
+      : {}
+  }
+  const home = await checkoutRoot($)
+  const where = merge.dir === undefined || home === undefined
+    ? home : new URL(merge.dir, `file://${await $.session.cwd()}/`).pathname
+  const elsewhere = await gitOut($, where ?? '', ['rev-parse', '--abbrev-ref', 'HEAD'])
+  const landing = where === home ? here : elsewhere
+  if (landing !== publication) return {}
+  const tree = merge.branch === undefined || where === undefined
+    ? undefined : await mergedTree($, where, merge.branch)
+  if (tree === undefined) {
+    return { deny: `${PLUGIN}: git merge into the publication branch ${publication} is refused: `
+      + 'the tree it would make cannot be computed (name one branch, with no conflicts).' }
+  }
+  const gated = await gateDenial($, { tree })
+  if (gated !== undefined) return { deny: gated }
+  const denied = await publishDenial($, `git merge into the publication branch ${publication}`)
+  return denied === undefined ? { consume: true } : { deny: denied }
+}
+
+/** The tree `git merge BRANCH` would make in `dir`, without touching it; undefined when git cannot say. */
+async function mergedTree(
+  $: EngineInterface, dir: string, branch: string,
+): Promise<string | undefined> {
+  const out = await gitOut($, dir, ['merge-tree', '--write-tree', 'HEAD', branch])
+  const tree = out?.split('\n')[0] ?? ''
+  return /^[0-9a-f]{40}$/.test(tree) ? tree : undefined
 }
 
 /** The push scope the person set (`devops.pushScope`): `publication` by default, or `all`. */
@@ -622,16 +681,32 @@ async function pushScopeSetting($: EngineInterface): Promise<string> {
  * lands on the publication branch only when every signature is recorded.
  * Returns the refusal, or undefined.
  */
-async function gateDenial($: EngineInterface): Promise<string | undefined> {
-  const { out, ok } = await runPluginScript($, ORCHESTRATE_SCRIPT, ['publication'])
-  let gate: { complete?: unknown; next?: unknown } | undefined
+/** What the publication word prints. */
+type Gate = {
+  gate?: { complete?: unknown; next?: unknown }; ready?: unknown; blockers?: unknown
+}
+
+async function gateDenial(
+  $: EngineInterface, { tree }: { tree?: string } = {},
+): Promise<string | undefined> {
+  const repo = await checkoutRoot($)
+  const where = repo === undefined ? [] : ['--repo', repo]
+  const asked = tree === undefined ? [] : ['--tree', tree]
+  const args = ['publication', ...where, ...asked]
+  const { out, ok } = await runPluginScript($, ORCHESTRATE_SCRIPT, args)
+  let word: Gate = {}
   try {
-    gate = JSON.parse((out ?? '').split('\n').at(-1) ?? '').gate
+    word = JSON.parse((out ?? '').split('\n').at(-1) ?? '')
   } catch {
-    gate = undefined
+    word = {}
   }
+  const gate = word.gate
   if (!ok || gate === undefined) {
     return `${PLUGIN}: publication is refused: the publication gate cannot be read.`
+  }
+  if (gate.complete === true && word.ready !== true) {
+    const left = Array.isArray(word.blockers) ? word.blockers.join('; ') : 'work remains'
+    return `${PLUGIN}: publication is refused: signed, but the work is not ready (${left}).`
   }
   if (gate.complete === true) return undefined
   return `${PLUGIN}: publication is refused until the gate is signed; the next signature is `
@@ -1106,19 +1181,9 @@ export const register: Register = on => {
     }
     // A merge into the publication branch publishes: it needs the person's
     // push-ok like a push. A merge into a side branch is ordinary side work.
-    const publication = isMerge(e.command) ? await publicationOf($) : undefined
-    if (publication !== undefined) {
-      const landing = checkoutTargets(e.command).at(-1) ?? await currentBranch($)
-      if (landing === publication) {
-        const gated = await gateDenial($)
-        if (gated !== undefined) return { deny: gated }
-        const denied = await publishDenial(
-          $, `git merge into the publication branch ${publication}`,
-        )
-        if (denied !== undefined) return { deny: denied }
-        consumeAuthorization = true
-      }
-    }
+    const merged = await mergeGate($, e.command)
+    if (merged.deny !== undefined) return { deny: merged.deny }
+    if (merged.consume) consumeAuthorization = true
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
       // The specific reason goes first: a read-only command with a `$`

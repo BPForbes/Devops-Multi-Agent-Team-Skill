@@ -107,11 +107,13 @@ A clone has its own refs, config, hooks, stash and object store and
 no path to the real remote's refs. A worktree shares all of them
 with the shared checkout, so these are rules, not conventions:
 
-- **Refs and stash.** A Coder never runs `git push`, `git fetch`,
+- **Refs and stash.** A Coder never runs `git fetch`,
   `git stash`, `git branch`, `git tag`, `git update-ref`,
   `git reset` outside its own detached HEAD, `git remote` or
-  `git config` without `--worktree`. The stash stack and refs are
-  shared (the `code-review` and `repro` commands already say so).
+  `git config` without `--worktree`. The one push a Coder may run is
+  `git push origin HEAD:side/<dept>-<topic>` for its own side branch (above);
+  anything else is refused. The stash stack and refs are shared (the
+  `code-review` and `repro` commands already say so).
 - **Config and hooks.** A Coder never edits `.git/config`,
   `.git/hooks`, `config.worktree` or `core.hooksPath`, never passes
   `--no-verify`, and never uses `git -c <key>=<value>` (any `-c`
@@ -132,9 +134,10 @@ advanced (and none under `refs/remotes` named `local/*`); `git
 branch -vv` shows no upstream; the shared `.git/config` hash, the
 hooks listing, `git stash list`, the shared checkout's HEAD and
 `git status --short` match the spawn record; `git ls-remote --heads
-origin` equals the spawn snapshot (no new or moved remote ref; this
-comparison is the check that catches a bypass of the helper or the
-hook, and a difference stops integration); the worktree's settings
+origin` equals the spawn snapshot except for the seat's own
+`side/<dept>-<topic>` branch, which a push is allowed to add or move (any
+other new or moved remote ref is a bypass of the helper or the hook and stops
+integration); the worktree's settings
 above (`push.default`, `remote.pushDefault`, `core.hooksPath`, and
 `credential.helper`) are unchanged; `git diff
 --name-only <base>..<sha>` lists only the files owned, none of

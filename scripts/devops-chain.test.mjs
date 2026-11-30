@@ -245,3 +245,39 @@ test('the client answers a bug report: fine, a proposal, or its own alternative'
   assert.throws(() => raise({}), /unbound caller/)
   assert.throws(() => raise({ seat: 'agent-0a0a0a' }), /not waiting for the BA's first signature/)
 })
+
+/** A work clone with an origin, a publication mark and a merge report listing `side`. */
+function mergeSetup(publication, side, { origin = true } = {}) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-merge-'))
+  const bare = path.join(base, 'origin.git')
+  const root = path.join(base, 'work')
+  const git = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  git(base, ['init', '-q', '--bare', '-b', 'main', bare])
+  git(base, ['init', '-q', '-b', 'main', root])
+  if (origin) git(root, ['remote', 'add', 'origin', bare])
+  const who = ['-c', 'user.email=t@t', '-c', 'user.name=t']
+  git(root, [...who, 'commit', '-q', '--allow-empty', '-m', 'x'])
+  git(root, ['config', 'devops.publication', publication])
+  for (const name of new Set([publication, ...side])) git(root, ['branch', name])
+  const board = waiting()
+  Object.assign(board.reports['report-aaaaa0'], {
+    state: 'approved', pushed_at: AT, pushed_tree: git(root, ['rev-parse', 'HEAD^{tree}']),
+    merge: { side },
+  })
+  boardAt(root, board)
+  return { root, git }
+}
+
+test('a local/ name that is the publication branch is never deleted', () => {
+  const { root, git } = mergeSetup('local/keep', ['local/keep', 'local/gone'])
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
+  assert.match(out, /left local\/keep/)
+  assert.match(out, /deleted local\/gone/)
+  assert.match(git(root, ['branch', '--list', 'local/keep']), /local\/keep/)
+})
+
+test('a failed origin lookup is reported, not counted as a finished cleanup', () => {
+  const { root } = mergeSetup('feat/p', ['side/dev-login'], { origin: false })
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
+  assert.match(out, /deleted side\/dev-login locally; origin could not be asked/)
+})

@@ -175,12 +175,12 @@ function publicationName(git) {
   }
 }
 
-/** Whether `name` exists as a branch of `remote`; false when the remote cannot be reached. */
+/** Whether `name` exists as a branch of `remote`; undefined when the remote cannot be asked. */
 function onRemote(git, remote, name) {
   try {
     return git(['ls-remote', '--heads', remote, name]).trim() !== ''
   } catch {
-    return false
+    return undefined
   }
 }
 
@@ -197,7 +197,7 @@ function deleteSide(root, side) {
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
   const publication = publicationName(git)
   return side.map(name => {
-    if (LOCAL_REF.test(name)) {
+    if (LOCAL_REF.test(name) && name !== publication) {
       git(['branch', '-D', name])
       return `deleted ${name}`
     }
@@ -206,6 +206,9 @@ function deleteSide(root, side) {
       if (local) git(['branch', '-D', name])
       const remote = onRemote(git, 'origin', name)
       if (remote) git(['push', 'origin', '--delete', name])
+      if (remote === undefined) {
+        return `deleted ${name} locally; origin could not be asked, so delete it there again later`
+      }
       return `deleted ${name}${remote ? ' (and on origin)' : ''}`
     }
     if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
