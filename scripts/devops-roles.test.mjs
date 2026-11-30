@@ -9,8 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { VERBS, authorize, rolesFor } from './devops-permissions.mjs'
 import { denyChain, holdsRole, signChain } from './devops-signatures.mjs'
+import { JUDGING_JOBS } from './devops-board.mjs'
+import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import {
-  AGENTS_DIR, discoverRoles, frontmatterField, isRole, standardRoles,
+  AGENTS_DIR, BUILT_IN_ROLES, discoverRoles, frontmatterField, isRole, loadRegistry,
+  registryError, registryRoles, standardRoles,
 } from './devops-roles.mjs'
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
@@ -74,17 +77,58 @@ test('a new agent file is discovered as a non-standard role', () => {
   assert.equal(standardRoles().includes(SCOUT), false)
 })
 
-/** The role each file must declare, written out apart from the discovery mapping. */
-const EXPECTED_ROLE = {
-  'devops-business-analyst.md': 'business-analyst', 'devops-ci-engineer.md': 'ci',
-  'devops-cleaner.md': 'cleaner', 'devops-coder.md': 'coder',
-  'devops-communicator.md': 'communicator', 'devops-integrator.md': 'integrator',
-  'devops-quality-engineer.md': 'qa', 'devops-researcher.md': 'researcher',
-  'devops-reviewer.md': 'reviewer', 'devops-security-engineer.md': 'security',
-  'devops-ticket-lead.md': 'ticket-lead', 'devops-verifier.md': 'verifier',
+/** The role each agent file must declare, by file name, from the registry. */
+const EXPECTED_ROLE = Object.fromEntries(
+  registryRoles().map(role => [`devops-${role.stem}.md`, role.id]),
+)
+
+test('the registry is valid and lists the built-in roles in job order', () => {
+  assert.equal(registryError(), undefined)
+  assert.deepEqual(standardRoles(), BUILT_IN_ROLES)
+})
+
+/** A package root holding a copy of the registry and schema, changed by `edit`. */
+function registryCopy(edit) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-registry-'))
+  fs.cpSync(path.join(ROOT, 'roles'), path.join(root, 'roles'), { recursive: true })
+  const file = path.join(root, 'roles', 'roles.json')
+  const registry = JSON.parse(fs.readFileSync(file, 'utf8'))
+  edit(registry)
+  fs.writeFileSync(file, JSON.stringify(registry))
+  return root
 }
 
-test('every agent file declares the role the mapping gives it', () => {
+test('a broken registry is refused with its reason, so the built-in list is used', () => {
+  const cases = [
+    [registry => { registry.roles[0].gate = 'maybe' }, /gate must be one of/],
+    [registry => { registry.roles[0].feedbackTo.push('cleaner') }, /does not receive it/],
+    [registry => { registry.roles[1].stem = registry.roles[0].stem }, /unique/],
+    [registry => { delete registry.roles[0].body }, /needs body/],
+  ]
+  for (const [edit, reason] of cases) {
+    const root = registryCopy(edit)
+    const loaded = loadRegistry(root)
+    fs.rmSync(root, { recursive: true })
+    assert.deepEqual(loaded.roles, [])
+    assert.match(loaded.error, reason)
+  }
+  assert.match(loadRegistry(os.tmpdir()).error, /ENOENT/)
+})
+
+test('the registry agrees with the hand-off kinds and the judging jobs', () => {
+  for (const role of registryRoles()) {
+    const { sends, receives } = role.sprint.handoffs
+    for (const kind of sends) assert.equal(HANDOFF_KINDS[kind]?.from, role.id, `${role.id} ${kind}`)
+    for (const kind of receives) assert.equal(HANDOFF_KINDS[kind]?.to, role.id, `${role.id} ${kind}`)
+    assert.equal(role.judging, JUDGING_JOBS.has(role.id), role.id)
+  }
+  const routed = registryRoles().flatMap(r => [...r.sprint.handoffs.sends, ...r.sprint.handoffs.receives])
+  for (const [kind, rule] of Object.entries(HANDOFF_KINDS)) {
+    if (rule.to !== 'orchestrator') assert.ok(routed.includes(kind), kind)
+  }
+})
+
+test('every agent file declares the role the registry gives it', () => {
   const files = fs.readdirSync(AGENTS_DIR).filter(name => name.endsWith('.md')).sort()
   assert.deepEqual(files, Object.keys(EXPECTED_ROLE).sort())
   for (const name of files) {
@@ -194,24 +238,11 @@ const BACKTICKED = /`([a-z-]+)`/g
 /** The role ids named in a route phrase, in the order written. */
 const idsIn = phrase => [...phrase.matchAll(BACKTICKED)].map(match => match[1])
 
-/** Each role's `sends` and `receives` routes, read from its Feedback-to line. */
-function routesOf() {
-  return new Map(Object.entries(EXPECTED_ROLE).map(([name, role]) => {
-    const match = FEEDBACK_RE.exec(docText(path.join('agents', name)))
-    assert.ok(match, `${name} has no Feedback to line`)
-    return [role, { sends: idsIn(match[1]), receives: idsIn(match[2]) }]
-  }))
-}
-
-test('feedback routes name standard roles and agree in both directions', () => {
-  const routes = routesOf()
-  for (const [role, { sends, receives }] of routes) {
-    for (const target of sends) {
-      assert.ok(standardRoles().includes(target), `${role} sends to ${target}`)
-      assert.ok(routes.get(target).receives.includes(role), `${target} does not receive ${role}`)
-    }
-    for (const source of receives) {
-      assert.ok(routes.get(source).sends.includes(role), `${source} does not send to ${role}`)
-    }
+test('each agent file carries its registry feedback routes', () => {
+  for (const role of registryRoles()) {
+    const match = FEEDBACK_RE.exec(docText(path.join('agents', `devops-${role.stem}.md`)))
+    assert.ok(match, `${role.id} has no Feedback to line`)
+    assert.deepEqual(idsIn(match[1]), role.feedbackTo, role.id)
+    assert.deepEqual(idsIn(match[2]), role.feedbackFrom, role.id)
   }
 })

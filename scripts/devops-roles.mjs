@@ -1,24 +1,91 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { PACKAGE_ROOT } from './devops-setup.mjs'
+import { fileURLToPath } from 'node:url'
+import { checkShape } from './devops-schema-lite.mjs'
 
-export const AGENTS_DIR = path.join(PACKAGE_ROOT, 'agents')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const AGENTS_DIR = path.join(ROOT, 'agents')
+const REGISTRY_REL = path.join('roles', 'roles.json')
+const SCHEMA_REL = path.join('roles', 'roles.schema.json')
 
 const FENCE = '---'
 const NAME_PREFIX = 'devops-'
 const FRONTMATTER_LIMIT = 8192
 const ROLE_RE = /^[a-z][a-z-]*$/
 
-/** The roles every install has. Discovery never removes one of these. */
-const STANDARD_ROLES = Object.freeze([
+/** The roles used when roles/roles.json cannot be read; a test keeps them equal. */
+export const BUILT_IN_ROLES = Object.freeze([
   'researcher', 'coder', 'reviewer', 'security', 'qa', 'ci', 'verifier',
   'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst',
 ])
-
-/** File stems whose role id is not the stem. */
-const ROLE_OF_STEM = new Map([
+const BUILT_IN_STEMS = new Map([
   ['quality-engineer', 'qa'], ['security-engineer', 'security'], ['ci-engineer', 'ci'],
 ])
+
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+
+/** The first id a role's feedback names that is unknown or not routed back, or undefined. */
+function routeProblem(role, byId) {
+  for (const target of role.feedbackTo) {
+    if (!byId.get(target)?.feedbackFrom.includes(role.id)) {
+      return `${role.id} sends feedback to ${target}, which does not receive it`
+    }
+  }
+  const source = role.feedbackFrom.find(from => !byId.get(from)?.feedbackTo.includes(role.id))
+  return source === undefined ? undefined : `${role.id} receives from ${source}, which does not send`
+}
+
+/** Throws on a duplicate id or stem or a one-way feedback route. */
+function checkRoles(roles) {
+  const byId = new Map(roles.map(role => [role.id, role]))
+  const stems = new Set(roles.map(role => role.stem))
+  if (byId.size !== roles.length || stems.size !== roles.length) {
+    throw new Error('role ids and stems must be unique')
+  }
+  const problem = roles.map(role => routeProblem(role, byId)).find(Boolean)
+  if (problem !== undefined) throw new Error(problem)
+}
+
+/** The registry's roles, or an empty list and the reason it could not be used. */
+export function loadRegistry(root = ROOT) {
+  try {
+    const registry = readJson(path.join(root, REGISTRY_REL))
+    checkShape(readJson(path.join(root, SCHEMA_REL)), registry, REGISTRY_REL, { strict: true })
+    checkRoles(registry.roles)
+    return { roles: Object.freeze(registry.roles.map(Object.freeze)) }
+  } catch (err) {
+    return { roles: [], error: err.message }
+  }
+}
+
+const REGISTRY = loadRegistry()
+const STANDARD_ROLES = REGISTRY.error === undefined
+  ? Object.freeze(REGISTRY.roles.map(role => role.id))
+  : BUILT_IN_ROLES
+/** File stems whose role id is not the stem. */
+const ROLE_OF_STEM = REGISTRY.error === undefined
+  ? new Map(REGISTRY.roles.filter(r => r.stem !== r.id).map(r => [r.stem, r.id]))
+  : BUILT_IN_STEMS
+
+/** The registry entries, in job order; empty when the registry failed to load. */
+export function registryRoles() {
+  return REGISTRY.roles
+}
+
+/** Why the registry was not used, or undefined when it was. */
+export function registryError() {
+  return REGISTRY.error
+}
+
+/** The registry entry for a role id, or undefined. */
+export function roleEntry(id) {
+  return REGISTRY.roles.find(role => role.id === id)
+}
+
+/** The instruction prose of a registry entry. */
+export function roleBody(entry, root = ROOT) {
+  return fs.readFileSync(path.join(root, entry.body), 'utf8')
+}
 
 /** Words the permission table and the publication chain use as roles. A file may not take one. */
 const RESERVED_ROLES = new Set([
