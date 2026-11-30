@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
-import { validateHandoff } from './devops-handoff.mjs'
+import { HANDOFF_KINDS, validateHandoff } from './devops-handoff.mjs'
 
 export const BOARD_FILE = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
 
@@ -10,6 +10,7 @@ const JUDGING = new Set([
   ...FORWARD_JUDGING, 'triage', 'review-send-back', 'security-send-back', 'security-signoff',
 ])
 const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
+const SEND_BACKS = new Set(Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
 
 export const GOAL_STATES = Object.freeze([
   'backlog', 'ready', 'in_progress', 'review', 'qa', 'security', 'done',
@@ -228,6 +229,21 @@ function assertIndependent(board, payload, judge) {
   )
 }
 
+/** The ids of the goal's send-backs still open: not closed, no coder-to-review sent after. */
+export function openSendBacks(board, goal) {
+  const mine = Object.entries(board.handoffs ?? {}).filter(([, h]) => h.payload.goal === goal)
+  const resent = mine.findLastIndex(([, h]) => h.payload.kind === 'coder-to-review')
+  return mine.filter(([, h], i) => i > resent && SEND_BACKS.has(h.payload.kind)
+    && h.state !== 'done').map(([id]) => id)
+}
+
+/** Refuses a judge's non-pass verdict that sent nothing back to the coder (16.31). */
+function checkSentBack(board, payload) {
+  if (payload.kind !== 'security-signoff' || payload.result !== 'blocked') return
+  need(openSendBacks(board, payload.goal).length > 0,
+    `a blocked Security sign-off on ${payload.goal} needs a security-send-back to the coder first`)
+}
+
 /** Accepts a handoff from the seat that signed it. */
 export function sendHandoff(board, { payload, caller, at, mint }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
@@ -240,6 +256,7 @@ export function sendHandoff(board, { payload, caller, at, mint }) {
   assertIndependent(board, payload, judge)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkSentBack(board, payload)
   const next = normalizeBoard(structuredClone(board))
   if (AUTHORING.has(payload.kind)) {
     const goal = next.goals[payload.goal]

@@ -846,6 +846,36 @@ test('a QA hand-off after Security\'s clear needs a new clear', () => {
   assert.throws(sign, /must be clear/)
 })
 
+/** GOAL at security with a send-back from Security in `state`, then the passing verdicts. */
+function sentBackBoard(state = 'sent') {
+  const planned = meet(judgedBoard(), 'planning', { record: PLAN })
+  let board = planned.board
+  for (const step of ['ready', 'in_progress', 'review', 'qa', 'security']) {
+    board = moveGoal(board, { goal: GOAL, state: step, at: AT })
+  }
+  board.handoffs['handoff-5b5b5b'] = {
+    payload: {
+      goal: GOAL, kind: 'security-send-back', from: { agent: SEC_SEAT, team: SEC_TEAM },
+      to: { agent: DEV, team: TEAM },
+    },
+    state,
+  }
+  return { sprint: planned.sprint, board }
+}
+
+test('a goal is not done while a send-back on it is open', () => {
+  const { sprint, board } = sentBackBoard()
+  const sign = b => leadSignOff(b, { sprint, goal: GOAL, lead: LEAD, at: AT })
+  assert.throws(() => sign(passedSecurity(board)), /open send-back \(handoff-5b5b5b\)/)
+  const closed = sentBackBoard('done').board
+  assert.equal(sign(passedSecurity(closed)).board.goals[GOAL].state, 'done')
+  board.handoffs['handoff-5c5c5c'] = {
+    payload: { goal: GOAL, kind: 'coder-to-review', from: { agent: 'agent-c2c2c2', team: TEAM } },
+    state: 'done',
+  }
+  assert.equal(sign(passedSecurity(board)).board.goals[GOAL].state, 'done')
+})
+
 test('a goal returned from a closed sprint is judged again: old verdicts do not count', () => {
   let state = meet(judgedBoard(), 'planning', { record: PLAN })
   let board = structuredClone(state.board)

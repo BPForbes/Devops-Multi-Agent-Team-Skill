@@ -16,6 +16,7 @@ import {
   emptyBoard,
   inboxFor,
   moveGoal,
+  openSendBacks,
   backlogView,
   markThreadRead,
   openThread,
@@ -603,4 +604,41 @@ test('teamSeats counts a seat only while its work on the team stands', async () 
   for (const state of ['released', 'declined', 'carried']) {
     assert.ok(!seats.has(row(state).agent), state)
   }
+})
+
+const SECURITY_SEAT = 'agent-0d0d0d'
+const T_SECURITY = 'team-5e5e5e'
+
+function fromSecurity(board, kind, extra) {
+  const payload = makeHandoff(kind, {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
+    fromTeam: T_SECURITY, created: AT, ...extra,
+  })
+  const mint = () => (kind === 'security-signoff' ? '666666' : '555555')
+  return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint })
+}
+
+const BLOCKED = { result: 'blocked' }
+const SEND_BACK = {
+  toAgent: CODER, toTeam: T_CODER, reason: 'Token leaks', blame: { agent: CODER, team: T_CODER },
+}
+
+test('a blocked Security sign-off needs a send-back to the coder first', () => {
+  const { board } = withGoal()
+  assert.throws(() => fromSecurity(board, 'security-signoff', BLOCKED),
+    /needs a security-send-back to the coder first/)
+  assert.doesNotThrow(() => fromSecurity(board, 'security-signoff', { result: 'clear' }))
+  const sent = fromSecurity(board, 'security-send-back', SEND_BACK)
+  assert.deepEqual(openSendBacks(sent.board, GOAL), [sent.id])
+  assert.doesNotThrow(() => fromSecurity(sent.board, 'security-signoff', BLOCKED))
+})
+
+test('a send-back stays open until the coder resubmits or the addressee closes it', () => {
+  const { board } = withGoal()
+  const sent = fromSecurity(board, 'security-send-back', SEND_BACK)
+  assert.deepEqual(openSendBacks(coderToReview(sent.board).board, GOAL), [])
+  const acked = ackHandoff(sent.board, { id: sent.id, agent: CODER, at: AT })
+  assert.deepEqual(openSendBacks(acked, GOAL), [sent.id])
+  const closed = closeHandoff(acked, { id: sent.id, agent: CODER, at: AT })
+  assert.deepEqual(openSendBacks(closed, GOAL), [])
 })
