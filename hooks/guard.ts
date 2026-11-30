@@ -1,3 +1,7 @@
+import { LITERAL_HEREDOCS } from './shell'
+
+export { checkoutTargets, isMerge, mergeOf, type MergeOf } from './gitgate'
+
 type Action =
   | { kind: 'publish'; what: string; problem?: string; repo?: string }
   | { kind: 'branch'; name: string | undefined; what: string }
@@ -43,7 +47,7 @@ const PUSH_FORM = 'type it exactly as git push <remote> HEAD[:<branch>], as a co
   + 'with no wrapper, prefix, quoting, alias, -c option or flag that widens it'
 
 /** Git commands that take a message, whose literal text is data when nothing else runs. */
-const MESSAGE_COMMAND = /^git (?:commit|tag|notes|stash|merge|revert|cherry-pick)\s/
+export const MESSAGE_COMMAND = /^git (?:commit|tag|notes|stash|merge|revert|cherry-pick)\s/
 
 /**
  * Literal text the shell does not expand: here-documents quoted as <<'X'
@@ -51,11 +55,7 @@ const MESSAGE_COMMAND = /^git (?:commit|tag|notes|stash|merge|revert|cherry-pick
  * literal, since a tab before X also ends it), single quotes, and double
  * quotes with no `$` or backtick.
  */
-const LITERAL_TEXT = [
-  /"\$\(cat <<'(\w+)'\n[\s\S]*?\n\1\n\)"/g,
-  /<<'(\w+)'\n[\s\S]*?\n\1(?:\n|$)/g,
-  /'[^']*'|"[^"\\$`]*"/g,
-]
+const LITERAL_TEXT = [...LITERAL_HEREDOCS, /'[^']*'|"[^"\\$`]*"/g]
 
 /** Shell syntax that could run a second command or change what runs. */
 const SHELL_SYNTAX = /[;&|`$()<>{}!\n\\'"]/
@@ -161,73 +161,6 @@ export function pushTarget(command: string): string | undefined {
   const last = unquoted(command).trim().split(/\s+/).at(-1) ?? ''
   const colon = last.indexOf(':')
   return colon === -1 ? undefined : last.slice(colon + 1).replace(/^refs\/heads\//, '')
-}
-
-const GIT_OPTIONS = '(?:\\s+-[cC]\\s+\\S+)*'
-const MERGE_COMMAND = new RegExp(`(?:^|[;&|]\\s*)git${GIT_OPTIONS}\\s+merge(?=\\s|$)`)
-const MERGE_SEGMENT = new RegExp(`^git${GIT_OPTIONS}\\s+merge(?=\\s|$)`)
-const CHECKOUT_COMMAND =
-  /(?:^|[;&|]\s*)git\s+(?:-C\s+\S+\s+)?(?:checkout|switch)\s+(?:-\S+\s+)*(\S+)/g
-
-/**
- * The command as the shell hands it to git: quoted text with a space, such as a
- * commit message, stays literal text; every other quote is dropped and every
- * backslash escape is undone, so `git "merge"`, `git 'mer'\\ge` and `git me"rge"`
- * all read as `git merge`. Here-documents are masked first so their quotes are
- * left alone.
- */
-export function asGitSeesIt(command: string): string {
-  const masked = (text: string, p: RegExp): string => text.replace(p, ' TEXT ')
-  const docs = LITERAL_TEXT.slice(0, -1).reduce(masked, command.trim()).replace(/\\\n/g, '')
-  const spaced = docs.replace(/'[^']*\s[^']*'|"[^"\\$`]*\s[^"\\$`]*"/g, ' TEXT ')
-  return spaced.replace(/["']/g, '').replace(/\\(\S)/g, '$1')
-}
-
-/** True when the command runs `git merge` (quoted text, such as a commit message, does not count). */
-export const isMerge = (command: string): boolean => MERGE_COMMAND.test(asGitSeesIt(command))
-
-/** The branches a command checks out or switches to, so a merge after one can be told apart. */
-export function checkoutTargets(command: string): string[] {
-  return [...asGitSeesIt(command).matchAll(CHECKOUT_COMMAND)].map(m => m[1])
-}
-
-/** The `git ... merge` commands of a line, one for each command in a chain. */
-export function mergeSegments(command: string): string[] {
-  return asGitSeesIt(command).split(/[;&|\n]+/).map(piece => piece.trim())
-    .filter(piece => MERGE_SEGMENT.test(piece))
-}
-
-export type MergeOf = {
-  branch?: string; dir?: string; noop: boolean; deferred: boolean; strategy: boolean
-}
-
-const DEFERRING = ['--no-commit', '--squash', '--continue']
-const VALUE_FLAGS = ['-m', '-F', '-s', '-X', '--into-name', '--file', '--message']
-const STRATEGY_FLAG = /^(?:-[sX]\S*|--strategy(?:-option)?(?:=.*)?)$/
-
-/**
- * What one `git merge` command brings in and where it runs: the one non-option
- * word after `merge` and `-C DIR` when given. The words that are the value of
- * a flag (`-m --abort` is a message) are set aside before any flag is read.
- * `noop` is `--abort` or `--quit`; `deferred` stops before its commit or
- * commits an index prepared by hand; `strategy` picks a merge strategy or
- * option, which can commit a tree other than the one merge-tree computes.
- */
-export function mergeOf(segment: string): MergeOf {
-  const words = shellWords(asGitSeesIt(segment))
-  const at = words.indexOf('merge')
-  if (at === -1) return { noop: false, deferred: false, strategy: false }
-  const cwd = words.indexOf('-C')
-  const rest = words.slice(at + 1)
-  const own = rest.filter((word, i) => !VALUE_FLAGS.includes(rest[i - 1]))
-  const positional = own.filter(word => !word.startsWith('-'))
-  return {
-    branch: positional.length === 1 ? positional[0] : undefined,
-    dir: cwd === -1 || cwd > at ? undefined : words[cwd + 1],
-    noop: own.some(word => ['--abort', '--quit'].includes(word)),
-    deferred: own.some(word => DEFERRING.includes(word)),
-    strategy: rest.some(word => STRATEGY_FLAG.test(word)),
-  }
 }
 
 /** gh's own command groups; any other first word is an alias or an extension. */

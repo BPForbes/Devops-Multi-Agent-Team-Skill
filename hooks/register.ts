@@ -1,17 +1,22 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
+import { scriptProblem } from './forge'
+import {
+  configFileProblem, configProblem, mergeCalls, mergeOf, mergeSettingIn, moverOf, nearPublication,
+  type Mover,
+} from './gitgate'
 import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
-  asGitSeesIt, interpretDevopsIntent, isMerge, isSideBranch, isSingleCommand, mergeOf,
-  mergeSegments, namesPush, pushTarget, securityVerdictOf, shellWords, splitArgs, treeOf,
-  verdictOf,
+  interpretDevopsIntent, isSideBranch, isSingleCommand, namesPush, pushTarget,
+  securityVerdictOf, shellWords, splitArgs, treeOf, verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
   scriptArgsFor, scriptNameFor, skillWords, type SkillMode,
 } from './modes'
 import { BRIEF_SPEC, BRIEF_TOOL, briefFor, card, readStandards, setupClaude } from './orchestrate'
+import { read, type GitCall, type Reading } from './shell'
 
 const PLUGIN = 'devops-multi-agent-team'
 const SCRIPT_TIMEOUT_MS = 20000
@@ -538,42 +543,135 @@ async function sidePush($: EngineInterface, command: string): Promise<boolean> {
   return await pushScopeSetting($) !== 'all'
 }
 
+/** What the gate says of a command it cannot read. */
+const UNREADABLE = `${PLUGIN}: a git command near the publication branch is refused: part of the `
+  + 'command (an expansion, a variable or a quoted program text) cannot be read, so the branch '
+  + 'it moves cannot be told. Type the git command out on its own.'
+
+/** git environment variables that point git at other config, files or repositories. */
+const UNSAFE_GIT_ENV = /^GIT_(?!AUTHOR_|COMMITTER_|EDITOR=|MERGE_AUTOEDIT=)/
+
+/** Where a git call lands: the branch checked out, `undefined` for a detached HEAD, or unreadable. */
+const UNREAD = Symbol('unreadable')
+type Landing = string | undefined | typeof UNREAD
+
+/** The shell's directory, or the session root when the shell cannot say. */
+async function shellDir($: EngineInterface): Promise<string> {
+  return await $.session.cwd().catch(() => undefined) ?? await $.session.root()
+}
+
+/**
+ * git's output for a call as the shell would run it: in the shell's directory,
+ * with the call's own -C folders (git folds them one after another), --git-dir
+ * and --work-tree. No path is resolved here; git does it.
+ */
+async function gitAs($: EngineInterface, call: GitCall, args: string[]): Promise<string | undefined> {
+  const options = [
+    ...call.dirs.flatMap(dir => ['-C', dir]),
+    ...(call.gitDir === undefined ? [] : ['--git-dir', call.gitDir]),
+    ...(call.workTree === undefined ? [] : ['--work-tree', call.workTree]),
+  ]
+  return gitOut($, await shellDir($), [...options, ...args])
+}
+
+const HERE: GitCall = { sub: undefined, args: [], dirs: [], configs: [], env: [], opaque: false }
+
+/** The branch a git call lands on; unreadable when git cannot be asked in its folder. */
+async function landingOf($: EngineInterface, call: GitCall): Promise<Landing> {
+  const name = await gitAs($, call, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  if (name === undefined) return UNREAD
+  return name === 'HEAD' ? undefined : name
+}
+
+/** The refusal for a branch mover aimed at, or standing on, the publication branch. */
+async function moverDenial(
+  $: EngineInterface, found: { call: GitCall; mover: Mover }[], publication: string,
+): Promise<string | undefined> {
+  for (const { call, mover } of found) {
+    const landing = await landingOf($, call)
+    const where = landing === UNREAD ? publication : landing
+    if (!nearPublication(mover, { publication, landing: where })) continue
+    return `${PLUGIN}: git ${mover.verb} near the publication branch ${publication} is refused: `
+      + 'it moves a branch without the gate seeing the tree that lands. Merge a side branch '
+      + 'with git merge, or ask the person.'
+  }
+  return undefined
+}
+
+/** The refusal when a setting makes a merge commit a tree other than the checked one. */
+async function mergeSettingDenial(
+  $: EngineInterface, call: GitCall, publication: string,
+): Promise<string | undefined> {
+  if (call.configs.length > 0 || call.env.some(word => UNSAFE_GIT_ENV.test(word))) {
+    return `${PLUGIN}: a merge into the publication branch ${publication} is refused: a -c `
+      + 'option or a GIT_* variable on the command can change what the merge commits.'
+  }
+  const config = await gitAs($, call, ['config', '--get-regexp', '^(merge|branch|rerere)\\.'])
+  const key = mergeSettingIn(config ?? '', publication)
+  return key === undefined ? undefined
+    : `${PLUGIN}: a merge into the publication branch ${publication} is refused: the setting `
+      + `${key} changes what a merge commits, so the tree the gate checked would not be the `
+      + 'tree that lands. Remove the setting (the person may), then merge.'
+}
+
 /**
  * What a `git merge` needs when it lands on the publication branch: every
  * signature on the tree the merge will make, then the person's push-ok. A merge
  * into any other branch is ordinary side work. A merge in a longer command, or
  * one in another worktree, is matched to its branch here, or refused when that
- * cannot be told.
+ * cannot be told. Other commands that move a branch (pull, rebase, reset,
+ * fetch into it, update-ref …) are refused on or at the publication branch.
  */
 async function mergeGate(
-  $: EngineInterface, command: string,
+  $: EngineInterface, command: string, reading: Reading,
 ): Promise<{ deny?: string; consume?: boolean }> {
-  const publication = isMerge(command) ? await publicationOf($) : undefined
+  const merges = mergeCalls(reading)
+  const movers = reading.calls.flatMap(call => {
+    const mover = moverOf(call)
+    return mover === undefined ? [] : [{ call, mover }]
+  })
+  const unreadable = reading.opaque && /\bgit\b/i.test(command)
+  if (merges.length === 0 && movers.length === 0 && !unreadable) return {}
+  const publication = await publicationOf($)
   if (publication === undefined) return {}
-  const merges = mergeSegments(command).map(mergeOf)
-  if (merges.every(merge => merge.noop)) return {}
-  const here = await currentBranch($)
+  if (unreadable) return { deny: UNREADABLE }
+  const moved = await moverDenial($, movers, publication)
+  if (moved !== undefined) return { deny: moved }
+  return merges.length === 0 ? {} : mergeLanding($, command, merges, publication)
+}
+
+/** The gate for the merge calls of a command, once a publication branch is marked. */
+async function mergeLanding(
+  $: EngineInterface, command: string, merges: GitCall[], publication: string,
+): Promise<{ deny?: string; consume?: boolean }> {
+  const infos = merges.map(mergeOf)
+  if (infos.every(merge => merge.noop)) return {}
+  const landings = await Promise.all(merges.map(call => landingOf($, call)))
   if (!isSingleCommand(command) || merges.length !== 1) {
-    const landings = await Promise.all(merges.map(merge => branchIn($, merge.dir)))
-    const reaches = [here, ...landings, ...checkoutTargets(command)].includes(publication)
-    return reaches
+    const here = await landingOf($, HERE)
+    const named = [here, ...landings, ...checkoutTargets(command)]
+    return named.some(name => name === publication || name === UNREAD)
       ? { deny: `${PLUGIN}: a merge near the publication branch is refused in a longer command: `
         + 'run the merge as a command of its own, on the branch it is meant for.' }
       : {}
   }
-  const [merge] = merges
-  const home = await checkoutRoot($)
-  const where = merge.dir === undefined || home === undefined
-    ? home : new URL(merge.dir, `file://${await $.session.cwd()}/`).pathname
-  const landing = where === home ? here : await branchIn($, merge.dir)
-  if (landing !== publication) return {}
+  if (landings[0] === UNREAD) return { deny: UNREADABLE }
+  if (landings[0] !== publication) return {}
+  return mergeInto($, merges[0], infos[0], publication)
+}
+
+/** The gate for one merge that lands on the publication branch. */
+async function mergeInto(
+  $: EngineInterface, call: GitCall, merge: ReturnType<typeof mergeOf>, publication: string,
+): Promise<{ deny?: string; consume?: boolean }> {
   if (merge.deferred || merge.strategy) {
     return { deny: `${PLUGIN}: a merge into the publication branch ${publication} commits in one `
       + 'step with the default strategy: no --no-commit, --squash, --continue, -s or -X, so the '
       + 'gate sees the tree that lands.' }
   }
-  const tree = merge.branch === undefined || where === undefined
-    ? undefined : await mergedTree($, where, merge.branch)
+  const setting = await mergeSettingDenial($, call, publication)
+  if (setting !== undefined) return { deny: setting }
+  const tree = merge.branch === undefined ? undefined : await mergedTree($, call, merge.branch)
   if (tree === undefined) {
     return { deny: `${PLUGIN}: git merge into the publication branch ${publication} is refused: `
       + 'the tree it would make cannot be computed (name one branch, with no conflicts).' }
@@ -584,37 +682,13 @@ async function mergeGate(
   return denied === undefined ? { consume: true } : { deny: denied }
 }
 
-/** The branch checked out in `dir` (relative to the shell), or in the session checkout with none. */
-async function branchIn($: EngineInterface, dir: string | undefined): Promise<string | undefined> {
-  if (dir === undefined) return currentBranch($)
-  const where = new URL(dir, `file://${await $.session.cwd()}/`).pathname
-  const name = await gitOut($, where, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  return name === undefined || name === 'HEAD' ? undefined : name
-}
-
-/** The tree `git merge BRANCH` would make in `dir`, without touching it; undefined when git cannot say. */
+/** The tree `git merge BRANCH` would make, without touching the checkout; undefined when git cannot say. */
 async function mergedTree(
-  $: EngineInterface, dir: string, branch: string,
+  $: EngineInterface, call: GitCall, branch: string,
 ): Promise<string | undefined> {
-  const out = await gitOut($, dir, ['merge-tree', '--write-tree', 'HEAD', branch])
+  const out = await gitAs($, call, ['merge-tree', '--write-tree', 'HEAD', branch])
   const tree = out?.split('\n')[0] ?? ''
   return /^[0-9a-f]{40}$/.test(tree) ? tree : undefined
-}
-
-/** The refusal for a person word typed through the script, or an expansion. */
-function runsPersonWord(command: string): string | undefined {
-  const plain = asGitSeesIt(command)
-  const words = shellWords(plain.replace(/[;&|]/g, ' '))
-  const at = words.findIndex(word => /(?:^|\/)devops-orchestrate\.mjs$/.test(word))
-  if (at === -1) return undefined
-  // A word built by an expansion cannot be read from the text: refuse it.
-  if (/[$`]|[<>]\(/.test(plain)) {
-    return 'the orchestrator script is refused with an expansion in the command: the word it '
-      + "would run cannot be read, and the person's words are typed as /devops WORD."
-  }
-  const word = words.slice(at + 1).find(each => PERSON_WORDS.has(each))
-  return word === undefined ? undefined
-    : `${word} is the person's: type /devops ${word}, not the script.`
 }
 
 /** The push scope the person set (`devops.pushScope`): `publication` by default, or `all`. */
@@ -693,20 +767,25 @@ async function pushSetupDenial($: EngineInterface, what: string): Promise<string
   return undefined
 }
 
+/** The git aliases the project defines, by lower-case name; none when git cannot say. */
+async function aliasMap($: EngineInterface, command: string): Promise<Map<string, string>> {
+  if (!GIT_WORD.test(command)) return new Map()
+  const config = await gitOut($, await shellDir($), ['config', '--get-regexp', '^alias\\.']) ?? ''
+  return new Map(config.split('\n').flatMap(line => {
+    const match = /^alias\.(\S+) (.*)$/.exec(line)
+    return match === null ? [] : [[match[1].toLowerCase(), match[2]] as const]
+  }))
+}
+
+const GIT_WORD = /(?:^|[^\w.-])git(?![\w.])/i
+
 /**
  * The git aliases this command uses whose body pushes or runs a shell
  * command, directly or through another alias. git matches alias names
  * without regard to case, and so does this.
  */
-async function pushAliasesIn($: EngineInterface, command: string): Promise<string[]> {
+function pushAliasesIn(aliases: ReadonlyMap<string, string>, command: string): string[] {
   const words = command.replace(/[\\'"]/g, '').toLowerCase().split(/[^\w.-]+/)
-  if (!words.includes('git')) return []
-  const cwd = await $.session.cwd()
-  const config = await gitOut($, cwd, ['config', '--get-regexp', '^alias\\.']) ?? ''
-  const aliases = new Map(config.split('\n').flatMap(line => {
-    const match = /^alias\.(\S+) (.*)$/.exec(line)
-    return match === null ? [] : [[match[1].toLowerCase(), match[2]] as const]
-  }))
   const pushes = (name: string, seen: Set<string>): boolean => {
     const body = aliases.get(name)
     if (body === undefined || seen.has(name)) return false
@@ -1106,17 +1185,21 @@ export const register: Register = on => {
         }
       }
     }
-    const aliases = await pushAliasesIn($, e.command)
+    const aliasBodies = await aliasMap($, e.command)
+    const aliases = pushAliasesIn(aliasBodies, e.command)
     if (aliases.length > 0) {
       const names = aliases.join(', ')
       return { deny: `${PLUGIN}: git alias ${names} is refused: it pushes or runs a shell.` }
     }
+    const reading = read(e.command, aliasBodies)
+    const settings = configProblem(reading) ?? configFileProblem(reading)
+    if (settings !== undefined) return { deny: `${PLUGIN}: ${settings}.` }
     // A merge into the publication branch publishes: it needs the person's
     // push-ok like a push. A merge into a side branch is ordinary side work.
-    const merged = await mergeGate($, e.command)
+    const merged = await mergeGate($, e.command, reading)
     if (merged.deny !== undefined) return { deny: merged.deny }
     if (merged.consume) consumeAuthorization = true
-    const personWord = runsPersonWord(e.command)
+    const personWord = scriptProblem(e.command, PERSON_WORDS)
     if (personWord !== undefined) return { deny: `${PLUGIN}: ${personWord}` }
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
