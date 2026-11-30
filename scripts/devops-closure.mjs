@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { need, normalizeBoard } from './devops-board.mjs'
 import {
-  changedPaths, choiceOf, mergeBase, publicationOf, setChoice, treeOf,
+  changedPaths, choiceOf, commitOf, mergeBase, publicationOf, setChoice, treeOf,
 } from './devops-publication.mjs'
 import { reportedBugs, verdictGaps } from './devops-scrum.mjs'
 
@@ -46,8 +46,11 @@ const LAZY_AFTER = new Set(['*', '+', '?', '}'])
 const MAX_QUANTIFIERS = 2
 const CLOSURE_SETTING = { key: CLOSURE_KEY, choices: CLOSURE_LEVELS, label: 'closure level' }
 const FALLBACK = 'all'
-/** The integration base a change is measured against when the goal has no found commit. */
-export const INTEGRATION_BASE = 'main'
+/**
+ * The integration base a change is measured against when the goal has no
+ * recorded base. It is the remote's branch, never the mutable local one.
+ */
+export const INTEGRATION_BASE = 'origin/main'
 const PROFILE = '.devops/project.md'
 const PROFILE_LINE = /sensitive paths/i
 const BACKTICKED = /`([^`]+)`/g
@@ -163,26 +166,43 @@ function normalPath(candidate) {
 }
 
 /**
- * The server's own base: the commit where the fix left the publication
- * branch (when one is marked), else the integration base. The goal's found
- * commit is a stored claim, so it can only add paths (see derivedPaths).
+ * The server's own base, never a claim: the commit recorded on the goal when
+ * its work was first accepted (`base_commit`), else the commit where the fix
+ * left the publication branch, else the remote integration branch. The local
+ * `main` is never read.
  */
-function serverBase(dest, fixed) {
+function serverBase(dest, goal, fixed) {
+  if (typeof goal?.base_commit === 'string') return goal.base_commit
   const publication = publicationOf(dest)
   const forked = publication === undefined ? undefined : mergeBase(dest, publication, fixed.commit)
   return forked ?? INTEGRATION_BASE
 }
 
+/** The goal's starting commit to record on first accept: the publication tip, else the remote base. */
+export function baseCommitOf(dest) {
+  const publication = publicationOf(dest)
+  for (const ref of [publication, INTEGRATION_BASE]) {
+    if (ref === undefined) continue
+    try {
+      return commitOf(dest, ref)
+    } catch {
+      continue
+    }
+  }
+  return undefined
+}
+
 /**
  * The paths a policy close rests on, from git: what differs between the
- * goal's base and its fixed tree. A supplied list may only name paths inside
- * that difference. Undefined when the goal has no fixed tree; a base git
- * cannot compare refuses, naming the base (fail closed).
+ * goal's server base and its fixed tree, plus what differs from the claimed
+ * found commit (a claim only adds paths, never removes one). A supplied list
+ * may only name paths inside that difference. Undefined when the goal has no
+ * fixed tree; a base git cannot compare refuses, naming the base (fail closed).
  */
 export function derivedPaths(dest, row, supplied) {
   const { found, fixed } = row?.concerns ?? {}
   if (fixed?.tree === undefined) return undefined
-  const base = serverBase(dest, fixed)
+  const base = serverBase(dest, row, fixed)
   const own = changedPaths(dest, base, fixed.tree)
   need(Array.isArray(own), `git cannot compare ${base} with the fixed tree`)
   const claimed = found?.commit === undefined ? [] : changedPaths(dest, found.commit, fixed.tree)

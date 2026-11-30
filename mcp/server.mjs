@@ -47,6 +47,7 @@ import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS, guard } from '../scripts/devops-permissions.mjs'
+import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
   AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
@@ -1778,7 +1779,9 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
-      board: acceptWork(board, { id: args.id, agent: args.agent, at: now() }),
+      board: acceptWork(board, {
+        id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
+      }),
     })),
   },
   {
