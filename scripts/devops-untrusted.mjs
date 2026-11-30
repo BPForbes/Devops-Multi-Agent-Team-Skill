@@ -42,15 +42,31 @@ export function untrusted(text, { source = 'text', seat, max } = {}) {
   return `<untrusted source="${label(source)}"${who}>\n${cleanUntrusted(text, max)}\n</untrusted>`
 }
 
-/** The fields that hold text a seat or the repo wrote (descriptions, notes, bodies, claims). */
+/** The fields that always hold text a seat or the repo wrote, whatever their value looks like. */
 const FREE_TEXT_FIELDS = new Set([
-  'description', 'body', 'topic', 'reason', 'summary', 'doing', 'note', 'text', 'objective',
-  'acceptance', 'expected', 'title', 'message', 'design', 'implementation', 'risk', 'risks',
-  'client_feedback', 'decision_reason', 'fix', 'override', 'branch', 'subject', 'status_note',
-  'concern', 'demo', 'sprintGoal', 'feedback', 'detail',
+  'description', 'body', 'topic', 'reason', 'summary', 'doing', 'note', 'notes', 'text',
+  'objective', 'acceptance', 'expected', 'title', 'message', 'design', 'implementation', 'risk',
+  'risks', 'client_feedback', 'decision_reason', 'fix', 'override', 'branch', 'subject',
+  'status_note', 'concern', 'demo', 'sprintGoal', 'feedback', 'detail', 'extra', 'comment',
 ])
 /** The fields that name who wrote the object a free-text field sits in. */
 const AUTHOR_FIELDS = ['agent', 'by', 'author', 'caller']
+/** A repo id: a kind, a dash and hex digits (agent-0a0a0a, goal-3c9e41, report-abcabc). */
+const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
+/** A git object id. */
+const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
+/** An ISO date or timestamp. */
+const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
+/** One lower-case token (a state, kind, job, role, version or slug): no spaces, nothing to read. */
+const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/
+const MAX_TOKEN = 40
+const FIXED_SPEAKERS = new Set(['client', 'orchestration'])
+
+/** True when a string is structure (an id, a hash, a time, one short token), not text to read. */
+function isStructural(value) {
+  return ID_VALUE.test(value) || HASH_VALUE.test(value) || TIME_VALUE.test(value)
+    || FIXED_SPEAKERS.has(value) || (value.length <= MAX_TOKEN && TOKEN_VALUE.test(value))
+}
 
 /** The seat that wrote `owner`, from its own author field, when it names one. */
 function authorOf(owner) {
@@ -58,23 +74,29 @@ function authorOf(owner) {
   return field === undefined ? undefined : owner[field]
 }
 
-/** One free-text value (a string, or the strings of a list) fenced; other shapes stay. */
-function fenceValue(value, source, seat) {
-  if (typeof value === 'string') return value === '' ? value : untrusted(value, { source, seat })
-  if (Array.isArray(value)) return value.map(item => fenceValue(item, source, seat))
-  return value
+/**
+ * One value fenced. Every string is text to fence unless it is structure and
+ * its key is not a free-text field; objects and lists are walked; numbers,
+ * booleans and null stay.
+ */
+function fenceValue(value, key, seat) {
+  if (typeof value === 'string') {
+    const keep = value === '' || (!FREE_TEXT_FIELDS.has(key) && isStructural(value))
+    return keep ? value : untrusted(value, { source: key ?? 'text', seat })
+  }
+  if (Array.isArray(value)) return value.map(item => fenceValue(item, key, seat))
+  if (value === null || typeof value !== 'object') return value
+  const owner = authorOf(value) ?? seat
+  return Object.fromEntries(Object.entries(value)
+    .map(([name, item]) => [name, fenceValue(item, name, owner)]))
 }
 
 /**
- * A copy of a result with every free-text field fenced as untrusted data. Used
- * where one seat's text is shown to another (tool results, resources); the
- * stored board keeps the original text.
+ * A copy of a result with every string fenced as untrusted data except
+ * structure (ids, hashes, times, one-token enums). Used where one seat's text
+ * is shown to another (tool results, resources); the stored board keeps the
+ * original text.
  */
 export function fenceFields(value) {
-  if (Array.isArray(value)) return value.map(fenceFields)
-  if (value === null || typeof value !== 'object') return value
-  const seat = authorOf(value)
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-    key, FREE_TEXT_FIELDS.has(key) ? fenceValue(item, key, seat) : fenceFields(item),
-  ]))
+  return fenceValue(value, undefined, undefined)
 }

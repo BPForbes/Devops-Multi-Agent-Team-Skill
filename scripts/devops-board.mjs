@@ -602,12 +602,15 @@ export function teamLead(board, team) {
 
 /**
  * The seats the board's own allocation puts on `team`: its lead and every seat
- * given work for it. Typed text never adds one; no allocation means none.
+ * given work for it that it still holds or finished (a released, declined or
+ * carried row does not count). Typed text never adds one; no allocation means none.
  */
 export function teamSeats(board, team) {
+  const stays = new Set(['assigned', 'accepted', 'held', 'done'])
   const leads = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
     .filter(t => t.team === team).map(t => t.lead)
-  const given = Object.values(board.assignments ?? {}).filter(w => w.team === team)
+  const given = Object.values(board.assignments ?? {})
+    .filter(w => w.team === team && stays.has(w.state))
     .map(w => w.agent)
   return new Set([...leads, ...given].filter(Boolean))
 }

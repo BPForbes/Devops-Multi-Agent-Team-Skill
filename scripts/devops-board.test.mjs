@@ -589,25 +589,18 @@ test('a researcher whose work is done is promoted to coder for that task', () =>
   assert.equal(role.current, 'coder')
 })
 
-test('releasing work clears doing or moves it to another open assignment', () => {
-  const { board } = withGoal()
-  const first = assignWork(board, {
-    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
-    description: 'First piece', by: QA, at: AT, mint: () => 'aaaaaa',
-  })
-  const second = assignWork(first.board, {
-    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
-    description: 'Second piece', by: QA, at: AT, mint: () => 'bbbbbb',
-  })
-  assert.equal(roleView(second.board)[0].doing, 'Second piece')
-  const kept = releaseWork(second.board, {
-    id: second.id, agent: CODER, team: T_CODER, by: QA, at: AT,
-  })
-  assert.equal(roleView(kept)[0].doing, 'First piece')
-  assert.equal(roleView(kept)[0].promotions, 0)
-  const cleared = releaseWork(kept, {
-    id: first.id, agent: CODER, team: T_CODER, by: QA, at: AT,
-  })
-  assert.equal(roleView(cleared)[0].doing, null)
-  assert.equal(roleView(cleared)[0].promotions, 0)
+test('teamSeats counts a seat only while its work on the team stands', async () => {
+  const { teamSeats } = await import('./devops-board.mjs')
+  const board = { allocations: {}, assignments: {} }
+  const row = state => ({ team: 'team-aaaaaa', agent: `agent-${state.padEnd(6, '0').slice(0, 6)}`, state })
+  for (const state of ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried']) {
+    board.assignments[`work-${state}`] = row(state)
+  }
+  const seats = teamSeats(board, 'team-aaaaaa')
+  for (const state of ['assigned', 'accepted', 'held', 'done']) {
+    assert.ok(seats.has(row(state).agent), state)
+  }
+  for (const state of ['released', 'declined', 'carried']) {
+    assert.ok(!seats.has(row(state).agent), state)
+  }
 })

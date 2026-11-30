@@ -51,7 +51,8 @@ function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = 
   const call = async (name, args = {}) => {
     const response = await rpc('tools/call', { name, arguments: args })
     const text = response.result?.content?.[0]?.text ?? ''
-    return { isError: response.result?.isError === true, text, json: () => JSON.parse(text), response }
+    const json = () => unfence(JSON.parse(text))
+    return { isError: response.result?.isError === true, text, json, response }
   }
   const ready = async () => {
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities, clientInfo: { name: 'test', version: '0' } })
@@ -59,6 +60,16 @@ function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = 
     return { rpc, call, notes, close: () => child.kill() }
   }
   return ready()
+}
+
+const FENCE = /^<untrusted[^>]*>\n([\s\S]*)\n<\/untrusted>$/
+
+/** A tool result with its untrusted fences removed, so a test reads the values themselves. */
+function unfence(value) {
+  if (typeof value === 'string') return FENCE.exec(value)?.[1] ?? value
+  if (Array.isArray(value)) return value.map(unfence)
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unfence(item)]))
 }
 
 test('initialize negotiates, lists 34 tools, prompts and resources', async () => {
@@ -748,9 +759,9 @@ const LEAD = 'agent-0c0c0c'
 const CODER = 'agent-0a0a0a'
 const PEER = 'agent-0b0b0b'
 
-const inboxOfSeat = async (c, agent) => JSON.parse(
+const inboxOfSeat = async (c, agent) => unfence(JSON.parse(
   (await c.rpc('resources/read', { uri: `devops://inbox/${agent}` })).result.contents[0].text,
-)
+))
 
 /** Two seats given work on the core module, each delivered a catalog. */
 async function twoSeatsOnCore(c) {
