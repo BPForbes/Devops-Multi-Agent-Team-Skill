@@ -25,9 +25,21 @@ unbound server).
 | `closure` | `level?` | showing: anyone; setting: the person, through the hook |
 | `close` | `goal` | orchestration only |
 | `duty` | `assign?` | orchestration only |
+| `roles` | - | orchestration only |
 
 Anyone may read `status` and the closure level. Only the words above change
 anything. The full table, generated from the code: [permissions.md](permissions.md).
+
+## Sprint gates
+
+A goal is not done while a send-back on it is open: neither closed by its
+addressee nor followed by a new `coder-to-review`. A blocked Security
+sign-off needs a send-back to the coder first. Allocation needs every
+required seat and a current mind map, and a team closes its sprint only
+after its Planning, the joint Review and its Retrospective. The client may
+waive one gate for one team in one sprint (`/devops sprint-waive TEAM
+SPRINT|next seats|meetings|sendback|mindmap REASON`); a seat or
+Orchestration may not. Design: `docs/orchestrator-design.md` 16.31.
 
 ## Status
 
@@ -156,7 +168,11 @@ lends each one temporary work in another role.
 - A loan is temporary. When its work is done or released, the seat returns to
   the role it came from. A loan never promotes a seat.
 - A seat is promoted along researcher, coder, reviewer, QA, security only when
-  it finishes its own stage work.
+  it finishes its own stage work. If its team is short of another standard
+  role (below 3 seats in it) on a goal the seat may take, it moves there
+  instead; it never crosses teams, never judges a goal it or its team wrote,
+  and a seat on loan keeps the fixed order. `roles` shows demand against
+  seats per team and role. Design: `docs/orchestrator-design.md` 16.30.
 - A seat never judges a goal it coded or researched; a coder loan makes the
   seat an author of that goal for good. A seat with no role record is not lent.
 - The board records the primary, current and temporary role of each seat.

@@ -34,6 +34,9 @@ dependsOn, usedBy, libraries.
 | business-analyst | docs that describe the module |
 | any other | the record only |
 
+The job names are the role ids from `agents/`; a discovered role beyond the
+standard set gets the record only.
+
 A scope names modules directly, or files and symbols, which resolve to their
 modules. Names the map does not know come back in `unknown`.
 

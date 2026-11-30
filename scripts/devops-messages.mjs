@@ -1,8 +1,4 @@
-// How JSON is passed to agents (references/messages.md). `default` sends a
-// payload as one message. `batches` sends a long list as a sequence of
-// messages, each holding up to `batchSize` items and its place in the
-// sequence, so the receiver reads the first batch and asks for the next only
-// when it needs it. The setting lives beside the board. Pure rules.
+// Pure rules, no file access.
 import path from 'node:path'
 
 import { BOARD_FILE } from './devops-board.mjs'

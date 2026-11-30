@@ -92,7 +92,9 @@ and a person word typed through a script.
 | `push-scope` | anyone | - | showing |
 | `push-scope.set` | the person (verified token) | - | `push-scope` with `scope` |
 | `reassign` | the team lead | the work row | - |
+| `roles` | Orchestration | - | - |
 | `satisfied` | the person (verified token) | - | - |
+| `sprint-waive` | the person (verified token) | - | - |
 | `status` | anyone | - | - |
 | `steer` | the Business Analyst | - | - |
 | `vision` | the person (verified token) | - | - |
@@ -177,4 +179,4 @@ and a person word typed through a script.
 
 ## MCP tools that run a word
 
-`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`
+`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`

@@ -26,9 +26,15 @@ and allocation are read at `devops://meetings/<sprint>`.
 | Sprint Retrospective | after the joint review, once per team | 45 minutes per sprint week | went well, bottlenecks, at least one agreed improvement; **reproduce** a bottleneck or fix only when proof is needed |
 
 Order: Planning first; Daily and Refinement before the joint Review; one
-joint Review for the sprint; then each team's Retrospective. When every
-allocated team has held its retrospective, the sprint closes. Unfinished
-goals return to the backlog as today.
+joint Review for the sprint; then each team's Retrospective. Each team runs
+its own sprint: its Retrospective is refused unless the team held its
+Planning before the joint Review and that Review records every allocated
+team as attending or excused, so teams get feedback from each other. The
+Retrospective closes that team's sprint; when every allocated team has
+held its retrospective, the sprint closes. Unfinished goals return to the
+backlog as today. The client may waive this order for one team in one
+sprint with `/devops sprint-waive TEAM SPRINT meetings REASON`; the other
+sprint gates are in `docs/orchestrator-design.md` 16.31.
 
 ## Daily Scrum: stress, strain and reallocation
 
@@ -120,7 +126,10 @@ One Sprint Review per sprint. All teams attend. The Business Analyst
 **prepares ahead**:
 
 1. **Attendance** — which agent hashes will attend (every team that has
-   Done feature or improvement work should send a demoer).
+   Done feature or improvement work should send a demoer). A team attends
+   when one of its seats is in the attendance; a team that cannot attend
+   is listed in `excused` as `{ team, reason }`. The held review records
+   both (`teams`, `excused`).
 2. **Demo roster** — who demos which Done goal, and which **surface**
    (GUI, browser, terminal, other). **Bug fixes are not required** in
    the demo; **features and improvements should** be demoed live.

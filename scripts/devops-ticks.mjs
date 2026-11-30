@@ -1,5 +1,4 @@
-// The server's tick counter (design: sections 1, 9 and 16.6). Pure rules over
-// a state object; the caller persists it with devops-store.mjs.
+// Pure rules over a state object; the caller persists it.
 import { UNFENCED, updateJson } from './devops-store.mjs'
 
 const ITEMS_PER_TICK = 3

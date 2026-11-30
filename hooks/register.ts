@@ -1,4 +1,3 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
@@ -31,17 +30,17 @@ const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve',
+  'documents', 'publish-approve', 'sprint-waive',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'closure',
+  'documents', 'publish-approve', 'closure', 'sprint-waive',
 ])
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
-  'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'open',
+  'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
   'identity',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
@@ -81,9 +80,7 @@ function personOnlyText(word: string): string {
     + 'an agent cannot.'
 }
 
-// The Done chain's words, typed by a seat for its own step.
-// The hook runs them on the board as the seat bound in DEVOPS_SEAT.
-// Typed by the person, they answer the merge report.
+// Seats run these for their own step; the hook acts as the seat in DEVOPS_SEAT.
 const CHAIN_WORDS = new Set(['merge-ok', 'merge-deny', 'done', 'raise'])
 const CHAIN_SCRIPT = 'devops-chain.mjs'
 const PUSH_REPORTS = { plugin: 'devops-multi-agent-team', key: 'pushReports' } as const
@@ -1271,7 +1268,7 @@ export const register: Register = on => {
     if (personWord !== undefined) return { deny: `${PLUGIN}: ${personWord}` }
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
-      // The specific reason goes first: a read-only command with a `$`
+      // The specific reason goes first.
       const scoped = publish.find(a => a.kind === 'publish' && a.problem !== undefined)
       if (scoped?.kind === 'publish') {
         return { deny: `${PLUGIN}: ${scoped.what} is refused: ${scoped.problem}.` }

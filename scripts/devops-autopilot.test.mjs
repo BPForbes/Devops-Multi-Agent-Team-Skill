@@ -8,6 +8,7 @@ import {
   allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
 } from './devops-autopilot.mjs'
 import { OPEN_WORK_LIMIT, emptyBoard, workInbox } from './devops-board.mjs'
+import { NEXT_SPRINT, addWaiver } from './devops-gates.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 
 const FILES = {
@@ -38,8 +39,9 @@ const counter = () => {
   }
 }
 const draftOf = (tasks, map = mapOf()) => draftAutopilot(map, {
-  title: 'Sprint 1', ba: BA, tasks, mint: counter(),
+  title: 'Sprint 1', ba: BA, tasks, mint: counter(), mapStale: false,
 })
+const asBa = () => ({ by: BA, at: AT, mint: counter(), mapStale: false })
 const steerAs = (by, draft, task, decision) => steerAutopilot(draft, {
   by, decisions: [{ task, ...decision }],
 })
@@ -64,7 +66,7 @@ test('a task the map cannot place, or that spans modules, waits for the BA', () 
   ])
   assert.deepEqual(draft.questions.map(q => q.ask), ['scope', 'owner'])
   assert.equal(draft.questions[1].suggested, 'api')
-  assert.throws(() => allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint: counter() }),
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft, asBa()),
     /answer first/)
 })
 
@@ -100,10 +102,10 @@ test('allocation mints seats, records the BA\'s specs, and hands out work within
   const later = draft.tasks.at(-1).id
   const decisions = [{ task: later, defer: true }]
   draft = steerAutopilot(draft, { by: BA, caps: { core: 1 }, decisions })
-  const asOther = { by: 'agent-0c0c0c', at: AT, mint: counter() }
+  const asOther = { by: 'agent-0c0c0c', at: AT, mint: counter(), mapStale: false }
   assert.throws(() => allocateAutopilot(emptyBoard(), draft, asOther),
     /only the Business Analyst/)
-  const out = allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint: counter() })
+  const out = allocateAutopilot(emptyBoard(), draft, asBa())
   const first = Object.values(out.board.goals).find(goal => goal.title === 'slugify a')
   assert.equal(first.objective, 'Safe slugs')
   assert.equal(first.priority, 1)
@@ -123,4 +125,58 @@ test('allocation mints seats, records the BA\'s specs, and hands out work within
   assert.match(brief.goals[0].spec, /objective: Safe slugs \| acceptance: unicode is kept/)
   assert.ok(out.teamBoards.every(board => board.members[0].roles.includes('manager')))
   assert.equal(out.launch.ba.agent, BA)
+})
+
+test('allocation refuses a plan whose building team lacks a required seat', () => {
+  const draft = draftOf([{ title: 'slugify a' }])
+  assert.equal(draft.plan.teams[0].authors.researcher, 1, 'the plan gives every team a researcher')
+  draft.plan.teams[0].authors.researcher = 0
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft, asBa()),
+    /required seats are missing: team-[0-9a-f]{6} lacks researcher/)
+})
+
+test('drafting and allocating refuse a stale or unsaved mind map, naming the refresh', () => {
+  const stale = mapStale => draftAutopilot(mapOf(), {
+    title: 'Sprint 1', ba: BA, tasks: [{ title: 'slugify a' }], mint: counter(), mapStale,
+  })
+  assert.throws(() => stale(true), /mind map is stale or unsaved: refresh it with mindmap_build/)
+  assert.throws(() => stale(undefined), /mind map is stale/)
+  const draft = stale(false)
+  assert.throws(() => allocateAutopilot(emptyBoard(), draft,
+    { by: BA, at: AT, mint: counter(), mapStale: true }), /mind map is stale/)
+})
+
+const LAST = 'sprint-0000ff'
+/** The client's waiver of `gate` for `team` (a module for the next sprint), as the loop holds it. */
+const waiverFor = (team, gate) => addWaiver({ sprints: [LAST] }, {
+  by: 'client', team, sprint: NEXT_SPRINT, gate, reason: 'the client accepts it', at: AT,
+}).waivers
+/** The same waiver filed under an allocated sprint instead of the next one. */
+const elsewhen = (team, gate) => ({ [LAST]: waiverFor(team, gate)[NEXT_SPRINT] })
+
+test('a next-sprint mindmap waiver for the owning team lets a stale map draft and allocate', () => {
+  const map = mapOf()
+  const draft = waivers => draftAutopilot(map, {
+    title: 'Sprint 2', ba: BA, tasks: [{ title: 'slugify a' }], mint: counter(), mapStale: true,
+    waivers,
+  })
+  assert.throws(() => draft(), /sprint-waive core next mindmap REASON/)
+  const drafted = draft(waiverFor('core', 'mindmap'))
+  assert.throws(() => draft(waiverFor('web', 'mindmap')), /mind map is stale/)
+  assert.throws(() => draft(elsewhen('core', 'mindmap')), /mind map is stale/)
+  const allocate = waivers => allocateAutopilot(emptyBoard(), drafted,
+    { ...asBa(), mapStale: true, waivers })
+  assert.throws(() => allocate(waiverFor('web', 'mindmap')), /mind map is stale/)
+  assert.ok(allocate(waiverFor('core', 'mindmap')).sprint)
+})
+
+test('a next-sprint seats waiver for that team lets allocation run short of a seat', () => {
+  const draft = draftOf([{ title: 'slugify a' }])
+  draft.plan.teams[0].authors.researcher = 0
+  const allocate = waivers => allocateAutopilot(emptyBoard(), draft, { ...asBa(), waivers })
+  assert.throws(() => allocate(), /lacks researcher; or the client waives it: .* core next seats/)
+  assert.ok(allocate(waiverFor('core', 'seats')).sprint)
+  assert.throws(() => allocate(waiverFor('web', 'seats')), /required seats are missing/)
+  assert.throws(() => allocate(elsewhen('core', 'seats')), /required seats are missing/)
+  assert.throws(() => allocate(waiverFor('core', 'mindmap')), /required seats are missing/)
 })

@@ -16,11 +16,11 @@ const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'serve
 const TOOL = Object.freeze({
   comment: 'work_comment', hours: 'work_hours', budget: 'work_budget', reassign: 'work_reassign',
   status: 'goal_status', concern: 'goal_concern', closure: 'closure_show', close: 'goal_close',
-  duty: 'duty_run',
+  duty: 'duty_run', roles: 'roles_balance',
 })
 const NAMES = Object.values(TOOL)
-const READ_ONLY = [TOOL.status, TOOL.closure]
-const ORCHESTRATION_ONLY = [TOOL.concern, TOOL.close, TOOL.duty]
+const READ_ONLY = [TOOL.status, TOOL.closure, TOOL.roles]
+const ORCHESTRATION_ONLY = [TOOL.concern, TOOL.close, TOOL.duty, TOOL.roles]
 const SPOOF_FIELDS = [
   'caller', 'role', 'as', 'personToken', 'token', 'seat', 'person', 'by', 'agent', 'level',
 ]
@@ -34,6 +34,7 @@ const ARGS_OF = {
   goal_concern: { goal: GOAL, kind: 'found', branch: 'b', commit: SHA },
   goal_close: { goal: GOAL },
   duty_run: {},
+  roles_balance: {},
 }
 /** Placeholder arguments that satisfy a tool's schema, so a call reaches authorization. */
 function validArgs(schema) {

@@ -1,6 +1,4 @@
-// Sprint planning, review and retrospective (design: sections 5.4, 5.6, 5.7).
-// Pure rules: commit work within each seat's capacity, compare committed work
-// with what finished, and turn retro actions into owned backlog items.
+// Pure rules, no file access.
 import { openSprint } from './devops-ticks.mjs'
 import { isItemId, isJob, mintItemId } from './devops-ids.mjs'
 

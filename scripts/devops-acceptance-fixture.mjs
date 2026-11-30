@@ -1,5 +1,3 @@
-// A project folder with a sprint, goals, a lead, a BA and assigned seats,
-// built through the board's exported functions.
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -9,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
 import { readLog } from './devops-log.mjs'
+import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
 
@@ -133,6 +132,7 @@ export function makeProject() {
     out.work = seeded.work
     return { board: seeded.board }
   })
+  buildMindMap(dest, { save: true })
   return { dest, work: out.work }
 }
 

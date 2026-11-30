@@ -1,5 +1,4 @@
-// The client's status words for a work item (a goal), derived from the board.
-// Nothing is stored: the goal's state, sign-offs and done report say it.
+// Stores nothing: the goal's state, sign-offs and done report say it.
 import { need, normalizeBoard } from './devops-board.mjs'
 
 export const STATUSES = Object.freeze([

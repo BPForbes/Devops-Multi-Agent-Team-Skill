@@ -597,7 +597,6 @@ function docFindings(file, rows, { created, docs }) {
   const entry = (docs ?? []).find(e => e.file === file)
   const first = rows[0].line
   if (docs && !entry) out.push(blockingIssue(file, first, 'unlisted-doc', SAY.unlistedDoc))
-  // A new doc names its system in its first lines (docs-new marker).
   const head = rows.slice(0, NEW_DOC_HEAD_LINES)
   const declared = head.some(row => NEW_DOC_MARK.test(row.text))
   const named = declared || (typeof entry?.new === 'string' && entry.new.trim() !== '')

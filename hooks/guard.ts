@@ -1,4 +1,3 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 import { LITERAL_HEREDOCS } from './shell'
 
 export { checkoutTargets, isMerge, mergeOf, type MergeOf } from './gitgate'

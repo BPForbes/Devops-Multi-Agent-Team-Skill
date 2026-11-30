@@ -1,5 +1,4 @@
-// Allocation research: turn what the research seats found about a task into
-// teams and seats (see references/allocation-research.md). Pure functions.
+// Pure functions.
 import fs from 'node:fs'
 
 import { addGoal, createSprint, normalizeBoard } from './devops-board.mjs'
@@ -8,7 +7,7 @@ import { isMain } from './devops-main.mjs'
 import { scheduleMeeting } from './devops-scrum.mjs'
 
 /** At most this many seats per job on one team (the department-pods ceiling). */
-const CEILING = 3
+export const CEILING = 3
 /** A stream at or above this many points gets its own research seat. */
 const RESEARCH_FROM = 3
 /** A group at or above this many points gets a second coder. */
@@ -85,15 +84,16 @@ function authorSeats(group) {
   const deep = scored
     .filter(s => s.points >= RESEARCH_FROM || s.stream.unknowns || s.stream.newSurface)
   const coder = capped(Math.max(group.length, total >= PAIR_FROM ? 2 : 1))
+  const researcher = capped(Math.max(1, deep.length))
   return {
     streams: group.map(s => s.name),
     points: total,
-    researcher: capped(deep.length),
+    researcher,
     coder,
     reasons: [
       ...scored.map(s => `${s.stream.name}: ${s.points} point(s)${because(s.reasons)}`),
-      `researcher ${capped(deep.length)}: one per stream with unknowns, a new surface`
-        + ` or ${RESEARCH_FROM}+ points`,
+      `researcher ${researcher}: one per stream with unknowns, a new surface`
+        + ` or ${RESEARCH_FROM}+ points, and at least one for the team's research brief`,
       `coder ${coder}: one per stream, two when the team has ${PAIR_FROM}+ points`,
     ],
   }

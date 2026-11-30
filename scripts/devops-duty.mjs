@@ -1,11 +1,10 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// Idle seats take temporary work and return to their role when it ends.
+import { CEILING } from './devops-allocation.mjs'
 import { independenceOk, teamsOf } from './devops-ids.mjs'
+import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import {
-  JUDGING_JOBS, allocatedSprintOf, assignWork, completeWork, need, normalizeBoard, releaseWork,
-  roleView,
-  workInbox,
+  JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, need,
+  normalizeBoard, releaseWork, roleView, workInbox,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -44,9 +43,12 @@ function buildingTeam(board, goal) {
     .find(row => (row.goals ?? []).includes(goal))?.team
 }
 
+const latestTeam = (board, seat) => rowsOf(board)
+  .filter(([, row]) => row.agent === seat).at(-1)?.[1].team
+
 /** The team a seat works under on `goal`: its latest work row. */
 function teamFor(board, seat, known, { goal, job }) {
-  const fromRows = rowsOf(board).filter(([, row]) => row.agent === seat).at(-1)?.[1].team
+  const fromRows = latestTeam(board, seat)
   if (fromRows !== undefined) return fromRows
   const teams = [...(knownOf(known, seat)?.teams ?? [])].sort()
   const authors = normalizeBoard(board).goals[goal]?.authors
@@ -280,7 +282,7 @@ export function settleLoans(given, at) {
 }
 
 /** Goals waiting for a job nobody holds, closest to done first. */
-function openNeeds(board, goals) {
+export function openNeeds(board, goals) {
   const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
   return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))
@@ -301,6 +303,80 @@ function canTake(board, seat, { goal, job }, known) {
   } catch {
     return false
   }
+}
+
+/** The allocation list naming the goals a team judges in each judging job. */
+const JUDGED_LIST = Object.freeze({
+  reviewer: 'review_goals', qa: 'qa_goals', security: 'security_goals',
+})
+
+/** The team a need falls to: the team allocated to judge it, else the team building it. */
+function needTeam(board, { goal, job }) {
+  const list = JUDGED_LIST[job]
+  if (list === undefined) return buildingTeam(board, goal)
+  const sprint = allocatedSprintOf(board, goal)
+  return normalizeBoard(board).allocations[sprint]?.teams
+    .find(row => (row[list] ?? []).includes(goal))?.team
+}
+
+function count(tally, { team, role }, side) {
+  if (team === undefined || role === undefined) return
+  const key = `${team}/${role}`
+  const entry = tally.get(key) ?? { team, role, demand: 0, supply: 0 }
+  entry[side] += 1
+  tally.set(key, entry)
+}
+
+/** Open work rows and goals waiting for a job nobody holds, each under its team. */
+function countDemand(board, tally) {
+  for (const [, row] of rowsOf(board)) {
+    if (OPEN_WORK_STATES.has(row.state)) count(tally, { team: row.team, role: row.job }, 'demand')
+  }
+  for (const entry of openNeeds(board, Object.keys(board.goals))) {
+    count(tally, { team: needTeam(board, entry), role: entry.job }, 'demand')
+  }
+}
+
+/** Every non-lead seat under its latest team, in its current or registered role. */
+function countSupply(board, tally, known) {
+  const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
+    ...known.map(entry => entry.agent)])
+  for (const seat of [...seats].filter(each => !isLead(known, each))) {
+    const team = latestTeam(board, seat) ?? knownOf(known, seat)?.team
+    count(tally, { team, role: roleOf(board, seat, known) }, 'supply')
+  }
+}
+
+/** Per team and role, work wanted against seats acting in it; the most short-handed first. */
+export function roleBalance(board, { known = [] } = {}) {
+  checkKnown(known)
+  const tally = new Map()
+  countDemand(board, tally)
+  countSupply(board, tally, known)
+  return [...tally.values()].map(entry => ({ ...entry, gap: entry.demand - entry.supply }))
+    .sort((a, b) => b.gap - a.gap || a.team.localeCompare(b.team)
+      || a.role.localeCompare(b.role))
+}
+
+const isStandard = role => standardRoles().includes(role)
+
+/**
+ * The role a seat that just finished `row` should stand in next: the most
+ * short-handed standard role on the same team, below CEILING, with a waiting
+ * goal canTake lets it hold. Undefined (NEXT_JOB applies) for a loaned or
+ * non-standard seat, or when no role qualifies.
+ */
+export function demandedRole(board, { agent, row, known = [] }) {
+  const onLoan = normalizeBoard(board).seatRoles[agent]?.temporary !== undefined
+  if (onLoan || !isStandard(row.job)) return undefined
+  const needs = openNeeds(board, Object.keys(board.goals))
+    .filter(entry => needTeam(board, entry) === row.team)
+  const takes = job => needs.some(entry => entry.job === job
+    && canTake(board, agent, entry, known))
+  return roleBalance(board, { known })
+    .filter(entry => entry.team === row.team && entry.gap > 0 && isStandard(entry.role)
+      && entry.supply < CEILING)
+    .find(entry => takes(entry.role))?.role
 }
 
 /** The seat's best need: its own role first, else the one closest to done. Probes lazily. */

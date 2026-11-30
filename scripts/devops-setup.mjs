@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
