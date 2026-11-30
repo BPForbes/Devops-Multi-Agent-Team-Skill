@@ -149,15 +149,30 @@ const CONFIG_REFUSAL = 'the devops.* settings (publication branch, push scope) a
   + "person's to set; an agent may read them with git config --get"
 
 /**
+ * Keys that change what git reads or runs: an include file can supply a
+ * devops.* value, a hooks path, alias, remote, URL rewrite, credential helper,
+ * filter, pager or editor can run code or redirect a push.
+ */
+const REDIRECTING_KEY = new RegExp('^(?:include|includeif)(?:\\.|$)|^core\\.(?:hookspath|fsmonitor'
+  + '|sshcommand|editor|pager|askpass|gitproxy)$|^(?:alias|remote|url|credential|filter|'
+  + 'protocol|gpg|safe|uploadpack|receive)\\.', 'i')
+const DYNAMIC_CONFIG = 'git config with an expansion in its arguments is refused: the key it '
+  + 'sets cannot be read from the text'
+
+/**
  * The reason a git command would change a devops.* setting, or undefined: a
  * `git config` write naming the key (any file, scope or alias), or a
  * `-c devops.…` / `--config-env` option that overrides it for one command.
  */
 export function configProblem(reading: Reading): string | undefined {
   for (const call of reading.calls) {
-    const overrides = call.configs.some(config => PERSON_SETTING.test(config))
-    const writes = call.sub === 'config' && configWrites(call.args)
-      && (has(call.args, '--edit', '-e') || call.args.some(word => PERSON_SETTING.test(word)))
+    const guarded = (word: string): boolean => PERSON_SETTING.test(word)
+      || REDIRECTING_KEY.test(word.split('=')[0])
+    const overrides = call.configs.some(guarded)
+    const config = call.sub === 'config'
+    if (config && call.dynamic) return DYNAMIC_CONFIG
+    const writes = config && configWrites(call.args)
+      && (has(call.args, '--edit', '-e') || configWords(call.args).some(guarded))
     if (overrides || writes) return CONFIG_REFUSAL
   }
   return undefined
@@ -168,11 +183,19 @@ const READERS = new Set([
   'cat', 'grep', 'rg', 'head', 'tail', 'less', 'more', 'ls', 'wc', 'stat', 'diff',
 ])
 const CONFIG_FILE = /\.git[\\/]config|[\\/]config\.worktree\b/
+/** A path inside the git directory, or a file named `config`, wherever the shell stands. */
+const GIT_DIR_PATH = /(?:^|[\\/])\.git(?:[\\/]|$)|(?:^|[\\/])config(?:\.worktree)?$/
+/** Programs that write the file named by an argument. */
+const FILE_WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'sed',
+  'perl', 'truncate', 'touch'])
 
 /** The reason a command could write the repository's config file directly, or undefined. */
 export function configFileProblem(reading: Reading): string | undefined {
+  const writesFile = (cmd: Reading['cmds'][number]): boolean => cmd.writes.some(word =>
+    GIT_DIR_PATH.test(word)) || (FILE_WRITERS.has(cmd.head) && cmd.args.some(word =>
+    GIT_DIR_PATH.test(word)))
   const touches = reading.cmds.some(cmd => cmd.head !== 'git' && !READERS.has(cmd.head)
-    && [...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)))
+    && ([...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)) || writesFile(cmd)))
   return touches
     ? `the repository config file is not edited from the shell: ${CONFIG_REFUSAL}`
     : undefined

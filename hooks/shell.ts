@@ -305,7 +305,7 @@ export function commands(text: string): Cmd[] {
 /** A git invocation: its global options, subcommand and arguments. */
 export type GitCall = {
   sub: string | undefined; args: string[]; dirs: string[]; configs: string[]
-  gitDir?: string; workTree?: string; env: string[]; opaque: boolean
+  gitDir?: string; workTree?: string; env: string[]; opaque: boolean; dynamic: boolean
 }
 
 const GIT_VALUE_OPTIONS = new Set([
@@ -337,12 +337,15 @@ export function gitCallOf(cmd: Cmd): GitCall | undefined {
   const dashed = DASHED.exec(cmd.head)?.[1]
   if (cmd.head !== 'git' && dashed === undefined) return undefined
   if (dashed !== undefined) {
-    return { sub: dashed, args: cmd.args, dirs: [], configs: [], env: cmd.env, opaque: cmd.opaque }
+    return {
+      sub: dashed, args: cmd.args, dirs: [], configs: [], env: cmd.env, opaque: cmd.opaque,
+      dynamic: cmd.dynamic,
+    }
   }
   const { call, rest } = gitOptions(cmd.args)
   return {
     dirs: [], configs: [], ...call, sub: rest[0], args: rest.slice(1), env: cmd.env,
-    opaque: cmd.opaque,
+    opaque: cmd.opaque, dynamic: cmd.dynamic,
   }
 }
 

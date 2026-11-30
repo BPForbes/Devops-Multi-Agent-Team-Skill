@@ -192,3 +192,34 @@ test('the scripts\' other words and ordinary work on them still run', () => {
   ]
   for (const command of allowed) expect(scriptProblem(command, PERSON), command).toBeUndefined()
 })
+
+test('include, hooks path, alias and remote settings and expanded config are refused', () => {
+  const problem = (command: string) => configProblem(read(command))
+  for (const command of ['git config include.path /tmp/evil.cfg',
+    'git config --local includeIf.gitdir:/a.path /tmp/e', 'git config core.hooksPath /tmp/h',
+    'git config alias.x "!sh"', 'git config remote.origin.url /tmp/x',
+    'git config remote.origin.pushurl /tmp/x', 'git config url.x.insteadOf y',
+    'git -c include.path=/tmp/e status', 'git -c core.hooksPath=/tmp/h commit',
+    'git config $KEY value', 'git config "$(echo devops.publication)" x',
+    'git config `echo devops.pushScope` all', 'git config --file $F devops.publication x']) {
+    expect(problem(command), command).toBeTruthy()
+  }
+  for (const command of ['git config --get core.hooksPath', 'git config --list',
+    'git config user.name me', 'git config --get remote.origin.url']) {
+    expect(problem(command), command).toBeUndefined()
+  }
+})
+
+test('a write to a file named config or inside .git is refused from any directory', () => {
+  const problem = (command: string) => configFileProblem(read(command))
+  for (const command of ['cd .git && echo "[include]" >> config', 'echo x >> config',
+    'tee config < x', 'cp /tmp/c config', 'mv /tmp/c .git/config.worktree', 'sed -i s/a/b/ config',
+    'cd .git; sed -i s/a/b/ config', 'echo x > .git/hooks/pre-commit', 'cat x | tee ../.git/config',
+    'cp x /w/.git/info/attributes']) {
+    expect(problem(command), command).toBeTruthy()
+  }
+  for (const command of ['cat config', 'grep a config', 'echo x > configure.ac', 'cp a b',
+    'sed -i s/a/b/ src/app.ts']) {
+    expect(problem(command), command).toBeUndefined()
+  }
+})

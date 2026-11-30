@@ -575,6 +575,9 @@ async function gitOut(
   return ran?.exitCode === 0 ? ran.stdout.trim() : undefined
 }
 
+/** Reads the repository's own config only: no include file and no global or system value. */
+const OWN_CONFIG = ['--local', '--no-includes']
+
 /** What to do when no checkout can be found, said with every refusal for that reason. */
 const NO_CHECKOUT_HINT = 'The session root is not in a git repository and the shell is not '
   + 'in one under it: cd into the repository, then try again.'
@@ -613,7 +616,7 @@ async function headTree($: EngineInterface): Promise<string | undefined> {
 async function publicationOf($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
-  const name = await gitOut($, checkout, ['config', '--get', 'devops.publication'])
+  const name = await gitOut($, checkout, ['config', '--get', 'devops.publication', ...OWN_CONFIG])
   return name === undefined || name === '' ? undefined : name
 }
 
@@ -792,7 +795,7 @@ async function mergedTree(
 async function pushScopeSetting($: EngineInterface): Promise<string> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return 'publication'
-  return await gitOut($, checkout, ['config', '--get', 'devops.pushScope']) ?? 'publication'
+  return await gitOut($, checkout, ['config', '--get', 'devops.pushScope', ...OWN_CONFIG]) ?? 'publication'
 }
 
 /**

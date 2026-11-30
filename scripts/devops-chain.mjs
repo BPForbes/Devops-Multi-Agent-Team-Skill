@@ -169,7 +169,8 @@ const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 /** The publication branch marked with `devops.publication`, or undefined. */
 function publicationName(git) {
   try {
-    return git(['config', '--get', 'devops.publication']).trim() || undefined
+    const args = ['config', '--local', '--no-includes', '--get', 'devops.publication']
+    return git(args).trim() || undefined
   } catch {
     return undefined
   }
