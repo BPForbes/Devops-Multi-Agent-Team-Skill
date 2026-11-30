@@ -134,13 +134,14 @@ export function generatedFiles(root = ROOT) {
   return [...agents, { rel: TABLE_FILE, text: withTable(table) }]
 }
 
-/** Agent files with no registry role, and registry roles with no agent file. */
+/** Files in agents/ with no registry role, and registry roles with no file there. */
 export function unmatchedAgents(root = ROOT) {
   const dir = path.join(root, 'agents')
   const listed = new Set(registryRoles().map(role => `${agentNameOf(role.id)}.md`))
   const present = fs.readdirSync(dir).filter(name => AGENT_FILE.test(name))
   return [
-    ...present.filter(name => !listed.has(name)).map(name => `agents/${name}: not in roles/roles.json`),
+    ...present.filter(name => !listed.has(name))
+      .map(name => `agents/${name}: not in roles/roles.json`),
     ...[...listed].filter(name => !present.includes(name)).map(name => `agents/${name}: missing`),
   ]
 }
@@ -148,7 +149,7 @@ export function unmatchedAgents(root = ROOT) {
 /**
  * Files whose generated parts (frontmatter, Feedback line, role table) differ from
  * the registry; `write` rewrites those parts and keeps the hand-written text.
- * Throws when the registry is invalid or an agent file and a role do not match.
+ * Throws when the registry is invalid or a file in agents/ and a role do not match.
  */
 export function syncAgents({ write = false, root = ROOT } = {}) {
   if (registryError() !== undefined) throw new Error(`roles/roles.json: ${registryError()}`)
