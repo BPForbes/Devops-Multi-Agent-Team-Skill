@@ -507,6 +507,32 @@ Author.
 | **qa** | QA, CI Engineer, Verifier | Security clear (overlap allowed) |
 | **docs** | Documentation, Communicator | Implementation is documentable |
 
+Where each standard role acts (`agents/`, the `role:` line). Advisory means the
+output is input to a gate; blocking means the seat's output is held by one of
+the existing gates: Reviewers Satisfied, Security Clear, QA Publish gate PASS,
+the BA's merge-ok or merge-deny, and the client's push-ok.
+
+- `researcher`: brief and reuse map before implement. Advisory.
+- `coder`: implements. Its tree must pass the reviewer, security and QA gates.
+- `reviewer`: review before security. Blocking (Satisfied).
+- `security`: security review before QA. Blocking (Security Clear).
+- `qa`: the publish gate. Blocking (Publish gate PASS).
+- `ci`: runs the checks on the change in the qa pod and reports failing checks
+  to `coder`. Advisory; QA's Publish gate decides.
+- `verifier`: checks the result against the acceptance criteria before QA. Advisory;
+  QA reads the result.
+- `integrator`: merges side branches onto the integration branch and reports
+  conflicts to `coder` or `researcher`. Blocking through the BA's merge-ok or
+  merge-deny.
+- `cleaner`: behaviour-preserving cleanup, only after QA PASS and Security Clear,
+  never before. Blocking in timing: its change is a new tree, so the chain starts again.
+- `communicator`: client-facing summaries at Sprint Review and in the merge report.
+  Advisory; the client's push-ok decides.
+- `ticket-lead`: triages the board and the bug flow. Advisory; the BA reports bugs to
+  the person.
+- `business-analyst`: keeps the objectives and signs Done. Blocking through merge-ok
+  and merge-deny.
+
 Trigger one pod with `/devops stage --mode research|…|qa [goal]`, or
 the **full loop** with `/devops stage --mode full|loop [goal]` /
 `/devops goal --mode loop` / `/goal`: research → implement → review →

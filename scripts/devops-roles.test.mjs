@@ -14,6 +14,8 @@ import {
 } from './devops-roles.mjs'
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(SCRIPTS, '..')
+const docText = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const SCOUT = 'scout'
 const AGENT = 'agent-aaaaaa'
 const TEAM = 'team-aaaaaa'
@@ -158,3 +160,25 @@ try {
 }
 console.log(JSON.stringify(out))
 `
+
+/** The text from the `start` marker up to the `end` marker that follows it. */
+function between(text, start, end) {
+  const from = text.indexOf(start)
+  const to = text.indexOf(end, from + 1)
+  assert.ok(from !== -1 && to !== -1, `missing section: ${start}`)
+  return text.slice(from, to)
+}
+
+test('the flow and the roles table name every standard role', () => {
+  const flow = between(
+    docText('skills/devops-multi-agent-team/SKILL.md'), '| Pod | Roles', 'Trigger one pod',
+  )
+  const table = between(
+    docText('skills/devops-multi-agent-team/references/client-and-agile.md'),
+    '## Roles (Agile mapping)', '## Stress and strain',
+  )
+  for (const role of standardRoles()) {
+    assert.ok(flow.includes(`\`${role}\``), `flow does not name ${role}`)
+    assert.ok(table.includes(`\`${role}\``), `roles table does not name ${role}`)
+  }
+})
