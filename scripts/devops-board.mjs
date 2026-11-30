@@ -600,6 +600,18 @@ export function teamLead(board, team) {
     .findLast(t => t.team === team)?.lead
 }
 
+/**
+ * The seats the board's own allocation puts on `team`: its lead and every seat
+ * given work for it. Typed text never adds one; no allocation means none.
+ */
+export function teamSeats(board, team) {
+  const leads = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
+    .filter(t => t.team === team).map(t => t.lead)
+  const given = Object.values(board.assignments ?? {}).filter(w => w.team === team)
+    .map(w => w.agent)
+  return new Set([...leads, ...given].filter(Boolean))
+}
+
 /** Printable characters, tab and newline stay; other control characters go. */
 const keepsChar = (ch) => {
   const code = ch.codePointAt(0)

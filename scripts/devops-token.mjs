@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The person token: the hook issues one per person word and passes it as
 // `--person-token`; the script spends it once, within a minute. Only the hash
-// is stored. It proves "typed through the hook", not "is the person": a shell
-// of the same OS user can read the file and the argument or run `issue`.
+// is stored, with a hash of the word's arguments, so a token issued for one
+// line cannot be spent on another. It proves "typed through the hook", not "is
+// the person": a shell of the same OS user can read the file or run `issue`.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +19,15 @@ const TOKEN_BYTES = 24
 const OWNER_ONLY = 0o600
 
 const hashOf = token => crypto.createHash('sha256').update(token).digest('hex')
+
+/**
+ * A hash of a word's arguments: the stable JSON of the argument list, without
+ * the token flag and its value. Issuing and spending compute it the same way.
+ */
+export function argsHash(args) {
+  const list = args.filter((a, i) => a !== TOKEN_FLAG && args[i - 1] !== TOKEN_FLAG).map(String)
+  return hashOf(JSON.stringify(list))
+}
 const fileOf = dest => projectPath(dest, TOKEN_FILE)
 const LOCK_STALE_MS = 5000
 
@@ -41,18 +51,31 @@ function changeRecord(file, change) {
 
 /**
  * Mints a token for the person's next word and stores its hash; any earlier
- * one is void. The token is for `word` only. A process bound to a seat cannot
+ * one is void. The token is for `word` and, when `args` (the argument list) is
+ * given, for those arguments only. A process bound to a seat cannot
  * mint one: the person is the unbound terminal.
  */
-export function issueToken(dest, { now = Date.now(), word = null, env = process.env } = {}) {
+export function issueToken(dest, options = {}) {
+  const { now = Date.now(), word = null, args = null, env = process.env } = options
   need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot issue the person token')
   const token = crypto.randomBytes(TOKEN_BYTES).toString('hex')
-  changeRecord(fileOf(dest), () => ({ hash: hashOf(token), expires: now + TOKEN_TTL_MS, word }))
+  const bound = args === null ? null : argsHash(args)
+  changeRecord(fileOf(dest), () => ({
+    hash: hashOf(token), expires: now + TOKEN_TTL_MS, word, args: bound,
+  }))
   return token
 }
 
-/** True and the token is spent when `token` is the live one issued for `word`. */
-export function consumeToken(dest, token, { now, word = null } = {}) {
+/** True when the token was issued for no argument list, or for exactly these `args`. */
+const argsMatch = (bound, args) => (bound ?? null) === null
+  || (args !== null && bound === argsHash(args))
+
+/**
+ * True and the token is spent when `token` is the live one issued for `word`
+ * (and for `args`, when it was issued for an argument list). A mismatch
+ * refuses and leaves the token live.
+ */
+export function consumeToken(dest, token, { now, word = null, args = null } = {}) {
   if (typeof token !== 'string' || token === '') return false
   const file = fileOf(dest)
   if (readJson(file, null) === null) return false
@@ -63,6 +86,7 @@ export function consumeToken(dest, token, { now, word = null } = {}) {
     const clock = now ?? Date.now()
     accepted = held.length === given.length && crypto.timingSafeEqual(held, given)
       && clock <= current.expires && (current.word ?? null) === word
+      && argsMatch(current.args, args)
     return accepted ? null : current
   })
   return accepted
@@ -73,9 +97,10 @@ export function consumeToken(dest, token, { now, word = null } = {}) {
  * A process bound to a seat, `orchestration` included, is never the person: its
  * token is neither honoured nor spent. Person words are the unbound terminal's.
  */
-export function personProof(argv, dest, env = process.env) {
+export function personProof(argv, dest, env = process.env, after = []) {
   if ((env.DEVOPS_SEAT ?? '') !== '') return false
-  return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word: argv[0] })
+  const args = [...argv.slice(1), ...after]
+  return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word: argv[0], args })
 }
 
 /** Throws unless the person proved themself; `what` names the refused word. */
@@ -88,14 +113,17 @@ export function requireProof(proved, what) {
 function main(argv) {
   const dest = argOf(argv, '--dest')
   const word = argOf(argv, '--word')
+  const listed = argOf(argv, '--args')
+  const args = listed === undefined ? null : JSON.parse(listed)
   if (argv[0] === 'issue' && dest !== undefined) {
-    console.log(issueToken(dest, { word }))
+    console.log(issueToken(dest, { word, args }))
     return 0
   }
   if (argv[0] === 'verify' && dest !== undefined) {
-    return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word }) ? 0 : 2
+    return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word, args }) ? 0 : 2
   }
-  console.error('usage: devops-token issue|verify --dest DIR [--word WORD] [--person-token T]')
+  console.error('usage: devops-token issue|verify --dest DIR [--word WORD] [--args JSON]'
+    + ' [--person-token T]')
   return 2
 }
 

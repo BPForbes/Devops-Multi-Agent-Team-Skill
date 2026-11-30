@@ -38,7 +38,7 @@ import {
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
-  threadsFor, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS, mintId,
+  threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS, mintId,
 } from '../scripts/devops-board.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -46,7 +46,9 @@ import {
 import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
-import { TOOL_VERB, VERBS, guard } from '../scripts/devops-permissions.mjs'
+import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
+import { checkShape } from '../scripts/devops-schema-lite.mjs'
+import { fenceFields } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
@@ -2666,6 +2668,31 @@ const INBOX_TEMPLATES = [
 const inboxWatch = new Map()
 let inboxTimer = null
 
+const OWNED_RESOURCE = /^devops:\/\/(?:inbox|work)\/(agent-[0-9a-f]{6})$/
+const GOAL_RESOURCE = /^devops:\/\/(?:threads|blame)\/(goal-[0-9a-f]{6})$/
+
+/** True when this server is bound to a seat that is not Orchestration. */
+const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
+
+/**
+ * Why a bound seat may not read this resource, or undefined when it may: an
+ * inbox or work list is its owner's alone, and a goal's threads and blame go
+ * to a seat that may comment on the goal. Orchestration reads any.
+ */
+function resourceRefusal(uri) {
+  if (!boundToSeat()) return undefined
+  const owner = OWNED_RESOURCE.exec(uri ?? '')?.[1]
+  if (owner !== undefined && owner !== BOUND_SEAT) {
+    return `${uri} belongs to ${owner}; this server is bound to ${BOUND_SEAT}`
+  }
+  const goal = GOAL_RESOURCE.exec(uri ?? '')?.[1]
+  if (goal === undefined) return undefined
+  const dir = dirOf({})
+  const ctx = { goal, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
+  const verdict = authorize('comment', BOUND_SEAT, orch.readBoard(dir), ctx)
+  return verdict.ok ? undefined : `${BOUND_SEAT} has no part in ${goal}: ${uri} is refused`
+}
+
 function inboxOf(agent) {
   const board = readBoard({})
   return {
@@ -2723,7 +2750,7 @@ function dynamicResource(uri) {
   for (const [pattern, read] of RESOURCE_PATTERNS) {
     const match = pattern.exec(uri ?? '')
     if (match) {
-      const text = JSON.stringify(read(match[1]), null, 2)
+      const text = JSON.stringify(fenceFields(read(match[1])), null, 2)
       return { uri, mimeType: 'application/json', text }
     }
   }
@@ -2766,6 +2793,8 @@ function stopInboxPolling() {
 
 function subscribeInbox(id, uri) {
   if (!INBOX_URI.test(uri ?? '')) return fail(id, INVALID_PARAMS, `unknown resource: ${uri}`)
+  const refused = resourceRefusal(uri)
+  if (refused !== undefined) return fail(id, INVALID_PARAMS, refused)
   inboxWatch.set(uri, inboxSnapshot(uri))
   startInboxPolling()
   return reply(id, {})
@@ -2829,7 +2858,10 @@ function checkRules(tool, args) {
 
 /** Refuses arguments that do not fit the tool's schema, naming the first problem. */
 function checkArguments(tool, args) {
-  if (!ajv) return checkRules(tool, args)
+  if (!ajv) {
+    checkShape(tool.inputSchema, args, tool.name)
+    return checkRules(tool, args)
+  }
   if (!validators.has(tool.name)) {
     validators.set(tool.name, ajv.compile({ ...tool.inputSchema, ...tool.argumentRules }))
   }
@@ -2849,16 +2881,34 @@ function onlyOrch(tool) {
 }
 
 /**
+ * Refuses a bound seat that names a team the board's allocation does not put
+ * it on, or (for a read-only tool) a goal it has no part in. The board decides,
+ * never the typed argument. Orchestration and an unbound server are not bound.
+ */
+function refuseOutOfScope(tool, args, board, ctx) {
+  if (!boundToSeat()) return
+  if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
+    throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${args.team} by the board's allocation`)
+  }
+  if (!tool.annotations?.readOnlyHint || args.goal === undefined) return
+  const verdict = authorize('comment', BOUND_SEAT, board, { ...ctx, goal: args.goal })
+  if (!verdict.ok) throw new Error(`${tool.name}: ${BOUND_SEAT} has no part in ${args.goal}`)
+}
+
+/**
  * Asks the permission table whether the caller may run this tool; returns the
- * role that allowed it. Read-only tools are open. Person and the loop's BA are
- * set here, never taken from the arguments; the person is never reachable over MCP.
+ * role that allowed it. A read-only tool needs no role but is held to the
+ * bound seat's own team and goals. Person and the loop's BA are set here,
+ * never taken from the arguments; the person is never reachable over MCP.
  */
 function authorizeCall(tool, args) {
-  if (tool.annotations?.readOnlyHint) return {}
-  const caller = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  if (tool.annotations?.readOnlyHint && !boundToSeat()) return {}
   const dir = dirOf(args)
   const board = orch.readBoard(dir)
   const trusted = { person: false, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
+  refuseOutOfScope(tool, args, board, trusted)
+  if (tool.annotations?.readOnlyHint) return {}
+  const caller = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
   try {
     return { role: guard(board, tool.name, { ...args, caller }, trusted) }
   } catch (error) {
@@ -2866,6 +2916,17 @@ function authorizeCall(tool, args) {
     throw new Error(`only Orchestration may use ${tool.name} (${error.message})`)
   }
 }
+
+/**
+ * The tools whose results carry text other seats wrote (threads, hand-offs,
+ * work, comments, reports, goal records): fenced as untrusted data.
+ */
+const UNTRUSTED_RESULT_TOOLS = new Set([
+  'handoff_send', 'handoff_route', 'handoff_ack', 'handoff_close', 'thread_open', 'thread_reply',
+  'thread_resolve', 'thread_mark_read', 'work_assign', 'work_comment', 'goal_status', 'goal_trail',
+  'needs_attention', 'bug_report', 'bug_issue', 'bug_filed', 'deadlock_scan', 'report_prepare',
+  'report_forward', 'report_new_approach', 'goal_concern', 'work_decide', 'goal_vision',
+])
 
 function callTool(id, params) {
   const tool = TOOLS.find(t => t.name === params.name)
@@ -2876,7 +2937,8 @@ function callTool(id, params) {
       throw new Error('arguments must be an object')
     }
     checkArguments(tool, args)
-    reply(id, text(tool.run(args, authorizeCall(tool, args))))
+    const result = tool.run(args, authorizeCall(tool, args))
+    reply(id, text(UNTRUSTED_RESULT_TOOLS.has(tool.name) ? fenceFields(result) : result))
   } catch (error) {
     reply(id, { isError: true, content: [{ type: 'text', text: error.message }] })
   }
@@ -2893,6 +2955,8 @@ function toolMethod(id, method, params) {
 }
 
 function readResource(id, params) {
+  const refused = resourceRefusal(params.uri)
+  if (refused !== undefined) return fail(id, INVALID_PARAMS, refused)
   const dynamic = dynamicResource(params.uri)
   if (dynamic) return reply(id, { contents: [dynamic] })
   const resource = RESOURCES.find(r => r.uri === params.uri)

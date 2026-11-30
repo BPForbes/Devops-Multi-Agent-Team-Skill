@@ -203,3 +203,24 @@ test('a refused token leaves the file owner-only', () => {
   consumeToken(dest, 'wrong')
   assert.equal(fs.statSync(path.join(dest, TOKEN_FILE)).mode % GROUP_AND_OTHER_BITS, 0)
 })
+
+test('a token issued for one argument list is refused for another and stays live', () => {
+  const dest = tmp()
+  const token = issue(dest, { word: 'closure', args: ['all'] })
+  assert.equal(consumeToken(dest, token, { word: 'closure', args: ['all-but-risky'] }), false)
+  assert.equal(consumeToken(dest, token, { word: 'closure' }), false, 'no arguments at all')
+  assert.equal(consumeToken(dest, token, { word: 'closure', args: ['all'] }), true)
+  assert.equal(consumeToken(dest, token, { word: 'closure', args: ['all'] }), false, 'once')
+})
+
+test('personProof binds the argument list without the token flag, and the text after --', () => {
+  const dest = tmp()
+  const token = issue(dest, { word: 'closure', args: ['--dest', dest, 'all'] })
+  const argv = level => ['closure', '--dest', dest, level, TOKEN_FLAG, token]
+  assert.equal(personProof(argv('all-but-risky'), dest, {}), false)
+  assert.equal(personProof(argv('all'), dest, {}), true)
+  const later = issue(dest, { word: 'say', args: ['--dest', dest, 'hello'] })
+  const say = ['say', '--dest', dest, TOKEN_FLAG, later]
+  assert.equal(personProof(say, dest, {}, ['bye']), false)
+  assert.equal(personProof(say, dest, {}, ['hello']), true)
+})

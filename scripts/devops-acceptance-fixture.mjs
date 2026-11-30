@@ -121,6 +121,7 @@ export function makeProject() {
   const git = args => execFileSync('git', ['-C', dest, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
+  git(['update-ref', 'refs/remotes/origin/main', 'HEAD'])
   fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
   fs.writeFileSync(path.join(dest, '.devops', 'loop.json'),
     JSON.stringify({ state: 'running', sprints: [], ba: SEAT.ba, client: null }))
