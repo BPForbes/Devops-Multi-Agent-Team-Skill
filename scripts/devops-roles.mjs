@@ -1,4 +1,4 @@
-// Roles come from the agent files: one `agents/*.md` per role, named in its frontmatter.
+// Roles come from the files in agents/: one per role, named in its frontmatter.
 import fs from 'node:fs'
 import path from 'node:path'
 import { PACKAGE_ROOT } from './devops-setup.mjs'
@@ -16,7 +16,7 @@ const STANDARD_ROLES = Object.freeze([
   'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst',
 ])
 
-/** Agent file stems whose role id is not the stem. */
+/** File stems whose role id is not the stem. */
 const ROLE_OF_STEM = new Map([
   ['quality-engineer', 'qa'], ['security-engineer', 'security'], ['ci-engineer', 'ci'],
 ])
@@ -63,7 +63,7 @@ function roleOfName(name) {
   return ROLE_OF_STEM.get(bare) ?? bare
 }
 
-/** The role one agent file declares, or the reason it cannot be used. */
+/** The role one file declares, or the reason it cannot be used. */
 function roleOfFile(file) {
   const stat = fs.lstatSync(file)
   if (!stat.isFile()) return { reason: 'not a regular file' }
@@ -77,7 +77,7 @@ function roleOfFile(file) {
   return { role }
 }
 
-/** The agent file names in a directory, or an error when it cannot be listed. */
+/** The file names in a directory, or an error when it cannot be listed. */
 function agentFiles(dir) {
   try {
     return { files: fs.readdirSync(dir).filter(name => name.endsWith('.md')).sort() }
