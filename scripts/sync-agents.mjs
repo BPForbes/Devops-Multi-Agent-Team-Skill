@@ -22,13 +22,13 @@ function roleList(ids) {
   return `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`
 }
 
-/** The Feedback line every host's prompt carries, from the registry routes. */
+/** The Feedback line every host's file carries, from the registry routes. */
 export function feedbackLine(role) {
   const sends = roleList(role.feedbackTo)
   return `**Feedback to:** sends to ${sends}; receives from ${roleList(role.feedbackFrom)}.`
 }
 
-/** The prompt for a role: its body with the Feedback line after the opening paragraph. */
+/** A role's instructions: its body with the Feedback line after the opening paragraph. */
 export function agentBody(role, root = ROOT) {
   const body = roleBody(role, root)
   const cut = body.indexOf('\n\n') + 2
@@ -40,7 +40,8 @@ function yamlFolded(key, text) {
   const lines = []
   for (const word of text.split(/\s+/).filter(Boolean)) {
     const last = lines.at(-1)
-    if (last !== undefined && last.length + word.length < WRAP) lines[lines.length - 1] += ` ${word}`
+    const fits = last !== undefined && last.length + word.length < WRAP
+    if (fits) lines[lines.length - 1] += ` ${word}`
     else lines.push(word)
   }
   return [`${key}: >-`, ...lines.map(line => `  ${line}`)]
@@ -48,10 +49,11 @@ function yamlFolded(key, text) {
 
 const frontmatter = (fields, body) => `---\n${fields.join('\n')}\n---\n\n${body}`
 
-/** The Claude Code agent file: agents/<name>.md in the plugin and .claude/agents/ in a project. */
+/** The `agents/<name>.md` file, in the plugin and in a project's .claude folder. */
 export function renderClaudeAgent(role, body) {
   const fields = [
-    `name: ${agentNameOf(role.id)}`, `role: ${role.id}`, ...yamlFolded('description', role.description),
+    `name: ${agentNameOf(role.id)}`, `role: ${role.id}`,
+    ...yamlFolded('description', role.description),
     ...(role.tools ? [`tools: ${role.tools.join(', ')}`] : []),
     ...(role.model === INHERIT ? [] : [`model: ${role.model}`]),
     `is_background: ${role.background}`,
@@ -72,7 +74,8 @@ const unicodeEscape = char => `\\u${char.charCodeAt(0).toString(16).padStart(4, 
 
 /** A TOML basic string; with `multiline`, newlines stay as written. */
 export function tomlString(text, { multiline = false } = {}) {
-  const escaped = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(TOML_CONTROL, unicodeEscape)
+  const escaped = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    .replace(TOML_CONTROL, unicodeEscape)
   return multiline ? `"""\n${escaped}"""` : `"${escaped.replace(/\n/g, '\\n')}"`
 }
 

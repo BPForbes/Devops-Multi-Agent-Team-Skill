@@ -77,7 +77,7 @@ test('a new agent file is discovered as a non-standard role', () => {
   assert.equal(standardRoles().includes(SCOUT), false)
 })
 
-/** The role each agent file must declare, by file name, from the registry. */
+/** The role each seat file must declare, by file name, from the registry. */
 const EXPECTED_ROLE = Object.fromEntries(
   registryRoles().map(role => [`devops-${role.stem}.md`, role.id]),
 )
@@ -118,11 +118,12 @@ test('a broken registry is refused with its reason, so the built-in list is used
 test('the registry agrees with the hand-off kinds and the judging jobs', () => {
   for (const role of registryRoles()) {
     const { sends, receives } = role.sprint.handoffs
-    for (const kind of sends) assert.equal(HANDOFF_KINDS[kind]?.from, role.id, `${role.id} ${kind}`)
-    for (const kind of receives) assert.equal(HANDOFF_KINDS[kind]?.to, role.id, `${role.id} ${kind}`)
+    for (const kind of sends) assert.equal(HANDOFF_KINDS[kind]?.from, role.id, kind)
+    for (const kind of receives) assert.equal(HANDOFF_KINDS[kind]?.to, role.id, kind)
     assert.equal(role.judging, JUDGING_JOBS.has(role.id), role.id)
   }
-  const routed = registryRoles().flatMap(r => [...r.sprint.handoffs.sends, ...r.sprint.handoffs.receives])
+  const routed = registryRoles()
+    .flatMap(role => [...role.sprint.handoffs.sends, ...role.sprint.handoffs.receives])
   for (const [kind, rule] of Object.entries(HANDOFF_KINDS)) {
     if (rule.to !== 'orchestrator') assert.ok(routed.includes(kind), kind)
   }
