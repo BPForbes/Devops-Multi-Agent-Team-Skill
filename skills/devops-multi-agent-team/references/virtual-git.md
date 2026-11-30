@@ -121,3 +121,6 @@ current tree (while the skill is on; `/devops off` lifts the checks).
   `/devops ba-document KIND TITLE -- BODY`. The person asks for them with
   `/devops documents request`, and the BA passes the drafted documents on with
   `/devops ba-pass`.
+- **Who is acting.** A seat acts only as itself: `DEVOPS_SEAT` sets the caller,
+  and the hook drops a seat's typed `--as` and `--dest`. Only the person may
+  speak for a seat with `--as`. A `caller` written in an `--input` file is ignored.
