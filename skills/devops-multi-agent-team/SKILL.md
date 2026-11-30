@@ -72,6 +72,8 @@ and edited by hand afterwards.
   connected, the human can ask for the setup ("set up the team for this
   project with Rust, TypeScript and Docker"); use `detect_project`, plan with
   `install_devops_team` (`apply=false`), show it, and apply only on their yes.
+  Hosts: Claude Code (agent teams turned on in `.claude/settings.local.json`),
+  Cursor and Codex (`target` `claude`, `cursor`, `codex`, `both`, `all`).
 - **Several languages:** departments follow layers, and a change that
   crosses a boundary (an API shape, an FFI header, a schema) is staffed
   on both sides and validated with both sides' commands. See
@@ -82,7 +84,9 @@ Prefer **MCP** for live CI/quality/security/ticket data; prefer
 [references/agent-commands.md](references/agent-commands.md).
 
 Spawn `/create-subagent` (the host's subagent tool: Cursor `Task`,
-Claude Code `Agent`; prompts in `agents/`), naming the **agent hash**,
+Claude Code `Agent` or an agent team, Codex subagents; prompts generated
+from `roles/roles.json` into `agents/`, `.cursor/agents/` and
+`.codex/agents/`), naming the **agent hash**,
 **team hash**, **initial job** and **current job** in the spawn
 description. Frontmatter `is_background: true`; every spawn
 `run_in_background: true`.
