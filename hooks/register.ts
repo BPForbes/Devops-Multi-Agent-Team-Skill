@@ -27,27 +27,17 @@ const ALLOWED_BRANCHES_REF = { plugin: 'devops-multi-agent-team', key: 'allowedB
 const MONITOR_REF = { plugin: 'devops-multi-agent-team', key: 'monitor' } as const
 const CHECK_FAILURES_REF = { plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const
 
-// Words that change what may be pushed, or switch a check off. Only the
-// person may run them.
 const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve',
 ])
-/**
- * Words only the person types: the client's own voice, the sign-offs, the
- * choice of the publication branch and of the push scope, and the request for
- * the BA's documents.
- */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve',
 ])
-/**
- * Orchestration words: anyone may type them; the BA and lead checks are in the
- * word itself.
- */
+/** Any seat may type these; each word carries its own checks. */
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
@@ -79,7 +69,7 @@ async function statusText($: EngineInterface): Promise<string> {
   ].join('\n')
 }
 
-/** `/devops on|off` (and the aliases): turns the skill on or off for this session. */
+/** `/devops on|off`: turns the skill on or off for this session. */
 async function toggleSkill(
   $: EngineInterface,
   word: string,
@@ -100,7 +90,7 @@ async function toggleSkill(
       + persist
 }
 
-/** `/devops skill on|off NAME`: switches one skill mode in the project settings. */
+/** `/devops skill on|off NAME`: switches one skill mode in settings. */
 async function switchSkillMode($: EngineInterface, rest: string): Promise<string> {
   const [action, name] = shellWords(rest)
   if ((action !== 'on' && action !== 'off') || !name) {
@@ -109,7 +99,6 @@ async function switchSkillMode($: EngineInterface, rest: string): Promise<string
   return runClaudeSettings($, ['skill', action, name])
 }
 
-/** The `/devops status` report while the skill is off. */
 const SKILL_OFF_STATUS = 'skill: OFF\nGates, publish checks, lint-on-commit, the monitor and the '
   + 'session card are inactive. Type /devops on (or enable) to restore.'
 
@@ -118,10 +107,7 @@ async function skillActive($: EngineInterface): Promise<boolean> {
   return (await $.state.get(ACTIVE_REF)).value !== false
 }
 
-/**
- * Run devops-claude-settings.mjs against the session root; returns its
- * printout.
- */
+/** Runs devops-claude-settings.mjs on the session root, returns its output. */
 async function runClaudeSettings(
   $: EngineInterface,
   args: string[],
@@ -136,7 +122,6 @@ async function runClaudeSettings(
   return `${ran.stdout}${ran.stderr}`.trim() || 'devops-claude-settings printed nothing.'
 }
 
-// `config` reads are open to every seat; these subcommands write.
 const CONFIG_WRITES = new Set(['set', 'unset', 'add', 'remove', 'rule'])
 
 function isPersonOnly(word: string, rest: string): boolean {
@@ -150,9 +135,7 @@ function personOnlyText(word: string): string {
     + 'an agent cannot.'
 }
 
-// The Done chain's words. A seat types them for its own step: the hook runs
-// them on the board as the seat bound in DEVOPS_SEAT and grants nothing.
-// Typed by the person (composer origin), they answer the merge report.
+// A seat's chain word grants no push; the person's own word answers reports.
 const CHAIN_WORDS = new Set(['merge-ok', 'merge-deny', 'done', 'raise'])
 const CHAIN_SCRIPT = 'devops-chain.mjs'
 const PUSH_REPORTS = { plugin: 'devops-multi-agent-team', key: 'pushReports' } as const
@@ -203,14 +186,7 @@ function approveArgs(ids: string[], goals: string[], risk?: string): string[] {
   ]
 }
 
-/**
- * The person's approval of the current tree: grants one push (PUSH_KEY). A
- * push-ok naming merge reports first approves them on the board; if the
- * board refuses one (a dependency not approved, and no --risk reason),
- * nothing is granted. `--risk` is the client's reason for skipping a check
- * or dependency; a goal-only risk records that and does not grant a push.
- * Returns what happened.
- */
+/** Grants one push on the current tree after the person's approval. */
 async function grantPush(
   $: EngineInterface,
   ids: string[] = [],
@@ -237,11 +213,7 @@ async function grantPush(
     + 'It is consumed by that push. Keep development running.' + board
 }
 
-/**
- * A push-ok naming no report is refused while merge reports wait for the
- * person: it must name the ones it approves. With none waiting, the
- * person's word still grants the push (the client override).
- */
+/** Refuses a push-ok that names no waiting merge report. */
 async function waitingRefusal($: EngineInterface): Promise<{ out?: string; ok: boolean }> {
   const ran = await runPluginScript($, CHAIN_SCRIPT, ['waiting'])
   const waiting = reportIds(ran.out ?? '').ids
@@ -253,9 +225,7 @@ async function waitingRefusal($: EngineInterface): Promise<{ out?: string; ok: b
   }
 }
 
-/**
- * Consumes the push grant; the merge reports it named are recorded as pushed.
- */
+/** Consumes the push grant and marks the reports it named as pushed. */
 async function consumeGrant($: EngineInterface): Promise<void> {
   const tree = (await $.state.get(PUSH_KEY)).value
   const ids = (await $.state.get(PUSH_REPORTS)).value ?? []
@@ -279,10 +249,7 @@ async function seatChainWord($: EngineInterface, word: string, rest: string): Pr
 
 const BUG_USAGE = 'Usage: /devops bug REPORT fine | fix N | fix YOUR ALTERNATIVE'
 
-/**
- * The person's answer to the BA's bug report: the behavior is fine, or fix
- * it with proposal N or with an alternative in the person's own words.
- */
+/** Records the person's answer to a BA bug report: fine, or fix. */
 async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
   const { ids, words } = reportIds(rest)
   const [decision, ...how] = words
@@ -297,10 +264,7 @@ async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
 
 const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
 
-/**
- * The person's words that change the project's state (vision, answer,
- * satisfied, continue, messages). One script applies them all.
- */
+/** Runs a person's project-state word through the orchestrate script. */
 async function wordRun(
   $: EngineInterface, word: string, rest: string, dropped: readonly string[],
 ): Promise<string> {
@@ -312,23 +276,15 @@ async function wordRun(
   return ran.out ?? `/devops ${word} could not be applied`
 }
 
-/** Typed flags dropped for the person: the hook sets the folder itself. */
 const PERSON_DROPPED = ['--dest', '--repo', '--tree'] as const
-/**
- * Typed flags dropped for anyone else: only the person may speak for a seat
- * with `--as`.
- */
+// Only the person may speak for a seat with --as.
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree'] as const
-/** The words that stand for the checkout's tree. */
 const REPO_WORDS = new Set([
   'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
   'advance', 'sign',
 ])
 
-/**
- * The words without the named flags and their values; a body after `--` is kept
- * as typed.
- */
+/** Drops the named flags and their values; a body after -- is kept. */
 function withoutFlags(words: string[], names: readonly string[]): string[] {
   const stop = words.indexOf('--')
   const head = stop === -1 ? words : words.slice(0, stop)
@@ -338,10 +294,7 @@ function withoutFlags(words: string[], names: readonly string[]): string[] {
 
 const LOAD_USAGE = 'Usage: /devops load REPORT approve|decline [REASON]'
 
-/**
- * The person's answer to the BA's load report: give the held work to the
- * seat past its open-work limit, or decline it.
- */
+/** Records the person's answer to a BA load report: approve or decline. */
 async function loadAnswer($: EngineInterface, rest: string): Promise<string> {
   const { ids, words } = reportIds(rest)
   const [decision, ...why] = words
@@ -359,10 +312,7 @@ const BRIEFED_REF = { plugin: 'devops-multi-agent-team', key: 'briefed' } as con
 const STANDARDS_REF = { plugin: 'devops-multi-agent-team', key: 'standards' } as const
 const STANDARDS_FILE_REF = { plugin: 'devops-multi-agent-team', key: 'standardsFile' } as const
 
-/**
- * The standards summary, read again only when .devops/standards.json changed
- * since the last read.
- */
+/** The standards summary, re-read only when standards.json changed. */
 async function currentStandards($: EngineInterface, root: string): Promise<string> {
   const text = await $.fs.read(`${root}/.devops/standards.json`).catch(() => '')
   const seen = await $.state.get(STANDARDS_FILE_REF)
@@ -374,17 +324,10 @@ async function currentStandards($: EngineInterface, root: string): Promise<strin
   return summary
 }
 const MINDMAP_OVERVIEW = '.devops/mindmap/OVERVIEW.md'
-/**
- * The mind map's wording: the package defaults, then the project's own file,
- * key by key.
- */
 const MINDMAP_TEXT_OVERRIDE = '.devops/mindmap/text.json'
-/**
- * Caps the README summary, which can run far longer than the overview it
- * feeds.
- */
 const MAX_OVERVIEW_CHARS = 4000
 
+/** The mind-map wording: package defaults, overridden key by key. */
 async function mindmapText($: EngineInterface, root: string): Promise<Record<string, string>> {
   const parse = (raw: unknown): Record<string, string> => {
     try {
@@ -418,14 +361,7 @@ async function detect($: EngineInterface): Promise<Found[]> {
 const PUSH_KEY = { plugin: 'devops-multi-agent-team', key: 'pushAuthorized' } as const
 const OVERRIDES_KEY = { plugin: 'devops-multi-agent-team', key: 'overrides' } as const
 
-/**
- * The publish check shared by every path that publishes (git push, GitHub
- * write tools). The person's push-ok (or chat "push") on this exact tree is
- * required and is final: it authorizes one push even when QA PASS or Security
- * CLEAR is missing, so human orders do not deadlock development. A missing or
- * mismatched seat verdict is recorded as an override. Returns the refusal, or
- * undefined. (Skipped entirely while `/devops off` has the skill inactive.)
- */
+/** The publish refusal for a push-type action, recording any override. */
 async function publishDenial($: EngineInterface, what: string): Promise<string | undefined> {
   const tree = await headTree($)
   if (tree === undefined) {
@@ -461,26 +397,17 @@ async function publishDenial($: EngineInterface, what: string): Promise<string |
   return undefined
 }
 
-/**
- * GitHub tools that only read; every other GitHub tool is a write and is gated.
- */
 const GITHUB_READ = /^(?:get_|list_|search_)|_read$|^run_secret_scanning$/
-/** GitHub write tools publish too: they need the same push-ok and QA check. */
 const GITHUB_WRITES = [
   'create_pull_request', 'merge_pull_request', 'push_files', 'create_or_update_file', 'delete_file',
   'update_pull_request_branch', 'enable_pr_auto_merge', 'create_branch',
 ] as const
 
-/**
- * GitHub tools refused outright: they write file content that is not the
- * checked HEAD, or merge, which is the person's to do on GitHub.
- */
 const GITHUB_REFUSED = new Set([
   'push_files', 'create_or_update_file', 'delete_file',
   'merge_pull_request', 'enable_pr_auto_merge', 'update_pull_request_branch',
 ])
 
-/** Any GitHub MCP server's tools, whatever the server is named. */
 const GITHUB_TOOL = /^mcp__.*github.*__.+$/i
 
 /** `owner/repo` of a remote URL (https, ssh or a proxy path), lower-cased. */
@@ -489,10 +416,7 @@ function repoOf(url: string): string | undefined {
   return match === null ? undefined : `${match[1]}/${match[2]}`.toLowerCase()
 }
 
-/**
- * Refuses a GitHub tool that writes content, or one aimed at another repository
- * than origin.
- */
+/** The refusal for a GitHub tool that writes or targets another repo. */
 async function githubTargetDenial(
   $: EngineInterface, tool: string, owner: unknown, repo: unknown,
 ): Promise<string | undefined> {
@@ -517,10 +441,7 @@ async function repoDenial(
     + `not this checkout's origin (${home ?? 'none'}).`
 }
 
-/**
- * The newest note whose name starts with `prefix`, read from the thought
- * folders.
- */
+/** The newest note whose name starts with a prefix, or undefined. */
 async function newestNote(
   $: EngineInterface, prefix: string,
 ): Promise<{ text: string; file: string } | undefined> {
@@ -556,15 +477,10 @@ async function latestSecurityVerdict($: EngineInterface): Promise<{
 }
 
 const GIT_TIMEOUT_MS = 10000
-/** How many characters of a tree hash a message shows. */
 const SHORT_TREE_LENGTH = 12
-/** The most findings the audit denial lists. */
 const MAX_FINDINGS_SHOWN = 6
-/** The most skill ids the status line names. */
 const MAX_STATUS_IDS = 4
-/** The most characters of a refused command a denial quotes. */
 const MAX_QUOTED_COMMAND_LENGTH = 60
-/** The lowest and highest check retry caps the project file may set. */
 const MIN_RETRY_CAP = 1
 const MAX_RETRY_CAP = 10
 
@@ -583,10 +499,6 @@ async function gitOut(
   return ran?.exitCode === 0 ? ran.stdout.trim() : undefined
 }
 
-/**
- * What to do when no checkout can be found, said with every refusal for that
- * reason.
- */
 const NO_CHECKOUT_HINT = 'The session root is not in a git repository and the shell is not '
   + 'in one under it: cd into the repository, then try again.'
 
@@ -596,12 +508,7 @@ const isWithin = (dir: string, root: string): boolean => {
   return dir === base || dir.startsWith(`${base}/`)
 }
 
-/**
- * The checkout the gate reads and pushes from: the repository holding the
- * session root, or, when the root is not in one (a session opened above its
- * repositories), the repository holding the shell's directory if that lies
- * under the root. Without the fallback such a session can never push.
- */
+/** The git checkout the gate reads and pushes from, or undefined. */
 async function checkoutRoot($: EngineInterface): Promise<string | undefined> {
   const root = await $.session.root()
   const home = await gitOut($, root, ['rev-parse', '--show-toplevel'])
@@ -612,9 +519,7 @@ async function checkoutRoot($: EngineInterface): Promise<string | undefined> {
   return shell !== undefined && isWithin(shell, root) ? shell : undefined
 }
 
-/**
- * The tree the push would send: HEAD^{tree}, or undefined when git cannot say.
- */
+/** The HEAD tree a push would send, or undefined when git cannot say. */
 async function headTree($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
@@ -622,10 +527,7 @@ async function headTree($: EngineInterface): Promise<string | undefined> {
   return /^[0-9a-f]{40}$/.test(hash) ? hash : undefined
 }
 
-/**
- * The publication branch the person marked (`devops.publication` in git
- * config), or undefined.
- */
+/** The publication branch the person marked in git config, or undefined. */
 async function publicationOf($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
@@ -633,10 +535,7 @@ async function publicationOf($: EngineInterface): Promise<string | undefined> {
   return name === undefined || name === '' ? undefined : name
 }
 
-/**
- * The branch checked out now, or undefined when HEAD is detached or git cannot
- * say.
- */
+/** The checked-out branch, or undefined when HEAD is detached or unknown. */
 async function currentBranch($: EngineInterface): Promise<string | undefined> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return undefined
@@ -644,10 +543,7 @@ async function currentBranch($: EngineInterface): Promise<string | undefined> {
   return name === undefined || name === 'HEAD' ? undefined : name
 }
 
-/**
- * True when the push lands on a side branch only: no push-ok is needed. An
- * unknown target (a detached HEAD) is not a side branch, so it still needs one.
- */
+/** True when a push lands on a side branch only, so it needs no push-ok. */
 async function sidePush($: EngineInterface, command: string): Promise<boolean> {
   // Only a git push is the seat's own work; a PR still needs push-ok.
   if (!/(?:^|[;&|]\s*)git\s/.test(command) || !namesPush(command)) return false
@@ -657,20 +553,12 @@ async function sidePush($: EngineInterface, command: string): Promise<boolean> {
   return await pushScopeSetting($) !== 'all'
 }
 
-/** What the gate says of a command it cannot read. */
 const UNREADABLE = `${PLUGIN}: a git command near the publication branch is refused: part of the `
   + 'command (an expansion, a variable or a quoted program text) cannot be read, so the branch '
   + 'it moves cannot be told. Type the git command out on its own.'
 
-/**
- * git environment variables that point git at other config, files or
- * repositories.
- */
 const UNSAFE_GIT_ENV = /^GIT_(?!AUTHOR_|COMMITTER_|EDITOR=|MERGE_AUTOEDIT=)/
 
-/**
- * Where a git call lands: its branch, `undefined` when detached, or unreadable.
- */
 const UNREAD = Symbol('unreadable')
 type Landing = string | undefined | typeof UNREAD
 
@@ -679,11 +567,7 @@ async function shellDir($: EngineInterface): Promise<string> {
   return await $.session.cwd().catch(() => undefined) ?? await $.session.root()
 }
 
-/**
- * git's output for a call as the shell would run it: in the shell's directory,
- * with the call's own -C folders (git folds them one after another), --git-dir
- * and --work-tree. No path is resolved here; git does it.
- */
+/** git's output for a call, run as the shell would run it. */
 async function gitAs(
   $: EngineInterface, call: GitCall, args: string[],
 ): Promise<string | undefined> {
@@ -697,20 +581,14 @@ async function gitAs(
 
 const HERE: GitCall = { sub: undefined, args: [], dirs: [], configs: [], env: [], opaque: false }
 
-/**
- * The branch a git call lands on; unreadable when git cannot be asked in its
- * folder.
- */
+/** The branch a git call lands on, or UNREAD when git cannot be asked. */
 async function landingOf($: EngineInterface, call: GitCall): Promise<Landing> {
   const name = await gitAs($, call, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (name === undefined) return UNREAD
   return name === 'HEAD' ? undefined : name
 }
 
-/**
- * The refusal for a branch mover aimed at, or standing on, the publication
- * branch.
- */
+/** The refusal for a branch mover that touches the publication branch. */
 async function moverDenial(
   $: EngineInterface, found: { call: GitCall; mover: Mover }[], publication: string,
 ): Promise<string | undefined> {
@@ -725,10 +603,7 @@ async function moverDenial(
   return undefined
 }
 
-/**
- * The refusal when a setting makes a merge commit a tree other than the checked
- * one.
- */
+/** The refusal when a setting makes a merge commit another tree. */
 async function mergeSettingDenial(
   $: EngineInterface, call: GitCall, publication: string,
 ): Promise<string | undefined> {
@@ -744,14 +619,7 @@ async function mergeSettingDenial(
       + 'tree that lands. Remove the setting (the person may), then merge.'
 }
 
-/**
- * What a `git merge` needs when it lands on the publication branch: every
- * signature on the tree the merge will make, then the person's push-ok. A merge
- * into any other branch is ordinary side work. A merge in a longer command, or
- * one in another worktree, is matched to its branch here, or refused when that
- * cannot be told. Other commands that move a branch (pull, rebase, reset,
- * fetch into it, update-ref …) are refused on or at the publication branch.
- */
+/** The gate for the git calls of a command that move or merge a branch. */
 async function mergeGate(
   $: EngineInterface, command: string, reading: Reading,
 ): Promise<{ deny?: string; consume?: boolean }> {
@@ -770,10 +638,7 @@ async function mergeGate(
   return merges.length === 0 ? {} : mergeLanding($, command, merges, publication)
 }
 
-/**
- * The gate for the merge calls of a command, once a publication branch is
- * marked.
- */
+/** The gate for the merge calls of a command, given a publication branch. */
 async function mergeLanding(
   $: EngineInterface, command: string, merges: GitCall[], publication: string,
 ): Promise<{ deny?: string; consume?: boolean }> {
@@ -815,10 +680,7 @@ async function mergeInto(
   return denied === undefined ? { consume: true } : { deny: denied }
 }
 
-/**
- * The tree `git merge BRANCH` would make, without touching the checkout, or
- * undefined.
- */
+/** The tree a git merge of BRANCH would make, or undefined if unknown. */
 async function mergedTree(
   $: EngineInterface, call: GitCall, branch: string,
 ): Promise<string | undefined> {
@@ -827,26 +689,19 @@ async function mergedTree(
   return /^[0-9a-f]{40}$/.test(tree) ? tree : undefined
 }
 
-/**
- * The push scope the person set (`devops.pushScope`): `publication` by default,
- * or `all`.
- */
+/** The push scope the person set, publication by default or all. */
 async function pushScopeSetting($: EngineInterface): Promise<string> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return 'publication'
   return await gitOut($, checkout, ['config', '--get', 'devops.pushScope']) ?? 'publication'
 }
 
-/**
- * The publication gate, read from the orchestrator's `publication` word. Work
- * lands on the publication branch only when every signature is recorded.
- * Returns the refusal, or undefined.
- */
 /** What the publication word prints. */
 type Gate = {
   gate?: { complete?: unknown; next?: unknown }; ready?: unknown; blockers?: unknown
 }
 
+/** The publication gate's refusal, read from the orchestrator's word. */
 async function gateDenial(
   $: EngineInterface, { tree }: { tree?: string } = {},
 ): Promise<string | undefined> {
@@ -875,10 +730,6 @@ async function gateDenial(
     + '(order: researcher, coder, reviewer, qa, security, ba, client, then push-ok).'
 }
 
-/**
- * Settings that make `git push <remote> HEAD` send tags, submodules or every
- * ref as well.
- */
 const WIDENING_SETTINGS = '^(push\\.followtags|push\\.recursesubmodules|remote\\..*\\.mirror)$'
 
 /** True for a `key value` line of a setting that widens a push. */
@@ -888,11 +739,7 @@ function widens(line: string): boolean {
   return ['true', 'yes', 'on', '1'].includes(value)
 }
 
-/**
- * Refuses a push the gate cannot match to the checked tree: the shell is in
- * another checkout than the session's (the tree is read in the session's), or
- * a git setting would send more than HEAD.
- */
+/** The refusal for a push the gate cannot match to the checked tree. */
 async function pushSetupDenial($: EngineInterface, what: string): Promise<string | undefined> {
   const cwd = await $.session.cwd()
   const home = await checkoutRoot($)
@@ -909,10 +756,7 @@ async function pushSetupDenial($: EngineInterface, what: string): Promise<string
   return undefined
 }
 
-/**
- * The git aliases the project defines, by lower-case name; none when git cannot
- * say.
- */
+/** The git aliases the project defines, by lower-case name. */
 async function aliasMap($: EngineInterface, command: string): Promise<Map<string, string>> {
   if (!GIT_WORD.test(command)) return new Map()
   const config = await gitOut($, await shellDir($), ['config', '--get-regexp', '^alias\\.']) ?? ''
@@ -924,11 +768,7 @@ async function aliasMap($: EngineInterface, command: string): Promise<Map<string
 
 const GIT_WORD = /(?:^|[^\w.-])git(?![\w.])/i
 
-/**
- * The git aliases this command uses whose body pushes or runs a shell
- * command, directly or through another alias. git matches alias names
- * without regard to case, and so does this.
- */
+/** The git aliases in a command whose body pushes or runs a shell. */
 function pushAliasesIn(aliases: ReadonlyMap<string, string>, command: string): string[] {
   const words = command.replace(/[\\'"]/g, '').toLowerCase().split(/[^\w.-]+/)
   const pushes = (name: string, seen: Set<string>): boolean => {
@@ -951,10 +791,7 @@ const CHECK_BINARIES = new Set([
 ])
 const DEFAULT_RETRY_CAP = 3
 
-/**
- * "cargo test --locked" -> "cargo test"; "pytest -q" -> "pytest". Words that
- * are flags or placeholders are not part of the key.
- */
+/** The check key a validate command names: a binary and a second word. */
 function checkKeyOf(words: string[]): string | undefined {
   const first = words[0]
   if (first === undefined || !CHECK_BINARIES.has(first)) return undefined
@@ -1039,10 +876,7 @@ function resolveSkill(word: string, rest: string, raw: string): SkillMode | unde
   return interpretSkillIntent(raw)
 }
 
-/**
- * Runs a plugin script on the session root: its printout and whether it exited
- * 0.
- */
+/** Runs a plugin script on the session root: its output and exit status. */
 async function runPluginScript(
   $: EngineInterface,
   script: string,
@@ -1085,8 +919,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // The person's chat message "push" (or "push it") authorizes one push on
-  // the current tree, as /devops push-ok does. Other messages pass unchanged.
+// A chat "push" grants one push, as /devops push-ok does.
   on('prompt.submit', async ($, e, next) => {
     const message = e as { text?: unknown; origin?: { kind?: unknown } }
     const kind = typeof message.origin?.kind === 'string' ? message.origin.kind : undefined
@@ -1304,8 +1137,7 @@ export const register: Register = on => {
     const reading = read(e.command, aliasBodies)
     const settings = configProblem(reading) ?? configFileProblem(reading)
     if (settings !== undefined) return { deny: `${PLUGIN}: ${settings}.` }
-    // A merge into the publication branch publishes: it needs the person's
-    // push-ok like a push. A merge into a side branch is ordinary side work.
+// A merge onto the publication branch needs the person's push-ok.
     const merged = await mergeGate($, e.command, reading)
     if (merged.deny !== undefined) return { deny: merged.deny }
     if (merged.consume) consumeAuthorization = true
@@ -1313,9 +1145,7 @@ export const register: Register = on => {
     if (personWord !== undefined) return { deny: `${PLUGIN}: ${personWord}` }
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
-      // The specific reason goes first: a read-only command with a `$`
-      // expansion is refused for that expansion, not told to "run the push"
-      // it never had.
+// A specific problem is reported before the generic push refusal.
       const scoped = publish.find(a => a.kind === 'publish' && a.problem !== undefined)
       if (scoped?.kind === 'publish') {
         return { deny: `${PLUGIN}: ${scoped.what} is refused: ${scoped.problem}.` }
@@ -1329,8 +1159,7 @@ export const register: Register = on => {
       const first = publish[0].kind === 'publish' ? publish[0] : undefined
       const what = first?.what ?? 'push'
       const target = first?.repo
-      // A side-branch push is the agents' own work: setup and repo checks
-      // still apply, the person's push-ok does not.
+// A side-branch push skips the push-ok, but not the setup and repo checks.
       const side = await sidePush($, e.command)
       const publicationTarget = await publicationOf($)
       if (publicationTarget !== undefined

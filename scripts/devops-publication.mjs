@@ -1,28 +1,14 @@
-// The publication branch is the real git branch people see and merge to main.
-// It is marked in git config (`devops.publication`), shared by every worktree
-// of the clone. A name the person gives is used; otherwise the first sprint
-// makes one. Side branches (`side/`) hold the agents' work.
+// The publication branch: the real git branch that people merge to main.
 import { execFileSync } from 'node:child_process'
 
 import { need } from './devops-board.mjs'
 
-/** The config key that names the publication branch. */
 export const PUBLICATION_KEY = 'devops.publication'
-/**
- * The config key for which pushes need the person's push-ok: `publication` or
- * `all`.
- */
 export const PUSH_SCOPE_KEY = 'devops.pushScope'
-/** Prefix of agents' side branches (see hooks/guard.ts). */
 export const SIDE_PREFIX = 'side/'
-/**
- * Pushes that need the person's push-ok: only the publication branch (default),
- * or every push.
- */
 export const PUSH_SCOPES = Object.freeze(['publication', 'all'])
 
 const SEGMENT = /^[a-z0-9][a-z0-9-]{0,39}$/
-/** The longest slug a generated branch name takes. */
 const MAX_SLUG_LENGTH = 40
 
 const git = (dest, args) => execFileSync('git', ['-C', dest, ...args], {
@@ -38,10 +24,7 @@ export function publicationOf(dest) {
   }
 }
 
-/**
- * Marks `branch` as the publication branch. git decides whether the name is
- * valid.
- */
+/** Marks branch as the publication branch; git checks the name. */
 export function setPublication(dest, branch) {
   if (typeof branch !== 'string' || branch.trim() === '') {
     throw new Error('name the publication branch')
@@ -75,12 +58,7 @@ export function firstPublicationName(title) {
   return `feat/${slug || 'first-sprint'}`
 }
 
-/**
- * The publication branch the first sprint uses. A name the person gave wins;
- * otherwise one is made from the sprint title. An existing mark is kept, and
- * its branch is created locally from HEAD whenever it is missing (never pushed
- * here), so a mark made before the first commit is completed by a later call.
- */
+/** The publication branch for the first sprint, made from HEAD if missing. */
 export function ensurePublication(dest, { name, title }) {
   if (!isRepository(dest)) return { branch: null, created: false, reason: 'not a git repository' }
   const branch = publicationOf(dest) ?? setPublication(dest, name ?? firstPublicationName(title))
@@ -109,10 +87,7 @@ function hasCommit(dest) {
   }
 }
 
-/**
- * The push scope: which pushes the person's push-ok covers. Default: the
- * publication branch only.
- */
+/** The push scope: publication (default) or all. */
 export function pushScopeOf(dest) {
   try {
     return git(dest, ['config', '--get', PUSH_SCOPE_KEY]) || 'publication'
@@ -128,10 +103,7 @@ export function setPushScope(dest, scope) {
   return scope
 }
 
-/**
- * The side branch for one department's topic: `side/<dept>-<topic>`. Both
- * parts are lower-case letters, digits and hyphens, at most 40 characters.
- */
+/** The side branch name for a department's topic: side/<dept>-<topic>. */
 export function sideBranchName(dept, topic) {
   if (!SEGMENT.test(dept ?? '') || !SEGMENT.test(topic ?? '')) {
     throw new Error(

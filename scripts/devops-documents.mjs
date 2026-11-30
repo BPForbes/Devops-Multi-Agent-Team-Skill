@@ -1,9 +1,6 @@
-// The Business Analyst's documents: what the BA saw in meetings, written down
-// formally. They stay with the BA until the person asks for them, and then the
-// BA passes the drafted documents to the person (`documents`, `ba-pass`).
+// The Business Analyst's documents, held until the person asks for them.
 import { mintId, need, normalizeBoard } from './devops-board.mjs'
 
-/** The kinds of document a BA writes. */
 export const DOCUMENT_KINDS = Object.freeze(['meeting-notes', 'vision', 'decision', 'note'])
 
 /** A new document, drafted by the Business Analyst. */
@@ -23,10 +20,7 @@ export function addDocument(board, {
   return { id, board: next }
 }
 
-/**
- * The person asks for the BA's documents; the BA passes them on with
- * `passDocuments`.
- */
+/** Records the person's request for the BA's documents. */
 export function requestDocuments(board, { by, at }) {
   need(typeof by === 'string' && by !== '', 'the request names who asks')
   const next = normalizeBoard(structuredClone(board))
@@ -34,10 +28,7 @@ export function requestDocuments(board, { by, at }) {
   return next
 }
 
-/**
- * The BA passes every drafted document to the person, once they asked for
- * them. The request is cleared. Returns { board, passed } with the ids passed.
- */
+/** Passes the drafted documents to the person and clears the request. */
 export function passDocuments(board, { by, at }) {
   const next = normalizeBoard(structuredClone(board))
   need(next.documentRequest !== null, 'the person has not asked for the documents')

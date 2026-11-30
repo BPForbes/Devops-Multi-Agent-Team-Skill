@@ -1,7 +1,4 @@
-// A least-recently-used cache: a map to the nodes, and the nodes in a circular
-// doubly linked list around one sentinel. The entry after the sentinel is the
-// most recent; the entry before it is the least recent, the one evicted first.
-// Put, get, remove and eviction are O(1); removeWhere walks the list once.
+// An LRU cache: a map plus a circular doubly linked list of nodes.
 import { need } from './devops-board.mjs'
 
 export class LruCache {
@@ -22,10 +19,7 @@ export class LruCache {
     return this.index.has(key)
   }
 
-  /**
-   * The value under `key`, which becomes the most recent entry; undefined when
-   * absent.
-   */
+/** The value under key, made most recent; undefined when absent. */
   get(key) {
     const node = this.index.get(key)
     if (node === undefined) return undefined
@@ -34,11 +28,7 @@ export class LruCache {
     return node.value
   }
 
-  /**
-   * Stores `value` under `key` as the most recent entry. When the cache is full
-   * and the key is new, the least recent entry is evicted. Returns the evicted
-   * entry ({ key, value }), or undefined.
-   */
+/** Stores value as most recent; returns the evicted entry, if any. */
   put(key, value) {
     const old = this.index.get(key)
     if (old !== undefined) {
@@ -67,10 +57,7 @@ export class LruCache {
     return true
   }
 
-  /**
-   * Removes every entry whose value passes `test`, walking from the most
-   * recent.
-   */
+/** Removes every entry whose value passes test, most recent first. */
   removeWhere(test) {
     for (let node = this.sentinel.next; node !== this.sentinel;) {
       const next = node.next
@@ -91,10 +78,7 @@ export class LruCache {
     return out
   }
 
-  /**
-   * A cache rebuilt from entries given most recent first (as `entries()`
-   * returns them).
-   */
+/** A cache rebuilt from entries given most recent first. */
   static from(entries, capacity) {
     const cache = new LruCache(capacity)
     for (const { key, value } of [...entries].reverse()) cache.put(key, value)

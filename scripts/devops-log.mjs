@@ -1,6 +1,4 @@
-// The recent log: the last words run on the project and how each ended. It
-// is a ring buffer on disk, so the file stays the same size however long the
-// project runs. Logging never stops a word: a failed write is dropped.
+// The recent log of words run on the project, a ring buffer on disk.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -8,9 +6,7 @@ import { BOARD_FILE } from './devops-board.mjs'
 import { RingBuffer } from './devops-ring.mjs'
 import { projectPath, readJson, withLock, writeAtomic } from './devops-store.mjs'
 
-/** The recent log, beside the board. */
 export const LOG_FILE = path.join(path.dirname(BOARD_FILE), 'recent-log.json')
-/** The most entries the recent log keeps; older ones are overwritten. */
 export const LOG_CAPACITY = 200
 
 const fileOf = dest => projectPath(dest, LOG_FILE)
@@ -22,10 +18,7 @@ function damagedName(file) {
   return name
 }
 
-/**
- * Moves a damaged log aside, keeping every earlier one, so the next write
- * starts fresh.
- */
+/** Moves a damaged log aside so the next write starts fresh. */
 function quarantine(file) {
   try {
     fs.renameSync(file, damagedName(file))
@@ -34,10 +27,7 @@ function quarantine(file) {
   }
 }
 
-/**
- * The saved entries; a file that is not JSON is set aside (the caller holds the
- * lock).
- */
+/** The saved entries; a file that is not JSON is set aside. */
 function savedEntries(file) {
   if (!fs.existsSync(file)) return []
   const text = fs.readFileSync(file, 'utf8')
@@ -51,10 +41,7 @@ function savedEntries(file) {
   return []
 }
 
-/**
- * Finding a damaged log, setting it aside and appending all happen under one
- * lock.
- */
+/** Appends an entry, with any damaged log set aside, under one lock. */
 function appendEntry(file, entry, capacity) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   withLock(file, () => {
@@ -64,10 +51,7 @@ function appendEntry(file, entry, capacity) {
   })
 }
 
-/**
- * Adds an entry as the newest. When the log is full, the oldest entry is
- * overwritten.
- */
+/** Adds an entry as the newest; the oldest is overwritten when full. */
 export function recordLog(dest, entry, {
   at = new Date().toISOString(), capacity = LOG_CAPACITY,
 } = {}) {

@@ -1,15 +1,5 @@
-/**
- * A small shell reader for the hook: it splits a command line into simple
- * commands, resolves quotes, and looks through the wrappers that run another
- * command (env, time, sudo, xargs, `sh -c`, eval). It never runs anything.
- * Whatever it cannot read (an expansion where a word is needed) is marked
- * `opaque`, so a caller can refuse instead of guessing.
- */
+/** A shell reader for the hook: it splits command lines and never runs them. */
 
-/**
- * Here-documents with a quoted delimiter, also the `"$(cat <<'X' … X)"` message
- * form.
- */
 export const LITERAL_HEREDOCS = [
   /"\$\(cat <<'(\w+)'\n[\s\S]*?\n\1\n\)"/g,
   /<<'(\w+)'\n[\s\S]*?\n\1(?:\n|$)/g,
@@ -157,19 +147,13 @@ class Lexer {
   }
 }
 
-/**
- * The simple commands of a line, in order, each with its words (quotes
- * resolved).
- */
+/** The simple commands of a line, in order, with quotes resolved. */
 export function tokenize(text: string): Simple[] {
   const masked = LITERAL_HEREDOCS.reduce((t, p) => t.replace(p, ' TEXT '), text.trim())
   return new Lexer(`${masked}\n`).run()
 }
 
-/**
- * One command that runs: its program, arguments, assignments and what the text
- * hid.
- */
+/** One command that runs, with what the reader could not read. */
 export type Cmd = {
   head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; redirects: boolean
   dynamic: boolean
@@ -183,10 +167,6 @@ const KEYWORDS = new Set([
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'fish'])
 const PLACEHOLDER = /\{\}|\$[@*0-9]|^\s*(?:\$|`)/
 
-/**
- * How a wrapper's own options read: which take a value, and how many bare words
- * follow.
- */
 const WRAPPERS: Record<string, { values: string[]; bare?: number }> = {
   sudo: { values: ['-u', '-g', '-h', '-p', '-C', '-r', '-t', '-U', '-D', '-T', '-R'] },
   doas: { values: ['-u', '-C'] },
@@ -212,10 +192,7 @@ const baseOf = (word: string): string => (word.split('/').pop() ?? '').replace(/
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/
 const isAssignment = (word: string): boolean => ASSIGNMENT.test(word)
 
-/**
- * The index of the command a wrapper runs, or -1 when `words[at]` is no
- * wrapper.
- */
+/** The index of the command a wrapper runs, or -1 when none. */
 function skipWrapper(words: string[], at: number): number {
   const name = baseOf(words[at])
   const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined
@@ -266,10 +243,7 @@ function nested(code: string, depth: number): Cmd[] {
   return PLACEHOLDER.test(code) ? [...inner, opaqueCmd()] : inner
 }
 
-/**
- * The command at `words[at]` and, for a shell or eval, the commands in its
- * text.
- */
+/** The command at words[at], and the commands of a shell or eval text. */
 function commandAt(simple: Simple, at: number, env: string[], depth: number): Cmd[] {
   const head = baseOf(simple.words[at])
   const args = simple.words.slice(at + 1)
@@ -286,9 +260,7 @@ function commandAt(simple: Simple, at: number, env: string[], depth: number): Cm
   return [self]
 }
 
-/**
- * The command one simple command runs, past keywords, assignments and wrappers.
- */
+/** The command one simple command runs, past keywords and wrappers. */
 function unwrap(simple: Simple, depth: number): Cmd[] {
   const env: string[] = []
   let at = 0
@@ -312,10 +284,7 @@ function commandsOf(simples: Simple[], depth: number): Cmd[] {
   return simples.flatMap(simple => unwrap(simple, depth))
 }
 
-/**
- * Every command a line runs, looking through wrappers, `sh -c`, eval and find
- * -exec.
- */
+/** Every command a line runs, through wrappers, sh -c, eval and find. */
 export function commands(text: string): Cmd[] {
   return commandsOf(tokenize(text), 0)
 }
@@ -330,10 +299,7 @@ const GIT_VALUE_OPTIONS = new Set([
   '-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix',
 ])
 
-/**
- * Reads git's global options off `args`; the subcommand is the first word that
- * is no option.
- */
+/** Reads git's global options off args, leaving the subcommand. */
 function gitOptions(args: string[]): { call: Partial<GitCall>; rest: string[] } {
   const call: Partial<GitCall> = { dirs: [], configs: [] }
   let i = 0
@@ -373,10 +339,7 @@ const BUILTINS = new Set([
   'branch', 'commit', 'config', 'update-ref', 'revert', 'am', 'status', 'log', 'diff', 'add',
 ])
 
-/**
- * Expands an alias (not a shell alias) into the call it stands for, up to a few
- * levels.
- */
+/** Expands an alias (not a shell alias) into the call it stands for. */
 function expandAlias(call: GitCall, aliases: ReadonlyMap<string, string>, seen = 0): GitCall {
   const name = call.sub?.toLowerCase()
   const body = name === undefined || BUILTINS.has(name) ? undefined : aliases.get(name)
@@ -393,15 +356,10 @@ function expandAlias(call: GitCall, aliases: ReadonlyMap<string, string>, seen =
   return expandAlias(expanded, aliases, seen + 1)
 }
 
-/**
- * What a command line does with git, and whether part of it could not be read.
- */
+/** What a command line does with git, and whether it was unreadable. */
 export type Reading = { calls: GitCall[]; cmds: Cmd[]; opaque: boolean }
 
-/**
- * Every git call the line makes (through wrappers and aliases), and the
- * commands around them.
- */
+/** Every git call a line makes, through wrappers and aliases. */
 export function read(command: string, aliases: ReadonlyMap<string, string> = new Map()): Reading {
   const cmds = commands(command)
   const calls = cmds.flatMap(cmd => {

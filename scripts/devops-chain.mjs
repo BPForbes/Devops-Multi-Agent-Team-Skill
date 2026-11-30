@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// The Done chain's typed words, run by the /devops hook for a seat (as
-// DEVOPS_SEAT) or the person, through the server's board functions and lock.
+// The Done chain's typed words, run for a seat or for the person.
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -38,7 +37,6 @@ const USAGE = [
 
 const SEAT_WORDS = new Set(['merge-ok', 'merge-deny', 'done', 'raise'])
 
-/** The client's words on merge and bug reports. */
 const PERSON_WORDS = Object.freeze({
   approve: (board, { ids, goals = [], at, risk }) => {
     const done = clientSignOff(board, { ids, goals, at, risk })
@@ -64,9 +62,7 @@ const PERSON_WORDS = Object.freeze({
   },
 })
 
-/**
- * The client denies the named merge reports, or all waiting when none is named.
- */
+/** The client denies the named merge reports, or all waiting ones. */
 function denyReports(board, { ids, reason, at }) {
   const named = ids.length > 0 ? ids : reportsFor(board, { state: 'to_person' }).map(r => r.id)
   let next = board
@@ -94,11 +90,7 @@ function statedRisk(risk) {
   return reason
 }
 
-/**
- * Applies one decision to the board. `who` is the seat for a seat word,
- * the pusher for `pushed`. Returns { board, text }. A risk override is the
- * client's alone: a seat's words never grant a push.
- */
+/** Applies one decision to the board, returning { board, text }. */
 export function decide(board, options) {
   const { command, ids, goals = [], tree, who, at, onBase } = options
   const risk = statedRisk(options.risk)
@@ -119,9 +111,7 @@ export function decide(board, options) {
   return seatWord(board, options)
 }
 
-/**
- * A seat's own Done-chain step: merge-ok, merge-deny, done, or a lead's raise.
- */
+/** Applies a seat's Done-chain step: merge-ok, merge-deny, done or raise. */
 function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   if (!isAgentId(who.seat)) {
     throw new Error('only a seat bound with DEVOPS_SEAT types merge-ok, merge-deny, done or raise')
@@ -139,11 +129,7 @@ function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   return { board: next, text: `${goal}: ${denied}` }
 }
 
-/**
- * Records the merge of the real PR for pushed reports, refused unless each
- * pushed tree is on the base (`onBase`). Returns the temporary virtual-git
- * branches to delete now (`side`).
- */
+/** Records the merge of pushed reports, once each tree is on the base. */
 function merged(board, { ids, who, at, onBase }) {
   for (const id of ids) {
     const tree = board.reports[id]?.pushed_tree
@@ -164,16 +150,9 @@ function treesOn(root, base) {
   return new Set(out.split('\n').filter(Boolean))
 }
 
-/**
- * A side branch (`side/<dept>-<topic>`): agents' work, removed from origin once
- * merged.
- */
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
-/**
- * Whether `name` exists as a branch of `remote`; undefined when the remote
- * cannot be asked.
- */
+/** Whether name is a branch of remote; undefined when it cannot be asked. */
 function onRemote(git, remote, name) {
   try {
     return git(['ls-remote', '--heads', remote, name]).trim() !== ''
@@ -182,15 +161,10 @@ function onRemote(git, remote, name) {
   }
 }
 
-/**
- * Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing
- * dot or slash.
- */
+/** Whether name is a ref git accepts, by its characters and ending. */
 const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
 
-/**
- * Whether the tip of `name` is already on `into`; false when git cannot tell.
- */
+/** Whether the tip of name is already on into; false when git cannot tell. */
 function mergedInto(git, name, into) {
   if (into === undefined) return false
   try {
@@ -201,19 +175,13 @@ function mergedInto(git, name, into) {
   }
 }
 
-/**
- * The reason a branch stays, or undefined when it may go (merged, with a clean
- * ref name).
- */
+/** The reason a branch stays, or undefined when it may go. */
 function keepReason(git, name, into) {
   if (!isCleanRef(name)) return 'not a clean ref name'
   return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
 }
 
-/**
- * Deletes the local copy and the origin copy of a `side/` branch; one line
- * about it.
- */
+/** Deletes a side/ branch locally and on origin, and reports it. */
 function deleteSideRef(git, name) {
   if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
   const remote = onRemote(git, 'origin', name)
@@ -224,10 +192,7 @@ function deleteSideRef(git, name) {
   return `deleted ${name}${remote ? ' (and on origin)' : ''}`
 }
 
-/**
- * The line for one name: deleted, removed (a side worktree) or left with the
- * reason.
- */
+/** The report line for one name: deleted, removed, or left with a reason. */
 function deleteOne(git, name, { publication, into, worktrees }) {
   const isRef = (LOCAL_REF.test(name) || SIDE_REF.test(name)) && name !== publication
   if (isRef) {
@@ -244,14 +209,7 @@ function deleteOne(git, name, { publication, into, worktrees }) {
     + 'or the publication branch'
 }
 
-/**
- * Deletes the temporary virtual-git branches of a merged PR: local refs
- * (`local/...`), side branches (`side/...`, also on origin) and side
- * worktrees git lists. A branch goes only when its tip is already on the
- * publication branch (or on `base` when none is marked); the publication
- * branch itself, an unmerged branch and anything else is left alone and
- * named. Returns one line per branch.
- */
+/** Deletes the temporary branches and worktrees of a merged PR. */
 function deleteSide(root, side, base) {
   if (side.length === 0) return []
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
