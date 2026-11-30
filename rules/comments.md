@@ -30,6 +30,9 @@
   assumptions) is not obvious from the name and signature, and then one line.
 - **Keep the comment short**: one line for a reason, a constraint or a trap. A
   multi-paragraph block in code is a defect; the explanation moves to `docs/`.
+- **Reviewers flag any comment that belongs in docs** (`docs/comment-to-docs-migration.md`):
+  a multi-line explanation in code, a variable comment or a restating export
+  block is blocking, with the destination named.
 - Follow the language's standard style guide for comments (profile
   "Comments and documentation", `docs.guide`).
 - Prefer self-documenting code: descriptive names and clean structure first.

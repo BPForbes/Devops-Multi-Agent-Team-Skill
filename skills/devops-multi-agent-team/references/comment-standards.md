@@ -43,6 +43,9 @@ block (`npm run rules`); edit it here.
   assumptions) is not obvious from the name and signature, and then one line.
 - **Keep the comment short**: one line for a reason, a constraint or a trap. A
   multi-paragraph block in code is a defect; the explanation moves to `docs/`.
+- **Reviewers flag any comment that belongs in docs** (`docs/comment-to-docs-migration.md`):
+  a multi-line explanation in code, a variable comment or a restating export
+  block is blocking, with the destination named.
 - Follow the language's standard style guide for comments (profile
   "Comments and documentation", `docs.guide`).
 - Prefer self-documenting code: descriptive names and clean structure first.
@@ -144,6 +147,40 @@ Further rules every comment must pass:
   format. The profile lists them per language ("Comments and documentation",
   from `languages.json` `docs.guide`). Where the project's own style guide is
   stricter, it wins.
+
+## 0c. When a comment is needed, how it is formatted, and when it moves to docs
+
+Sources and the migration steps: `docs/clean-code-comment-resources.md` and
+`docs/comment-to-docs-migration.md`. This section is the rule the coder and the
+reviewer apply.
+
+**When a coder inserts a comment (all must hold):**
+1. The code cannot say it: a reason, an invariant, a constraint, a gotcha or an
+   external rule.
+2. It is local: only someone editing these lines needs it. Anything that spans
+   files, or explains how to use or run something, goes to docs (section 6b).
+3. It is not a restatement of the signature, the names or the test.
+
+**Format:**
+- One line where one line is enough. A comment on a variable or constant is not
+  written: its name says what it holds.
+- An export gets a doc block only when its contract (units, errors, side effects,
+  security assumptions) is not obvious from the name and signature, and then a
+  single summary line first, third person, complete sentence.
+- Every comment is a complete sentence, capitalised, ending with a full stop,
+  within the comment line limit (80 columns).
+- Indent a comment to the code it describes. No "see the comment above" chains.
+
+**Moving a comment to docs (mandatory when the explanation is longer than one
+line or spans files):** the explanation goes to `docs/` (extend an existing page
+first; a new page only for a new system or module), and the code keeps at most a
+one-line pointer. Long rationale and history go to an ADR under `docs/adr`.
+Commented-out code is deleted, not moved.
+
+**Reviewers flag, as blocking, any comment that belongs in docs** (a
+multi-line explanation in code, a variable comment, an export block that
+restates the signature, or an explanation of a concept that spans files), and
+name the destination from section 6b.
 
 ## 1. Core philosophy
 
