@@ -1,6 +1,7 @@
 // The sprint loop rules: pure functions, persisted by the words.
 import path from 'node:path'
 
+import { seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
 
@@ -101,14 +102,23 @@ export function nextTasks(board, loop) {
   return [...backlog, ...loop.deferred]
 }
 
+/** The open sprint's building teams that lack a required seat among `seats` (knownSeats). */
+function openSeatGaps(loop, board, sprint, seats) {
+  const teams = board.allocations?.[sprint]?.teams ?? []
+  return seatGaps(teams, seats, { ba: loop.ba })
+}
+
 /** What the loop does next: nothing once the client is satisfied. */
-export function nextStep(loop, board, idle = []) {
+export function nextStep(loop, board, { idle = [], seats = [] } = {}) {
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
   const wait = reason => ({ action: 'wait', reason, idle })
   if (loop.pause) return wait(loop.pause.reason)
   const report = latestReport(loop)
   const open = loop.sprints.at(-1)
-  if (report?.sprint !== open) return wait('sprint-running')
+  if (report?.sprint !== open) {
+    const missing = openSeatGaps(loop, board, open, seats)
+    return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
+  }
   if (report.ba === null) return wait('ba-signature')
   if (loop.sprints.length >= loop.limit) return { action: 'pause', reason: 'limit' }
   const tasks = nextTasks(board, loop)
