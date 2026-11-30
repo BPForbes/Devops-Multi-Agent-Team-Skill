@@ -38,7 +38,9 @@ Tasks owned by the same module share one authoring team. On that team:
 - **Coders:** one per task, up to 3 (the department-pods ceiling). The BA can
   lower a module's cap.
 - **Researchers:** one per task with unknowns, a new surface or 3 points or
-  more.
+  more; at least one per authoring team. Allocation refuses a team short of
+  a required seat, and drafting or allocating refuses a stale mind map
+  (`docs/orchestrator-design.md` 16.31).
 - **Reviewers:** a team reviews another team's work (with one authoring team,
   `R1` does), one review seat per coder of the team it reviews.
 

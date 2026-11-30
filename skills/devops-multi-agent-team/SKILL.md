@@ -110,7 +110,14 @@ sprints until the client is satisfied: each closed sprint gets the
 Orchestrator's report, the BA signs it (`loop_report_sign`, asking the client
 when the vision is unclear), the next sprint is drafted from the backlog and
 allocated on its own with the teams carried over, and the client ends it
-with `/devops satisfied` ([sprint-loop.md](references/sprint-loop.md)). Every team lead,
+with `/devops satisfied` ([sprint-loop.md](references/sprint-loop.md)).
+Gates hold each sprint: allocation needs every required seat (BA,
+researcher, coder, reviewer, QA, security) and a current mind map; each
+team closes its sprint by Planning, the joint Review (every team attends
+or is excused), then its Retrospective; a failing verdict goes back to
+the Coder as a send-back that must be resolved before done. Only the
+client waives a gate, for one team in one sprint (`/devops sprint-waive`;
+[scrum-meetings.md](references/scrum-meetings.md)). Every team lead,
 whatever the team's job, runs its team's meetings and signs its tasks
 off as done (`goal_signoff`) after a team member verified them; the
 Business Analyst signs twice (when the goal goes on the scheduled Sprint
@@ -127,8 +134,8 @@ on the board (`bug_issue`), records the filed issue as `#<number>
 <description>` (`bug_filed`), and assigns it; work past a seat's limit of
 three is held for the BA (`work_decide`), who may ask the person
 ([scrum-meetings.md](references/scrum-meetings.md), Bug flow). A one-file fix gets
-one Coder and one Reviewer, QA and Security, each on its own team that
-wrote nothing. The
+one Researcher and one Coder, and one Reviewer, QA and Security, each judge
+on its own team that wrote nothing. The
 ceiling is 2 to 3 seats of each of Researcher, Coder, Reviewer, QA and
 Security per team (a ceiling not a quota; cost and conflicts decide). A seat that
 finished its role may take another job on a *different* item, keeping

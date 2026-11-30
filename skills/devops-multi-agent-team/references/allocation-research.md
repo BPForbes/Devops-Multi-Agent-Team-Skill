@@ -43,13 +43,14 @@ comes with its reason:
   more, each authoring team reviews the next one's items as their diffs
   land), `Q1` gives the final QA PASS and `S1` the final Security CLEAR
   on the combined tree, which every authoring team wrote. A one-file fix
-  is still four seats: one Coder and one each of Reviewer, QA and
-  Security.
+  is still five seats: one Researcher and one Coder, and one each of
+  Reviewer, QA and Security.
 - **Points per stream.** Files (1 is 0 points, up to 5 is 1, up to 15 is
   2, up to 40 is 3, more is 4), each extra module or language (at most
   2), each risk (at most 2), unknowns (1) and a new surface (1).
 - **Researchers.** One per stream with unknowns, a new surface or 3
-  points or more; none for a plain one-file fix.
+  points or more, and at least one per authoring team for its research
+  brief (the required-seats gate, `docs/orchestrator-design.md` 16.31).
 - **Coders.** One per stream, two when the team's streams reach 6
   points.
 - **Reviewers.** One per coder, so each item is reviewed as its diff

@@ -1213,3 +1213,30 @@ assigns no work and never crosses teams. Holding a judging job still needs an
 assigned row (`holdsRole`), so a switch into reviewer, QA or security grants no
 judging rights by itself. `roles` (MCP `roles_balance`, Orchestration only)
 shows the balance; the dashboard shows logged effort by team and role.
+
+## 16.31 Sprint gates and the client's waiver
+
+Each team runs its own sprint in this order: its Sprint Planning; the joint
+Sprint Review, which every allocated team attends or is excused from; its
+Retrospective; then its sprint closes. The sprint as a whole closes when every
+allocated team has closed. Four gates enforce the order and what a sprint needs
+before it runs (`scripts/devops-gates.mjs` holds the shared rules):
+
+| Gate | Where | Refuses |
+|------|-------|---------|
+| `seats` | `allocateAutopilot` (the seats it mints), `nextStep` in `devops-loop.mjs` (`knownSeats`; waits with `seats-missing` and `missing`) | a team that builds goals without a business-analyst, researcher, coder, reviewer, QA and security seat. Its own seats, the seats of the teams that judge its goals, and the loop's BA count; Orchestration and the client are implicit. The planner gives every building team one researcher at least, for its research brief. |
+| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning, the joint Review came after that Planning, and the Review records every allocated team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`). The retro stores `team_closed[team]` on the sprint. |
+| `sendback` | `leadSignOff` (so `goal_done`, `goal_signoff`); `sendHandoff` | done while a send-back on the goal is open (not closed, and no `coder-to-review` after it: `openSendBacks` in `devops-board.mjs`); a blocked Security sign-off while no send-back on the goal is open. |
+| `mindmap` | `draftAutopilot`, `allocateAutopilot` | drafting or allocating while `mindMapStatus` says the saved map is stale or missing; the refusal names `mindmap_build` with `save=true`. `currentMap` and the slice tools are not gated. |
+
+**Waiver.** The client may lift one gate for one team in one sprint with the
+person-only word `/devops sprint-waive TEAM SPRINT GATE REASON`. It is stored
+in `.devops/loop.json` as `waivers[sprint][team] = { who: 'client', reason,
+gates, at }`, the shape of the client's risk record; a second gate for the same
+team and sprint joins `gates`. `SPRINT` is one of the loop's sprints, or `next`
+for the sprint not allocated yet (the `mindmap` and allocation `seats` gates);
+a `next` waiver may name the team by its module or plan name, and the
+allocation rekeys it to the new sprint and the team's hash. A gate honours
+only a waiver for its own sprint and team. A seat and Orchestration are
+refused by the permission table (`sprint-waive` is the client's row), and
+a waiver needs a running loop. Every refusal ends with the word to type.

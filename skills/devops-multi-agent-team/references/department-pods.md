@@ -139,7 +139,7 @@ helping on another item.
 The Orchestrator does not start from a fixed size: it researches the
 allocation first and staffs each team from that plan
 ([allocation-research.md](allocation-research.md)). A one-file fix has
-one Coder and one judge of each kind; only large streams reach the
+one Researcher, one Coder and one judge of each kind; only large streams reach the
 ceiling below.
 
 One **team per work item**. Each team runs at most **2 to 3 seats of

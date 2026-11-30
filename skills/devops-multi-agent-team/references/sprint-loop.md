@@ -69,4 +69,9 @@ Once the BA has signed, the loop moves on at once, with no further step:
 | `limit` | the loop reached its sprint limit (10 by default; `sprintLimit` on `autopilot_draft`) | `/devops continue` (10 more), or `--more N` |
 | `nothing-left` | the backlog is empty and nothing was deferred | `/devops satisfied`, or new goals and `/devops continue` |
 
+While a sprint runs, the loop also waits with `seats-missing` (and the
+teams and roles in `missing`) when an allocated team lacks a required seat,
+until the seat is back or the client waives it with `/devops sprint-waive
+TEAM SPRINT seats REASON` (`docs/orchestrator-design.md` 16.31).
+
 Pushes still need the client's `/devops push-ok`, as always.
