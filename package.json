@@ -73,6 +73,7 @@
     "scripts/devops-stories.mjs",
     "scripts/devops-tags.mjs",
     "scripts/devops-ids.mjs",
+    "scripts/devops-roles.mjs",
     "scripts/devops-handoff.mjs",
     "scripts/devops-board.mjs",
     "scripts/devops-store.mjs",
