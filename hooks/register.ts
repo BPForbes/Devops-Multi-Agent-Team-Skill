@@ -4,8 +4,8 @@ import type { Found } from '../types'
 import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
   interpretDevopsIntent, isMerge, isProtectedPath, isSideBranch, isSingleCommand, mergeOf,
-  namesPush, PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords,
-  splitArgs, treeOf, verdictOf,
+  mergeSegments, namesPush, PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial,
+  shellWords, splitArgs, treeOf, verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
@@ -291,7 +291,10 @@ const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 /** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
 /** The words that stand for the checkout's tree. */
-const REPO_WORDS = new Set(['publication', 'publish-sign', 'publish-deny', 'publish-approve'])
+const REPO_WORDS = new Set([
+  'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
+  'advance', 'sign',
+])
 
 /**
  * Whether the hook's caller must be treated as a bound seat. The host's
@@ -632,22 +635,27 @@ async function mergeGate(
 ): Promise<{ deny?: string; consume?: boolean }> {
   const publication = isMerge(command) ? await publicationOf($) : undefined
   if (publication === undefined) return {}
-  const merge = mergeOf(command)
-  if (merge.noop) return {}
+  const merges = mergeSegments(command).map(mergeOf)
+  if (merges.every(merge => merge.noop)) return {}
   const here = await currentBranch($)
-  if (!isSingleCommand(command)) {
-    const reaches = here === publication || checkoutTargets(command).includes(publication)
+  if (!isSingleCommand(command) || merges.length !== 1) {
+    const landings = await Promise.all(merges.map(merge => branchIn($, merge.dir)))
+    const reaches = [here, ...landings, ...checkoutTargets(command)].includes(publication)
     return reaches
       ? { deny: `${PLUGIN}: a merge near the publication branch is refused in a longer command: `
         + 'run the merge as a command of its own, on the branch it is meant for.' }
       : {}
   }
+  const [merge] = merges
   const home = await checkoutRoot($)
   const where = merge.dir === undefined || home === undefined
     ? home : new URL(merge.dir, `file://${await $.session.cwd()}/`).pathname
-  const elsewhere = await gitOut($, where ?? '', ['rev-parse', '--abbrev-ref', 'HEAD'])
-  const landing = where === home ? here : elsewhere
+  const landing = where === home ? here : await branchIn($, merge.dir)
   if (landing !== publication) return {}
+  if (merge.deferred) {
+    return { deny: `${PLUGIN}: a merge into the publication branch ${publication} commits in one `
+      + 'step: no --no-commit, --squash or --continue, so the gate sees the tree that lands.' }
+  }
   const tree = merge.branch === undefined || where === undefined
     ? undefined : await mergedTree($, where, merge.branch)
   if (tree === undefined) {
@@ -658,6 +666,14 @@ async function mergeGate(
   if (gated !== undefined) return { deny: gated }
   const denied = await publishDenial($, `git merge into the publication branch ${publication}`)
   return denied === undefined ? { consume: true } : { deny: denied }
+}
+
+/** The branch checked out in `dir` (relative to the shell), or in the session checkout with none. */
+async function branchIn($: EngineInterface, dir: string | undefined): Promise<string | undefined> {
+  if (dir === undefined) return currentBranch($)
+  const where = new URL(dir, `file://${await $.session.cwd()}/`).pathname
+  const name = await gitOut($, where, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  return name === undefined || name === 'HEAD' ? undefined : name
 }
 
 /** The tree `git merge BRANCH` would make in `dir`, without touching it; undefined when git cannot say. */

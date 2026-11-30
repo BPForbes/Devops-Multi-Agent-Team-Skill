@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { BOARD_FILE } from './devops-board.mjs'
 import { RingBuffer } from './devops-ring.mjs'
-import { projectPath, readJson, UNFENCED, updateJson } from './devops-store.mjs'
+import { projectPath, readJson, withLock, writeAtomic } from './devops-store.mjs'
 
 /** The recent log, beside the board. */
 export const LOG_FILE = path.join(path.dirname(BOARD_FILE), 'recent-log.json')
@@ -24,27 +24,33 @@ function quarantine(file) {
   }
 }
 
+/** The saved entries; a file that is not JSON is set aside (the caller holds the lock). */
+function savedEntries(file) {
+  if (!fs.existsSync(file)) return []
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')).entries ?? []
+  } catch {
+    quarantine(file)
+    return []
+  }
+}
+
+/** Finding a damaged log, setting it aside and appending all happen under one lock. */
 function appendEntry(file, entry, capacity) {
-  updateJson(file, { entries: [] }, current => {
-    const ring = RingBuffer.from(current.entries ?? [], capacity)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  withLock(file, () => {
+    const ring = RingBuffer.from(savedEntries(file), capacity)
     ring.push(entry)
-    return { entries: ring.toArray() }
-  }, UNFENCED)
+    writeAtomic(file, `${JSON.stringify({ entries: ring.toArray() }, null, 2)}\n`)
+  })
 }
 
 /** Adds an entry as the newest. When the log is full, the oldest entry is overwritten. */
 export function recordLog(dest, entry, {
   at = new Date().toISOString(), capacity = LOG_CAPACITY,
 } = {}) {
-  const file = fileOf(dest)
   try {
-    try {
-      appendEntry(file, { at, ...entry }, capacity)
-    } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error
-      quarantine(file)
-      appendEntry(file, { at, ...entry }, capacity)
-    }
+    appendEntry(fileOf(dest), { at, ...entry }, capacity)
   } catch {
     // A log that cannot be written must not stop the word it records.
   }
