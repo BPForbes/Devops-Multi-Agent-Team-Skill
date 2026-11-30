@@ -35,9 +35,10 @@ const wasGiven = (normal, by, role) => Object.values(normal.assignments)
 
 /**
  * Whether `by` holds `role`. A job is held by the seat that took it up (work
- * accepted or done), or, for a building job, promoted into. A judging job
- * (reviewer, qa, security) needs work taken up in it: promotion alone never
- * gives it, since the seat that built a tree may not judge it. The BA holds
+ * accepted or done), or, for a building job, by the seat's current role. A
+ * judging job (reviewer, qa, security) needs work taken up in it: the seat's
+ * current role alone never gives it, since the builder of a tree may not
+ * judge it. The BA holds
  * `ba` (the loop's Business Analyst). The client holds `client`, the person.
  * The orchestration holds `orchestration`.
  */
