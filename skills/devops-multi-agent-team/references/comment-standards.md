@@ -154,6 +154,17 @@ Further rules every comment must pass:
 
 ## 0c. When a comment is inserted, how it is formatted, and when it moves to docs
 
+**Core rules.** The client's rules, first. Each cites its source where one is listed in this section; the rules marked client have none.
+1. **Explain why, not what.** A comment gives the reason the code is written this way, never a narration of the next lines (Google C++, Explanatory Comments; docsio, "Do not narrate").
+2. **Rewrite before commenting.** Rename or extract until the code says it, then comment only what the names cannot (Parlante, "giving meaningful names"; Google C++, "the best code is self-documenting").
+3. **Comment at the level of intent**, for example "find the command-word terminator", never line by line (Parlante, "fluffy mounds of low-content comments").
+4. **Keep it short, accurate and local**, at the indentation of the code it describes. A comment that points to another comment is deleted (Google C++, File Contents: duplicates diverge).
+5. **Classes and interfaces: purpose and invariants. Public methods: a contract**, with preconditions and every parameter. Keep implementation detail out of what clients read (Google C++, Class Comments; UMBC, preconditions; UW CSE 143).
+6. **Tricky code: comment the non-obvious or important part only** (Google C++, Explanatory Comments).
+7. **Keep, move or delete.** Keep reasons, gotchas, invariants and API contracts. Move long rationale to an ADR, walkthroughs and examples to how-to, and reference content to generated doc comments. Delete restating comments and commented-out code (Diataxis; Fowler ADR; Sourcegraph, "Proximity is the mechanism").
+8. **Clarity test.** If no clear comment can be written for a line, the code has a problem: report it instead of commenting (client rule).
+9. **Names first, few parameters, lines at most 100 columns, hard-coded values named** (client rule; Google Java sets 100 columns).
+
 Each rule names its source. The reading list and the migration steps are in `docs/orchestrator-design.md`
 sections 16.20 and 16.21. Sources that could not be
 loaded are listed at the end of this section; no rule is taken from them.
