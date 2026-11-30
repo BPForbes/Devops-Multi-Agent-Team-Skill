@@ -237,3 +237,30 @@ test('no interpreter may start the MCP server, whatever its spelling', () => {
     expect(scriptProblem(command, PERSON), command).toBeUndefined()
   }
 })
+
+test('code-running config keys are refused, as are symbolic-ref and update-ref on the gate', () => {
+  const problem = (command: string) => configProblem(read(command))
+  for (const command of ['git config diff.external /tmp/x', 'git config diff.x.textconv sh',
+    'git config diff.x.command sh', 'git config core.attributesFile /tmp/a',
+    'git config merge.x.driver "sh %O"', 'git config pager.log "sh"', 'git config sequence.editor sh',
+    'git config submodule.x.update "!sh"', 'git config difftool.x.cmd sh',
+    'git config trailer.x.cmd sh', 'git config init.templateDir /tmp/t',
+    'git config http.proxy x', 'git config credential.helper "!sh"',
+    'git -c diff.external=sh log', 'git -c core.pager=sh log', 'git config x.y.helper sh']) {
+    expect(problem(command), command).toBeTruthy()
+  }
+  for (const command of ['git config --get diff.external', 'git config --list',
+    'git config user.email a@b', 'git config core.autocrlf true']) {
+    expect(problem(command), command).toBeUndefined()
+  }
+  const options = { publication: PUB, landing: PUB }
+  const movers = (command: string) => read(command).calls.map(moverOf)
+    .filter(m => m !== undefined)
+  for (const command of ['git symbolic-ref HEAD refs/heads/feat/p', `git update-ref refs/heads/${PUB} abc`,
+    `git symbolic-ref refs/heads/${PUB} refs/heads/x`]) {
+    const [mover] = movers(command)
+    expect(nearPublication(mover!, options), command).toBe(true)
+  }
+  const [read1] = movers('git symbolic-ref HEAD')
+  expect(nearPublication(read1!, { publication: PUB, landing: 'other' })).toBe(false)
+})

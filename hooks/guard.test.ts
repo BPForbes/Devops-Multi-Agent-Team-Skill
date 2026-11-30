@@ -381,3 +381,11 @@ test('sealed state files and their directories are refused by name, from any dir
     expect(seatSealDenial(ok), ok).toBeUndefined()
   }
 })
+
+test('a seat does not write .gitattributes or the info attributes file', () => {
+  for (const bad of ['echo "* merge=x" >> .gitattributes', 'cp a sub/.gitattributes',
+    'tee .git/info/attributes < x']) {
+    expect(seatSealDenial(bad), bad).toContain('does not write')
+  }
+  expect(seatSealDenial('cat .gitattributes')).toBeUndefined()
+})

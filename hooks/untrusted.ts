@@ -37,3 +37,37 @@ export function untrusted(
   const who = seat === undefined ? '' : ` seat="${label(seat)}"`
   return `<untrusted source="${label(source)}"${who}>\n${cleanUntrusted(text, max)}\n</untrusted>`
 }
+
+const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
+const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
+const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
+const PLAIN_KEY = /^[A-Za-z0-9_][\w./@:-]*$/
+const MAX_KEY = 40
+
+/** One JSON value with every string fenced except an id, a hash or a time; keys are kept plain. */
+function fenceJson(value: unknown, key: string | undefined): unknown {
+  if (typeof value === 'string') {
+    const structural = ID_VALUE.test(value) || HASH_VALUE.test(value) || TIME_VALUE.test(value)
+    return value === '' || structural ? value : untrusted(value, { source: key ?? 'text' })
+  }
+  if (Array.isArray(value)) return value.map(item => fenceJson(item, key))
+  if (value === null || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => {
+    const plain = name.length <= MAX_KEY && PLAIN_KEY.test(name)
+    const cut = cleanUntrusted(name, MAX_KEY).replace(/\s+/g, ' ')
+    const shown = plain ? name : `<untrusted source="key">${cut}</untrusted>`
+    return [shown, fenceJson(item, name)]
+  }))
+}
+
+/**
+ * What a word printed, made safe to show a model: JSON keeps its shape with
+ * its strings fenced; any other text is fenced whole.
+ */
+export function fencedOutput(out: string): string {
+  try {
+    return JSON.stringify(fenceJson(JSON.parse(out), undefined))
+  } catch {
+    return untrusted(out, { source: 'word-output' })
+  }
+}

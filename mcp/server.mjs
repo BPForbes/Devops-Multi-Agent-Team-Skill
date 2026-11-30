@@ -49,7 +49,7 @@ import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
-import { fenceFields } from '../scripts/devops-untrusted.mjs'
+import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
@@ -219,6 +219,11 @@ const RESEARCH_SCHEMA = {
 /** Tools whose seat argument is the seat acted on, never the caller. */
 const TARGET_SEAT_TOOLS = new Set(['work_assign', 'handoff_route'])
 
+/** An error message as fenced data: it can echo what the caller typed or what the board holds. */
+function errorText(message) {
+  return untrusted(message, { source: 'error' })
+}
+
 /** Refuses a tool call that names another seat. Returns true when it refused. */
 function refuseForeignSeat(message) {
   if (message.method !== 'tools/call') return false
@@ -232,7 +237,7 @@ function refuseForeignSeat(message) {
   const error = seatOk
     ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${args.team}`
     : `this server is bound to ${BOUND_SEAT}; it cannot act as ${claimed}`
-  reply(message.id, { isError: true, content: [{ type: 'text', text: error }] })
+  reply(message.id, { isError: true, content: [{ type: 'text', text: errorText(error) }] })
   return true
 }
 
@@ -2611,7 +2616,7 @@ const PROMPTS = [
 
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
 const reply = (id, result) => send({ id, result })
-const fail = (id, code, message) => send({ id, error: { code, message } })
+const fail = (id, code, message) => send({ id, error: { code, message: errorText(message) } })
 
 // A seat's inbox is a resource. A subscribed seat is pushed a
 // notifications/resources/updated message when its inbox changes. The check
@@ -2943,7 +2948,7 @@ function callTool(id, params) {
     const result = tool.run(args, authorizeCall(tool, args))
     reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
   } catch (error) {
-    reply(id, { isError: true, content: [{ type: 'text', text: error.message }] })
+    reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })
   }
 }
 
