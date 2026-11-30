@@ -81,7 +81,9 @@ function personOnlyText(word: string): string {
     + 'an agent cannot.'
 }
 
-// The Done chain's words. A seat types them for its own step: the hook runs
+// The Done chain's words, typed by a seat for its own step.
+// The hook runs them on the board as the seat bound in DEVOPS_SEAT.
+// Typed by the person, they answer the merge report.
 const CHAIN_WORDS = new Set(['merge-ok', 'merge-deny', 'done', 'raise'])
 const CHAIN_SCRIPT = 'devops-chain.mjs'
 const PUSH_REPORTS = { plugin: 'devops-multi-agent-team', key: 'pushReports' } as const
