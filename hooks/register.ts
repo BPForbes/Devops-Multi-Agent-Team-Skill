@@ -551,7 +551,7 @@ const UNREADABLE = `${PLUGIN}: a git command near the publication branch is refu
 /** git environment variables that point git at other config, files or repositories. */
 const UNSAFE_GIT_ENV = /^GIT_(?!AUTHOR_|COMMITTER_|EDITOR=|MERGE_AUTOEDIT=)/
 
-/** Where a git call lands: the branch checked out, `undefined` for a detached HEAD, or unreadable. */
+/** Where a git call lands: its branch, `undefined` when detached, or unreadable. */
 const UNREAD = Symbol('unreadable')
 type Landing = string | undefined | typeof UNREAD
 
@@ -565,7 +565,9 @@ async function shellDir($: EngineInterface): Promise<string> {
  * with the call's own -C folders (git folds them one after another), --git-dir
  * and --work-tree. No path is resolved here; git does it.
  */
-async function gitAs($: EngineInterface, call: GitCall, args: string[]): Promise<string | undefined> {
+async function gitAs(
+  $: EngineInterface, call: GitCall, args: string[],
+): Promise<string | undefined> {
   const options = [
     ...call.dirs.flatMap(dir => ['-C', dir]),
     ...(call.gitDir === undefined ? [] : ['--git-dir', call.gitDir]),
@@ -682,7 +684,7 @@ async function mergeInto(
   return denied === undefined ? { consume: true } : { deny: denied }
 }
 
-/** The tree `git merge BRANCH` would make, without touching the checkout; undefined when git cannot say. */
+/** The tree `git merge BRANCH` would make, without touching the checkout, or undefined. */
 async function mergedTree(
   $: EngineInterface, call: GitCall, branch: string,
 ): Promise<string | undefined> {

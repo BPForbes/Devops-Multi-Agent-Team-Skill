@@ -6,8 +6,10 @@ const CHAIN_PERSON_WORDS = new Set(['approve', 'deny', 'load', 'bug', 'pushed'])
 
 /** Programs that run a script file or code. */
 const INTERPRETERS = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node'])
-const EVAL_FLAGS = /^(?:-e|--eval|-p|--print|--input-type(?:=.*)?|--import|-r|--require|--loader|--experimental-loader)$/
-const FLAG_VALUES = ['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--cwd']
+const LOADER_FLAGS = ['-r', '--require', '--import', '--loader', '--experimental-loader']
+const EVAL_OWN = '-e|--eval|-p|--print|--input-type(?:=.*)?'
+const EVAL_FLAGS = new RegExp(`^(?:${EVAL_OWN}|${LOADER_FLAGS.join('|')})$`)
+const FLAG_VALUES = [...LOADER_FLAGS, '-C', '--cwd']
 
 /** Programs that copy, link or write a file from another. */
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'tee'])
@@ -44,7 +46,8 @@ function globOf(pattern: string): RegExp {
 function scriptNamed(word: string, names: string[]): string | undefined {
   for (const form of braces(word)) {
     const last = form.split('/').pop() ?? ''
-    const found = names.find(name => name === last || (/[*?[]/.test(last) && globOf(last).test(name)))
+    const globs = /[*?[]/.test(last)
+    const found = names.find(name => name === last || (globs && globOf(last).test(name)))
     if (found !== undefined) return found
   }
   return undefined
@@ -125,7 +128,9 @@ const namesScript = (word: string): boolean => SCRIPT_NAME.test(word)
   || scriptNamed(word, SCRIPTS) !== undefined
 
 /** Programs that pass a file's text through unchanged enough to make a copy of it. */
-const CONTENT_READERS = new Set(['cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl'])
+const CONTENT_READERS = new Set([
+  'cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl',
+])
 
 /** True when the command is a copy or write whose source or text is a devops script. */
 function copyProblem(cmds: Cmd[]): string | undefined {
