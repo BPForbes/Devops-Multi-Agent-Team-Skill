@@ -54,11 +54,13 @@ const STOPS = ['--abort', '--quit', '--help', '-h', '--show-current-patch']
 const refspecTargets = (args: string[]): string[] => positional(args)
   .filter(word => word.includes(':')).map(word => branchOf(word.split(':').pop() ?? ''))
 
-/** True when a push names this repository itself (`.` or a path) rather than a configured remote. */
-const localRemote = (args: string[]): boolean => /^(?:\.\.?(?:\/.*)?|\/.*|file:.*)$/.test(positional(args)[0] ?? '')
+/** True when a push names this repository (`.` or a path), not a configured remote. */
+const LOCAL_REMOTE = /^(?:\.\.?(?:\/.*)?|\/.*|file:.*)$/
+const localRemote = (args: string[]): boolean => LOCAL_REMOTE.test(positional(args)[0] ?? '')
 
 /** `git reset` that only unstages (no mode, no commit but HEAD) cannot move the branch. */
-const resetHarmless = (args: string[]): boolean => !has(args, '--hard', '--soft', '--keep', '--merge')
+const RESET_MODES = ['--hard', '--soft', '--keep', '--merge']
+const resetHarmless = (args: string[]): boolean => !has(args, ...RESET_MODES)
   && positional(args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--')))
     .every(word => word === 'HEAD')
 
@@ -91,7 +93,9 @@ export function moverOf(call: GitCall): Mover | undefined {
     am: () => ({ verb: sub, targets: [], harmless: stops }),
     reset: () => ({ verb: sub, targets: [], harmless: resetHarmless(args) }),
     fetch: () => ({ verb: sub, targets: refspecTargets(args), harmless: true }),
-    push: () => ({ verb: sub, targets: localRemote(args) ? refspecTargets(args) : [], harmless: true }),
+    push: () => ({
+      verb: sub, targets: localRemote(args) ? refspecTargets(args) : [], harmless: true,
+    }),
     branch: () => ({ verb: sub, targets: branchTargets(args), harmless: true }),
     'update-ref': () => ({ verb: sub, targets: updateRefTargets(args), harmless: false }),
     checkout: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
@@ -121,7 +125,7 @@ export function nearPublication(
   return landing === publication
 }
 
-/** The settings an agent may not change: the person marks the publication branch and push scope. */
+/** The settings only the person sets: the publication branch and the push scope. */
 const PERSON_SETTING = /^devops(?:\.|$)/i
 
 const WRITE_FLAGS = ['--unset', '--unset-all', '--add', '--replace-all', '--rename-section',
@@ -160,18 +164,23 @@ export function configProblem(reading: Reading): string | undefined {
 }
 
 /** A command word that reads a file and cannot change it. */
-const READERS = new Set(['cat', 'grep', 'rg', 'head', 'tail', 'less', 'more', 'ls', 'wc', 'stat', 'diff'])
+const READERS = new Set([
+  'cat', 'grep', 'rg', 'head', 'tail', 'less', 'more', 'ls', 'wc', 'stat', 'diff',
+])
 const CONFIG_FILE = /\.git[\\/]config|[\\/]config\.worktree\b/
 
 /** The reason a command could write the repository's config file directly, or undefined. */
 export function configFileProblem(reading: Reading): string | undefined {
   const touches = reading.cmds.some(cmd => cmd.head !== 'git' && !READERS.has(cmd.head)
     && [...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)))
-  return touches ? `the repository config file is not edited from the shell: ${CONFIG_REFUSAL}` : undefined
+  return touches
+    ? `the repository config file is not edited from the shell: ${CONFIG_REFUSAL}`
+    : undefined
 }
 
 /** Settings that make a merge commit a tree other than the one merge-tree computes. */
-const MERGE_SETTING = /^(?:merge\.(?:renormalize|renames)|merge\.[^.]+\.(?:driver|recursive)|rerere\.(?:enabled|autoupdate))$/i
+const MERGE_SETTING = new RegExp('^(?:merge\\.(?:renormalize|renames)'
+  + '|merge\\.[^.]+\\.(?:driver|recursive)|rerere\\.(?:enabled|autoupdate))$', 'i')
 const BOOLEAN_OFF = ['false', 'no', 'off', '0']
 
 /**
@@ -185,7 +194,8 @@ export function mergeSettingIn(config: string, landing: string): string | undefi
     const options = /^branch\.(.+)\.mergeoptions$/i.exec(key)
     if (options !== null && options[1] === landing) return key
     const boolean = /^(?:merge\.renormalize|rerere\.)/i.test(key)
-    if (MERGE_SETTING.test(key) && !(boolean && BOOLEAN_OFF.includes(value.toLowerCase()))) return key
+    const off = boolean && BOOLEAN_OFF.includes(value.toLowerCase())
+    if (MERGE_SETTING.test(key) && !off) return key
   }
   return undefined
 }

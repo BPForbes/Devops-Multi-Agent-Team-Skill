@@ -49,13 +49,13 @@ class Lexer {
     else if (SEPARATORS.has(ch)) this.separator()
     else if (REDIRECT.has(ch)) this.redirect()
     else if (/\s/.test(ch)) this.space()
-    else this.add(ch, ch === '$')
+    else this.add(ch)
   }
 
-  private add(ch: string, dynamic = false): void {
+  private add(ch: string): void {
     this.word += ch
     this.started = true
-    this.dynamic ||= dynamic
+    this.dynamic ||= ch === '$'
     this.at += 1
   }
 
@@ -97,7 +97,8 @@ class Lexer {
   }
 
   private expansion(): void {
-    this.add('`', true)
+    this.add('`')
+    this.dynamic = true
     this.flush()
     this.cut()
   }
@@ -196,7 +197,8 @@ const WRAPPERS: Record<string, { values: string[]; bare?: number }> = {
 /** A word's program name: its last path segment, without `.exe`. */
 const baseOf = (word: string): string => (word.split('/').pop() ?? '').replace(/\.exe$/, '')
 
-const isAssignment = (word: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word)
+const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/
+const isAssignment = (word: string): boolean => ASSIGNMENT.test(word)
 
 /** The index of the command a wrapper runs, or -1 when `words[at]` is no wrapper. */
 function skipWrapper(words: string[], at: number): number {
@@ -301,7 +303,9 @@ export type GitCall = {
   gitDir?: string; workTree?: string; env: string[]; opaque: boolean
 }
 
-const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix'])
+const GIT_VALUE_OPTIONS = new Set([
+  '-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix',
+])
 
 /** Reads git's global options off `args`; the subcommand is the first word that is no option. */
 function gitOptions(args: string[]): { call: Partial<GitCall>; rest: string[] } {
@@ -352,7 +356,8 @@ function expandAlias(call: GitCall, aliases: ReadonlyMap<string, string>, seen =
   const words = body.trim().split(/\s+/)
   const inner = gitOptions(words)
   const expanded: GitCall = {
-    ...call, ...inner.call as GitCall, sub: inner.rest[0], args: [...inner.rest.slice(1), ...call.args],
+    ...call, ...inner.call as GitCall, sub: inner.rest[0],
+    args: [...inner.rest.slice(1), ...call.args],
     dirs: [...call.dirs, ...(inner.call.dirs ?? [])],
     configs: [...call.configs, ...(inner.call.configs ?? [])],
   }

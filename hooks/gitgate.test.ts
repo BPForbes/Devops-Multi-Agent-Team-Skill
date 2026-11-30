@@ -91,7 +91,8 @@ test('a devops.* setting is the person\'s: writes and overrides are refused, rea
   }
   expect(problem('git pc', new Map([['pc', 'config devops.publication evil']]))).toBeTruthy()
   for (const command of ['git config --get devops.publication', 'git config --list',
-    'git config devops.publication', 'git config user.name me', 'git config --get-regexp ^devops']) {
+    'git config devops.publication', 'git config user.name me',
+    'git config --get-regexp ^devops']) {
     expect(problem(command), command).toBeUndefined()
   }
 })
@@ -107,7 +108,8 @@ test('the repository config file is not written from the shell', () => {
 })
 
 test('settings that change what a merge commits are named', () => {
-  expect(mergeSettingIn(`branch.${PUB}.mergeoptions -s ours`, PUB)).toBe(`branch.${PUB}.mergeoptions`)
+  const own = `branch.${PUB}.mergeoptions`
+  expect(mergeSettingIn(`${own} -s ours`, PUB)).toBe(own)
   expect(mergeSettingIn('branch.other.mergeoptions -s ours', PUB)).toBeUndefined()
   expect(mergeSettingIn('merge.renormalize true', PUB)).toBe('merge.renormalize')
   expect(mergeSettingIn('merge.renormalize false', PUB)).toBeUndefined()
@@ -150,7 +152,8 @@ test('the scripts\' other words and ordinary work on them still run', () => {
   const allowed = [
     'node scripts/devops-orchestrate.mjs status --dest .',
     'node scripts/devops-orchestrate.mjs allocate --dest .',
-    'node scripts/devops-orchestrate.mjs sign --as-is x', 'node --test scripts/devops-chain.test.mjs',
+    'node scripts/devops-orchestrate.mjs sign --as-is x',
+    'node --test scripts/devops-chain.test.mjs',
     'node --test scripts/*.test.mjs mcp/*.test.mjs', 'grep -n "import(" scripts/devops-chain.mjs',
     'git add scripts/devops-orchestrate.mjs', 'cat scripts/devops-orchestrate.mjs | head',
     'git commit -m "fix devops-orchestrate.mjs; import(x) is gone"', 'echo $DEVOPS_SEAT',

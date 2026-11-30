@@ -5,8 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-// The merge gate checks the tree `git merge-tree` computes. These tests run real
-// git to show why the hook refuses a merge setting, and that its query matches.
+// The merge gate checks the tree `git merge-tree` computes. These tests run
+// real git to show why the hook refuses a merge setting, and that the query
+// the hook makes returns the names it looks for.
 const PUBLICATION = 'feat/p'
 const WHO = ['-c', 'user.email=t@t', '-c', 'user.name=t']
 

@@ -1231,15 +1231,19 @@ test('git -C is folded, read as typed, and an unreadable folder is refused', asy
 })
 
 test('a command the gate cannot read is refused near the publication branch', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE })
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
+  })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  for (const command of ['git $SUB side/dev-ui', 'git -C "$D" merge side/dev-ui', 'sh -c "$CMD"; git status']) {
+  const unreadable = ['git $SUB side/dev-ui', 'git -C "$D" merge side/dev-ui',
+    'sh -c "$CMD"; git status']
+  for (const command of unreadable) {
     const unread = await $.tool.call({ tool: 'Bash', command })
     expect(unread.deny, command).toContain('cannot be read')
   }
 })
 
-test('pull, rebase, reset and the other branch movers are refused near publication', async ($, on) => {
+test('pull, rebase, reset and other branch movers are refused near publication', async ($, on) => {
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const movers = ['git pull', 'git cherry-pick abc', 'git rebase main', 'git reset --hard HEAD~1',
@@ -1255,8 +1259,10 @@ test('pull, rebase, reset and the other branch movers are refused near publicati
   }
 })
 
-test('a branch mover on a side branch is allowed unless it names the publication branch', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE })
+test('a branch mover on a side branch is allowed unless it names publication', async ($, on) => {
+  engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
+  })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const side = await $.tool.call({ tool: 'Bash', command: 'git rebase main' })
   expect(side.deny).toBeUndefined()
@@ -1264,18 +1270,20 @@ test('a branch mover on a side branch is allowed unless it names the publication
   expect(named.deny).toContain('publication branch')
 })
 
-test('an agent may not set devops.* settings, directly, by -c, by alias or by file', async ($, on) => {
+test('an agent may not set devops.* settings, directly, by -c, alias or file', async ($, on) => {
   const aliased = { 'config --get-regexp': 'alias.pc config devops.publication evil' }
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: aliased, gate: GATE_DONE })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const refused = ['git config devops.publication feat/x', 'git config --global devops.pushScope all',
+  const refused = ['git config devops.publication feat/x',
+    'git config --global devops.pushScope all',
     'git config --unset devops.publication', 'git -c devops.pushScope=all status', 'git pc',
     'git config --file .git/config devops.publication x', 'echo "[devops]" >> .git/config']
   for (const command of refused) {
     const set = await $.tool.call({ tool: 'Bash', command })
     expect(set.deny, command).toContain("person's")
   }
-  for (const command of ['git config --get devops.publication', 'git config --list', 'cat .git/config']) {
+  const reads = ['git config --get devops.publication', 'git config --list', 'cat .git/config']
+  for (const command of reads) {
     const read = await $.tool.call({ tool: 'Bash', command })
     expect(read.deny, command).toBeUndefined()
   }
@@ -1311,7 +1319,9 @@ test('a -c option or GIT_ variable on a merge into publication is refused', asyn
 test('another branch\'s mergeOptions does not refuse a merge that has push-ok', async ($, on) => {
   const state = engine(on, PASS_NOTE, {
     security: CLEAR_NOTE, gate: GATE_DONE,
-    git: { 'config --get-regexp': 'branch.other.mergeoptions -s ours', ...publicationGit(PUBLICATION) },
+    git: {
+      'config --get-regexp': 'branch.other.mergeoptions -s ours', ...publicationGit(PUBLICATION),
+    },
   })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   state.set('pushAuthorized', TREE)
@@ -1319,12 +1329,14 @@ test('another branch\'s mergeOptions does not refuse a merge that has push-ok', 
   expect(merged.deny).toBeUndefined()
 })
 
-test('a person word cannot reach the scripts by glob, eval, copy or a seat change', async ($, on) => {
+test('a person word cannot reach the scripts by glob, eval, copy or seat', async ($, on) => {
   engine(on, undefined, {})
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const forged = ['node scripts/devops-orch*.mjs publish-approve --dest .',
-    'node scripts/devops-orchestrate.m?s vision x', 'node -e "import(\'./scripts/devops-orchestrate.mjs\')"',
-    'cp scripts/devops-orchestrate.mjs /tmp/o.mjs', 'env -u DEVOPS_SEAT node scripts/devops-orchestrate.mjs status',
+    'node scripts/devops-orchestrate.m?s vision x',
+    'node -e "import(\'./scripts/devops-orchestrate.mjs\')"',
+    'cp scripts/devops-orchestrate.mjs /tmp/o.mjs',
+    'env -u DEVOPS_SEAT node scripts/devops-orchestrate.mjs status',
     'node scripts/devops-orchestrate.mjs status --as agent-0b0b0b --dest .']
   for (const command of forged) {
     const run = await $.tool.call({ tool: 'Bash', command })
@@ -1336,7 +1348,7 @@ test('a person word cannot reach the scripts by glob, eval, copy or a seat chang
   expect(status.deny).toBeUndefined()
 })
 
-test('the tree a merge is checked on is the tree merge-tree computed, passed to the gate', async ($, on) => {
+test('the tree a merge is checked on is the one merge-tree computed', async ($, on) => {
   const runs: string[][] = []
   engine(on, PASS_NOTE, {
     security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE, runs,
