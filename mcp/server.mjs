@@ -38,11 +38,13 @@ import {
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
+import { demandedRole } from '../scripts/devops-duty.mjs'
 import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
+import { knownSeats } from '../scripts/devops-seats.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
@@ -1783,9 +1785,12 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: completeWork(board, { id: args.id, agent: args.agent, at: now() }),
-    })),
+    run: args => boardChange(args, board => {
+      const known = knownSeats(dirOf(args), board).seats
+      const nextRole = (after, done) => demandedRole(after, { ...done, known })
+      const { id, agent } = args
+      return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
+    }),
   },
   {
     name: 'team_board_open',
