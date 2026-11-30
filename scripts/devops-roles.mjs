@@ -1,4 +1,3 @@
-// Roles come from the files in agents/: one per role, named in its frontmatter.
 import fs from 'node:fs'
 import path from 'node:path'
 import { PACKAGE_ROOT } from './devops-setup.mjs'

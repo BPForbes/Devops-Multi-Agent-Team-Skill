@@ -1135,3 +1135,28 @@ persistence line per file, and the sign-off and identity rules in short form.
   sequence of messages, each holding up to `batchSize` items and its place in the
   sequence, so the receiver reads the first batch and asks for the next only when
   it needs it. The setting lives beside the board.
+
+## 16.27 Comments moved out of scripts (batch 3)
+
+Explanations moved out of the orchestration, permission and roster modules.
+Who may run a word is set by the permission table (`VERBS` in
+`scripts/devops-permissions.mjs`), not by comments on each word.
+
+- `devops-orchestrate.mjs`, `publish-sign`: a role signs the tree in chain order,
+  and the seat must hold the role. The publish words are the only route to a
+  signature.
+- `devops-orchestrate.mjs`, `concern`, `close` and `duty`: Orchestration only.
+  The permission table carries that rule.
+- `devops-permissions-doc.mjs`: renders the permission table (`VERBS`) as the
+  permissions reference.
+- `devops-publication.mjs`: the publication branch is the real git branch people
+  see and merge to `main`.
+- `devops-roles.mjs`: roles come from the files in `agents/`, one per role, named
+  in its frontmatter (section 16.24).
+- `devops-roster.mjs`: who leads a team and who is its Business Analyst, read
+  from the board. `devops-permissions` and `devops-scrum` use this one answer.
+- `devops-scrum.mjs`: scrum meetings on the goal board (`references/scrum-meetings.md`).
+- `devops-schema-lite.mjs`: checks a tool's input schema limits without ajv. The
+  plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`).
+- `devops-seats.mjs`: the seats registered on the team boards
+  (`.devops/teams/<team>.json`), with their roles.

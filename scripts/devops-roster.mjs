@@ -1,5 +1,4 @@
-// Who leads a team and who is its Business Analyst, read from the board. The
-// one place for both answers; devops-permissions and devops-scrum use it.
+// The one source for who leads a team and who is its Business Analyst.
 import { teamLead } from './devops-board.mjs'
 
 export const leadOf = teamLead

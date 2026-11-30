@@ -1,5 +1,3 @@
-// Runs every /devops word and orchestration tool.
-// See docs/orchestrator-design.md.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -416,7 +414,6 @@ const WORDS = {
     need(draft !== undefined, 'no autopilot draft: autopilot_draft starts one')
     return allocateDraft(dest, roots, input.caller, repoOf(dest, input))
   },
-  // With a goal: the client's status word for it. Without: the autopilot view.
   status({ dest, input }) {
     if (input.goal !== undefined) {
       return { goal: input.goal, status: statusOf(readBoard(dest), input.goal) }
@@ -442,7 +439,6 @@ const WORDS = {
     if (input.scope !== undefined) return { scope: setPushScope(repo, input.scope) }
     return { scope: pushScopeOf(repo) }
   },
-  // A role signs the tree in chain order; the seat must hold the role.
   'publish-sign'({ dest, input }) {
     const loop = readLoop(dest)
     need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
@@ -516,7 +512,6 @@ const WORDS = {
     if (input.level !== undefined) setClosure(dest, input.level)
     return closureView(dest)
   },
-  // Orchestration only: the goal's found-in or fixed-in branch and commit.
   concern({ dest, input }) {
     const { goal, kind, branch, commit, tree } = input
     boardChange(dest, board => ({
@@ -524,7 +519,6 @@ const WORDS = {
     }))
     return { goal, concerns: concernsOf(readBoard(dest), goal) }
   },
-  // Orchestration only. closeFor reads the level and the paths from git.
   close({ dest, input }) {
     boardChange(dest, board => ({ board: closeFor(dest, board, {
       goal: input.goal, evidence: input.evidence, paths: input.paths, at: now(),
@@ -533,7 +527,6 @@ const WORDS = {
     const { by, level, evidence } = closed
     return { goal: input.goal, closed: true, by, level, evidence }
   },
-  // Orchestration only: idle seats and, with assign, their temporary work.
   duty({ dest, input }) {
     if (input.assign !== true) {
       const board = readBoard(dest)
@@ -545,8 +538,7 @@ const WORDS = {
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
   },
-  // Who the caller of this word is, as a process would see it; changes
-  // nothing.
+  // Read-only: reports the caller's identity and changes nothing.
   identity({ dest, input }) {
     return whoami({ ...process.env, DEVOPS_SEAT: input.caller ?? '' }, dest)
   },
@@ -554,7 +546,7 @@ const WORDS = {
   log({ dest, input }) {
     return { entries: readLog(dest, { limit: input.limit }) }
   },
-// The person requests documents; only the BA writes or passes them.
+  // The person requests documents; only the BA writes or passes them.
   documents({ dest, input }) {
     if (input.request === true) {
       boardChange(dest, board => ({ board: requestDocuments(board, { by: 'person', at: now() }) }))
@@ -660,7 +652,6 @@ const WORDS = {
   open({ dest }) {
     return { deadlocks: openDeadlocks(readBoard(dest)).map(d => d.id) }
   },
-  // The person's words: the client's own voice, and the sign-offs.
   vision({ dest, input }) {
     return boardChange(dest, board => {
       const next = addVisionNote(board, {

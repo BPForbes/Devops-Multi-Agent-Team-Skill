@@ -1,4 +1,3 @@
-// The size and shape limits of a tool's input schema, checked without ajv:
 
 const KIND_OF = Object.freeze({
   object: v => v !== null && typeof v === 'object' && !Array.isArray(v),

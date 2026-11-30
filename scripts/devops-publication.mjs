@@ -1,5 +1,3 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// The publication branch is the real git branch people see and merge to main.
 import { execFileSync } from 'node:child_process'
 
 import { need } from './devops-board.mjs'
