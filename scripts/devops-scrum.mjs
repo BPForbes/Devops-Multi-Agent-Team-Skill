@@ -1,7 +1,8 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
-  normalizeBoard, openThread, releaseWork, replyThread, teamLead, teamRowOf, teamSeats,
+  normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead, teamRowOf,
+  teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -938,10 +939,18 @@ export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint
   const acting = { by: lead, team: team ?? buildingTeam(next, sprint, goal).team, members }
   const { row } = checkSigner(next, goal, 'lead', acting)
   const waived = checkVerdicts(next, sprint, goal)
+  checkSendBacks(next, goal)
   checkPeer(next, goal)
   return fileDone(next, {
     sprint, goal, team: row.team, lead: row.lead, by: lead, at, mint, risk: waived,
   })
+}
+
+/** Refuses done while a send-back on the goal is open (openSendBacks). */
+function checkSendBacks(next, goal) {
+  const open = openSendBacks(next, goal)
+  need(open.length === 0, `${goal} has an open send-back (${open.join(', ')}): the coder `
+    + 'resubmits with coder-to-review, or the addressee closes it')
 }
 
 /** The allocated team that builds `goal` in an open `sprint`, the goal being in it. */
