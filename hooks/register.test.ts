@@ -1597,7 +1597,7 @@ test('no caller runs the token script: only the hook mints the person token', as
   }
 })
 
-test('the session key is registered at start and reaches issue only by environment', async ($, on) => {
+test('the session key is registered at start and given to issue by env', async ($, on) => {
   const envs: Array<{ argv: string[]; env?: Record<string, string> }> = []
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, envs })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
