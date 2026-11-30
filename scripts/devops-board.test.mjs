@@ -570,7 +570,8 @@ test('a seat is promoted to the next stage when its work is done', () => {
   assert.equal(after.current, 'reviewer')
   assert.equal(after.doing, null)
   assert.equal(after.promotions, 1)
-  assert.deepEqual(after.history, [{ from: 'coder', to: 'reviewer', goal: GOAL, at: AT }])
+  assert.deepEqual(after.history,
+    [{ from: 'coder', to: 'reviewer', goal: GOAL, work: given.id, at: AT }])
 })
 
 test('a researcher whose work is done is promoted to coder for that task', () => {
@@ -585,4 +586,21 @@ test('a researcher whose work is done is promoted to coder for that task', () =>
   const role = roleView(done)[0]
   assert.equal(role.primary, 'researcher')
   assert.equal(role.current, 'coder')
+})
+
+test('teamSeats counts a seat only while its work on the team stands', async () => {
+  const { teamSeats } = await import('./devops-board.mjs')
+  const board = { allocations: {}, assignments: {} }
+  const agentOf = state => `agent-${state.padEnd(6, '0').slice(0, 6)}`
+  const row = state => ({ team: 'team-aaaaaa', agent: agentOf(state), state })
+  for (const state of ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried']) {
+    board.assignments[`work-${state}`] = row(state)
+  }
+  const seats = teamSeats(board, 'team-aaaaaa')
+  for (const state of ['assigned', 'accepted', 'held', 'done']) {
+    assert.ok(seats.has(row(state).agent), state)
+  }
+  for (const state of ['released', 'declined', 'carried']) {
+    assert.ok(!seats.has(row(state).agent), state)
+  }
 })

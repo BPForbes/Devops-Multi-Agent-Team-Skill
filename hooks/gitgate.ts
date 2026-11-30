@@ -7,7 +7,7 @@ const DEFERRING = ['--no-commit', '--squash', '--continue']
 const VALUE_FLAGS = ['-m', '-F', '-s', '-X', '--into-name', '--file', '--message']
 const STRATEGY_FLAG = /^(?:-[sX]\S*|--strategy(?:-option)?(?:=.*)?)$/
 
-/** The branch one git merge call brings in, and how it commits. */
+/** What one `git merge` call brings in: the one non-option word after `merge`. */
 export function mergeOf(call: GitCall): MergeOf {
   const rest = call.args
   const own = rest.filter((word, i) => !VALUE_FLAGS.includes(rest[i - 1]))
@@ -24,11 +24,11 @@ export function mergeOf(call: GitCall): MergeOf {
 export const mergeCalls = (reading: Reading): GitCall[] => reading.calls
   .filter(call => call.sub === 'merge')
 
-/** True when the command runs git merge, however it is spelled. */
+/** True when the command runs `git merge`, however it is wrapped, quoted or spelled. */
 export const isMerge = (command: string, aliases?: ReadonlyMap<string, string>): boolean =>
   mergeCalls(read(command, aliases)).length > 0
 
-/** The branches a command checks out or switches to. */
+/** The branches a command checks out or switches to, so a merge after one can be told apart. */
 export function checkoutTargets(command: string): string[] {
   return read(command).calls
     .filter(call => call.sub === 'checkout' || call.sub === 'switch')
@@ -51,6 +51,7 @@ const LOCAL_REMOTE = /^(?:\.\.?(?:\/.*)?|\/.*|file:.*)$/
 /** True when a push names this repository, not a configured remote. */
 const localRemote = (args: string[]): boolean => LOCAL_REMOTE.test(positional(args)[0] ?? '')
 
+/** `git reset` that only unstages (no mode, no commit but HEAD) cannot move the branch. */
 const RESET_MODES = ['--hard', '--soft', '--keep', '--merge']
 /** True for a git reset that only unstages, so it cannot move a branch. */
 const resetHarmless = (args: string[]): boolean => !has(args, ...RESET_MODES)
@@ -91,29 +92,38 @@ export function moverOf(call: GitCall): Mover | undefined {
     }),
     branch: () => ({ verb: sub, targets: branchTargets(args), harmless: true }),
     'update-ref': () => ({ verb: sub, targets: updateRefTargets(args), harmless: false }),
+    'symbolic-ref': () => ({ verb: sub, targets: symbolicTargets(args), harmless: true }),
     checkout: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
     switch: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
   }
   return Object.hasOwn(movers, sub) ? movers[sub]() : undefined
 }
 
-/** The branches git update-ref writes; with --stdin, every branch. */
+/** What `git symbolic-ref` points: a write (two operands) names HEAD or the ref it sets. */
+function symbolicTargets(args: string[]): string[] {
+  const names = positional(args)
+  return names.length < 2 ? [] : [branchOf(names[0]), branchOf(names[1])]
+}
+
+/** The branches `git update-ref` writes; `--stdin` names none, so it counts as every one. */
 function updateRefTargets(args: string[]): string[] {
   return has(args, '--stdin') ? ['*'] : positional(args).slice(0, 1).map(branchOf)
 }
 
-/** Whether a mover refuses near the publication branch. */
+/** Whether a mover refuses near `publication`: it always does when it names the branch. */
 export function nearPublication(
   mover: Mover, { publication, landing }: { publication: string; landing: string | undefined },
 ): boolean {
   const here = (name: string): boolean => name === 'HEAD' && landing === publication
   const names = mover.targets.some(name => name === publication || name === '*' || here(name))
   if (names) return true
-  const named = ['fetch', 'push', 'branch', 'checkout', 'switch', 'update-ref'].includes(mover.verb)
+  const named = ['fetch', 'push', 'branch', 'checkout', 'switch', 'update-ref', 'symbolic-ref']
+    .includes(mover.verb)
   if (mover.harmless || named) return false
   return landing === publication
 }
 
+/** The settings only the person sets: the publication branch and the push scope. */
 const PERSON_SETTING = /^devops(?:\.|$)/i
 
 const WRITE_FLAGS = ['--unset', '--unset-all', '--add', '--replace-all', '--rename-section',
@@ -122,12 +132,12 @@ const READ_FLAGS = ['--get', '--get-all', '--get-regexp', '--get-urlmatch', '--l
   '--get-color', '--get-colorbool']
 const VALUE_OPTIONS = ['--file', '-f', '--blob', '--type', '--default', '--comment']
 
-/** The key and value words of a git config call, without options. */
+/** The words of a `git config` call that are keys or values (options and their values removed). */
 function configWords(args: string[]): string[] {
   return args.filter((word, i) => !word.startsWith('-') && !VALUE_OPTIONS.includes(args[i - 1]))
 }
 
-/** True when a git config call writes a key or uses a write flag. */
+/** True when a `git config` call writes: a write flag, or a key with a value and no read flag. */
 function configWrites(args: string[]): boolean {
   if (has(args, ...WRITE_FLAGS)) return true
   return !has(args, ...READ_FLAGS) && configWords(args).length >= 2
@@ -136,12 +146,25 @@ function configWrites(args: string[]): boolean {
 const CONFIG_REFUSAL = 'the devops.* settings (publication branch, push scope) are the '
   + "person's to set; an agent may read them with git config --get"
 
+/** Keys that change what git reads or runs: an include file can supply a devops.* value, a hooks path. */
+const REDIRECTING_KEY = new RegExp('^(?:include|includeif)(?:\\.|$)|^core\\.(?:hookspath|fsmonitor'
+  + '|sshcommand|editor|pager|askpass|gitproxy|attributesfile)$|^(?:alias|remote|url|credential'
+  + '|filter|protocol|gpg|safe|uploadpack|receive|pager|http|submodule|difftool|trailer)\\.'
+  + '|^(?:diff\\.external|sequence\\.editor|init\\.templatedir)$'
+  + '|\\.(?:cmd|command|external|textconv|driver|editor|pager|helper|update)$', 'i')
+const DYNAMIC_CONFIG = 'git config with an expansion in its arguments is refused: the key it '
+  + 'sets cannot be read from the text'
+
 /** The reason a git command would change a devops.* setting, or undefined. */
 export function configProblem(reading: Reading): string | undefined {
   for (const call of reading.calls) {
-    const overrides = call.configs.some(config => PERSON_SETTING.test(config))
-    const writes = call.sub === 'config' && configWrites(call.args)
-      && (has(call.args, '--edit', '-e') || call.args.some(word => PERSON_SETTING.test(word)))
+    const guarded = (word: string): boolean => PERSON_SETTING.test(word)
+      || REDIRECTING_KEY.test(word.split('=')[0])
+    const overrides = call.configs.some(guarded)
+    const config = call.sub === 'config'
+    if (config && call.dynamic) return DYNAMIC_CONFIG
+    const writes = config && configWrites(call.args)
+      && (has(call.args, '--edit', '-e') || configWords(call.args).some(guarded))
     if (overrides || writes) return CONFIG_REFUSAL
   }
   return undefined
@@ -151,11 +174,17 @@ const READERS = new Set([
   'cat', 'grep', 'rg', 'head', 'tail', 'less', 'more', 'ls', 'wc', 'stat', 'diff',
 ])
 const CONFIG_FILE = /\.git[\\/]config|[\\/]config\.worktree\b/
+const GIT_DIR_PATH = /(?:^|[\\/])\.git(?:[\\/]|$)|(?:^|[\\/])config(?:\.worktree)?$/
+const FILE_WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'sed',
+  'perl', 'truncate', 'touch'])
 
-/** The refusal for a shell command that writes the repository config file. */
+/** The reason a command could write the repository's config file directly, or undefined. */
 export function configFileProblem(reading: Reading): string | undefined {
+  const writesFile = (cmd: Reading['cmds'][number]): boolean => cmd.writes.some(word =>
+    GIT_DIR_PATH.test(word)) || (FILE_WRITERS.has(cmd.head) && cmd.args.some(word =>
+    GIT_DIR_PATH.test(word)))
   const touches = reading.cmds.some(cmd => cmd.head !== 'git' && !READERS.has(cmd.head)
-    && [...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)))
+    && ([...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)) || writesFile(cmd)))
   return touches
     ? `the repository config file is not edited from the shell: ${CONFIG_REFUSAL}`
     : undefined
@@ -165,7 +194,7 @@ const MERGE_SETTING = new RegExp('^(?:merge\\.(?:renormalize|renames)'
   + '|merge\\.[^.]+\\.(?:driver|recursive)|rerere\\.(?:enabled|autoupdate))$', 'i')
 const BOOLEAN_OFF = ['false', 'no', 'off', '0']
 
-/** The first merge setting that changes what a merge into landing commits. */
+/** The first setting in `config`. */
 export function mergeSettingIn(config: string, landing: string): string | undefined {
   for (const line of config.split('\n')) {
     const [key = '', value = ''] = line.split(/ (.*)/s)

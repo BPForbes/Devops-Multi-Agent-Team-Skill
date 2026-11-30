@@ -1,3 +1,4 @@
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 // Atomic writes, locks and an idempotent event log (design: sections 4.3, 9).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -12,10 +13,7 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(INT32_BYTES)), 0, 0, ms)
 }
 
-/**
- * The path of `rel` inside the project folder `root`. Refuses a symbolic link
- * on the way, so a read or write cannot be redirected outside the project.
- */
+/** The path of `rel` inside the project folder `root`. */
 export function projectPath(root, rel) {
   let at = fs.realpathSync(root)
   for (const part of rel.split(path.sep)) {
@@ -44,14 +42,11 @@ export function readJson(file, fallback) {
   }
 }
 
-/**
- * Takes the lock by exclusive create. A lock is never broken automatically:
- * a second writer waits, and if the lock is still held after LOCK_WAIT_MS it
- * fails with the lock path, so a person can remove it once no writer runs.
- */
-function acquire(lock, file) {
+/** Takes the lock by exclusive create. */
+function acquire(lock, file, staleMs, id) {
   const deadline = Date.now() + LOCK_WAIT_MS
-  while (!tryCreate(lock)) {
+  while (!tryCreate(lock, id)) {
+    if (staleMs !== undefined && takeOverIfStale(lock, staleMs)) continue
     if (Date.now() > deadline) {
       throw new Error(`the lock for ${file} is held; if no writer runs, remove ${lock}`)
     }
@@ -59,10 +54,66 @@ function acquire(lock, file) {
   }
 }
 
-function tryCreate(lock) {
+const MAX_CLAIMS = 64
+const KEY_LENGTH = 16
+
+function writerAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/** The takeover file for stale lock content `raw`, attempt `n`: one per stale lock, never reused. */
+export function guardPath(lock, raw, n) {
+  const key = crypto.createHash('sha256').update(raw).digest('hex').slice(0, KEY_LENGTH)
+  return `${lock}.takeover.${key}.${n}`
+}
+
+/** Removes a stale lock and says whether it did. */
+function takeOverIfStale(lock, staleMs) {
+  let raw
+  try {
+    raw = fs.readFileSync(lock, 'utf8')
+    const { pid, at } = JSON.parse(raw)
+    if (Date.now() - at <= staleMs || writerAlive(pid)) return false
+  } catch {
+    return false
+  }
+  const claim = claimTakeover(lock, raw)
+  if (!claim) return false
+  try {
+    if (fs.readFileSync(lock, 'utf8') !== raw) return false
+    fs.rmSync(lock, { force: true })
+    return true
+  } catch {
+    return false
+  } finally {
+    fs.rmSync(claim, { force: true })
+  }
+}
+
+/** Claims the first free takeover attempt for this stale lock; null while a live process holds one. */
+function claimTakeover(lock, raw) {
+  for (let n = 0; n < MAX_CLAIMS; n++) {
+    const file = guardPath(lock, raw, n)
+    if (tryCreate(file)) return file
+    try {
+      if (writerAlive(JSON.parse(fs.readFileSync(file, 'utf8')).pid)) return null
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+/** Creates the lock file holding this holder's id; false when it exists. */
+function tryCreate(lock, id = '') {
   try {
     const fd = fs.openSync(lock, 'wx')
-    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }))
+    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), id }))
     fs.closeSync(fd)
     return true
   } catch (error) {
@@ -71,23 +122,37 @@ function tryCreate(lock) {
   }
 }
 
-/** Runs fn while holding the lock file for `file`. */
-export function withLock(file, fn) {
-  const lock = `${file}.lock`
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  acquire(lock, file)
+/** Removes the lock only when it still carries `id`, so a holder never frees another's. */
+function release(lock, id) {
   try {
-    return fn()
-  } finally {
-    fs.rmSync(lock, { force: true })
+    if (JSON.parse(fs.readFileSync(lock, 'utf8')).id === id) fs.rmSync(lock, { force: true })
+  } catch {
+    // Already gone or replaced.
   }
 }
 
-/**
- * The fence for a write that is not a leader's, so no epoch applies. Every
- * write must name its fence; a write without one is refused, so an unchecked
- * leader write cannot happen by omission.
- */
+/** Runs fn while holding the lock file for `file`; `staleMs` lets a dead writer's old lock be taken over. */
+export function withLock(file, fn, { staleMs } = {}) {
+  const lock = `${file}.lock`
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const id = crypto.randomUUID()
+  acquire(lock, file, staleMs, id)
+  try {
+    return fn()
+  } finally {
+    release(lock, id)
+  }
+}
+
+/** The fence for a write that is not a leader's, so no epoch applies. */
+/** Throws `message` unless `ok` holds. */
+export function need(ok, message) {
+  if (!ok) throw new Error(message)
+}
+
+/** The current time as an ISO string, the stamp each record carries. */
+export const now = () => new Date().toISOString()
+
 export const UNFENCED = Object.freeze({ unfenced: true })
 
 function requireFence(fence) {
@@ -97,12 +162,7 @@ function requireFence(fence) {
   return fence
 }
 
-/**
- * Runs fn under a fence: the leader file's lock is held across fn, and fn runs
- * only while that file's epoch is still `fence.epoch`. A takeover takes the same
- * lock, so it cannot land between the check and the write. With no fence, fn
- * just runs.
- */
+/** Runs fn under a fence: the leader file's lock is held across fn. */
 export function withFence(fence, fn) {
   if (fence === UNFENCED) return fn()
   return withLock(fence.leaderFile, () => {
@@ -116,11 +176,7 @@ export function withFence(fence, fn) {
   })
 }
 
-/**
- * Reads a JSON file (or `fallback` when it does not exist), passes a copy to
- * `change`, and writes the result back under the lock. If `change` throws,
- * nothing is written. With `fence`, the write is refused unless the fence holds.
- */
+/** Reads a JSON file (or `fallback` when it does not exist), passes a copy to `change`. */
 export function updateJson(file, fallback, change, fence) {
   return withFence(requireFence(fence), () => withLock(file, () => {
     const current = fs.existsSync(file)
@@ -150,12 +206,7 @@ const keyOf = event => `${event.from?.agent}/${event.id}`
 const bare = ({ chain, ...rest }) => rest
 const lastLink = events => (events.length === 0 ? 'genesis' : events.at(-1).chain ?? 'genesis')
 
-/**
- * Appends an event unless the log already holds it. With `link`, the stored
- * event is link(previousLink, event): the link is computed under the lock, from
- * the last stored link, so concurrent writers cannot fork a chain. Returns
- * { appended }.
- */
+/** Appends an event unless the log already holds it. */
 export function appendEvent(logFile, event, { link = null, fence } = {}) {
   return withFence(requireFence(fence), () => withLock(logFile, () => {
     const key = keyOf(event)

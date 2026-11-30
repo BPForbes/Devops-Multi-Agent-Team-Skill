@@ -36,12 +36,17 @@ function staffedProject(dest) {
     { sprint: 'sprint-000001', carry: {}, scopes: {}, deferred: [] })
   fs.mkdirSync(path.dirname(path.join(dest, LOOP_FILE)), { recursive: true })
   fs.writeFileSync(path.join(dest, LOOP_FILE), JSON.stringify(loop))
+  const teams = { reviewer: 'team-00000b', qa: 'team-00000c', security: 'team-00000d' }
   const assignments = Object.fromEntries(Object.entries(SEATS).map(([job, agent], i) => [
-    `work-00000${i}`, { agent, job, state: 'accepted', goal: 'goal-000001', team: 'team-00000a' },
+    `work-00000${i}`,
+    { agent, job, state: 'accepted', goal: 'goal-000001', team: teams[job] ?? 'team-00000a' },
+  ]))
+  const seatRoles = Object.fromEntries(Object.entries(SEATS).map(([job, agent]) => [
+    agent, { primary: job, current: job, doing: null, since: AT, history: [] },
   ]))
   const board = path.join(dest, BOARD_FILE)
   fs.mkdirSync(path.dirname(board), { recursive: true })
-  fs.writeFileSync(board, JSON.stringify({ ...emptyBoard(), assignments }))
+  fs.writeFileSync(board, JSON.stringify({ ...emptyBoard(), assignments, seatRoles }))
 }
 
 test('a symlink inside the project that points at another repository is refused', () => {
@@ -75,7 +80,7 @@ test('the gate completes only when every signature is on the nested checkout tre
   assert.equal(gate().complete, false, 'not complete before the BA')
   sign('ba', BA)
   assert.equal(gate().complete, false, 'not complete before the client')
-  runWord(dest, 'publish-approve', { caller: ORCH, repo: nested })
+  runWord(dest, 'publish-approve', { caller: ORCH, repo: nested }, { person: true })
   assert.deepEqual([gate().complete, gate().tree, gate().signs.length], [true, tree, 8])
   const outer = runWord(dest, 'publication', { caller: ORCH }).gate
   assert.equal(outer.complete, false, 'the outer tree was never signed')

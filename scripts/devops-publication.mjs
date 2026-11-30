@@ -1,42 +1,66 @@
-// The publication branch: the real git branch that people merge to main.
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
+// The publication branch is the real git branch people see and merge to main.
 import { execFileSync } from 'node:child_process'
 
 import { need } from './devops-board.mjs'
 
 export const PUBLICATION_KEY = 'devops.publication'
+/** The config key for which pushes need the person's push-ok: `publication` or `all`. */
 export const PUSH_SCOPE_KEY = 'devops.pushScope'
 export const SIDE_PREFIX = 'side/'
+/** Pushes that need the person's push-ok: only the publication branch (default), or every push. */
 export const PUSH_SCOPES = Object.freeze(['publication', 'all'])
 
 const SEGMENT = /^[a-z0-9][a-z0-9-]{0,39}$/
 const MAX_SLUG_LENGTH = 40
 
-const git = (dest, args) => execFileSync('git', ['-C', dest, ...args], {
+const git = (dest, args) => execFileSync('git', dest === undefined ? args : ['-C', dest, ...args], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
 }).trim()
 
-/** The publication branch marked for this clone, or undefined. */
-export function publicationOf(dest) {
+/** The values of `key` in the repository's own config. */
+export function localValues(dest, key) {
   try {
-    return git(dest, ['config', '--get', PUBLICATION_KEY]) || undefined
+    const args = ['config', '--local', '--no-includes', '--get-all', key]
+    return git(dest, args).split('\n').filter(Boolean)
   } catch {
-    return undefined
+    return []
   }
 }
 
-/** Marks branch as the publication branch; git checks the name. */
+/** A ref given to git as an argument may not start with `-`: git would read it as an option. */
+export function refArg(ref) {
+  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-')) {
+    throw new Error(`not a usable ref: ${String(ref)}`)
+  }
+  return ref
+}
+
+/** True when git accepts `name` as a branch name and it cannot be read as an option. */
+export function isBranchName(name) {
+  if (typeof name !== 'string' || name === '' || name.startsWith('-')) return false
+  if (name.includes('@{')) return false
+  try {
+    git(undefined, ['check-ref-format', '--branch', name])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The publication branch marked for this clone, or undefined. */
+export function publicationOf(dest) {
+  const values = localValues(dest, PUBLICATION_KEY)
+  return values.length === 1 ? values[0] : undefined
+}
+
+/** Marks `branch` as the publication branch. */
 export function setPublication(dest, branch) {
   if (typeof branch !== 'string' || branch.trim() === '') {
     throw new Error('name the publication branch')
   }
   const name = branch.trim()
-  try {
-    // Git expands `@{-1}` to a branch name, so a name with `@{` is refused.
-    if (name.includes('@{')) throw new Error('shorthand')
-    git(dest, ['check-ref-format', '--branch', name])
-  } catch {
-    throw new Error(`not a valid branch name: ${name}`)
-  }
+  if (!isBranchName(name)) throw new Error(`not a valid branch name: ${name}`)
   git(dest, ['config', PUBLICATION_KEY, name])
   return name
 }
@@ -58,7 +82,7 @@ export function firstPublicationName(title) {
   return `feat/${slug || 'first-sprint'}`
 }
 
-/** The publication branch for the first sprint, made from HEAD if missing. */
+/** The publication branch the first sprint uses. */
 export function ensurePublication(dest, { name, title }) {
   if (!isRepository(dest)) return { branch: null, created: false, reason: 'not a git repository' }
   const branch = publicationOf(dest) ?? setPublication(dest, name ?? firstPublicationName(title))
@@ -87,23 +111,32 @@ function hasCommit(dest) {
   }
 }
 
-/** The push scope: publication (default) or all. */
+/** A setting kept in git config as one of a fixed set of choices. */
+export function choiceOf(dest, { key, choices, fallback }) {
+  const values = localValues(dest, key)
+  return values.length === 1 && choices.includes(values[0]) ? values[0] : fallback
+}
+
+/** Stores `value` under `key` after checking it is one of `choices`; `label` names the setting. */
+export function setChoice(dest, { key, choices, label }, value) {
+  need(choices.includes(value), `the ${label} is ${choices.join(' or ')}`)
+  git(dest, ['config', '--local', '--replace-all', key, value])
+  return value
+}
+
+const PUSH_SCOPE_SETTING = { key: PUSH_SCOPE_KEY, choices: PUSH_SCOPES, label: 'push scope' }
+
+/** The push scope: which pushes the person's push-ok covers. Default: the publication branch only. */
 export function pushScopeOf(dest) {
-  try {
-    return git(dest, ['config', '--get', PUSH_SCOPE_KEY]) || 'publication'
-  } catch {
-    return 'publication'
-  }
+  return choiceOf(dest, { ...PUSH_SCOPE_SETTING, fallback: 'publication' })
 }
 
 /** Sets the push scope, `publication` (default) or `all`. */
 export function setPushScope(dest, scope) {
-  need(PUSH_SCOPES.includes(scope), `the push scope is ${PUSH_SCOPES.join(' or ')}`)
-  git(dest, ['config', PUSH_SCOPE_KEY, scope])
-  return scope
+  return setChoice(dest, PUSH_SCOPE_SETTING, scope)
 }
 
-/** The side branch name for a department's topic: side/<dept>-<topic>. */
+/** The side branch for one department's topic: `side/<dept>-<topic>`. */
 export function sideBranchName(dept, topic) {
   if (!SEGMENT.test(dept ?? '') || !SEGMENT.test(topic ?? '')) {
     throw new Error(
@@ -113,7 +146,45 @@ export function sideBranchName(dept, topic) {
   return `${SIDE_PREFIX}${dept}-${topic}`
 }
 
-/** The tree HEAD points at: what the signatures and the push-ok stand for. */
-export function treeOf(dest) {
-  return git(dest, ['rev-parse', 'HEAD^{tree}'])
+/** The tree `ref` (default HEAD) points at: what the signatures and the push-ok stand for. */
+export function treeOf(dest, ref = 'HEAD') {
+  return git(dest, ['rev-parse', `${refArg(ref)}^{tree}`])
+}
+
+/** The commit `ref` (default HEAD) points at; the trees are what signatures key on, the commit is what people look up. */
+export function commitOf(dest, ref = 'HEAD') {
+  return git(dest, ['rev-parse', refArg(ref)])
+}
+
+/** Where `ref` (default HEAD) is: { branch, commit, tree }, or undefined outside a repository or before a commit. */
+export function placeAt(dest, ref = 'HEAD') {
+  try {
+    const named = git(dest, ['rev-parse', '--abbrev-ref', refArg(ref)])
+    return {
+      branch: named === 'HEAD' ? undefined : named,
+      commit: commitOf(dest, ref),
+      tree: treeOf(dest, ref),
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/** The paths that differ between two trees, or undefined when git cannot compare them. */
+export function changedPaths(dest, from, to) {
+  try {
+    const args = ['diff', '--name-only', '--no-renames', '-z', refArg(from), refArg(to), '--']
+    return git(dest, args).split('\0').filter(Boolean)
+  } catch {
+    return undefined
+  }
+}
+
+/** The commit where `other` left `branch`, or undefined when git cannot say. */
+export function mergeBase(dest, branch, other) {
+  try {
+    return git(dest, ['merge-base', refArg(branch), refArg(other)])
+  } catch {
+    return undefined
+  }
 }

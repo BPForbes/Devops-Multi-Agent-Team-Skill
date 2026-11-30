@@ -1,4 +1,4 @@
-/** A shell reader for the hook: it splits command lines and never runs them. */
+/** A small shell reader for the hook: it splits a command line into simple commands, resolves quotes. */
 
 export const LITERAL_HEREDOCS = [
   /"\$\(cat <<'(\w+)'\n[\s\S]*?\n\1\n\)"/g,
@@ -6,13 +6,15 @@ export const LITERAL_HEREDOCS = [
 ]
 
 /** One simple command as the shell sees its words. */
-export type Simple = { words: string[]; dyn: boolean[]; writes: string[]; redirects: boolean }
+export type Simple = {
+  words: string[]; dyn: boolean[]; writes: string[]; reads: string[]; redirects: boolean
+}
 
 const ESCAPED_IN_DOUBLE = new Set(['$', '`', '"', '\\', '\n'])
 const SEPARATORS = new Set([';', '&', '|', '\n', '(', ')'])
 const REDIRECT = new Set(['<', '>'])
 
-const blank = (): Simple => ({ words: [], dyn: [], writes: [], redirects: false })
+const blank = (): Simple => ({ words: [], dyn: [], writes: [], reads: [], redirects: false })
 
 /** Reads a command line into simple commands; see `tokenize`. */
 class Lexer {
@@ -129,6 +131,7 @@ class Lexer {
 
   private sink(): void {
     if (this.target === 'write') this.current.writes.push(this.word)
+    else this.current.reads.push(this.word)
     this.skipNext = false
   }
 
@@ -140,23 +143,24 @@ class Lexer {
 
   private cut(): void {
     this.skipNext = false
-    if (this.current.words.length > 0 || this.current.writes.length > 0) {
+    if (this.current.words.length > 0 || this.current.writes.length > 0
+      || this.current.reads.length > 0) {
       this.out.push(this.current)
     }
     this.current = blank()
   }
 }
 
-/** The simple commands of a line, in order, with quotes resolved. */
+/** The simple commands of a line, in order, each with its words (quotes resolved). */
 export function tokenize(text: string): Simple[] {
   const masked = LITERAL_HEREDOCS.reduce((t, p) => t.replace(p, ' TEXT '), text.trim())
   return new Lexer(`${masked}\n`).run()
 }
 
-/** One command that runs, with what the reader could not read. */
+/** One command that runs: its program, arguments, assignments and what the text hid. */
 export type Cmd = {
-  head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; redirects: boolean
-  dynamic: boolean
+  head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; reads: string[]
+  redirects: boolean; dynamic: boolean
 }
 
 const MAX_DEPTH = 4
@@ -192,7 +196,7 @@ const baseOf = (word: string): string => (word.split('/').pop() ?? '').replace(/
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/
 const isAssignment = (word: string): boolean => ASSIGNMENT.test(word)
 
-/** The index of the command a wrapper runs, or -1 when none. */
+/** The index of the command a wrapper runs, or -1 when `words[at]` is no wrapper. */
 function skipWrapper(words: string[], at: number): number {
   const name = baseOf(words[at])
   const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined
@@ -233,7 +237,8 @@ function findCommands(args: string[], depth: number): Cmd[] {
 }
 
 const opaqueCmd = (): Cmd => ({
-  head: '', args: [], env: [], opaque: true, writes: [], redirects: false, dynamic: false,
+  head: '', args: [], env: [], opaque: true, writes: [], reads: [], redirects: false,
+  dynamic: false,
 })
 
 /** The commands inside a program text: another reading, one level deeper. */
@@ -243,13 +248,13 @@ function nested(code: string, depth: number): Cmd[] {
   return PLACEHOLDER.test(code) ? [...inner, opaqueCmd()] : inner
 }
 
-/** The command at words[at], and the commands of a shell or eval text. */
+/** The command at `words[at]` and, for a shell or eval, the commands in its text. */
 function commandAt(simple: Simple, at: number, env: string[], depth: number): Cmd[] {
   const head = baseOf(simple.words[at])
   const args = simple.words.slice(at + 1)
   const self: Cmd = {
-    head, args, env, opaque: simple.dyn[at], writes: simple.writes, redirects: simple.redirects,
-    dynamic: simple.dyn.some(Boolean),
+    head, args, env, opaque: simple.dyn[at], writes: simple.writes, reads: simple.reads,
+    redirects: simple.redirects, dynamic: simple.dyn.some(Boolean),
   }
   if (SHELLS.has(head)) {
     const code = shellCode(args)
@@ -260,7 +265,7 @@ function commandAt(simple: Simple, at: number, env: string[], depth: number): Cm
   return [self]
 }
 
-/** The command one simple command runs, past keywords and wrappers. */
+/** The command one simple command runs, past keywords, assignments and wrappers. */
 function unwrap(simple: Simple, depth: number): Cmd[] {
   const env: string[] = []
   let at = 0
@@ -276,7 +281,7 @@ function unwrap(simple: Simple, depth: number): Cmd[] {
       at = next
     }
   }
-  const only = { ...opaqueCmd(), opaque: false, env, writes: simple.writes }
+  const only = { ...opaqueCmd(), opaque: false, env, writes: simple.writes, reads: simple.reads }
   return env.length === 0 && simple.writes.length === 0 ? [] : [only]
 }
 
@@ -284,7 +289,7 @@ function commandsOf(simples: Simple[], depth: number): Cmd[] {
   return simples.flatMap(simple => unwrap(simple, depth))
 }
 
-/** Every command a line runs, through wrappers, sh -c, eval and find. */
+/** Every command a line runs, looking through wrappers, `sh -c`, eval and find -exec. */
 export function commands(text: string): Cmd[] {
   return commandsOf(tokenize(text), 0)
 }
@@ -292,14 +297,14 @@ export function commands(text: string): Cmd[] {
 /** A git invocation: its global options, subcommand and arguments. */
 export type GitCall = {
   sub: string | undefined; args: string[]; dirs: string[]; configs: string[]
-  gitDir?: string; workTree?: string; env: string[]; opaque: boolean
+  gitDir?: string; workTree?: string; env: string[]; opaque: boolean; dynamic: boolean
 }
 
 const GIT_VALUE_OPTIONS = new Set([
   '-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix',
 ])
 
-/** Reads git's global options off args, leaving the subcommand. */
+/** Reads git's global options off `args`; the subcommand is the first word that is no option. */
 function gitOptions(args: string[]): { call: Partial<GitCall>; rest: string[] } {
   const call: Partial<GitCall> = { dirs: [], configs: [] }
   let i = 0
@@ -316,7 +321,6 @@ function gitOptions(args: string[]): { call: Partial<GitCall>; rest: string[] } 
   return { call, rest: args.slice(i) }
 }
 
-/** `git-merge` as a program name is `git merge`. */
 const DASHED = /^git-([a-z][a-z-]*)$/
 
 /** The git call a command makes, or undefined when it is not git. */
@@ -324,22 +328,24 @@ export function gitCallOf(cmd: Cmd): GitCall | undefined {
   const dashed = DASHED.exec(cmd.head)?.[1]
   if (cmd.head !== 'git' && dashed === undefined) return undefined
   if (dashed !== undefined) {
-    return { sub: dashed, args: cmd.args, dirs: [], configs: [], env: cmd.env, opaque: cmd.opaque }
+    return {
+      sub: dashed, args: cmd.args, dirs: [], configs: [], env: cmd.env, opaque: cmd.opaque,
+      dynamic: cmd.dynamic,
+    }
   }
   const { call, rest } = gitOptions(cmd.args)
   return {
     dirs: [], configs: [], ...call, sub: rest[0], args: rest.slice(1), env: cmd.env,
-    opaque: cmd.opaque,
+    opaque: cmd.opaque, dynamic: cmd.dynamic,
   }
 }
 
-/** Names git's own commands: an alias of one of these is ignored by git. */
 const BUILTINS = new Set([
   'merge', 'pull', 'push', 'fetch', 'rebase', 'reset', 'cherry-pick', 'checkout', 'switch',
   'branch', 'commit', 'config', 'update-ref', 'revert', 'am', 'status', 'log', 'diff', 'add',
 ])
 
-/** Expands an alias (not a shell alias) into the call it stands for. */
+/** Expands an alias (not a shell alias) into the call it stands for, up to a few levels. */
 function expandAlias(call: GitCall, aliases: ReadonlyMap<string, string>, seen = 0): GitCall {
   const name = call.sub?.toLowerCase()
   const body = name === undefined || BUILTINS.has(name) ? undefined : aliases.get(name)
@@ -356,10 +362,10 @@ function expandAlias(call: GitCall, aliases: ReadonlyMap<string, string>, seen =
   return expandAlias(expanded, aliases, seen + 1)
 }
 
-/** What a command line does with git, and whether it was unreadable. */
+/** What a command line does with git, and whether part of it could not be read. */
 export type Reading = { calls: GitCall[]; cmds: Cmd[]; opaque: boolean }
 
-/** Every git call a line makes, through wrappers and aliases. */
+/** Every git call the line makes (through wrappers and aliases), and the commands around them. */
 export function read(command: string, aliases: ReadonlyMap<string, string> = new Map()): Reading {
   const cmds = commands(command)
   const calls = cmds.flatMap(cmd => {

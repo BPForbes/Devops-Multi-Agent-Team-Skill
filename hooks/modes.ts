@@ -361,7 +361,6 @@ export function interpretSkillIntent(args: string): SkillMode | undefined {
   return parseSkillMode(first.word, first.rest)
 }
 
-/** Command lines for /devops help --mode gates and the chat fallback (non-skill commands). */
 const COMMAND_HELP: string[] = [
   '/devops              status: languages, gates, QA verdict',
   '/devops on|off | enable|disable  (you) turn the whole skill on or off; writes',
@@ -386,6 +385,16 @@ const COMMAND_HELP: string[] = [
   '/devops draft --input FILE | steer --input FILE | allocate --as BA',
   '                     the first sprint from tasks (autopilot)',
   '/devops advance | sign SPRINT [NOTES] --as BA   the sprint loop',
+  '/devops comment GOAL TEXT [--kind discussion|checkin|bug|repro|review]   comment on a goal',
+  '/devops hours WORK HOURS [--points N] [--note TEXT]   log your own hours on assigned work',
+  '/devops budget WORK AMOUNT [--unit points|hours]   set a row budget (lead or orchestration)',
+  '/devops reassign WORK AGENT... [--reason TEXT]   lead only; row over budget or goal stalled',
+  '/devops status GOAL   derived status (bare /devops status is the skill card)',
+  '/devops concern GOAL found|fixed BRANCH COMMIT [--tree T]   orchestration only',
+  '/devops closure [LEVEL]   show the closure level; only you set it',
+  '/devops close GOAL   orchestration proposes; closes as the level allows or you signed',
+  '/devops duty [--assign]   orchestration only: idle seats and temporary work',
+  '/devops identity   caller, token file, devops.* config and gate files as the hook sees them',
   '/devops scan | raise GOAL REASON --as LEAD | resolve ID VISION',
   '                     | resolve ID --question TEXT --as BA',
   '/devops forward ID [--meeting MEETING] --as LEAD   deadlocks: scan, raise, resolve, forward',

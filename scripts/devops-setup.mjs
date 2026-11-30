@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -35,18 +36,22 @@ export function loadServices(dest) {
 }
 
 export const VERIFY_ARGS = new Set(['--version', '-version', 'version', '-v', '-V', '--client'])
+const MIN_VERIFY_WORDS = 2
+const MAX_VERIFY_WORDS = 3
+const VERIFY_TIMEOUT_MS = 5000
+const VERIFY_MAX_BUFFER = 65536
+const VERIFY_TEXT_CHARS = 200
 
 /** Argv for a `tool --version` style check, or null for anything else: paths, shell syntax and other flags are never run. */
 export function parseVerify(text) {
   if (typeof text !== 'string') return null
   const words = text.trim().split(/\s+/)
-  if (words.length < 2 || words.length > 3) return null
+  if (words.length < MIN_VERIFY_WORDS || words.length > MAX_VERIFY_WORDS) return null
   if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(words[0])) return null
   return words.slice(1).every(word => VERIFY_ARGS.has(word)) ? words : null
 }
 
 const KEBAB = /^[a-z][a-z0-9-]*$/
-/** Language-specific comment checks the audit knows; `comments.checks` in languages.json picks from these. */
 export const COMMENT_CHECKS = [
   'marker-space', 'inline-two-spaces', 'go-doc-name', 'no-trailing', 'rust-safety',
   'jsdoc-no-types', 'hash-only',
@@ -460,11 +465,25 @@ export function renderProfile(config, selected, dest, ctx = {}) {
 export function checkTool(verify) {
   const argv = parseVerify(verify)
   if (argv === null) return { checked: false, installed: null, reason: 'no version check defined' }
-  const ran = spawnSync(argv[0], argv.slice(1), { env: { PATH: process.env.PATH ?? '' }, timeout: 5000, maxBuffer: 65536, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: false })
+  const ran = spawnSync(argv[0], argv.slice(1), {
+    env: { PATH: process.env.PATH ?? '' },
+    timeout: VERIFY_TIMEOUT_MS,
+    maxBuffer: VERIFY_MAX_BUFFER,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    shell: false,
+  })
   if (ran.error?.code === 'ENOENT') return { checked: true, installed: false, reason: `${argv[0]} not found on PATH` }
   if (ran.error) return { checked: true, installed: false, reason: ran.error.message }
-  const text = `${ran.stdout ?? ''}${ran.stderr ?? ''}`.trim().split('\n')[0]?.slice(0, 200) ?? ''
-  return { checked: true, installed: ran.status === 0, version: text, reason: ran.status === 0 ? undefined : `exit ${ran.status}` }
+  const output = `${ran.stdout ?? ''}${ran.stderr ?? ''}`.trim()
+  const text = output.split('\n')[0]?.slice(0, VERIFY_TEXT_CHARS) ?? ''
+  const ok = ran.status === 0
+  return {
+    checked: true,
+    installed: ok,
+    version: text,
+    reason: ok ? undefined : `exit ${ran.status}`,
+  }
 }
 
 /** Environment variables are reported by name as set or unset, never by value. */
@@ -511,12 +530,10 @@ export const THOUGHTS_FINAL = 'devops-skill/thoughts/final'
 export const THOUGHTS_NON_FINAL = 'devops-skill/thoughts/non-final'
 export const KIT_DIR = 'devops-skill/kit'
 const KIT_SERVER = `${KIT_DIR}/mcp/server.mjs`
-/** Package parts a plugin needs but a project install does not. */
 const KIT_LEAVE_OUT = new Set(['.claude-plugin', '.mcp.json', 'hooks', 'types'])
 const OWN_SKILLS = ['devops-multi-agent-team', 'devops-cleanup', 'project-mindmap']
 const MODE_LOCAL = '# mode: local-only (nothing the install wrote is committed)'
 const MODE_SHARED = '# mode: share-config (.devops/ is committed; tools and copies stay local)'
-/** Local artifacts the team writes, ignored in every mode. */
 export const GITIGNORE_LINES = ['_scratch/', '*.scratch*', 'codeql-*.sarif', '.codeql-db-*']
 const LEGACY_MARKER = '# devops-multi-agent-team'
 const LEGACY_LINE = new RegExp(`^${LEGACY_MARKER}\\s*$`, 'm')
@@ -581,10 +598,7 @@ function trackedPaths(dest, rels) {
   return [...new Set(out.split('\0').filter(Boolean))]
 }
 
-/**
- * Where the managed block goes: .git/info/exclude, which git never commits, so no tracked file changes.
- * Outside a git repository there is nothing to keep out yet, so it falls back to .gitignore.
- */
+/** Where the managed block goes: .git/info/exclude, which git never commits. */
 export function ignoreFile(dest) {
   const top = gitTop(dest)
   if (!top) return { file: path.join(dest, '.gitignore'), local: false, prefix: '' }
@@ -645,10 +659,7 @@ function ownedPaths(dest, { shareConfig }) {
 /** One block per project folder, so projects that share a repository keep their own blocks. */
 const beginFor = prefix => `${GITIGNORE_BEGIN} [${prefix || '/'}]`
 
-/**
- * This project's block in `text`, as line numbers: its own markers, or a block from before blocks
- * named their folder whose first path is this project's. `any` takes the first block of either kind.
- */
+/** This project's block in `text`, as line numbers: its own markers. */
 function findBlock(text, prefix, { any = false } = {}) {
   const lines = text.split('\n')
   for (let start = 0; start < lines.length; start++) {
@@ -709,7 +720,7 @@ const oldGitignore = root => {
   return lexists(file) ? fs.readFileSync(file, 'utf8') : ''
 }
 
-/** An earlier install put the block in the tracked .gitignore; take it out so the project file is clean. */
+/** Removes the ignore block from the tracked .gitignore so the project file stays clean. */
 function migrateGitignore(root, opts, report) {
   const target = path.join(root, '.gitignore')
   if (!lexists(target)) return
@@ -732,11 +743,7 @@ function warnTracked(root, owned, report) {
     + `Not run: to stop tracking them, ask first, then run ${untrack}`)
 }
 
-/**
- * Keep everything the install owns out of git: the tools (devops-skill/), the copies in .claude/ and
- * .cursor/, the MCP config files it created and, unless `shareConfig`, .devops/. Written to
- * .git/info/exclude, so the project's tracked files (its .gitignore included) do not change.
- */
+/** Keep everything the install owns out of git: the tools (devops-skill/). */
 export function ensureGitignore(root, opts, report) {
   report.commands ??= []
   const where = ignoreFile(root)
@@ -747,7 +754,6 @@ export function ensureGitignore(root, opts, report) {
   const owned = ownedPaths(root, { shareConfig })
   const block = managedBlock(owned, { prefix: where.prefix, shareConfig })
   const appendOnly = where.local && current !== '' && !findBlock(current, where.prefix)
-  // A file that already has lines keeps every one: the block is appended.
   const base = withoutBlock(current, where.prefix)
   const next = appendOnly
     ? `${current.replace(/\n?$/, '\n')}${current.endsWith('\n\n') ? '' : '\n'}${block}\n`
@@ -765,23 +771,45 @@ export function gitignoreOk(root) {
   return modeOf(fs.readFileSync(file, 'utf8'), prefix) !== undefined
 }
 
-/**
- * Copy the tools the project runs (MCP server, scripts, data) into devops-skill/kit/, so the project
- * needs nothing outside its own folder. The kit is never edited by hand, so it is always replaced.
- */
+/** The folder of package `name`, found in the node_modules of `from` or of a folder above it. */
+function packageDir(from, name) {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const found = path.join(dir, 'node_modules', name)
+    if (lexists(path.join(found, 'package.json'))) return found
+    if (path.dirname(dir) === dir) return undefined
+  }
+}
+
+/** Each runtime dependency of the package at `from`, and theirs, as { name, dir }. */
+function runtimeDependencies(from, names, found = new Map()) {
+  for (const name of names.filter(each => !found.has(each))) {
+    const dir = packageDir(from, name)
+    if (dir === undefined) continue
+    found.set(name, dir)
+    const own = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
+    runtimeDependencies(dir, Object.keys(own.dependencies ?? {}), found)
+  }
+  return found
+}
+
+/** Copy the tools the project runs (MCP server, scripts, data) into devops-skill/kit/. */
 function installKit(dest, opts) {
   const kit = path.join(dest, KIT_DIR)
   const kitReport = { created: [], replaced: [], skipped: [], same: [] }
   const kitPath = lexists(kit) ? fs.realpathSync(kit) : kit
   if (fs.realpathSync(PACKAGE_ROOT) === kitPath) return kitReport
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
+  const kitOpts = { ...opts, force: true, skip: TEST_FILE }
   for (const entry of ['package.json', ...pkg.files.filter(f => !KIT_LEAVE_OUT.has(f))]) {
     const source = path.join(PACKAGE_ROOT, entry)
     if (!lexists(source)) continue
     const target = path.join(kit, entry)
-    const kitOpts = { ...opts, force: true, skip: TEST_FILE }
     if (fs.statSync(source).isDirectory()) copyTree(source, target, kitOpts, kitReport)
     else copyFile(source, target, kitOpts, kitReport)
+  }
+  const wanted = Object.keys(pkg.dependencies ?? {})
+  for (const [name, dir] of runtimeDependencies(PACKAGE_ROOT, wanted)) {
+    copyTree(dir, path.join(kit, 'node_modules', name), kitOpts, kitReport)
   }
   return kitReport
 }
@@ -846,15 +874,8 @@ function makeThoughtDirs(dest, { opts, report }) {
   }
 }
 
-/**
- * Install the team into a project: copies into the host folders, the tools in devops-skill/kit/, the
- * project's .devops/ files and the thought folders, all kept out of git by the managed ignore block.
- */
-/**
- * The languages to install. `auto` lists what the files suggest and installs none of them: an
- * extension alone is a loose match (a .s file is not an assembly project). The human names the
- * languages with --lang id,id.
- */
+/** Install the team into a project: copies into the host folders, the tools in devops-skill/kit/. */
+/** The languages to install. */
 function chooseLanguages(dest, config, { lang, found, report }) {
   const candidates = detectLanguages(dest, config, found)
   report.candidates = candidates.map(c => c.id)
@@ -911,10 +932,7 @@ const SERVER_NAME = 'devops-multi-agent-team'
 const NPX_PACKAGE = 'github:BPForbes/Devops-Multi-Agent-Team-Skill'
 const NPX_SPEC = ['-y', '-p', NPX_PACKAGE, 'devops-multi-agent-team-mcp']
 
-/**
- * The server entry for one client. It starts the project's own copy (devops-skill/kit/) by a path
- * relative to the project, so the config works on any machine and in any clone.
- */
+/** The server entry for one client. */
 function serverFor(client, { npx, dest }) {
   if (npx) return { command: 'npx', args: NPX_SPEC, env: { DEVOPS_MCP_ROOTS: dest } }
   if (client === 'claude') return { command: 'node', args: [`${CLAUDE_ROOT}/${KIT_SERVER}`] }
@@ -972,10 +990,7 @@ function connectOne(client, { dest, npx, dryRun, report }) {
   fs.writeFileSync(target, JSON.stringify(next, null, 2) + '\n')
 }
 
-/**
- * Connect the MCP server for each client in the project's own config files, keeping every other server
- * listed there. A config file git tracks is left alone and a local alternative is printed instead.
- */
+/** Connect the MCP server for each client in the project's own config files. */
 export function connectClients({ dest: destInput, clients = 'auto', npx = false, dryRun = false }) {
   const dest = resolveDest(destInput)
   const hosts = hostFolders(dest, 'auto').map(h => (h === '.cursor' ? 'cursor' : 'claude'))
@@ -997,11 +1012,7 @@ export function connectClients({ dest: destInput, clients = 'auto', npx = false,
 }
 
 /** One step: install the skill (host folders auto-detected) and connect the MCP server. */
-/**
- * One step: install and connect. With `plugin` (the editor has this plugin installed) the plugin
- * already supplies the skill, agents, commands and MCP server, so only the project's own files are
- * written: .devops/, the thought folders and the local ignore block.
- */
+/** One step: install and connect. */
 export function initProject(options) {
   if (options.plugin) {
     const installed = install({ ...options, target: 'none', kit: false })

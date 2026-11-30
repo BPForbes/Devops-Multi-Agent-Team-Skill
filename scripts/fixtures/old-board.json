@@ -1,0 +1,306 @@
+{
+  "board": {
+    "blame": [],
+    "threads": {
+      "thread-000003": {
+        "goal": "goal-a00001",
+        "item": "item-a00001",
+        "topic": "old question",
+        "state": "open",
+        "opened_by": {
+          "agent": "agent-100002",
+          "team": "team-000001"
+        },
+        "opened_at": "2026-01-01T00:00:00.000Z",
+        "participants": [
+          "agent-100002"
+        ],
+        "messages": [
+          {
+            "agent": "agent-100002",
+            "team": "team-000001",
+            "at": "2026-01-01T00:00:00.000Z",
+            "body": "hello"
+          }
+        ]
+      }
+    },
+    "exceptions": [],
+    "assignments": {
+      "work-000002": {
+        "goal": "goal-a00001",
+        "job": "coder",
+        "agent": "agent-100002",
+        "team": "team-000001",
+        "description": "old work",
+        "state": "accepted",
+        "assigned_by": "orchestration",
+        "assigned_at": "2026-01-01T00:00:00.000Z",
+        "accepted_at": "2026-01-01T00:00:00.000Z",
+        "done_at": null
+      }
+    },
+    "reads": {
+      "agent-100002": {
+        "thread-000003": 1
+      }
+    },
+    "meetings": {},
+    "allocations": {
+      "sprint-000001": {
+        "teams": [
+          {
+            "team": "team-000001",
+            "lead": "agent-100001",
+            "goals": [
+              "goal-a00001",
+              "goal-a00002",
+              "goal-a00003",
+              "goal-a00004"
+            ],
+            "judged_goals": []
+          }
+        ]
+      }
+    },
+    "reports": {},
+    "signatures": {
+      "sig-a000020": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000020",
+        "signer": "agent-100003",
+        "body": {
+          "goal": "goal-a00002",
+          "step": "peer",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000021": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000021",
+        "signer": "agent-100001",
+        "body": {
+          "goal": "goal-a00002",
+          "step": "lead",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000022": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000022",
+        "signer": "agent-100005",
+        "body": {
+          "goal": "goal-a00002",
+          "step": "ba",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000023": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000023",
+        "signer": "agent-100005",
+        "body": {
+          "goal": "goal-a00002",
+          "step": "ba_final",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000024": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000024",
+        "signer": "client",
+        "body": {
+          "goal": "goal-a00002",
+          "step": "client",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000040": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000040",
+        "signer": "agent-100003",
+        "body": {
+          "goal": "goal-a00004",
+          "step": "peer",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000041": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000041",
+        "signer": "agent-100001",
+        "body": {
+          "goal": "goal-a00004",
+          "step": "lead",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      },
+      "sig-a000042": {
+        "v": 1,
+        "kind": "chain.signature",
+        "id": "sig-a000042",
+        "signer": "agent-100005",
+        "body": {
+          "goal": "goal-a00004",
+          "step": "ba",
+          "verdict": "signed",
+          "at": "2026-01-01T00:00:00.000Z"
+        }
+      }
+    },
+    "version": 1,
+    "sprints": {
+      "sprint-000001": {
+        "name": "old",
+        "status": "active",
+        "opened": "2026-01-01T00:00:00.000Z",
+        "weeks": 1,
+        "goals": [
+          "goal-a00001",
+          "goal-a00002",
+          "goal-a00003",
+          "goal-a00004"
+        ]
+      }
+    },
+    "goals": {
+      "goal-a00001": {
+        "title": "open goal",
+        "state": "backlog",
+        "sprint": "sprint-000001",
+        "history": [
+          {
+            "at": "2026-01-01T00:00:00.000Z",
+            "event": "added",
+            "sprint": "sprint-000001"
+          }
+        ]
+      },
+      "goal-a00002": {
+        "title": "signed goal",
+        "state": "done",
+        "sprint": "sprint-000001",
+        "history": [
+          {
+            "at": "2026-01-01T00:00:00.000Z",
+            "event": "added",
+            "sprint": "sprint-000001"
+          }
+        ],
+        "signoffs": [
+          {
+            "step": "peer",
+            "by": "agent-100003",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000020"
+          },
+          {
+            "step": "lead",
+            "by": "agent-100001",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000021"
+          },
+          {
+            "step": "ba",
+            "by": "agent-100005",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000022"
+          },
+          {
+            "step": "ba_final",
+            "by": "agent-100005",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000023"
+          },
+          {
+            "step": "client",
+            "by": "client",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000024"
+          }
+        ]
+      },
+      "goal-a00003": {
+        "title": "bug goal",
+        "state": "backlog",
+        "sprint": "sprint-000001",
+        "kind": "bug",
+        "history": [
+          {
+            "at": "2026-01-01T00:00:00.000Z",
+            "event": "added",
+            "sprint": "sprint-000001"
+          }
+        ]
+      },
+      "goal-a00004": {
+        "title": "ba goal",
+        "state": "done",
+        "sprint": "sprint-000001",
+        "history": [
+          {
+            "at": "2026-01-01T00:00:00.000Z",
+            "event": "added",
+            "sprint": "sprint-000001"
+          }
+        ],
+        "signoffs": [
+          {
+            "step": "peer",
+            "by": "agent-100003",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000040"
+          },
+          {
+            "step": "lead",
+            "by": "agent-100001",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000041"
+          },
+          {
+            "step": "ba",
+            "by": "agent-100005",
+            "at": "2026-01-01T00:00:00.000Z",
+            "sig": "sig-a000042"
+          }
+        ]
+      }
+    },
+    "handoffs": {},
+    "seatRoles": {
+      "agent-100002": {
+        "primary": "coder",
+        "current": "coder",
+        "history": [],
+        "doing": "old work",
+        "since": "2026-01-01T00:00:00.000Z"
+      }
+    }
+  },
+  "loop": {
+    "state": "running",
+    "sprints": [
+      "sprint-000001"
+    ],
+    "ba": "agent-100005",
+    "client": null
+  },
+  "work": "work-000002",
+  "sprint": "sprint-000001",
+  "thread": "thread-000003",
+  "note": "Hand-built from board functions at the base commit; the chain signatures are written to match the sign-offs."
+}

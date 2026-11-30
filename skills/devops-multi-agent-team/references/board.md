@@ -112,10 +112,11 @@ spotting where rework comes from, and for routing the next item.
 
 ## Threads
 
-A thread is a virtual PR conversation on one item: a reviewer's question,
-or a QA finding that does not replicate. Any seat may open one, and any seat
-may reply, so the seats can go back and forth. Only the seat that opened a
-thread resolves it. Threads stay on the board and are not posted to GitHub.
+A thread is a virtual PR conversation on a goal, or on one item of it: a
+reviewer's question, or a QA finding that does not replicate. A thread has a
+kind and the server stamps the writer's role on each message; who may write
+is in [work-items.md](work-items.md). Only the seat that opened a thread
+resolves it. Threads stay on the board and are not posted to GitHub.
 `thread_open`, `thread_reply`, `thread_resolve` and `devops://threads/<goal>` manage them.
 A reproduction between seats uses topic `repro` and the hand-off template in
 [`commands/repro.md`](../../../commands/repro.md).
@@ -143,6 +144,59 @@ bugs, which the BA does not sign. A merge report's plan may list the
 temporary virtual-git branches (`side`); `devops-chain.mjs merged` records
 the merge of the real PR and deletes them. A server started with `DEVOPS_SEAT` and `DEVOPS_TEAM` acts only for
 that seat under that team hash.
+
+## Idle seats
+
+A seat with no open work is lent temporary work in another role, on
+Orchestration's `loop-advance` only and at most 4 seats per advance. The
+seat returns to its previous role when the work ends; a loan never
+promotes it, and a seat never judges a goal it worked on. `seatRoles` keeps
+the primary, current and temporary role. The rules are in
+[work-items.md](work-items.md), Idle seats.
+
+## Identity
+
+The caller of a word is a bound seat (its agent hash, from `DEVOPS_SEAT`),
+`orchestration`, or the person at the unbound terminal. The hook proves the
+person: for a person word it issues a one-use token (valid 60 seconds),
+appends `--person-token` to the command, and drops a typed `--as`, `--dest`
+and token from anyone else. The script spends the token once. A role-checked
+word refuses an unbound caller without it. A seat bound as `orchestration`
+never proves the person; person words are typed at the unbound terminal.
+Over MCP no token exists, so person-only words are not reachable there.
+`/devops identity` prints the caller the script sees.
+
+**Residuals.** These are guards, not a security boundary.
+
+- A same-user shell can edit every file below and run any script. Real
+  separation needs a separate OS user for the seats; that is the person's
+  decision.
+- The token proves the command was typed through the hook, not that a human
+  typed it. The command line is readable by the same user, and any process of
+  that user can run the token script's `issue`.
+- A bound seat may not run the orchestrator, chain or token scripts directly
+  or write `git config devops.*`: a text rule on Bash, friction only.
+- The advisory deny for a bound seat's Write, Edit, NotebookEdit and Bash
+  writes names these files: `.git/config`, `.git/info/exclude`, `.git/hooks/`,
+  `.claude/settings*.json`, `.devops/standards.json`,
+  `.devops/languages.local.json`, `.devops/catalogs.json`, `.devops/loop.json`,
+  `.devops/autopilot.json`, `.devops/teams/`, `devops-skill/kit/`, and in
+  `devops-skill/thoughts/non-final/` the `board.json`, `person-token.json`,
+  `messages.json`, `recent-log.json` and `version.json`. A seat's own push
+  JSON and its review, QA, security and side notes stay writable.
+- The QA and Security notes the push gate reads (`qa-<id>.md` with
+  "Publish gate: PASS", `security-<id>.md` with "Security: CLEAR") are not
+  protected: a seat could write a forged note. What is enforced is `push-ok`,
+  the chain signatures and the closure level, not those notes. Signing the
+  notes with the token is the later fix.
+- Unverified: that the host's hook child sees `DEVOPS_SEAT`, and the tool
+  matcher and field names the guard reads. An unbound reading can also mean the
+  hook cannot see the seat's environment; run `/devops identity` once inside a
+  seat session to confirm.
+
+Work-item rules (statuses, comments, hours, closure, idle seats) are in
+[work-items.md](work-items.md); the table of who may run each word is in
+[permissions.md](permissions.md).
 
 ## Storage
 

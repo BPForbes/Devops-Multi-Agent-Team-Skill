@@ -1,13 +1,11 @@
-// The goal board: pure functions over a plain object, saved by the server.
+// Goal board and handoff server state (see references/board.md).
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 import { validateHandoff } from './devops-handoff.mjs'
 
-/** The board file, relative to the project folder. */
 export const BOARD_FILE = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
 
-// Forward hand-offs are judged by the receiver, the rest by the sender.
 const FORWARD_JUDGING = new Set(['coder-to-review', 'review-to-qa', 'qa-to-security'])
 const JUDGING = new Set([
   ...FORWARD_JUDGING, 'triage', 'review-send-back', 'security-send-back', 'security-signoff',
@@ -40,7 +38,7 @@ export function emptyBoard() {
   }
 }
 
-/** Fills the fields a board saved before blame and threads lacks. */
+/** A board saved before blame and threads existed still loads with empty ones. */
 export function normalizeBoard(board) {
   return {
     blame: [], threads: {}, exceptions: [], assignments: {}, reads: {},
@@ -50,11 +48,12 @@ export function normalizeBoard(board) {
   }
 }
 
+/** The stage a seat moves to once its work on a task is done: research hands to coding. */
 export const NEXT_JOB = Object.freeze({
   researcher: 'coder', coder: 'reviewer', reviewer: 'qa', qa: 'security',
 })
 
-/** Merges a role patch into a seat's role record. */
+/** The seat's role record: `primary` is the first job it was given, `current` the job it acts in now. */
 function setSeatRole(board, agent, patch) {
   const before = board.seatRoles[agent] ?? {}
   board.seatRoles[agent] = {
@@ -62,7 +61,7 @@ function setSeatRole(board, agent, patch) {
   }
 }
 
-/** Every seat that has held work, with its primary and current role. */
+/** Every seat that has held work, with its primary and current role, what it is doing. */
 export function roleView(board) {
   return Object.entries(normalizeBoard(board).seatRoles)
     .map(([agent, role]) => ({ agent, ...role, promotions: role.history.length }))
@@ -102,18 +101,19 @@ export function createSprint(board, { name, at, mint, weeks = 1 }) {
   return { id, board: next }
 }
 
+/** Puts a goal from goal memory on the board and in a sprint (or the backlog when sprint is empty). */
 /** True when `allocation` lists `goal`, built or judged there. */
 const listsGoal = (allocation, goal) => allocation.teams
   .some(t => (t.goals ?? []).includes(goal) || (t.judged_goals ?? []).includes(goal))
 
-/** The open sprint whose allocation lists goal, or undefined. */
+/** The open sprint whose allocation lists `goal`, or undefined; it holds the goal. */
 export function allocatedSprintOf(board, goal) {
   return Object.entries(board.allocations ?? {})
     .find(([sprint, allocation]) => board.sprints?.[sprint]?.status !== 'closed'
       && listsGoal(allocation, goal))?.[0]
 }
 
-/** True when any allocation, open or closed, lists goal. */
+/** True when any allocation, open or closed, has listed `goal`: it is done only by sign-off. */
 export function everAllocated(board, goal) {
   return Object.values(board.allocations ?? {}).some(allocation => listsGoal(allocation, goal))
 }
@@ -144,7 +144,7 @@ export function addGoal(board, { goal, title, sprint = '', state = 'backlog', at
   return next
 }
 
-/** Moves a goal one step forward, to blocked, or back from blocked. */
+/** Moves a goal to a new state. */
 export function moveGoal(board, { goal, state, at }) {
   need(isGoalId(goal) && board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(state !== 'done' || !everAllocated(board, goal),
@@ -182,7 +182,7 @@ const JUDGE_JOB = Object.freeze({
   'security-signoff': 'security',
 })
 
-/** Who judges a hand-off's item: its team, seat, job and item. */
+/** Who judges this hand-off's item: team, seat, job and item; team and seat '' if unnamed. */
 function judgeOf(payload) {
   const review = { job: JUDGE_JOB[payload.kind] ?? '', item: payload.item }
   const side = FORWARD_JUDGING.has(payload.kind) ? payload.to
@@ -190,24 +190,24 @@ function judgeOf(payload) {
   return { team: side.team, agent: side.agent, ...review }
 }
 
-/** True when the exception was used by this seat, job and item. */
+/** True when the exception was used by this same seat, in this same job, on this same item. */
 function sameReview(e, judge) {
   return judge.agent !== '' && e.judge === judge.agent && e.job === judge.job
     && (e.item === undefined || judge.item === undefined || e.item === judge.item)
 }
 
-/** The exception that lets judge judge goal: unused, or this review's. */
+/** The exception that lets `judge` judge `goal`: an unused one, or the one this review used. */
 function exceptionFor(board, goal, judge) {
   if (judge.team === '') return undefined
   return normalizeBoard(board).exceptions
     .find(e => e.goal === goal && e.team === judge.team && (!e.used_at || sameReview(e, judge)))
 }
 
-function isExempt(board, goal, judge) {
+export function isExempt(board, goal, judge) {
   return exceptionFor(board, goal, judge) !== undefined
 }
 
-/** Binds the goal's exception to the one review that first uses it. */
+/** Binds the exception, in `next`, to one review. */
 function useException(next, goal, judge, { at, by }) {
   if (judge.agent === '' || !(next.goals[goal]?.authors ?? []).includes(judge.team)) return
   const row = exceptionFor(next, goal, judge)
@@ -218,7 +218,7 @@ function useException(next, goal, judge, { at, by }) {
   if (row.item === undefined && judge.item !== undefined) row.item = judge.item
 }
 
-/** Refuses a judge from a team that authored the goal, unless allowed. */
+/** Refuses a judge from a team that authored this goal, unless Orchestration allowed it. */
 function assertIndependent(board, payload, judge) {
   if (judge.team === '' || isExempt(board, payload.goal, judge)) return
   const authors = normalizeBoard(board).goals[payload.goal]?.authors ?? []
@@ -229,7 +229,7 @@ function assertIndependent(board, payload, judge) {
   )
 }
 
-/** Accepts a handoff from the seat that signed it, returning { id, board }. */
+/** Accepts a handoff from the seat that signed it. */
 export function sendHandoff(board, { payload, caller, at, mint }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
   need(
@@ -347,43 +347,69 @@ export function blameCounts(board) {
   return counts
 }
 
-/** Opens a virtual PR thread on a goal's item, returning { id, board }. */
-export function openThread(board, { goal, item, topic, agent, team, body, at, mint }) {
+export const THREAD_KINDS = Object.freeze(['discussion', 'checkin', 'bug', 'repro', 'review'])
+
+export const SYSTEM_SPEAKERS = Object.freeze({ orch: 'orchestration', client: 'client' })
+
+/** Who may speak: a seat hash, or Orchestration or the client when the stamped role is that name. */
+const isSpeaker = (agent, role) => isAgentId(agent)
+  || (Object.values(SYSTEM_SPEAKERS).includes(agent) && role === agent)
+
+/** One thread message; `role` is stamped by the caller's gate, never typed by the speaker. */
+function messageOf({ agent, team, at, body, role, kind, checkin }) {
+  return {
+    agent, team, at, body: body.trim(),
+    ...(role === undefined ? {} : { role }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(checkin === undefined ? {} : { checkin }),
+  }
+}
+
+/** Opens a virtual PR thread on a goal, or on one of its items when `item` is given: a question. */
+export function openThread(board, { goal, item, topic, agent, team, body, at, mint, ...more }) {
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
-  need(isItemId(item), `not an item hash: ${item}`)
+  need(item === undefined || isItemId(item), `not an item hash: ${item}`)
   need(String(topic ?? '').trim() !== '', 'a thread needs a topic')
   need(String(body ?? '').trim() !== '', 'a thread needs a first message')
-  need(isAgentId(agent), `not an agent hash: ${agent}`)
+  need(isSpeaker(agent, more.role), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
+  const kind = more.kind ?? 'discussion'
+  need(THREAD_KINDS.includes(kind), `thread kind is one of ${THREAD_KINDS.join(', ')}`)
+  const pinned = more.work === undefined || board.assignments?.[more.work]?.goal === goal
+  need(pinned, `work ${more.work} is not work on ${goal}`)
   const next = normalizeBoard(structuredClone(board))
   const id = mintId('thread', next.threads, mint)
   const participants = [...new Set([agent, ...(next.goals[goal].author_agents ?? [])])]
+    .filter(isAgentId)
   next.threads[id] = {
     goal,
-    item,
+    ...(item === undefined ? {} : { item }),
+    ...(more.work === undefined ? {} : { work: more.work }),
+    kind,
     topic: topic.trim(),
     state: 'open',
     opened_by: { agent, team },
     opened_at: at,
     participants,
-    messages: [{ agent, team, at, body: body.trim() }],
+    messages: [messageOf({ agent, team, at, body, kind, role: more.role, checkin: more.checkin })],
   }
   next.reads[agent] = { ...(next.reads[agent] ?? {}), [id]: 1 }
   return { id, board: next }
 }
 
-/** Any seat may reply to an open thread. */
-export function replyThread(board, { thread, agent, team, body, at }) {
+/** Any seat may reply to an open thread; `commentOn` (devops-scrum.mjs) gates who does. */
+export function replyThread(board, { thread, agent, team, body, at, ...more }) {
   const row = normalizeBoard(board).threads[thread]
   need(row !== undefined, `unknown thread: ${thread}`)
   need(row.state === 'open', `thread ${thread} is resolved`)
   need(String(body ?? '').trim() !== '', 'a reply needs a message')
-  need(isAgentId(agent), `not an agent hash: ${agent}`)
+  need(isSpeaker(agent, more.role), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
+  need(more.kind === undefined || THREAD_KINDS.includes(more.kind), 'unknown thread kind')
   const next = normalizeBoard(structuredClone(board))
   const row2 = next.threads[thread]
-  row2.messages.push({ agent, team, at, body: body.trim() })
-  row2.participants = [...new Set([...row2.participants, agent])]
+  row2.messages.push(messageOf({ agent, team, at, body, ...more }))
+  row2.participants = [...new Set([...row2.participants, agent])].filter(isAgentId)
   next.reads[agent] = { ...(next.reads[agent] ?? {}), [thread]: row2.messages.length }
   return next
 }
@@ -410,11 +436,17 @@ export function unreadThreads(board, agent) {
     })
 }
 
-/** Only the seat that opened a thread resolves it. */
+/** The seat that opened a thread resolves it. */
+function mayResolve(board, row, agent) {
+  if (row.opened_by.agent === agent) return true
+  const overrun = row.work !== undefined && row.opened_by.agent === 'orchestration'
+  return overrun && teamRowOf(board, row.goal)?.lead === agent
+}
+
 export function resolveThread(board, { thread, agent, at }) {
   const row = normalizeBoard(board).threads[thread]
   need(row !== undefined, `unknown thread: ${thread}`)
-  need(row.opened_by.agent === agent, 'only the seat that opened a thread can resolve it')
+  need(mayResolve(board, row, agent), 'only the seat that opened a thread can resolve it')
   need(row.state === 'open', `thread ${thread} is already resolved`)
   const next = normalizeBoard(structuredClone(board))
   next.threads[thread].state = 'resolved'
@@ -429,7 +461,7 @@ export function threadsFor(board, { goal } = {}) {
     .map(([id, t]) => ({ id, ...t }))
 }
 
-/** Records one same-team review allowance for goal, with its reason. */
+/** Orchestration allows one same-team review: `team` may judge `goal` even though it authored it. */
 export function allowSameTeam(board, { goal, team, reason, at }) {
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(isTeamId(team), `not a team hash: ${team}`)
@@ -439,12 +471,13 @@ export function allowSameTeam(board, { goal, team, reason, at }) {
   return next
 }
 
-// Judging jobs may not be given to a team that authored the goal.
 export const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
+
+export const OPEN_WORK_STATES = new Set(['assigned', 'accepted'])
 
 export const OPEN_WORK_LIMIT = 3
 
-/** Gives a seat a piece of work; work past the open limit is held. */
+/** Gives a seat a piece of work on a goal, with what it has to do. */
 export function assignWork(board, { goal, job, agent, team, description, by, at, mint }) {
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(isJob(job), `not a job: ${job}`)
@@ -473,7 +506,7 @@ export function assignWork(board, { goal, job, agent, team, description, by, at,
   return { id, board: next, held }
 }
 
-/** Marks a goal's open work carried, so a seat does not hold it twice. */
+/** Closes the open work on a goal that goes to a new sprint. */
 export function carryOpenWork(board, { goal, sprint, at }) {
   const next = normalizeBoard(structuredClone(board))
   for (const row of Object.values(next.assignments)) {
@@ -486,28 +519,34 @@ export function carryOpenWork(board, { goal, sprint, at }) {
 /** The work a seat has been given and has not finished. */
 export function workInbox(board, agent) {
   return Object.entries(normalizeBoard(board).assignments)
-    .filter(([, w]) => w.agent === agent && (w.state === 'assigned' || w.state === 'accepted'))
+    .filter(([, w]) => w.agent === agent && OPEN_WORK_STATES.has(w.state))
     .map(([id, w]) => ({ id, ...w }))
 }
 
-function ownWork(board, id, agent) {
+export function ownWork(board, id, agent) {
   const row = normalizeBoard(board).assignments[id]
   need(row !== undefined, `unknown work: ${id}`)
   need(row.agent === agent, 'only the assigned seat can change its work')
   return row
 }
 
+const COMMIT_HASH = /^[0-9a-f]{40,64}$/
+
 /** The assigned seat accepts the work it was given. */
-export function acceptWork(board, { id, agent, at }) {
+export function acceptWork(board, { id, agent, at, base }) {
   const row = ownWork(board, id, agent)
   need(row.state === 'assigned', `work ${id} is ${row.state}, not assigned`)
   const next = normalizeBoard(structuredClone(board))
   next.assignments[id].state = 'accepted'
   next.assignments[id].accepted_at = at
+  const goal = next.goals[row.goal]
+  if (goal !== undefined && goal.base_commit === undefined && COMMIT_HASH.test(base ?? '')) {
+    goal.base_commit = base
+  }
   return next
 }
 
-/** Releases a seat's open work when a team lead reallocates it. */
+/** A team lead releases a seat's open work when it moves the seat elsewhere. */
 export function releaseWork(board, { id, agent, team, by, at }) {
   const row = ownWork(board, id, agent)
   need(row.state === 'assigned' || row.state === 'accepted',
@@ -529,6 +568,47 @@ export function completeWork(board, { id, agent, at }) {
   return next
 }
 
+/** The allocation row of the team that builds `goal`: the newest one that lists it. */
+export function teamRowOf(board, goal) {
+  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
+    .findLast(t => (t.goals ?? []).includes(goal))
+}
+
+/** The lead the NEWEST allocation naming `team` gives it, or undefined. */
+export function teamLead(board, team) {
+  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
+    .findLast(t => t.team === team)?.lead
+}
+
+/** The seats the board's own allocation puts on `team`. */
+export function teamSeats(board, team) {
+  const stays = new Set(['assigned', 'accepted', 'held', 'done'])
+  const leads = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
+    .filter(t => t.team === team).map(t => t.lead)
+  const given = Object.values(board.assignments ?? {})
+    .filter(w => w.team === team && stays.has(w.state))
+    .map(w => w.agent)
+  return new Set([...leads, ...given].filter(Boolean))
+}
+
+/** Printable characters, tab and newline stay; other control characters go. */
+const keepsChar = (ch) => {
+  const code = ch.codePointAt(0)
+  return code >= SPACE_CODE ? code !== DELETE_CODE : code === TAB_CODE || code === NEWLINE_CODE
+}
+const SPACE_CODE = 32
+const DELETE_CODE = 127
+const TAB_CODE = 9
+const NEWLINE_CODE = 10
+
+/** Text from a seat, checked for size, with control characters (not newline or tab) removed. */
+export function cleanText(text, { max, what }) {
+  need(text === undefined || typeof text === 'string', `${what} must be text`)
+  const clean = [...String(text ?? '')].filter(keepsChar).join('').trim()
+  need(clean.length <= max, `${what} is at most ${max} characters`)
+  return clean
+}
+
 const OPEN_ROW = new Set(['assigned', 'accepted'])
 
 /** The seat's other open work, newest assignment last. */
@@ -536,7 +616,7 @@ const openWorkOf = (board, agent, except) => Object.entries(board.assignments)
   .filter(([id, w]) => id !== except && w.agent === agent && OPEN_ROW.has(w.state))
   .map(([, w]) => w)
 
-/** Advances a seat past its finished work, or keeps it on open work. */
+/** After a seat finishes work: with other work still open the seat keeps acting on it. */
 function settleSeatRole(board, { agent, row, id, at }) {
   if (board.seatRoles[agent] === undefined) {
     setSeatRole(board, agent, { current: row.job, doing: row.description, since: row.assigned_at })
@@ -549,6 +629,6 @@ function settleSeatRole(board, { agent, row, id, at }) {
     return
   }
   const to = NEXT_JOB[row.job] ?? row.job
-  const step = { from: row.job, to, goal: row.goal, at }
+  const step = { from: row.job, to, goal: row.goal, work: id, at }
   setSeatRole(board, agent, { current: to, doing: null, since: at, history: [...history, step] })
 }
