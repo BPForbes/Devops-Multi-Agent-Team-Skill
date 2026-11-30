@@ -124,9 +124,10 @@ Each **agent** gets its own **agent hash**, unique for the PR:
 
 **Initial job** is the function the agent was minted to do:
 
-`researcher` | `coder` | `reviewer` | `security` | `qa` | `ci` |
-`verifier` | `integrator` | `communicator` | `cleaner` |
-`ticket-lead` | `business-analyst` (never a capital letter).
+The role id is the `role:` line of an `agents/*.md` file (for example
+`researcher`, `coder`, `qa`, `business-analyst`; never a capital letter). A
+role discovered there beyond the standard set has no authority until the
+permission table names it.
 
 It is fixed for the agent's life in the PR. Allocation uses it to
 find who is naturally a coder, reviewer, and so on when staffing.

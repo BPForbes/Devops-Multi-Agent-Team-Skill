@@ -82,6 +82,9 @@ Reviewer, QA, Security, Business Analyst, and every other role).
 | **Business Analyst** | `business-analyst` | Tracks client objectives vs delivery; cost; attendance and demo roster for Sprint Review; present at Planning, Daily Scrum, Refinement, Review; signs Done goals twice (when the goal goes on the scheduled Sprint Review's demo list, then while Orchestration prepares the merge presentation); files the new approach when the client denies a merge, and notes client feedback on the mind map |
 | **Researcher / Coder / Reviewer / QA / Security / …** | as today | Deliver and judge work; yield immediately to client orders |
 
+The role ids are the `role:` lines of `agents/`. A role discovered there beyond
+the standard set has no authority until the permission table names it.
+
 ## Stress and strain
 
 Work items carry a **priority** (1 is first). During the sprint the board

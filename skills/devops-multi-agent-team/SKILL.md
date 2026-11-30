@@ -401,6 +401,11 @@ Namespaces and slash lists: [agent-commands.md](references/agent-commands.md).
 `/create-subagent` using `agents/`. Default **async**. Do not poll
 background subagents.
 
+Roles come from `agents/`: each file's `role:` line names its role id. The
+standard roles are fixed. A role found in `agents/` beyond them has no
+authority until the permission table (`scripts/devops-permissions.mjs`) names
+it.
+
 | Agent file | Role | Primary tool |
 |------------|------|--------------|
 | `devops-researcher.md` | Documentation & Research | docs first, mind map, module map, reuse search, tags |
