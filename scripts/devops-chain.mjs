@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
-import { isAgentId, isGoalId } from './devops-ids.mjs'
+import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
 import { assertAllowed } from './devops-permissions.mjs'
 import { placeAt } from './devops-publication.mjs'
@@ -280,6 +280,7 @@ function actor(root, command, proven) {
   const team = process.env.DEVOPS_TEAM
   const seat = process.env.DEVOPS_SEAT
   if (!SEAT_WORDS.has(command)) return seat || (proven ? 'client' : undefined)
+  if (team && !isTeamId(team)) throw new Error('DEVOPS_TEAM is not a team hash')
   const members = team ? readMembers(projectPath(root, path.join(TEAM_DIR, `${team}.json`)))
     : undefined
   return { seat, team, members }

@@ -655,6 +655,13 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   const unverified = await signoff('agent-a1a1a1')
   assert.match(unverified.text, /peer verification/)
   const as = (caller, more = {}) => ({ dest: root, caller, team: 'team-a1a1a1', goal, ...more })
+  const named = await c.call('goal_done', as('agent-0e0e0e'))
+  assert.match(named.text, /holds no assignment on team-a1a1a1/, 'a typed team is not membership')
+  const peerWork = await c.call('work_assign', {
+    dest: root, goal, job: 'researcher', agent: 'agent-0e0e0e', team: 'team-a1a1a1',
+    description: 'peer look at the parser fix',
+  })
+  assert.notEqual(peerWork.isError, true, peerWork.text)
   const peerDone = await c.call('goal_done', as('agent-0e0e0e'))
   assert.match(peerDone.text, /runs merge-ok on the peer step before done/)
   for (const caller of ['agent-0e0e0e', 'agent-a1a1a1']) {

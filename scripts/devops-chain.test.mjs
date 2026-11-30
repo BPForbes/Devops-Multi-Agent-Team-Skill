@@ -141,6 +141,15 @@ test('a seat word needs a bound seat, and runs only that seat\'s own step', () =
   assert.throws(() => run(['done', GOAL, '--dest', root]), /unbound caller/)
 })
 
+test('a seat word under a DEVOPS_TEAM that is not a team hash is refused', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const file = path.join(root, BOARD_FILE)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(waiting()))
+  const env = { DEVOPS_SEAT: 'agent-0a0a0a', DEVOPS_TEAM: '../../etc/x' }
+  assert.throws(() => run(['merge-ok', GOAL, '--dest', root], env), /not a team hash/)
+})
+
 /** A board file under `root` holding `board`. */
 function boardAt(root, board) {
   const file = path.join(root, BOARD_FILE)
