@@ -82,7 +82,7 @@ diff; commented-out code; a doc comment that only repeats the signature; a
 algorithm with no source link; a comment that mentions an agent, a prompt or a
 temporary branch; a comment that belongs in `docs/` (a multi-line explanation in
 code, a variable comment, or an export block that restates the signature), with
-the destination named (`docs/orchestrator-design.md` 16.21). A *missing* comment on self-explanatory code is not a
+the destination named (`docs/comment-to-docs-migration.md`). A *missing* comment on self-explanatory code is not a
 finding; a missing explanation of a non-obvious contract, constraint or
 workaround is. A comment or doc that tells a story instead of a plain
 explanation is blocking. Put every new or changed comment through the gate
