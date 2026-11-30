@@ -164,6 +164,14 @@ export function withLock(file, fn, { staleMs } = {}) {
  * write must name its fence; a write without one is refused, so an unchecked
  * leader write cannot happen by omission.
  */
+/** Throws `message` unless `ok` holds. */
+export function need(ok, message) {
+  if (!ok) throw new Error(message)
+}
+
+/** The current time as an ISO string, the stamp each record carries. */
+export const now = () => new Date().toISOString()
+
 export const UNFENCED = Object.freeze({ unfenced: true })
 
 function requireFence(fence) {

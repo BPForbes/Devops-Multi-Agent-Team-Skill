@@ -45,7 +45,7 @@ import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
-import { projectPath, readJson, updateJson, UNFENCED } from './devops-store.mjs'
+import { need, now, projectPath, readJson, updateJson, UNFENCED } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
@@ -55,10 +55,6 @@ import {
 import { argOf, isMain } from './devops-main.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
-const need = (ok, message) => {
-  if (!ok) throw new Error(message)
-}
-const now = () => new Date().toISOString()
 export const mintFresh = prefix => mintId(prefix, {})
 
 /** The file `rel` in the project at `dest`, refusing symbolic links. */

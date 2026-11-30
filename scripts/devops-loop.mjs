@@ -3,6 +3,7 @@
 import path from 'node:path'
 
 import { heldMeetings } from './devops-scrum.mjs'
+import { need } from './devops-store.mjs'
 
 /** The loop file, relative to the project folder. */
 export const LOOP_FILE = path.join('.devops', 'loop.json')
@@ -11,9 +12,6 @@ export const DEFAULT_SPRINT_LIMIT = 10
 /** The most sprints a loop may be set to run before it pauses. */
 export const MAX_SPRINT_LIMIT = 100
 
-const need = (ok, message) => {
-  if (!ok) throw new Error(message)
-}
 const filled = text => typeof text === 'string' && text.trim() !== ''
 
 /** A new loop, started when the first sprint is allocated. */

@@ -2,6 +2,7 @@
 // and the mod persist the board.
 import { mintId, teamRowOf } from './devops-board.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
+import { need } from './devops-store.mjs'
 
 /** Standups (daily or refinement) a goal may go unchanged across before it is stalled. */
 export const STALL_STANDUPS = 2
@@ -11,9 +12,6 @@ export const FEEDBACK_MEETINGS = ['daily', 'refinement']
 export const SEND_BACKS = 2
 export const VISION_SOURCES = Object.freeze(['client', 'ba', 'lead'])
 
-const need = (ok, message) => {
-  if (!ok) throw new Error(message)
-}
 const filled = text => typeof text === 'string' && text.trim() !== ''
 const timeOf = at => Date.parse(at ?? '') || 0
 
