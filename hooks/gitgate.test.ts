@@ -157,7 +157,7 @@ test('a person word cannot reach the scripts by glob, brace, eval, copy or seat 
   for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
 })
 
-test('no wrapper, option, interpreter or stdin form runs a devops script but the canonical one', () => {
+test('only the canonical command runs a devops script, through no wrapper or stdin', () => {
   const ORCH = '/p/scripts/devops-orchestrate.mjs'
   const TOKEN = '/p/scripts/devops-token.mjs'
   const refused = [
@@ -176,7 +176,8 @@ test('no wrapper, option, interpreter or stdin form runs a devops script but the
     'node --input-type=module -e "1"', 'node -r ./x.js y.js', 'node --require ./x.js y.js',
     'node --import ./x.mjs y.mjs', 'node --loader ./x.mjs y.mjs', 'node - < other.mjs',
     'echo 1 | node -', 'node < prog.mjs', 'node $SCRIPT vision', `node scripts/devops-*.mjs`,
-    `node ${ORCH} status | cat`, `node ${ORCH} status > out.txt`, `./scripts/devops-chain.mjs approve`,
+    `node ${ORCH} status | cat`, `node ${ORCH} status > out.txt`,
+    './scripts/devops-chain.mjs approve',
     `node ${ORCH} status --as agent-0b0b0b`, `FOO=1 node ${ORCH} status`,
   ]
   for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()

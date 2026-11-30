@@ -275,11 +275,12 @@ async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
 const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
 const TOKEN_SCRIPT = 'devops-token.mjs'
 const HOOK_KEY_BYTES = 24
+const HEX_RADIX = 16
 
 /** A random key from the platform's generator, as hex. */
 function hookKey(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(HOOK_KEY_BYTES))
-  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('')
+  return [...bytes].map(b => b.toString(HEX_RADIX).padStart(2, '0')).join('')
 }
 /** This session's key for the token script: in memory only, passed in the child's environment. */
 const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: hookKey() }
@@ -810,7 +811,8 @@ async function mergedTree(
 async function pushScopeSetting($: EngineInterface): Promise<string> {
   const checkout = await checkoutRoot($)
   if (checkout === undefined) return 'publication'
-  return await gitOut($, checkout, ['config', '--get', 'devops.pushScope', ...OWN_CONFIG]) ?? 'publication'
+  const read = ['config', '--get', 'devops.pushScope', ...OWN_CONFIG]
+  return await gitOut($, checkout, read) ?? 'publication'
 }
 
 /** What the publication word prints. */

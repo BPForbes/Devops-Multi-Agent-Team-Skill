@@ -446,7 +446,8 @@ const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/exclude|hooks
   + '|\\.devops/(?:standards\\.json|languages\\.local\\.json|catalogs\\.json|loop\\.json'
   + '|autopilot\\.json|teams(?:/|$))'
   + '|devops-skill/kit(?:/|$)'
-  + '|devops-skill/thoughts/non-final/(?:board|person-token|hook-key|messages|recent-log|version)\\.json)')
+  + '|devops-skill/thoughts/non-final/'
+  + '(?:board|person-token|hook-key|messages|recent-log|version)\\.json)')
 
 /** Whether `path` names a protected file, however it is spelled (`./`, `a/../`, `\\`). */
 export function isProtectedPath(path: string): boolean {

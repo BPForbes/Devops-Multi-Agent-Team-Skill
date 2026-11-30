@@ -13,7 +13,9 @@ const RUNNER_HEAD = new RegExp('^(?:bun|deno|tsx|ts-node|npx|python[\\d.]*|ruby|
 /** Programs whose script operand is looked up for a person's word handed to a copy. */
 const SCRIPT_RUNNERS = /^(?:node|nodejs|bun|deno|tsx|ts-node)\d*$/i
 /** Node options that run text, load a module or read the program from stdin. */
-const EVAL_FLAG = /^(?:-e|--eval|-p|--print|-r|--require|--import|--loader|--experimental-loader|-)$|^--(?:eval|print|input-type|require|import|loader|experimental-loader)=?/
+const EVAL_FLAG = new RegExp('^(?:-e|--eval|-p|--print|-r|--require|--import|--loader'
+  + '|--experimental-loader|-)$|^--(?:eval|print|input-type|require|import|loader'
+  + '|experimental-loader)=?')
 /** Programs that only read, list, version or edit files: a script name beside them runs nothing. */
 const BENIGN = new Set([
   'git', 'cat', 'head', 'tail', 'grep', 'rg', 'ls', 'wc', 'stat', 'diff', 'cp', 'mv', 'ln',
@@ -97,7 +99,8 @@ const SCRIPT_TEXT = /devops-(?:orchestrate|chain|token)\.m?js/
 /** True when a word, or a piece of a program text it holds, names or could name a devops script. */
 function mentions(text: string): boolean {
   if (SCRIPT_TEXT.test(text)) return true
-  return text.split(/[\s;&|()<>`'"=:]+/).some(piece => scriptNamed(piece, ALL_SCRIPTS) !== undefined)
+  const pieces = text.split(/[\s;&|()<>`'"=:]+/)
+  return pieces.some(piece => scriptNamed(piece, ALL_SCRIPTS) !== undefined)
 }
 
 const simpleMentions = (simple: Simple): boolean =>

@@ -1,16 +1,9 @@
 #!/usr/bin/env node
-// The person token: the hook issues one per person word and passes it as
-// `--person-token`; the script spends it once, within a minute.
-// Only the hash is stored, with a hash of the word's arguments, so a token for
-// one line cannot be spent on another.
-// It proves "typed through the hook", not "is the person".
-// `issue` also needs the hook's session key: the hook makes a random key at
-// session start, keeps it in memory, registers its hash here (`register`, which
-// refuses while the registering hook is alive) and hands the key to `issue`
-// only through the child's environment (DEVOPS_HOOK_KEY), never in argv.
-// This raises the bar, but the boundary is the OS user: a process of the same
-// user that can read another process's environment or run arbitrary code can
-// still defeat it.
+// The person token: the hook issues one per person word, and the script spends
+// it once, within a minute, for the word and arguments it was issued for.
+// `issue` also needs the hook's session key (DEVOPS_HOOK_KEY, in the child's
+// environment only), registered once per live hook by `register`.
+// This raises the bar; the boundary is the OS user (references/permissions.md).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
