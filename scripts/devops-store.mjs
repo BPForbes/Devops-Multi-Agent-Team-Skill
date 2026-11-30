@@ -75,12 +75,13 @@ function writerAlive(pid) {
  * Removes a stale lock and says whether it did. Only one contender at a time
  * holds the `.takeover` file, so the check and the removal act on the same
  * lock: a second contender re-reads and finds the fresh one. A takeover file
- * older than `staleMs` is a dead contender's and is cleared.
+ * whose contender process is gone is cleared; one held by a paused live
+ * contender stays, so two contenders never both take over.
  */
 function takeOverIfStale(lock, staleMs) {
   const guard = `${lock}.takeover`
   if (!tryCreate(guard)) {
-    clearOldFile(guard, staleMs)
+    clearDeadGuard(guard)
     return false
   }
   try {
@@ -95,11 +96,13 @@ function takeOverIfStale(lock, staleMs) {
   }
 }
 
-function clearOldFile(file, staleMs) {
+/** Clears a takeover file only when the contender that made it is gone. */
+function clearDeadGuard(file) {
   try {
-    if (Date.now() - fs.statSync(file).mtimeMs > staleMs) fs.rmSync(file, { force: true })
+    const { pid } = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!writerAlive(pid)) fs.rmSync(file, { force: true })
   } catch {
-    // Gone already.
+    // Gone already, or not yet written.
   }
 }
 

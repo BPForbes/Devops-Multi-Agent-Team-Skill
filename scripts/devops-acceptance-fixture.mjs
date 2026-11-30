@@ -167,8 +167,9 @@ const DENIAL_WORDS = [
 ]
 const DENIAL = new RegExp(DENIAL_WORDS.join('|'), 'i')
 /** A refusal about who may act, for the tests that check a role boundary. */
-export const PERMISSION =
-  /only|may not|cannot|not allowed|needs|token|person|bound|refus|lead|orch/i
+const ROLE_NAMES = 'orch|lead|client|assignee|ba|qa|reviewer|security|party|sender|seat'
+export const PERMISSION = new RegExp(`needs (?:${ROLE_NAMES})|may not use|only Orchestration`
+  + "|the person's|bound to|cannot act as", 'i')
 
 /**
  * Asserts the call is refused for a reason of its own: never because the word is

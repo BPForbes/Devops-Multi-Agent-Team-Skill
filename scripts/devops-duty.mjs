@@ -123,11 +123,26 @@ export function mayJudge(board, agent, goal, known = []) {
 }
 
 /**
- * Judging under an allowSameTeam allowance: the shared-team refusal is lifted
- * and nothing else. A seat that coded the goal is still refused.
+ * Judging under an allowSameTeam allowance for `team`: that one shared team is
+ * lifted and nothing else. The seat still must not have coded the goal, must
+ * share no other team with the goal's authors, and must be independent of
+ * each author once `team` is set aside; an author whose other teams are
+ * unknown fails closed, as in mayJudge.
  */
-export function mayJudgeAllowed(board, agent, goal, known = []) {
-  return !didAs(stakesOn(board, goal), agent, 'coded') && teamsSeen(board, agent, known).length > 0
+export function mayJudgeAllowed(board, agent, goal, { known = [], team } = {}) {
+  const stakes = stakesOn(board, goal)
+  const seen = teamsSeen(board, agent, known)
+  if (didAs(stakes, agent, 'coded') || seen.length === 0) return false
+  const apart = list => list.filter(each => each !== team)
+  const own = apart(seen)
+  if (own.length === 0) return true
+  const listed = normalizeBoard(board).goals[goal]?.authors
+  if (own.some(each => (Array.isArray(listed) ? listed : []).includes(each))) return false
+  const authors = [...new Set(stakes.filter(entry => entry.coded).map(entry => entry.agent))]
+  const records = authors.map(author => ({
+    agent: author, teams: apart(teamsSeen(board, author, known)),
+  }))
+  return records.length === 0 || independenceOk({ agent, teams: own }, records).ok
 }
 
 const holdsHeld = (board, seat) => rowsOf(board)
@@ -227,15 +242,17 @@ function settled(role, patch) {
   return next
 }
 
+/** Whether the seat holds open work other than the loan's: that work owns the role fields. */
+const holdsOther = (board, seat, mark) => Object.entries(board.assignments)
+  .some(([id, row]) => id !== mark.work && row.agent === seat && OPEN.has(row.state))
+
 /**
  * The role patch that puts the seat back where the loan found it, and logs the
  * return. When the seat took ordinary work after the loan ended, that work owns
  * the role fields and only the marker is cleared.
  */
 function returnPatch({ board, seat, role }, mark, at) {
-  const newer = Object.entries(board.assignments).some(([id, row]) => id !== mark.work
-    && row.agent === seat && OPEN.has(row.state))
-  if (mark.from === undefined || newer) return {}
+  if (mark.from === undefined || holdsOther(board, seat, mark)) return {}
   const step = { from: mark.job, to: mark.from, goal: mark.goal, at, temporary: true }
   return { current: mark.from, doing: null, since: at, history: [...role.history, step] }
 }
@@ -260,11 +277,15 @@ export function finishTemporary(given, { seat, work, at }) {
   const board = structuredClone(normalizeBoard(given))
   const mark = markerFor(board, seat, work)
   const row = board.assignments[work]
+  const before = { ...board.seatRoles[seat] }
   const done = row.state === 'accepted' ? completeWork(board, { id: work, agent: seat, at }) : board
   need(done.assignments[work].state === 'done', `work ${work} is ${row.state}, not done`)
   const role = done.seatRoles[seat]
   const stripped = { ...role, history: withoutStintPromotion(role.history, mark) }
-  done.seatRoles[seat] = settled(role, returnPatch({ board: done, seat, role: stripped }, mark, at))
+  const kept = { current: before.current, doing: before.doing, since: before.since }
+  const back = returnPatch({ board: done, seat, role: stripped }, mark, at)
+  const patch = holdsOther(board, seat, mark) ? kept : back
+  done.seatRoles[seat] = settled(stripped, patch)
   return done
 }
 

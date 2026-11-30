@@ -156,3 +156,26 @@ test('withLock takes over a stale lock of a dead writer when given staleMs', () 
   assert.equal(withLock(file, () => 'ran', { staleMs: STALE_MS }), 'ran')
   assert.equal(fs.existsSync(`${file}.lock`), false)
 })
+
+const DEAD_PID = 2 ** 22 + 54321
+const OLD_MS = 60000
+
+function staleLock(file, guardPid) {
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
+  if (guardPid === undefined) return
+  const guard = { pid: guardPid, at: Date.now() - OLD_MS }
+  fs.writeFileSync(`${file}.lock.takeover`, JSON.stringify(guard))
+}
+
+test('a takeover file left by a dead contender does not block recovery', () => {
+  const file = path.join(scratch(), 'state.json')
+  staleLock(file, DEAD_PID)
+  assert.equal(withLock(file, () => 'ran', { staleMs: 1000 }), 'ran')
+})
+
+test('a takeover file held by a live paused contender is never cleared', () => {
+  const file = path.join(scratch(), 'state.json')
+  staleLock(file, process.pid)
+  assert.throws(() => withLock(file, () => 'ran', { staleMs: 1000 }), /is held/)
+  assert.equal(fs.existsSync(`${file}.lock.takeover`), true, 'the live contender keeps its guard')
+})

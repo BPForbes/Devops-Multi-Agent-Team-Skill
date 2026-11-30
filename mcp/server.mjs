@@ -212,11 +212,16 @@ const RESEARCH_SCHEMA = {
   additionalProperties: false,
 }
 
+/** The assignment tool names its assignee by seat hash, which is never the caller. */
+const TARGET_SEAT_TOOLS = new Set(['work_assign'])
+
 /** Refuses a tool call that names another seat. Returns true when it refused. */
 function refuseForeignSeat(message) {
   if (message.method !== 'tools/call') return false
   const args = message.params?.arguments ?? {}
-  const claimed = [args.caller, args.agent].find(name => name !== undefined && name !== BOUND_SEAT)
+  const acting = TARGET_SEAT_TOOLS.has(message.params?.name) ? [] : [args.agent]
+  const named = [args.caller, ...acting]
+  const claimed = named.find(name => name !== undefined && name !== BOUND_SEAT)
   const seatOk = !BOUND_SEAT || claimed === undefined
   const teamOk = !BOUND_SEAT || !BOUND_TEAM || args.team === undefined || args.team === BOUND_TEAM
   if (seatOk && teamOk) return false
@@ -1746,7 +1751,8 @@ const TOOLS = [
         const judging = JUDGING_JOBS.has(args.job)
         const who = { team: args.team, agent: args.agent, job: args.job }
         const exempt = judging && isExempt(board, args.goal, who)
-        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, { exempt }),
+        const options = { exempt, team: args.team }
+        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, options),
           `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
         return assignWork(board, {
           goal: args.goal, job: args.job, agent: args.agent, team: args.team,

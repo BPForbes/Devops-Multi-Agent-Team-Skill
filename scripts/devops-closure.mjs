@@ -41,9 +41,9 @@ const DOCS_PATH = /^docs\/|^(README|CHANGELOG)[^/]*\.md$/i
 const MAX_PATH_LENGTH = 512
 const MAX_PATTERN_LENGTH = 200
 const MAX_PROFILE_LINE = 2000
-/** A group that holds a quantifier or an alternation and is itself repeated: exponential backtracking. */
-const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*{|](?:[^()\\]|\\.)*\)[+*{]/
-const UNBOUNDED = new Set(['*', '+', '{'])
+const QUANTIFIERS = new Set(['*', '+', '?', '{'])
+const LAZY_AFTER = new Set(['*', '+', '?', '}'])
+const MAX_QUANTIFIERS = 4
 const CLOSURE_SETTING = { key: CLOSURE_KEY, choices: CLOSURE_LEVELS, label: 'closure level' }
 const FALLBACK = 'all'
 /** The integration base a change is measured against when the goal has no found commit. */
@@ -89,29 +89,62 @@ export function profileSensitive(dest) {
 const EVERYTHING = /./
 
 /**
- * True when a pattern cannot backtrack for long on a path: at most one
- * unbounded quantifier, none on a group, so a match is at most quadratic in
- * MAX_PATH_LENGTH. Escapes and character classes are skipped.
+ * True when a pattern cannot backtrack for long on a path. A scan of the
+ * pattern (escapes and character classes skipped) allows at most four
+ * quantifiers (`*`, `+`, `?`, `{`) and refuses any quantifier on a group that
+ * itself holds a quantifier or an alternation, so nothing nests or multiplies.
  */
 function boundedWork(source) {
-  let unbounded = 0
-  let inClass = false
+  const scan = { groups: [], count: 0, inClass: false, last: '' }
   for (let at = 0; at < source.length; at += 1) {
-    const char = source[at]
-    if (char === '\\') at += 1
-    else if (inClass) inClass = char !== ']'
-    else if (char === '[') inClass = true
-    else if (UNBOUNDED.has(char)) {
-      unbounded += 1
-      if (source[at - 1] === ')') return false
-    }
+    at = scanChar(scan, source, at)
+    if (at < 0) return false
   }
-  return unbounded <= 1
+  return scan.count <= MAX_QUANTIFIERS
+}
+
+/** Marks the group being scanned as holding a quantifier or an alternation. */
+function markBusy(scan) {
+  if (scan.groups.length > 0) scan.groups[scan.groups.length - 1] = true
+}
+
+/** Scans one pattern character; returns the next index to read, or -1 for an unbounded shape. */
+function scanChar(scan, source, at) {
+  const char = source[at]
+  const quantifier = QUANTIFIERS.has(char) && !(char === '?' && LAZY_AFTER.has(scan.last))
+  if (char === '\\') scan.last = 'x'
+  else if (scan.inClass) scan.inClass = char !== ']'
+  else if (char === '[') scan.inClass = true
+  else if (char === '(') return openGroup(scan, source, at)
+  else if (char === ')') closeGroup(scan)
+  else if (char === '|') markBusy(scan)
+  else if (quantifier) return quantify(scan, char, at)
+  else scan.last = 'x'
+  return char === '\\' ? at + 1 : at
+}
+
+function openGroup(scan, source, at) {
+  scan.groups.push(false)
+  scan.last = '('
+  return source[at + 1] === '?' ? at + 2 : at
+}
+
+function closeGroup(scan) {
+  const busy = scan.groups.pop() === true
+  if (busy) markBusy(scan)
+  scan.last = busy ? 'busy' : 'plain'
+}
+
+function quantify(scan, char, at) {
+  scan.count += 1
+  if (scan.last === 'busy') return -1
+  markBusy(scan)
+  scan.last = char
+  return at
 }
 
 function compiled(source) {
-  if (source.length > MAX_PATTERN_LENGTH || NESTED_QUANTIFIER.test(source)) return EVERYTHING
-  if (!boundedWork(source)) return EVERYTHING
+  if (source.length > MAX_PATTERN_LENGTH || !boundedWork(source)) return EVERYTHING
   try {
     return new RegExp(source, 'i')
   } catch {
@@ -130,16 +163,14 @@ function normalPath(candidate) {
 }
 
 /**
- * The bases a change is measured against. The server's own base always counts:
- * the commit where the fix left the publication branch (when one is marked),
- * else the integration base. The goal's found commit counts too, but it is a
- * stored claim, so it can only add paths: a found commit that already holds a
- * sensitive change cannot hide it from the server's base.
+ * The server's own base: the commit where the fix left the publication
+ * branch (when one is marked), else the integration base. The goal's found
+ * commit is a stored claim, so it can only add paths (see derivedPaths).
  */
-function basesFor(dest, { found, fixed }) {
+function serverBase(dest, fixed) {
   const publication = publicationOf(dest)
   const forked = publication === undefined ? undefined : mergeBase(dest, publication, fixed.commit)
-  return [forked ?? INTEGRATION_BASE, found?.commit].filter(base => base !== undefined)
+  return forked ?? INTEGRATION_BASE
 }
 
 /**
@@ -151,10 +182,11 @@ function basesFor(dest, { found, fixed }) {
 export function derivedPaths(dest, row, supplied) {
   const { found, fixed } = row?.concerns ?? {}
   if (fixed?.tree === undefined) return undefined
-  const bases = basesFor(dest, { found, fixed })
-  const sets = bases.map(base => changedPaths(dest, base, fixed.tree)).filter(Array.isArray)
-  need(sets.length > 0, `git cannot compare ${bases.join(' or ')} with the fixed tree`)
-  const derived = [...new Set(sets.flat())]
+  const base = serverBase(dest, fixed)
+  const own = changedPaths(dest, base, fixed.tree)
+  need(Array.isArray(own), `git cannot compare ${base} with the fixed tree`)
+  const claimed = found?.commit === undefined ? [] : changedPaths(dest, found.commit, fixed.tree)
+  const derived = [...new Set([...own, ...(Array.isArray(claimed) ? claimed : [])])]
   const known = new Set(derived)
   for (const given of supplied ?? []) {
     need(known.has(normalPath(given)), `${given} is not in the goal's change`)

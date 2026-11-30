@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import { emptyBoard } from './devops-board.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
-import { contextOf, verbOf } from './devops-permissions.mjs'
+import { contextOf, holdsRole, verbOf } from './devops-permissions.mjs'
 import { isBranchName, setChoice } from './devops-publication.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { withLock } from './devops-store.mjs'
@@ -72,4 +72,21 @@ test('work_accept and work_complete authorize the row they change, named by id',
   assert.equal(contextOf(emptyBoard(), 'work_complete', input).work, 'work-bbbbbb')
   assert.equal(contextOf(emptyBoard(), 'work_decide', input).work, 'work-aaaaaa')
   assert.ok(verbOf('work_accept', input))
+})
+
+test('the judging check passes the allowance for the row team on to mayJudge', () => {
+  const board = { ...emptyBoard(), seatRoles: {}, exceptions: [] }
+  board.goals['goal-aaaaaa'] = { title: 't', state: 'review', authors: ['team-000001'] }
+  board.assignments['work-000001'] = {
+    goal: 'goal-aaaaaa', job: 'qa', agent: 'agent-000001', team: 'team-000001', state: 'accepted',
+  }
+  board.seatRoles['agent-000001'] = { current: 'qa', primary: 'qa', history: [] }
+  board.exceptions = [{ goal: 'goal-aaaaaa', team: 'team-000001', at: 't' }]
+  const seen = []
+  const spy = (...call) => { seen.push(call.at(-1)); return true }
+  assert.equal(holdsRole(board, 'agent-000001', 'qa', { mayJudge: spy }), true)
+  assert.deepEqual(seen.at(-1), { exempt: true, team: 'team-000001' })
+  board.exceptions = []
+  holdsRole(board, 'agent-000001', 'qa', { mayJudge: spy })
+  assert.deepEqual(seen.at(-1), { exempt: false, team: 'team-000001' })
 })

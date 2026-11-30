@@ -10,6 +10,7 @@ import {
   GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
@@ -232,6 +233,9 @@ test('the orchestrator bound as orchestration is not refused by the existing too
       assert.doesNotMatch(out.text, /only Orchestration/, `${name} refused the orchestrator`)
       assert.doesNotMatch(out.text, /must have required|must be (string|array)|must NOT/,
         `${name}: schema validation stopped the call before authorization`)
+      assert.doesNotMatch(out.text, /unknown verb|bound to|cannot act as|may not use/,
+        `${name}: refused by the guard instead of reaching the tool`)
+      assert.ok((TOOL_VERB[name] ?? name) in VERBS, `${name} has a permission row`)
     }
   })
 })
@@ -329,5 +333,36 @@ test('handoff_send carries the optional tree: a full hash is kept, else refused'
     assert.equal(sent.isError, false, sent.text)
     const kept = Object.values(readBoard(dest).handoffs).map(h => h.payload.tree)
     assert.ok(kept.includes(SHA))
+  })
+})
+
+test('no listed tool advertises a root anyOf, oneOf or allOf', async () => {
+  await withServer({}, ({ tools }) => {
+    for (const tool of tools) {
+      for (const key of ['anyOf', 'oneOf', 'allOf']) {
+        assert.equal(tool.inputSchema[key], undefined, `${tool.name} lists a root ${key}`)
+      }
+      assert.equal(tool.argumentRules, undefined, `${tool.name} does not list its rules`)
+    }
+  })
+})
+
+test('a server bound as orchestration may assign work to another seat', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const out = await c.call('work_assign', {
+      dest, goal: GOAL, job: 'coder', agent: SEAT.idle, team: TEAM, description: 'more',
+    })
+    assert.doesNotMatch(out.text, /bound to|cannot act as/)
+  })
+})
+
+test('a server bound to a seat refuses a typed agent that is another seat', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const asked = { dest, thread: 'thread-000001', agent: SEAT.idle }
+    const out = await c.call('thread_mark_read', asked)
+    assert.equal(out.isError, true)
+    assert.match(out.text, /cannot act as/)
   })
 })
