@@ -201,7 +201,7 @@ async function grantPush(
   await $.state.set(PUSH_REPORTS, ids)
   const board = ids.length > 0 ? `\n${ran.out ?? ''}`
     : '\nNo merge report waits for you, so this push approves none.'
-  return `One push is allowed on tree ${tree.slice(0, 12)} (human word is final; `
+  return `One push is allowed on tree ${tree.slice(0, SHORT_TREE_LENGTH)} (human word is final; `
     + 'same as saying "push" in chat). A missing QA PASS or Security CLEAR is '
     + 'recorded as an override, not a refusal. A new commit voids the grant. '
     + 'It is consumed by that push. Keep development running.' + board
@@ -526,6 +526,17 @@ async function latestSecurityVerdict($: EngineInterface): Promise<{
 }
 
 const GIT_TIMEOUT_MS = 10000
+/** How many characters of a tree hash a message shows. */
+const SHORT_TREE_LENGTH = 12
+/** The most findings the audit denial lists. */
+const MAX_FINDINGS_SHOWN = 6
+/** The most skill ids the status line names. */
+const MAX_STATUS_IDS = 4
+/** The most characters of a refused command a denial quotes. */
+const MAX_QUOTED_COMMAND_LENGTH = 60
+/** The lowest and highest check retry caps the project file may set. */
+const MIN_RETRY_CAP = 1
+const MAX_RETRY_CAP = 10
 
 /** How the status line shows the grant: it counts only for the current tree. */
 function grantText(granted: string | false, tree: string | undefined): string {
@@ -953,7 +964,7 @@ async function retryCap($: EngineInterface): Promise<number> {
   const text = await $.fs.read(`${root}/.devops/project.md`).catch(() => '')
   const m = /check retry cap\*\* for auto-correction: `(\d+)`/.exec(typeof text === 'string' ? text : '')
   const cap = m ? Number(m[1]) : DEFAULT_RETRY_CAP
-  return cap >= 1 && cap <= 10 ? cap : DEFAULT_RETRY_CAP
+  return cap >= MIN_RETRY_CAP && cap <= MAX_RETRY_CAP ? cap : DEFAULT_RETRY_CAP
 }
 
 async function appendLedger($: EngineInterface, row: string): Promise<void> {
@@ -984,7 +995,8 @@ async function auditCommit($: EngineInterface, stagesAll: boolean): Promise<Audi
 }
 
 function auditContext(audit: AuditSummary): string {
-  const first = audit.findings.slice(0, 6).map(f => `${f.file}:${f.line} ${f.remark}`).join(' | ')
+  const first = audit.findings.slice(0, MAX_FINDINGS_SHOWN)
+    .map(f => `${f.file}:${f.line} ${f.remark}`).join(' | ')
   const counts = `${audit.blocking} blocking, ${audit.nonBlocking} non-blocking`
   const advice = 'Each finding names its rule and its fix; fix them all before handoff, ' +
     'then run the open-source linters (lint_commands) in the sandbox.'
@@ -1037,7 +1049,8 @@ export const register: Register = on => {
     await currentStandards($, await $.session.root())
     const found = await detect($)
     await $.state.set(LANGUAGES_REF, found.map(f => f.id))
-    $.ui.status(found.length === 0 ? undefined : `devops: ${found.slice(0, 4).map(f => f.id).join('+')}`)
+    const ids = found.slice(0, MAX_STATUS_IDS).map(f => f.id).join('+')
+    $.ui.status(found.length === 0 ? undefined : `devops: ${ids}`)
 
     return next(e)
   })
@@ -1353,9 +1366,11 @@ export const register: Register = on => {
       ? `${PLUGIN} monitor: "${check}" has failed ${attempt} times (cap ${cap}). Stop trying variations. Open triage-<seat-id>.md with the rows in devops-skill/thoughts/non-final/check-ledger.md and ask the person. Never skip, loosen or disable a test, rule or check to get green.`
       : `${PLUGIN} monitor: "${check}" failed (attempt ${attempt} of ${cap}). Correct it per monitoring.md: record, classify (ours, existing, environment, flaky with evidence), reproduce in the sandbox, fix the cause on your side-branch, then re-run this same check. Never skip, loosen or disable a test, rule or check to get green.`
     return { ...ran, context: [...(ran.context ?? []), context] }
-  }).catch(($, e, next) =>
-    next.called ? next(e) : { deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.` },
-  )
+  }).catch(($, e, next) => {
+    if (next.called) return next(e)
+    const quoted = e.command.slice(0, MAX_QUOTED_COMMAND_LENGTH)
+    return { deny: `${PLUGIN}: its gate failed to evaluate, so ${quoted} is refused.` }
+  })
 
   on('tool.run', { tool: `mcp__${PLUGIN}__${BRIEF_TOOL}` }, async ($, e) => {
     const input = e as unknown as { topic?: unknown; role?: unknown }
