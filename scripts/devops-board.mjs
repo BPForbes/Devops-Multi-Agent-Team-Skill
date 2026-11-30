@@ -560,14 +560,18 @@ export function releaseWork(board, { id, agent, team, by, at }) {
   return next
 }
 
-/** The assigned seat reports the work done. */
-export function completeWork(board, { id, agent, at }) {
+/**
+ * The assigned seat reports the work done. `nextRole(board, { agent, row })`
+ * may name the seat's next role; without it, or when it returns undefined,
+ * NEXT_JOB applies.
+ */
+export function completeWork(board, { id, agent, at, nextRole }) {
   const row = ownWork(board, id, agent)
   need(row.state === 'accepted', `work ${id} must be accepted before it is done`)
   const next = normalizeBoard(structuredClone(board))
   next.assignments[id].state = 'done'
   next.assignments[id].done_at = at
-  settleSeatRole(next, { agent, row, id, at })
+  settleSeatRole(next, { agent, row, id, at, nextRole })
   return next
 }
 
@@ -632,7 +636,7 @@ function reconcileDoing(board, { agent, except, at }) {
 }
 
 /** After a seat finishes work: with other work still open the seat keeps acting on it. */
-function settleSeatRole(board, { agent, row, id, at }) {
+function settleSeatRole(board, { agent, row, id, at, nextRole }) {
   if (board.seatRoles[agent] === undefined) {
     setSeatRole(board, agent, { current: row.job, doing: row.description, since: row.assigned_at })
   }
@@ -643,8 +647,9 @@ function settleSeatRole(board, { agent, row, id, at }) {
     setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
     return
   }
-  const to = NEXT_JOB[row.job] ?? row.job
-  const step = { from: row.job, to, goal: row.goal, work: id, at }
-  const nextHistory = step.from === step.to ? history : [...history, step]
-  setSeatRole(board, agent, { current: to, doing: null, since: at, history: nextHistory })
+  const demanded = nextRole?.(board, { agent, row })
+  const to = demanded ?? NEXT_JOB[row.job] ?? row.job
+  const reason = demanded === undefined ? 'next' : 'demand'
+  const step = { from: row.job, to, goal: row.goal, work: id, at, reason }
+  setSeatRole(board, agent, { current: to, doing: null, since: at, history: [...history, step] })
 }

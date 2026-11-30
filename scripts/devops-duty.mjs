@@ -1,4 +1,6 @@
+import { CEILING } from './devops-allocation.mjs'
 import { independenceOk, teamsOf } from './devops-ids.mjs'
+import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, need,
@@ -368,6 +370,27 @@ export function roleBalance(board, { known = [] } = {}) {
   return [...tally.values()].map(entry => ({ ...entry, gap: entry.demand - entry.supply }))
     .sort((a, b) => b.gap - a.gap || a.team.localeCompare(b.team)
       || a.role.localeCompare(b.role))
+}
+
+const isStandard = role => standardRoles().includes(role)
+
+/**
+ * The role a seat that just finished `row` should stand in next: the most
+ * short-handed standard role on the same team, below CEILING, with a waiting
+ * goal canTake lets it hold. Undefined (NEXT_JOB applies) for a loaned or
+ * non-standard seat, or when no role qualifies.
+ */
+export function demandedRole(board, { agent, row, known = [] }) {
+  const onLoan = normalizeBoard(board).seatRoles[agent]?.temporary !== undefined
+  if (onLoan || !isStandard(row.job)) return undefined
+  const needs = openNeeds(board, Object.keys(board.goals))
+    .filter(entry => needTeam(board, entry) === row.team)
+  const takes = job => needs.some(entry => entry.job === job
+    && canTake(board, agent, entry, known))
+  return roleBalance(board, { known })
+    .filter(entry => entry.team === row.team && entry.gap > 0 && isStandard(entry.role)
+      && entry.supply < CEILING)
+    .find(entry => takes(entry.role))?.role
 }
 
 /** The seat's best need: its own role first, else the one closest to done. Probes lazily. */
