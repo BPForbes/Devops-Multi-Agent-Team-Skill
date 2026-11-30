@@ -1,4 +1,3 @@
-// Per-team boards (design: sections 3 and 10). Each team keeps its own board:
 import fs from 'node:fs'
 import path from 'node:path'
 import { admit, securitySignOff, transition } from './devops-items.mjs'

@@ -1,5 +1,3 @@
-// Publication signatures, kept in an LRU cache per sprint (see
-// devops-lru.mjs).
 import { need, normalizeBoard } from './devops-board.mjs'
 import { LruCache } from './devops-lru.mjs'
 import { holdsRole } from './devops-permissions.mjs'

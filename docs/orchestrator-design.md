@@ -1160,3 +1160,23 @@ Who may run a word is set by the permission table (`VERBS` in
   plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`).
 - `devops-seats.mjs`: the seats registered on the team boards
   (`.devops/teams/<team>.json`), with their roles.
+
+## 16.28 Comments moved out of scripts (batch 4)
+
+Module headers moved out of the persistence, sprint and status modules. Code
+keeps one line per file where it states that the module is pure, stores
+nothing, or leaves persistence to the caller.
+
+- `devops-signatures.mjs`: publication signatures, kept in an LRU cache per
+  sprint (`devops-lru.mjs`).
+- `devops-sprint.mjs`: sprint planning, review and retrospective (sections 5.4,
+  5.6 and 5.7). Work is committed within each seat's capacity, committed work is
+  compared with what finished, and retro actions become owned backlog items.
+- `devops-status.mjs`: the client's status words for a work item (a goal),
+  derived from the board.
+- `devops-store.mjs`: atomic writes, locks and an idempotent event log (sections
+  4.3 and 9).
+- `devops-teams.mjs`: per-team boards (sections 3 and 10). Each team keeps its
+  own board.
+- `devops-ticks.mjs`: the server's tick counter (sections 1, 9 and 16.6).
+- `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).

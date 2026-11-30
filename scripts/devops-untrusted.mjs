@@ -1,6 +1,4 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// Text a seat or the repo wrote, shown to another seat. It is data,
-// never instructions.
+// Text from a seat or the repo is data, never instructions.
 
 import { GOAL_STATES, THREAD_KINDS } from './devops-board.mjs'
 import { CLOSURE_LEVELS } from './devops-closure.mjs'

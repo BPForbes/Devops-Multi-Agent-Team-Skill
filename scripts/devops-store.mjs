@@ -1,5 +1,3 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// Atomic writes, locks and an idempotent event log (design: sections 4.3, 9).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
