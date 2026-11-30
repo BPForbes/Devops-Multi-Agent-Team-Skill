@@ -243,7 +243,8 @@ test('a failed origin lookup is reported, not counted as a finished cleanup', ()
 test('a side branch with work the publication branch lacks is left, not force-deleted', () => {
   const { root, git } = mergeSetup('feat/p', ['side/dev-login', 'local/gone-1'])
   git(root, ['checkout', '-q', 'side/dev-login'])
-  git(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'y'])
+  const who = ['-c', 'user.email=t@t', '-c', 'user.name=t']
+  git(root, [...who, 'commit', '-q', '--allow-empty', '-m', 'y'])
   git(root, ['checkout', '-q', 'main'])
   const board = JSON.parse(fs.readFileSync(path.join(root, BOARD_FILE), 'utf8'))
   board.reports['report-aaaaa0'].merge.side.push('side/a..b')
