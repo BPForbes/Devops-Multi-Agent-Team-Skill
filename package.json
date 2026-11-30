@@ -104,7 +104,9 @@
     "scripts/devops-roster.mjs",
     "scripts/devops-seats.mjs",
     "scripts/devops-status.mjs",
+    "scripts/devops-schema-lite.mjs",
     "scripts/devops-token.mjs",
+    "scripts/devops-untrusted.mjs",
     "scripts/devops-whoami.mjs"
   ],
   "dependencies": {
