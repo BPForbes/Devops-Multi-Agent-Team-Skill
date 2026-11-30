@@ -45,17 +45,42 @@ export function readJson(file, fallback) {
 }
 
 /**
- * Takes the lock by exclusive create. A lock is never broken automatically:
- * a second writer waits, and if the lock is still held after LOCK_WAIT_MS it
- * fails with the lock path, so a person can remove it once no writer runs.
+ * Takes the lock by exclusive create. By default a lock is never broken
+ * automatically: a second writer waits, and if the lock is still held after
+ * LOCK_WAIT_MS it fails with the lock path, so a person can remove it once no
+ * writer runs. With `staleMs`, a lock older than that whose writer process is
+ * gone is taken over, so a crashed writer cannot block everyone.
  */
-function acquire(lock, file) {
+function acquire(lock, file, staleMs) {
   const deadline = Date.now() + LOCK_WAIT_MS
   while (!tryCreate(lock)) {
+    if (staleMs !== undefined && takeOverIfStale(lock, staleMs)) continue
     if (Date.now() > deadline) {
       throw new Error(`the lock for ${file} is held; if no writer runs, remove ${lock}`)
     }
     sleep(RETRY_MS)
+  }
+}
+
+function writerAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
+}
+
+/** Moves a stale lock aside (one renamer wins) and says whether it did. */
+function takeOverIfStale(lock, staleMs) {
+  try {
+    const { pid, at } = JSON.parse(fs.readFileSync(lock, 'utf8'))
+    if (Date.now() - at <= staleMs || writerAlive(pid)) return false
+    fs.renameSync(lock, `${lock}.stale.${process.pid}`)
+    fs.rmSync(`${lock}.stale.${process.pid}`, { force: true })
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -71,11 +96,11 @@ function tryCreate(lock) {
   }
 }
 
-/** Runs fn while holding the lock file for `file`. */
-export function withLock(file, fn) {
+/** Runs fn while holding the lock file for `file`; `staleMs` lets a dead writer's old lock be taken over. */
+export function withLock(file, fn, { staleMs } = {}) {
   const lock = `${file}.lock`
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  acquire(lock, file)
+  acquire(lock, file, staleMs)
   try {
     return fn()
   } finally {

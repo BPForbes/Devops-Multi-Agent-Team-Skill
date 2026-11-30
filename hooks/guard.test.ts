@@ -2,8 +2,9 @@ import { expect, test } from 'claude-code/testing'
 
 import {
   branchNameOf, chatAuthorizesPush, checkoutTargets, classify, commitInfo, interpretDevopsIntent,
-  isMerge, isReadOnlyChain, isSideBranch, isSingleCommand, namesPush, pushTarget, shellWords,
-  splitArgs, treeOf, verdictOf,
+  isMerge, isProtectedPath, isReadOnlyChain, isSideBranch, isSingleCommand, namesPush, pushTarget,
+  shellWords,
+  seatSealDenial, splitArgs, treeOf, verdictOf,
 } from './guard'
 
 test('a side branch is a side/ name other than the marked publication branch', () => {
@@ -236,5 +237,103 @@ test('a command is single only when nothing is chained or wrapped around it', ()
     'git commit -m "$(git rev-parse HEAD)"', '{ git push origin HEAD; }',
   ]) {
     expect(isSingleCommand(command)).toBe(false)
+  }
+})
+
+test('a bound seat may not write git config devops.*, however it is spelled', () => {
+  for (const bad of [
+    'git config devops.closure none',
+    'git config --global devops.closure none',
+    'git config --unset devops.closure',
+    'git config --replace-all DEVOPS.Closure x',
+    'git -C /work config devops.closure none',
+    'git -c devops.closure=none status',
+    'cd x && env -u DEVOPS_SEAT git config devops.closure none',
+    'git config --edit',
+  ]) {
+    expect(seatSealDenial(bad)).toContain('git config devops')
+  }
+  for (const ok of [
+    'git config devops.closure',
+    'git config --get devops.closure',
+    'git config --list',
+    'git config user.name x',
+    'git status',
+  ]) {
+    expect(seatSealDenial(ok)).toBeUndefined()
+  }
+})
+
+test('a bound seat may not run the orchestrator, chain or token scripts directly', () => {
+  for (const bad of [
+    'node scripts/devops-orchestrate.mjs publish-approve --dest .',
+    'env -u DEVOPS_SEAT node scripts/devops-orchestrate.mjs ba-pass --as agent-0a0a0a',
+    'DEVOPS_SEAT= node ./devops-chain.mjs approve report-111111 --risk x',
+    'cd scripts && node devops-token.mjs issue --dest ..',
+    'bash -c "node scripts/devops-chain.mjs approve r"',
+    './scripts/devops-chain.mjs approve r',
+    "node -e \"import('./scripts/devops-orchestrate.mjs')\"",
+    'git status && node scripts/devops-chain.mjs waiting',
+  ]) {
+    expect(seatSealDenial(bad)).toContain('directly')
+  }
+  for (const ok of [
+    'node scripts/devops-lint.mjs check --staged',
+    'node --test scripts/devops-chain.test.mjs',
+    'cat scripts/devops-chain.mjs',
+    'grep -n callerOf scripts/devops-orchestrate.mjs',
+    'git diff -- scripts/devops-orchestrate.mjs',
+  ]) {
+    expect(seatSealDenial(ok)).toBeUndefined()
+  }
+})
+
+test('a bound seat may not write the git config, board state, .devops or the kit by shell', () => {
+  for (const bad of [
+    'echo x >> .git/config',
+    'printf x >.git/config',
+    'echo x 2> .git/info/exclude',
+    "sed -i 's/all/none/' .git/config",
+    'sed --in-place s/a/b/ .devops/standards.json',
+    'echo x > .claude/settings.local.json',
+    'cp /tmp/h .git/hooks/pre-push',
+    'tee .devops/teams/team-0a0b0c.json',
+    'rm devops-skill/thoughts/non-final/recent-log.json',
+    'tee devops-skill/thoughts/non-final/board.json',
+    'cp /tmp/x devops-skill/kit/scripts/a.mjs',
+    'rm -f devops-skill/thoughts/non-final/person-token.json',
+    'dd if=/dev/zero of=./.git/./config',
+    'mv /tmp/c .devops/standards.json',
+  ]) {
+    expect(seatSealDenial(bad)).toContain('a seat does not write')
+  }
+  for (const ok of [
+    'cat .git/config',
+    'grep devops .git/config',
+    'sed -n 1,5p .git/config',
+    'echo note > devops-skill/thoughts/non-final/qa-sec-0a0a0a.md',
+    'echo {} > devops-skill/thoughts/non-final/push-agent-0a0a0a.json',
+    'echo ok > devops-skill/thoughts/non-final/review-agent-0a0a0a.md',
+    'echo s > .devops/stories/DM-1.md',
+    'echo p >> .devops/project.md',
+    'echo x > .claude/commands/a.md',
+    'git status',
+    'git diff -- .devops/project.md',
+  ]) {
+    expect(seatSealDenial(ok)).toBeUndefined()
+  }
+  expect(isProtectedPath('/work/a/../.git/config')).toBe(true)
+  expect(isProtectedPath('src/devops-skill-kit.ts')).toBe(false)
+})
+
+test('accepted limits: these disguised runs are NOT caught by the text rule', () => {
+  for (const missed of [
+    'cp scripts/devops-chain.mjs /tmp/x.mjs && node /tmp/x.mjs approve r',
+    'S=scripts/devops-chain.mjs; node $S',
+    'echo scripts/devops-chain.mjs | xargs node',
+    'node -e "require(\'fs\').appendFileSync(\'.git/con\'+\'fig\',\'x\')"',
+    'perl -pi -e s/a/b/ .git/config',
+  ]) {
+    expect(seatSealDenial(missed)).toBeUndefined()
   }
 })

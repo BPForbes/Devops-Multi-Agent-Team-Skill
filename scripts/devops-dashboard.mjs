@@ -5,6 +5,8 @@ import path from 'node:path'
 
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
+import { dutyView } from './devops-duty.mjs'
+import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
@@ -92,6 +94,31 @@ function deadlockSection(board) {
   ].join('\n')
 }
 
+/** A registered seat with no work yet: its registered job is both its primary and current role. */
+function registeredRow(seat) {
+  const job = jobOfSeat(seat)
+  return [seat.agent, job, job, '-', '-']
+}
+
+/** Each seat's roles and loans, registered seats with no work, then the idle seats (dutyView). */
+function seatSection(board, known) {
+  const duty = dutyView(board, known)
+  const loans = new Map(duty.temporary.map(loan => [loan.seat, loan]))
+  const rows = duty.roles.map(seat => {
+    const loan = loans.get(seat.agent)
+    return [
+      seat.agent, seat.primary, seat.current, seat.doing ?? '-',
+      loan === undefined ? '-' : `${loan.job} on ${loan.goal} (${loan.work})`,
+    ]
+  })
+  const listed = new Set(duty.roles.map(seat => seat.agent))
+  const fresh = known.filter(seat => !seat.lead && !listed.has(seat.agent))
+  rows.push(...fresh.map(registeredRow))
+  const idle = duty.idle.length > 0 ? duty.idle.join(', ') : '_none_'
+  const head = ['Seat', 'Primary', 'Current', 'Doing', 'Temporary loan']
+  return `## Seats and duty\n\n${table(head, rows)}\nIdle: ${idle}. ${duty.line}.\n\n`
+}
+
 function sprintSection(board, loop) {
   const rows = Object.entries(board.sprints ?? {}).map(([id, sprint]) => [
     id, sprint.name, sprint.status, sprint.weeks ?? '-', (sprint.goals ?? []).length,
@@ -102,9 +129,10 @@ function sprintSection(board, loop) {
 
 /**
  * The dashboard text for the board. `ledger` supplies each work item's files and
- * hashes; `loop` the sprint loop's pause; `project` the project's name.
+ * hashes; `loop` the sprint loop's pause; `project` the project's name; `known`
+ * the seats registered on the team boards (knownSeats).
  */
-export function renderDashboard({ board, ledger, loop, project = 'project' }) {
+export function renderDashboard({ board, ledger, loop, project = 'project', known = [] }) {
   return [
     `# Dashboard: ${project}\n`,
     'Generated from the board on each change. Do not edit: the board and the client\'s',
@@ -112,6 +140,7 @@ export function renderDashboard({ board, ledger, loop, project = 'project' }) {
     deadlockSection(board),
     '',
     sprintSection(board, loop),
+    seatSection(board, known),
     goalsSection(board),
     '',
     visionSection(board),
@@ -128,7 +157,8 @@ export function writeDashboard(dest) {
   const board = normalizeBoard(readJson(projectPath(dest, BOARD_FILE), emptyBoard()))
   const ledger = readJson(projectPath(dest, CATALOG_FILE), emptyLedger())
   const loop = readJson(projectPath(dest, LOOP_FILE), undefined)
-  const text = renderDashboard({ board, ledger, loop, project: path.basename(dest) })
+  const { seats: known } = knownSeats(dest, board)
+  const text = renderDashboard({ board, ledger, loop, project: path.basename(dest), known })
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   writeAtomic(file, text)

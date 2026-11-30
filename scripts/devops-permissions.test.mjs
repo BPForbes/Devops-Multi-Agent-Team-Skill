@@ -1,0 +1,275 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { emptyBoard, normalizeBoard } from './devops-board.mjs'
+import {
+  TOOL_VERB, VERBS, actorOf, analystFor, authorize, checkRow, contextOf, guard, leadOf,
+  needsPerson, rolesFor, verbOf,
+} from './devops-permissions.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const source = rel => fs.readFileSync(path.join(root, rel), 'utf8')
+const [LEAD, CODER, QA, BA, STRANGER, REV, SEC, OLD_LEAD, OTHER_LEAD, RES] =
+  ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'aa'].map(n => `agent-0000${n}`)
+const TEAM = 'team-aaaaaa'
+const OTHER_TEAM = 'team-bbbbbb'
+const GOAL = 'goal-111111'
+const OTHER_GOAL = 'goal-222222'
+const WORK = 'work-aaaaaa'
+const allow = () => true
+const TRUSTED = { mayJudge: allow }
+
+function board() {
+  const b = normalizeBoard(emptyBoard())
+  b.goals[GOAL] = { state: 'in_progress', history: [] }
+  b.goals[OTHER_GOAL] = { state: 'in_progress', history: [] }
+  b.sprints['sprint-aaaaaa'] = { opened: '2026-11-01' }
+  b.allocations['sprint-aaaaaa'] = { teams: [
+    { team: TEAM, lead: LEAD, goals: [GOAL] },
+    { team: OTHER_TEAM, lead: OTHER_LEAD, goals: [OTHER_GOAL] },
+  ] }
+  b.meetings['meeting-aaaaaa'] = {
+    team: TEAM, kind: 'planning', state: 'held', held_at: '2026-11-29',
+    record: { businessAnalyst: BA },
+  }
+  const row = (agent, job, state) => ({ goal: GOAL, job, agent, team: TEAM, state })
+  b.assignments[WORK] = row(CODER, 'coder', 'accepted')
+  for (const [agent, job] of [[QA, 'qa'], [REV, 'reviewer'], [SEC, 'security']]) {
+    b.assignments[`work-${job}`] = row(agent, job, 'done')
+    b.seatRoles[agent] = { primary: job, current: job, history: [] }
+  }
+  b.handoffs['handoff-aaaaaa'] = { payload: { from: { agent: CODER }, to: { agent: LEAD } } }
+  b.seatRoles[RES] = { primary: 'researcher', current: 'researcher', history: [] }
+  return b
+}
+
+const ctx = {
+  goal: GOAL, work: WORK, team: TEAM, job: 'qa', fromTeam: TEAM, handoff: 'handoff-aaaaaa',
+  ...TRUSTED,
+}
+const can = (verb, caller, extra = {}, b = board()) =>
+  authorize(verb, caller, b, { ...ctx, ...extra }).ok
+
+/** The intended roles per verb, written out apart from the table so a widened row fails. */
+const CONTRACT = {
+  'ba,orch': ['draft'],
+  ba: ['steer', 'allocate', 'ba-document', 'ba-pass', 'loop-sign', 'deadlock-resolve', 'goal_scan',
+    'report_new_approach', 'bug_report', 'work_decide'],
+  anyone: ['status', 'identity', 'publication', 'push-scope', 'log', 'documents', 'loop-status',
+    'deadlock-scan', 'open', 'messages', 'closure', 'chain.waiting', 'tag_history',
+    'version_check', 'cleanup_scan', 'story_guidance', 'config_set'],
+  client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
+    'answer', 'satisfied', 'continue', 'messages.set', 'closure.set', 'chain.approve',
+    'chain.deny', 'chain.bug', 'chain.load', 'config_set.set'],
+  'orch,seat': ['publish-sign', 'publish-deny', 'goal-vision'],
+  'orch,researcher': ['mindmap_note', 'story_new', 'story_link'],
+  orch: ['loop-advance', 'concern', 'close', 'duty', 'board_create_sprint', 'board_add_goal',
+    'board_move_goal', 'handoff_route', 'board_spin_up', 'report_prepare', 'report_forward',
+    'board_allow_same_team', 'work_assign', 'catalog_finalize', 'install_devops_team',
+    'ensure_gitignore', 'add_language', 'mindmap_build', 'tag_create', 'tag_pr',
+    'release_version', 'ghas_plan'],
+  lead: ['deadlock-raise', 'deadlock-forward', 'reassign', 'meeting_schedule', 'meeting_hold',
+    'goal_signoff', 'bug_issue', 'bug_filed', 'team_board_open', 'catalog_decide'],
+  'assignee,ba,client,lead,orch,qa,reviewer,security': ['comment', 'thread_open', 'thread_reply',
+    'thread_resolve', 'thread_mark_read'],
+  assignee: ['hours', 'work_accept', 'work_complete'],
+  'lead,orch': ['budget'],
+  'client,orch': ['chain.pushed', 'chain.merged'],
+  sender: ['handoff_send.judge'],
+  party: ['handoff_ack', 'handoff_close'],
+  seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',
+    'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
+    'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request'],
+}
+const expected = {}
+for (const [roles, verbs] of Object.entries(CONTRACT)) {
+  verbs.forEach(verb => { expected[verb] = roles.split(',') })
+}
+
+test('the table is exactly the contract: no row widened, narrowed or missing', () => {
+  for (const verb of Object.keys(VERBS)) {
+    assert.ok(expected[verb], `${verb} has no contract row in the test`)
+    assert.deepEqual([...VERBS[verb].who].sort(), [...expected[verb]].sort(), verb)
+  }
+  assert.deepEqual(Object.keys(expected).filter(v => VERBS[v] === undefined), [])
+})
+
+const CALLERS = {
+  unbound: { caller: undefined, roles: [] },
+  client: { caller: undefined, person: true, roles: ['client'] },
+  orch: { caller: 'orchestration', roles: ['orch'] },
+  stranger: { caller: STRANGER, roles: ['seat'] },
+  assignee: { caller: CODER, roles: ['seat', 'assignee', 'party'] },
+  lead: { caller: LEAD, roles: ['seat', 'lead', 'party'] },
+  ba: { caller: BA, roles: ['seat', 'ba'] },
+  researcher: { caller: RES, roles: ['seat', 'researcher'] },
+  qa: { caller: QA, roles: ['seat', 'qa', 'sender'] },
+  reviewer: { caller: REV, roles: ['seat', 'reviewer'] },
+  security: { caller: SEC, roles: ['seat', 'security'] },
+}
+
+test('every row: a caller holding a listed role passes, any other is refused', () => {
+  for (const verb of Object.keys(VERBS)) {
+    for (const [name, who] of Object.entries(CALLERS)) {
+      const granted = expected[verb].includes('anyone')
+        || who.roles.some(r => expected[verb].includes(r))
+      const verdict = authorize(verb, who.caller, board(), { ...ctx, person: who.person })
+      assert.equal(verdict.ok, granted, `${verb} as ${name}: ${verdict.reason ?? 'allowed'}`)
+    }
+  }
+})
+
+test('roleMayUse alone refuses a lead the row would otherwise accept', () => {
+  const lead = new Set(['lead'])
+  const row = { scope: 'none', who: ['lead'] }
+  assert.equal(checkRow('budget', lead, row).ok, true)
+  for (const verb of ['publish-approve', 'chain.approve', 'publication.set', 'chain.pushed',
+    'closure.set', 'concern', 'close']) {
+    const verdict = checkRow(verb, lead, row)
+    assert.equal(verdict.ok, false, verb)
+    assert.match(verdict.reason, /may not use/)
+  }
+})
+
+test('an unknown verb and an unbound caller are refused', () => {
+  assert.equal(can('nonsense', 'orchestration'), false)
+  assert.match(authorize('work_assign', undefined, board()).reason, /unbound/)
+  assert.equal(can('work_assign', 'client'), false)
+  assert.equal(can('work_assign', 'orchestration'), true)
+})
+
+test('only the ctx passed by the caller makes the person; input cannot', () => {
+  const b = board()
+  const typed = { caller: STRANGER, person: true, goal: GOAL }
+  assert.throws(() => guard(b, 'vision', typed), /needs client/)
+  assert.throws(() => guard(b, 'vision', { caller: undefined, person: true }), /unbound/)
+  assert.equal(guard(b, 'vision', { caller: undefined }, { person: true }), 'client')
+  assert.equal('person' in contextOf(b, 'vision', { person: true }), false)
+  const forged = { caller: STRANGER, loopBa: STRANGER, mayJudge: allow, team: TEAM, goal: GOAL }
+  assert.throws(() => guard(b, 'ba-pass', forged), /needs ba/)
+  assert.equal(guard(b, 'ba-pass', { caller: STRANGER }, { loopBa: STRANGER }), 'ba')
+  const judge = { caller: QA, goal: GOAL, mayJudge: allow }
+  assert.throws(() => guard(b, 'comment', judge), /needs/)
+  assert.equal(guard(b, 'comment', { caller: QA, goal: GOAL }, TRUSTED), 'qa')
+})
+
+test('the team comes from the board: a lead of team A has no lead role on team B work', () => {
+  const b = board()
+  b.assignments['work-bbbbbb'] = {
+    goal: OTHER_GOAL, job: 'coder', agent: CODER, team: OTHER_TEAM, state: 'accepted',
+  }
+  const claim = { work: 'work-bbbbbb', team: TEAM }
+  assert.equal(can('budget', LEAD, claim, b), false)
+  assert.equal(can('budget', OTHER_LEAD, claim, b), true)
+  assert.equal(contextOf(b, 'budget', { work: 'work-bbbbbb', team: TEAM }).team, undefined)
+  assert.equal(guard(b, 'comment', { caller: OTHER_LEAD, goal: OTHER_GOAL, team: TEAM }), 'lead')
+  assert.throws(() => guard(b, 'comment', { caller: LEAD, goal: OTHER_GOAL, team: TEAM }))
+})
+
+test('lead and analyst follow the newest allocation and planning', () => {
+  const b = board()
+  b.sprints['sprint-bbbbbb'] = { opened: '2026-11-15' }
+  b.allocations['sprint-bbbbbb'] = { teams: [{ team: TEAM, lead: OLD_LEAD, goals: [] }] }
+  assert.equal(leadOf(b, TEAM), OLD_LEAD)
+  assert.equal(can('budget', OLD_LEAD, {}, b), true)
+  assert.equal(can('budget', LEAD, {}, b), false)
+  b.meetings['meeting-bbbbbb'] = {
+    team: TEAM, kind: 'planning', state: 'held', held_at: '2026-12-01',
+    record: { businessAnalyst: STRANGER },
+  }
+  assert.equal(analystFor(b, TEAM), STRANGER)
+  assert.equal(analystFor(b, TEAM, { sprint: 'sprint-x' }), undefined)
+  assert.equal(analystFor(b, 'team-cccccc', { loopBa: BA }), BA)
+})
+
+test('a judging role fails closed without mayJudge, and while on loan', () => {
+  const holds = (b, extra) => rolesFor(b, actorOf(QA), { goal: GOAL, ...extra }).has('qa')
+  assert.equal(holds(board(), TRUSTED), true)
+  assert.equal(holds(board(), {}), false)
+  assert.equal(holds(board(), { mayJudge: () => false }), false)
+  const loaned = board()
+  loaned.seatRoles[QA].temporary = { job: 'coder', from: 'qa' }
+  assert.equal(holds(loaned, TRUSTED), false)
+  const moved = board()
+  moved.seatRoles[QA].current = 'coder'
+  assert.equal(holds(moved, TRUSTED), false)
+})
+
+test('hours, work and comments follow the work row and the goal', () => {
+  assert.equal(can('hours', CODER), true)
+  assert.equal(can('hours', LEAD), false)
+  assert.equal(can('work_accept', QA), false)
+  assert.equal(can('comment', 'orchestration'), true)
+  assert.equal(can('comment', STRANGER), false)
+})
+
+test('needsPerson is true for client-only rows, false otherwise', () => {
+  assert.equal(needsPerson('vision'), true)
+  assert.equal(needsPerson('closure', { level: 'all' }), true)
+  assert.equal(needsPerson('closure'), false)
+  assert.equal(needsPerson('config_set', { apply: true }), true)
+  assert.equal(needsPerson('comment'), false)
+  assert.equal(needsPerson('nonsense'), false)
+  assert.equal(verbOf('messages', { action: 'show' }), 'messages')
+  assert.equal(verbOf('messages', { action: 'batches' }), 'messages.set')
+})
+
+test('every /devops word, chain word and tool without readOnlyHint true has a row', () => {
+  const table = source('scripts/devops-orchestrate.mjs').split('const WORDS = {')[1]
+  const words = table.split('\n}\n')[0]
+  const names = [...words.matchAll(/^ {2}(?:'([a-z-]+)'|([a-z]+))\(/gm)].map(m => m[1] ?? m[2])
+  assert.ok(names.length > 20)
+  assert.deepEqual(names.filter(n => VERBS[n] === undefined), [])
+  const tools = source('mcp/server.mjs').split("\n    name: '").slice(1)
+    .filter(block => !block.includes('readOnlyHint: true') && block.includes('inputSchema'))
+    .map(block => block.split("'")[0])
+  const missing = tools.filter(t => VERBS[TOOL_VERB[t] ?? t] === undefined)
+  assert.deepEqual(missing, [])
+  for (const word of ['approve', 'deny', 'bug', 'load', 'pushed', 'merged', 'merge-ok',
+    'merge-deny', 'done', 'raise', 'waiting']) assert.ok(VERBS[`chain.${word}`], word)
+})
+
+test('every setting form verbOf can name is a row of the table', () => {
+  const sources = source('scripts/devops-permissions.mjs')
+  const settings = sources.split('const SETTERS = ')[1].split('\n})')[0]
+  const words = [...settings.matchAll(/(?:^|\s)(?:'([a-z_-]+)'|([a-z_]+)): \{ field: '([a-z]+)'/gm)]
+  assert.ok(words.length >= 6)
+  for (const [, quoted, bare, field] of words) {
+    const word = quoted ?? bare
+    const verb = verbOf(word, { [field]: 'x' })
+    assert.equal(verb, `${word}.set`)
+    assert.ok(VERBS[verb], `${verb} has no row`)
+    assert.ok(VERBS[word], `${word} has no row`)
+  }
+})
+
+test('a researcher may use the story and mind-map notes; a coder or a loaned seat may not', () => {
+  for (const verb of ['mindmap_note', 'story_new', 'story_link']) {
+    assert.equal(can(verb, RES), true, verb)
+    assert.equal(can(verb, CODER), false, verb)
+    assert.equal(can(verb, STRANGER), false, verb)
+  }
+  const loaned = board()
+  loaned.seatRoles[RES].temporary = { job: 'coder', from: 'researcher' }
+  assert.equal(can('story_new', RES, {}, loaned), false)
+  const working = board()
+  const research = { goal: GOAL, job: 'researcher', agent: CODER, state: 'accepted' }
+  working.assignments['work-res'] = research
+  assert.equal(can('story_new', CODER, {}, working), true)
+})
+
+test('comment returns the most specific role, not assignee for a judge with an open row', () => {
+  const b = board()
+  const open = (agent, job) => ({ goal: GOAL, job, agent, team: TEAM, state: 'accepted' })
+  b.assignments['work-qa-open'] = open(QA, 'qa')
+  b.assignments['work-lead'] = open(LEAD, 'coder')
+  const role = caller => guard(b, 'comment', { caller, goal: GOAL }, TRUSTED)
+  assert.equal(role(QA), 'qa')
+  assert.equal(role(LEAD), 'lead')
+  assert.equal(role(CODER), 'assignee')
+  assert.equal(role('orchestration'), 'orch')
+  assert.equal(guard(b, 'comment', { goal: GOAL }, { person: true }), 'client')
+})

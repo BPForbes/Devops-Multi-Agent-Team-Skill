@@ -350,43 +350,75 @@ export function blameCounts(board) {
   return counts
 }
 
-/** Opens a virtual PR thread on a goal's item, returning { id, board }. */
-export function openThread(board, { goal, item, topic, agent, team, body, at, mint }) {
+/** The kinds of thread, set when it is opened. */
+export const THREAD_KINDS = Object.freeze(['discussion', 'checkin', 'bug', 'repro', 'review'])
+
+/** The speakers other than a seat, by the permission guard's role name. */
+export const SYSTEM_SPEAKERS = Object.freeze({ orch: 'orchestration', client: 'client' })
+
+/** Who may speak: a seat hash, or Orchestration or the client when the stamped role is that name. */
+const isSpeaker = (agent, role) => isAgentId(agent)
+  || (Object.values(SYSTEM_SPEAKERS).includes(agent) && role === agent)
+
+/** One thread message; `role` is stamped by the caller's gate, never typed by the speaker. */
+function messageOf({ agent, team, at, body, role, kind, checkin }) {
+  return {
+    agent, team, at, body: body.trim(),
+    ...(role === undefined ? {} : { role }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(checkin === undefined ? {} : { checkin }),
+  }
+}
+
+/**
+ * Opens a virtual PR thread on a goal, or on one of its items when `item` is
+ * given: a question, a review point or a check-in that the seats answer in
+ * turn. `work` pins it to one assignment. Returns { id, board }.
+ */
+export function openThread(board, { goal, item, topic, agent, team, body, at, mint, ...more }) {
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
-  need(isItemId(item), `not an item hash: ${item}`)
+  need(item === undefined || isItemId(item), `not an item hash: ${item}`)
   need(String(topic ?? '').trim() !== '', 'a thread needs a topic')
   need(String(body ?? '').trim() !== '', 'a thread needs a first message')
-  need(isAgentId(agent), `not an agent hash: ${agent}`)
+  need(isSpeaker(agent, more.role), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
+  const kind = more.kind ?? 'discussion'
+  need(THREAD_KINDS.includes(kind), `thread kind is one of ${THREAD_KINDS.join(', ')}`)
+  const pinned = more.work === undefined || board.assignments?.[more.work]?.goal === goal
+  need(pinned, `work ${more.work} is not work on ${goal}`)
   const next = normalizeBoard(structuredClone(board))
   const id = mintId('thread', next.threads, mint)
   const participants = [...new Set([agent, ...(next.goals[goal].author_agents ?? [])])]
+    .filter(isAgentId)
   next.threads[id] = {
     goal,
-    item,
+    ...(item === undefined ? {} : { item }),
+    ...(more.work === undefined ? {} : { work: more.work }),
+    kind,
     topic: topic.trim(),
     state: 'open',
     opened_by: { agent, team },
     opened_at: at,
     participants,
-    messages: [{ agent, team, at, body: body.trim() }],
+    messages: [messageOf({ agent, team, at, body, kind, role: more.role, checkin: more.checkin })],
   }
   next.reads[agent] = { ...(next.reads[agent] ?? {}), [id]: 1 }
   return { id, board: next }
 }
 
-/** Any seat may reply to an open thread. */
-export function replyThread(board, { thread, agent, team, body, at }) {
+/** Any seat may reply to an open thread; `commentOn` (devops-scrum.mjs) gates who does. */
+export function replyThread(board, { thread, agent, team, body, at, ...more }) {
   const row = normalizeBoard(board).threads[thread]
   need(row !== undefined, `unknown thread: ${thread}`)
   need(row.state === 'open', `thread ${thread} is resolved`)
   need(String(body ?? '').trim() !== '', 'a reply needs a message')
-  need(isAgentId(agent), `not an agent hash: ${agent}`)
+  need(isSpeaker(agent, more.role), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
+  need(more.kind === undefined || THREAD_KINDS.includes(more.kind), 'unknown thread kind')
   const next = normalizeBoard(structuredClone(board))
   const row2 = next.threads[thread]
-  row2.messages.push({ agent, team, at, body: body.trim() })
-  row2.participants = [...new Set([...row2.participants, agent])]
+  row2.messages.push(messageOf({ agent, team, at, body, ...more }))
+  row2.participants = [...new Set([...row2.participants, agent])].filter(isAgentId)
   next.reads[agent] = { ...(next.reads[agent] ?? {}), [thread]: row2.messages.length }
   return next
 }
@@ -413,11 +445,21 @@ export function unreadThreads(board, agent) {
     })
 }
 
-/** Only the seat that opened a thread resolves it. */
+/**
+ * The seat that opened a thread resolves it. An overrun check-in (a thread
+ * pinned to a work row that Orchestration opened) may also be resolved by the
+ * goal's lead, who answers it.
+ */
+function mayResolve(board, row, agent) {
+  if (row.opened_by.agent === agent) return true
+  const overrun = row.work !== undefined && row.opened_by.agent === 'orchestration'
+  return overrun && teamRowOf(board, row.goal)?.lead === agent
+}
+
 export function resolveThread(board, { thread, agent, at }) {
   const row = normalizeBoard(board).threads[thread]
   need(row !== undefined, `unknown thread: ${thread}`)
-  need(row.opened_by.agent === agent, 'only the seat that opened a thread can resolve it')
+  need(mayResolve(board, row, agent), 'only the seat that opened a thread can resolve it')
   need(row.state === 'open', `thread ${thread} is already resolved`)
   const next = normalizeBoard(structuredClone(board))
   next.threads[thread].state = 'resolved'
@@ -444,6 +486,9 @@ export function allowSameTeam(board, { goal, team, reason, at }) {
 
 // Judging jobs may not be given to a team that authored the goal.
 export const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
+
+/** The work states a seat still holds: assigned or accepted. */
+export const OPEN_WORK_STATES = new Set(['assigned', 'accepted'])
 
 export const OPEN_WORK_LIMIT = 3
 
@@ -489,11 +534,11 @@ export function carryOpenWork(board, { goal, sprint, at }) {
 /** The work a seat has been given and has not finished. */
 export function workInbox(board, agent) {
   return Object.entries(normalizeBoard(board).assignments)
-    .filter(([, w]) => w.agent === agent && (w.state === 'assigned' || w.state === 'accepted'))
+    .filter(([, w]) => w.agent === agent && OPEN_WORK_STATES.has(w.state))
     .map(([id, w]) => ({ id, ...w }))
 }
 
-function ownWork(board, id, agent) {
+export function ownWork(board, id, agent) {
   const row = normalizeBoard(board).assignments[id]
   need(row !== undefined, `unknown work: ${id}`)
   need(row.agent === agent, 'only the assigned seat can change its work')
@@ -533,39 +578,32 @@ export function completeWork(board, { id, agent, at }) {
   return next
 }
 
-const OPEN_ROW = new Set(['assigned', 'accepted'])
-
-/** The seat's other open work, newest assignment last. */
-const openWorkOf = (board, agent, except) => Object.entries(board.assignments)
-  .filter(([id, w]) => id !== except && w.agent === agent && OPEN_ROW.has(w.state))
-  .map(([, w]) => w)
-
-/** Sets doing from another open assignment, or clears it; never promotes. */
-function reconcileDoing(board, { agent, except, at }) {
-  if (board.seatRoles[agent] === undefined) return
-  const remaining = openWorkOf(board, agent, except)
-  if (remaining.length > 0) {
-    const still = remaining.at(-1)
-    setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
-    return
-  }
-  setSeatRole(board, agent, { doing: null, since: at })
+/** The allocation row of the team that builds `goal`: the newest one that lists it. */
+export function teamRowOf(board, goal) {
+  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
+    .findLast(t => (t.goals ?? []).includes(goal))
 }
 
-/** Advances a seat past its finished work, or keeps it on open work. */
-function settleSeatRole(board, { agent, row, id, at }) {
-  if (board.seatRoles[agent] === undefined) {
-    setSeatRole(board, agent, { current: row.job, doing: row.description, since: row.assigned_at })
-  }
-  const history = board.seatRoles[agent].history ?? []
-  const remaining = openWorkOf(board, agent, id)
-  if (remaining.length > 0) {
-    const still = remaining.at(-1)
-    setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
-    return
-  }
-  const to = NEXT_JOB[row.job] ?? row.job
-  const step = { from: row.job, to, goal: row.goal, at }
-  const nextHistory = step.from === step.to ? history : [...history, step]
-  setSeatRole(board, agent, { current: to, doing: null, since: at, history: nextHistory })
+/** The lead the NEWEST allocation naming `team` gives it, or undefined. */
+export function teamLead(board, team) {
+  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
+    .findLast(t => t.team === team)?.lead
+}
+
+/** Printable characters, tab and newline stay; other control characters go. */
+const keepsChar = (ch) => {
+  const code = ch.codePointAt(0)
+  return code >= SPACE_CODE ? code !== DELETE_CODE : code === TAB_CODE || code === NEWLINE_CODE
+}
+const SPACE_CODE = 32
+const DELETE_CODE = 127
+const TAB_CODE = 9
+const NEWLINE_CODE = 10
+
+/** Text from a seat, checked for size, with control characters (not newline or tab) removed. */
+export function cleanText(text, { max, what }) {
+  need(text === undefined || typeof text === 'string', `${what} must be text`)
+  const clean = [...String(text ?? '')].filter(keepsChar).join('').trim()
+  need(clean.length <= max, `${what} is at most ${max} characters`)
+  return clean
 }

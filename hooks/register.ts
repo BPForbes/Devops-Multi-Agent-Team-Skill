@@ -8,8 +8,9 @@ import {
 } from './gitgate'
 import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
-  interpretDevopsIntent, isSideBranch, isSingleCommand, namesPush, pushTarget,
-  securityVerdictOf, shellWords, splitArgs, treeOf, verdictOf,
+  interpretDevopsIntent, isMerge, isProtectedPath, isSideBranch, isSingleCommand, namesPush,
+  PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords, splitArgs, treeOf,
+  verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
@@ -35,12 +36,14 @@ const HUMAN_ONLY_WORDS = new Set([
 ])
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve',
+  'documents', 'publish-approve', 'closure',
 ])
 /** Any seat may type these; each word carries its own checks. */
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
+  'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'open',
+  'identity',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -127,6 +130,7 @@ const CONFIG_WRITES = new Set(['set', 'unset', 'add', 'remove', 'rule'])
 function isPersonOnly(word: string, rest: string): boolean {
   if (HUMAN_ONLY_WORDS.has(word)) return true
   if (word === 'config') return CONFIG_WRITES.has(shellWords(rest)[0] ?? '')
+  if (word === 'closure') return shellWords(rest).length > 0
   return word === 'setup' && rest.split(/\s+/)[0] === 'claude'
 }
 
@@ -197,7 +201,7 @@ async function grantPush(
   if (tree === undefined) return `The tree cannot be read; no push is allowed. ${NO_CHECKOUT_HINT}`
   const boardCall = ids.length > 0 || goals.length > 0
   const ran = boardCall
-    ? await runPluginScript($, CHAIN_SCRIPT, approveArgs(ids, goals, risk))
+    ? await personChain($, approveArgs(ids, goals, risk))
     : await waitingRefusal($)
   if (!ran.ok) return `No push granted: ${ran.out ?? 'the board could not be updated'}`
   if (goals.length > 0 && ids.length === 0) {
@@ -236,8 +240,8 @@ async function consumeGrant(
   const ids = (await $.state.get(PUSH_REPORTS)).value ?? []
   await $.state.set(PUSH_KEY, false)
   await $.state.set(PUSH_REPORTS, [])
-  if (pushed && typeof tree === 'string' && ids.length > 0) {
-    await runPluginScript($, CHAIN_SCRIPT, ['pushed', '--tree', tree, ...ids])
+  if (typeof tree === 'string' && ids.length > 0) {
+    await personChain($, ['pushed', '--tree', tree, ...ids])
   }
 }
 
@@ -263,31 +267,110 @@ async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
   const picked = /^[0-9]+$/.test(how.join(' ')) ? ['--proposal', how[0]]
     : ['--alternative', how.join(' ')]
   const args = ['bug', ids[0], decision, ...(decision === 'fix' ? picked : [])]
-  const ran = await runPluginScript($, CHAIN_SCRIPT, args)
+  const ran = await personChain($, args)
   return ran.out ?? 'the board could not be updated'
 }
 
 const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
+const TOKEN_SCRIPT = 'devops-token.mjs'
+const TOKEN_FLAG = '--person-token'
+const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
+const PROTECTED_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] as const
 
-/** Runs a person's project-state word through the orchestrate script. */
-async function wordRun(
-  $: EngineInterface, word: string, rest: string, dropped: readonly string[],
-): Promise<string> {
-  const args = withoutFlags(shellWords(rest), dropped)
-  // The publication words read the gate's checkout, wherever the root is.
-  const repo = REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
-  const where = repo === undefined ? [] : ['--repo', repo]
-  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args, ...where])
+/** The file a write tool's call names. */
+function fileTargetOf(e: unknown): string | undefined {
+  const call = e as { file_path?: unknown; notebook_path?: unknown; path?: unknown }
+  const target = call.file_path ?? call.notebook_path ?? call.path
+  return typeof target === 'string' ? target : undefined
+}
+
+/**
+ * The person's words that change the project's state (vision, answer,
+ * satisfied, continue, messages). One script applies them all.
+ */
+async function wordRun($: EngineInterface, word: string, args: string[]): Promise<string> {
+  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args])
   return ran.out ?? `/devops ${word} could not be applied`
 }
 
-const PERSON_DROPPED = ['--dest', '--repo', '--tree'] as const
-// Only the person may speak for a seat with --as.
-const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree'] as const
-const REPO_WORDS = new Set([
-  'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
-  'advance', 'sign',
-])
+const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '
+  + 'environment (printenv exits 1 for both). Run /devops identity once inside a seat session '
+  + 'to confirm the seat shows as a bound seat.'
+const NO_TOKEN = 'the person token could not be issued, so nothing was run'
+
+/** The person's word: typed flags dropped, the issued token appended. */
+async function personWord($: EngineInterface, word: string, rest: string): Promise<string> {
+  const proof = await personProof($, word)
+  if (proof === undefined) return NO_TOKEN
+  const out = await wordRun($, word, [...withoutFlags(shellWords(rest), PERSON_DROPPED), ...proof])
+  return redacted(out, proof[1])
+}
+
+/** The text with the token removed: it must never reach the transcript. */
+const redacted = (text: string, token: string): string => text.split(token).join('[token]')
+
+/** A seat's word: it speaks only as itself, so `--as` and any token are dropped. */
+const seatWord = ($: EngineInterface, word: string, rest: string): Promise<string> =>
+  wordRun($, word, withoutFlags(shellWords(rest), OTHER_DROPPED))
+
+/**
+ * The token for the person's word, as the flag to append, or undefined when it
+ * could not be issued. Only the composer path calls this; a seat never gets one.
+ */
+async function personProof($: EngineInterface, word: string): Promise<string[] | undefined> {
+  const issued = await runPluginScript($, TOKEN_SCRIPT, ['issue', '--word', word])
+  return issued.ok && issued.out !== undefined ? [TOKEN_FLAG, issued.out] : undefined
+}
+
+/** A chain command that is the person's, with the token the chain script checks. */
+async function personChain($: EngineInterface, args: string[]) {
+  const proof = await personProof($, args[0])
+  if (proof === undefined) return { out: NO_TOKEN, ok: false }
+  const ran = await runPluginScript($, CHAIN_SCRIPT, [...args, ...proof])
+  return { ...ran, out: ran.out === undefined ? undefined : redacted(ran.out, proof[1]) }
+}
+
+/** Typed flags dropped for the person: the hook sets the folder and the token itself. */
+const PERSON_DROPPED = ['--dest', TOKEN_FLAG] as const
+/** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
+const OTHER_DROPPED = ['--dest', '--as', TOKEN_FLAG] as const
+
+/**
+ * Whether the hook's caller must be treated as a bound seat. The host's
+ * DEVOPS_SEAT is read through a child process (the hook has no `process`).
+ * It fails closed: `printenv` exiting 1 means the variable is unset, so the
+ * person or orchestrator; any other outcome, or a seat other than
+ * `orchestration`, is a seat. UNVERIFIED on the real host: that the child
+ * sees the seat's environment.
+ */
+async function seatIsBound($: EngineInterface): Promise<boolean> {
+  const probe = await seatProbe($)
+  if (probe === undefined) return true
+  if (probe.exitCode === 1 && probe.value === '') return false
+  return probe.exitCode !== 0 || !['', 'orchestration'].includes(probe.value)
+}
+
+type Probe = { exitCode: number; value: string }
+
+/** What `printenv DEVOPS_SEAT` printed in a child of the hook; undefined when it cannot run. */
+async function seatProbe($: EngineInterface): Promise<Probe | undefined> {
+  const ran = await $.process
+    .run(['printenv', 'DEVOPS_SEAT'], { timeoutMs: SCRIPT_TIMEOUT_MS })
+    .catch(() => undefined)
+  return ran === undefined ? undefined : { exitCode: ran.exitCode, value: ran.stdout.trim() }
+}
+
+/** `/devops identity`: the script's facts, then what the hook's own probe saw. */
+async function identityText($: EngineInterface): Promise<string> {
+  const facts = await wordRun($, 'identity', [])
+  const probe = await seatProbe($)
+  const seen = probe === undefined
+    ? 'could not run (treated as a bound seat)'
+    : `exit ${probe.exitCode}, value "${probe.value}"`
+  const bound = await seatIsBound($)
+  return `${facts}\n${UNBOUND_WARNING}\nhook probe: printenv DEVOPS_SEAT -> ${seen}; `
+    + `the Bash seal treats this caller as ${bound ? 'a bound seat' : 'unbound or orchestration'}`
+}
 
 /** Drops the named flags and their values; a body after -- is kept. */
 function withoutFlags(words: string[], names: readonly string[]): string[] {
@@ -305,7 +388,7 @@ async function loadAnswer($: EngineInterface, rest: string): Promise<string> {
   const [decision, ...why] = words
   if (ids.length !== 1 || (decision !== 'approve' && decision !== 'decline')) return LOAD_USAGE
   const reason = why.length > 0 ? ['--reason', why.join(' ')] : []
-  const ran = await runPluginScript($, CHAIN_SCRIPT, ['load', ids[0], decision, ...reason])
+  const ran = await personChain($, ['load', ids[0], decision, ...reason])
   return ran.out ?? 'the board could not be updated'
 }
 
@@ -983,8 +1066,32 @@ export const register: Register = on => {
     // Aliases such as "push" map onto person-only gates.
     if (isPersonOnly(word, rest) && !isHuman(e)) return { text: personOnlyText(word) }
 
-    if (word === '' || word === 'status') {
-      return { text: active ? await statusText($) : SKILL_OFF_STATUS }
+    if (word === '' || (word === 'status' && rest.trim() === '')) {
+      if (!active) {
+        return {
+          text: 'skill: OFF\nGates, publish checks, lint-on-commit, the monitor and the '
+            + 'session card are inactive. Type /devops on (or enable) to restore.',
+        }
+      }
+      const gates = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true
+      const authorized = (await $.state.get(PUSH_KEY)).value ?? false
+      const tree = await headTree($)
+      const security = await latestSecurityVerdict($)
+      const branches = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
+      const languages = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'languages' } as const)).value ?? []
+      const qa = await latestQaVerdict($)
+      return {
+        text: [
+          `skill: on`,
+          `languages: ${languages.length === 0 ? '(none detected)' : languages.join(', ')}`,
+          `branch gate: ${gates ? 'on' : 'OFF'}; push check: push-ok (human final)`,
+          `check monitor: ${((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)).value ?? true) ? 'on' : 'OFF'}; failing checks now: ${Object.entries((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)).value ?? {}).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}`,
+          `latest QA note: ${qa.verdict ?? 'none'}${qa.file ? ` (${qa.file.split('/').pop()})` : ''}`,
+          `latest security note: ${security.verdict ?? 'none'}`,
+          `push authorized (push-ok or chat "push", this tree): ${grantText(authorized, tree)}`,
+          `branches allowed: ${branches.length === 0 ? 'none' : branches.join(', ')}`,
+        ].join('\n'),
+      }
     }
 
     if (!active) {
@@ -1044,16 +1151,17 @@ export const register: Register = on => {
       }
       await $.state.set(PUSH_KEY, false)
       await $.state.set(PUSH_REPORTS, [])
-      const ran = await runPluginScript($, CHAIN_SCRIPT, ['deny', ...ids, '--reason', reason])
+      const ran = await personChain($, ['deny', ...ids, '--reason', reason])
       return {
         text: 'Merge denied; push permission withdrawn. The merge report goes back to the '
           + 'Business Analyst with your reason.' + (ran.out === undefined ? '' : `\n${ran.out}`),
       }
     }
     if (word === 'bug') return { text: await bugAnswer($, rest) }
+    if (word === 'identity') return { text: await identityText($) }
     if (PERSON_WORDS.has(word) || ORCHESTRATION_WORDS.has(word)) {
-      const dropped = isHuman(e) ? PERSON_DROPPED : OTHER_DROPPED
-      return { text: await wordRun($, word, rest, dropped) }
+      if (isHuman(e)) return { text: await personWord($, word, rest) }
+      return { text: await seatWord($, word, rest) }
     }
     if (word === 'load') return { text: await loadAnswer($, rest) }
     if (word === 'push-reset') {
@@ -1133,9 +1241,24 @@ export const register: Register = on => {
     })
   }
 
+  // Advisory: a same-user process can still write these files.
+  for (const tool of PROTECTED_WRITE_TOOLS) {
+    on('tool.call', { tool }, async ($, e, next) => {
+      const target = fileTargetOf(e)
+      const guarded = target === undefined || isProtectedPath(target)
+      if (!guarded || !(await skillActive($))) return next(e)
+      if (!(await seatIsBound($))) return next(e)
+      if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }
+      return { deny: `${PLUGIN}: ${PROTECTED_REASON}.` }
+    })
+  }
+
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
-    const gatesOn = ((await $.state.get(GATES_REF)).value ?? true) !== false
+    const named = seatSealDenial(e.command)
+    const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
+    if (sealed !== undefined) return { deny: `${PLUGIN}: ${sealed}.` }
+    const gatesOn = ((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true) !== false
     const actions = classify(e.command)
     let consumeAuthorization = false
     let markPushed = false

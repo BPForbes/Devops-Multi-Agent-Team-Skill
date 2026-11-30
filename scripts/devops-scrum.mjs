@@ -1,9 +1,14 @@
 // Scrum meetings on the goal board (see references/scrum-meetings.md).
 // Pure functions over the board.
 import {
-  addGoal, assignWork, mintId, need, normalizeBoard, openThread, releaseWork,
+  OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
+  normalizeBoard, openThread, releaseWork, replyThread, teamLead, teamRowOf,
 } from './devops-board.mjs'
+import { budgetOf, logWork } from './devops-budget.mjs'
+import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
+import { checkCheckIn } from './devops-meetings.mjs'
+import { analystFor, leadOf } from './devops-roster.mjs'
 
 /** Minutes per sprint week each kind may take at most; a daily scrum is 15 minutes flat. */
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
@@ -645,7 +650,7 @@ function handoffGaps(next, sprint, goal, teams) {
 }
 
 /** Review, QA and Security checks still missing, in the order a refusal names them. */
-function verdictGaps(next, sprint, goal) {
+export function verdictGaps(next, sprint, goal) {
   const teams = allocatedTeams(next, sprint)
   const named = job => teams.find(t => (t[`${job}_goals`] ?? []).includes(goal))?.team
   const qa = named('qa')
@@ -775,10 +780,7 @@ const LIVE_REPORTS = new Set([
 
 /** The Business Analyst named on `team`'s held Sprint Planning in `sprint`. */
 function sprintAnalyst(next, sprint, team) {
-  return Object.values(next.meetings)
-    .find(m => m.sprint === sprint && m.team === team && m.kind === 'planning'
-      && m.state === 'held')
-    ?.record?.businessAnalyst
+  return analystFor(next, team, { sprint })
 }
 
 /**
@@ -955,10 +957,7 @@ function heldPings(next, ba) {
 
 /** The BA the team named at its latest held Sprint Planning. */
 function teamAnalyst(next, team) {
-  return Object.values(next.meetings)
-    .filter(m => m.team === team && m.kind === 'planning' && m.state === 'held')
-    .sort((a, b) => String(a.held_at).localeCompare(String(b.held_at)))
-    .at(-1)?.record?.businessAnalyst
+  return analystFor(next, team)
 }
 
 /**
@@ -1152,7 +1151,7 @@ function overrideOf(next, goal, override) {
  * whose bug goal is not done). A listed issue stops counting once its bug
  * goal is done; a filed bug report counts as its issue.
  */
-function reportedBugs(next, goal) {
+export function reportedBugs(next, goal) {
   const fixed = n => Object.values(next.goals)
     .some(g => g.kind === 'bug' && g.issue === n && g.state === 'done')
   const issues = (next.goals[goal].bug_issues ?? []).filter(n => !fixed(n)).map(n => `issue #${n}`)
@@ -1437,15 +1436,17 @@ function blockingDependency(next, goal) {
 
 /**
  * Records the push of approved merge reports: who ran it (`by`), the tree
- * and when, on each report and in its goal's history. Returns the board.
+ * and when, on each report and in its goal's history. With `branch` and
+ * `commit` it also sets the goal's fixed-in place. Returns the board.
  */
-export function recordPush(board, { ids, by, tree, at }) {
+export function recordPush(board, { ids, by, tree, branch, commit, at }) {
   const next = normalizeBoard(structuredClone(board))
   for (const id of ids) {
     const row = next.reports[id]
     need(row?.state === 'approved', `report ${id} is not approved`)
     Object.assign(row, { pushed_by: by, pushed_at: at, pushed_tree: tree })
     next.goals[row.goal].history.push({ at, event: 'pushed', by, report: id, tree })
+    writeConcern(next.goals[row.goal], 'fixed', placeOf({ branch, commit, tree }), { at, by })
   }
   return next
 }
@@ -1586,11 +1587,12 @@ function fixChoice(proposals, proposal, alternative) {
 /**
  * The team lead makes the issue from the BA's report and the client's
  * choice: a backlog goal of kind bug carrying the issue draft, which the
- * lead files in the project's repo; the board files nothing. The optional
+ * lead files in the project's repo; the board files nothing. `found` (branch,
+ * commit, tree) is where the bug was seen. The optional
  * `assign` (the seat hash, its job and a description) goes through assignWork, which
  * refuses a seat holding OPEN_WORK_LIMIT open pieces. Returns { board, work }.
  */
-export function bugIssue(board, { id, lead, goal, title, assign, at, mint }) {
+export function bugIssue(board, { id, lead, goal, title, assign, found, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.reports[id]
   need(row?.kind === 'bug' && row.state === 'bug_fix',
@@ -1605,6 +1607,7 @@ export function bugIssue(board, { id, lead, goal, title, assign, at, mint }) {
     issue_draft: draft, ...(body.goal === undefined ? {} : { bug_of: body.goal }),
   })
   Object.assign(added.reports[id], { state: 'issue_drafted', bug_goal: goal, issue_at: at })
+  writeConcern(added.goals[goal], 'found', found, { at, by: lead })
   if (assign === undefined) return { board: added }
   const { id: work, board: given, held } = assignWork(added, {
     ...assign, goal, team: row.team, by: lead, at, mint,
@@ -1614,7 +1617,7 @@ export function bugIssue(board, { id, lead, goal, title, assign, at, mint }) {
 
 /** Refuses anyone but the team lead the allocation names for the report's team. */
 function checkReportLead(next, row, lead) {
-  const owner = allocatedTeams(next, row.sprint).find(t => t.team === row.team)?.lead
+  const owner = leadOf(next, row.team)
   need(lead === owner, `only ${row.team}'s team lead (${owner}) makes the issue`)
 }
 
@@ -1721,4 +1724,146 @@ function settleHeld(next, id, { by, decision, reason, at }) {
   const decided = { by, decision, at, ...(filled(reason) ? { reason: String(reason).trim() } : {}) }
   Object.assign(row, { state: HELD_DECISIONS[decision], held: { ...row.held, decided } })
   return next
+}
+
+/** The most characters one comment may carry. */
+export const MAX_COMMENT = 10000
+
+/**
+ * The thread kinds each role may write, keyed by the permission table's role
+ * names (devops-permissions.mjs `comment` row). The role itself is decided once,
+ * by the guard, and handed in.
+ */
+const ROLE_KINDS = Object.freeze({
+  assignee: ['discussion', 'checkin', 'bug', 'repro'],
+  lead: THREAD_KINDS,
+  ba: ['discussion', 'checkin'],
+  qa: ['discussion', 'checkin', 'bug', 'repro', 'review'],
+  reviewer: ['discussion', 'review', 'repro'],
+  security: ['discussion', 'review'],
+  orch: ['discussion', 'checkin'],
+  client: THREAD_KINDS,
+})
+
+/** The roles a comment may be written in: the permission guard's names (its `comment` row). */
+export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
+
+/** The team a speaker writes under: its own work row's team, else the goal's building team. */
+function speakerTeam(next, goal, agent) {
+  const rows = Object.values(next.assignments).filter(w => w.goal === goal)
+  const own = rows.find(w => w.agent === agent) ?? rows[0]
+  const team = own?.team ?? teamRowOf(next, goal)?.team
+  need(isTeamId(team), `${goal} is not built by a team; there is no team to comment under`)
+  return team
+}
+
+/** The row `id` of a table, or undefined; inherited names such as `__proto__` are not rows. */
+const onBoard = (table, id) => (Object.hasOwn(table, id) ? table[id] : undefined)
+
+const CHECKIN_KEYS = ['status', 'needs', 'summary']
+
+/** A check-in's structured body, from the check-in vocabulary (devops-meetings.mjs). */
+function checkinBody(checkin) {
+  const extra = Object.keys(checkin ?? {}).filter(key => !CHECKIN_KEYS.includes(key))
+  const only = CHECKIN_KEYS.join(', ')
+  need(extra.length === 0, `a check-in carries only ${only}: ${extra.join(', ')}`)
+  const check = checkCheckIn(checkin)
+  need(check.ok, `a check-in carries status, needs and summary: ${check.errors.join('; ')}`)
+  return { status: checkin.status, needs: checkin.needs, summary: checkin.summary.trim() }
+}
+
+/** The lead, the BA and the open assignees of a goal: who a check-in must reach. */
+function interested(next, goal) {
+  const seats = Object.values(next.assignments)
+    .filter(w => w.goal === goal && OPEN_WORK_STATES.has(w.state)).map(w => w.agent)
+  const lead = teamRowOf(next, goal)?.lead
+  return [lead, goalAnalyst(next, goal), ...seats].filter(isAgentId)
+}
+
+/** Adds the interested seats to a thread's participants, so it reaches their inboxes. */
+function addInterested(next, thread, goal) {
+  const row = next.threads[thread]
+  row.participants = [...new Set([...row.participants, ...interested(next, goal)])]
+  return next
+}
+
+/** One line for a thread title: no control characters, one space between words. */
+const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, 60)}`
+
+/**
+ * The one gate in front of openThread and replyThread, after the permission
+ * guard has said who may comment: `role` is the guard's answer and is stamped
+ * on the message, so it is never typed by the writer. Here only the thread
+ * kinds the role may write are checked. With `thread` it replies, otherwise
+ * it opens a thread on `goal`. A message of kind `checkin` carries `checkin`
+ * ({ status, needs, summary }); the text then defaults to the summary.
+ * Returns { board, thread, message }.
+ */
+export function commentOn(board, args) {
+  const { goal, thread, kind, role, caller, text, checkin, work, at, mint } = args
+  need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
+  const next = normalizeBoard(board)
+  need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
+  const row = thread === undefined ? undefined : onBoard(next.threads, thread)
+  const goalId = row === undefined ? goal : row.goal
+  need(onBoard(next.goals, goalId) !== undefined, `${goalId} is not on the board`)
+  const asked = kind ?? row?.kind ?? 'discussion'
+  need(ROLE_KINDS[role].includes(asked), `a ${role} does not write ${asked} comments`)
+  const sent = asked === 'checkin' ? checkinBody(checkin) : undefined
+  const clean = cleanText(text ?? sent?.summary, { max: MAX_COMMENT, what: 'a comment' })
+  const agent = SYSTEM_SPEAKERS[role] ?? caller
+  const stamped = SYSTEM_SPEAKERS[role] ?? role
+  const said = { agent, team: speakerTeam(next, goalId, agent), body: clean, role: stamped,
+    checkin: sent, at }
+  if (thread !== undefined) {
+    const replied = replyThread(next, { thread, ...said, kind: asked })
+    return { board: replied, thread, message: replied.threads[thread].messages.at(-1) }
+  }
+  const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
+    work, ...said, mint })
+  const board2 = addInterested(opened.board, opened.id, goal)
+  return { board: board2, thread: opened.id, message: board2.threads[opened.id].messages[0] }
+}
+
+/** The open check-in thread pinned to one work row, if any. */
+const checkinFor = (next, work) => Object.entries(next.threads)
+  .find(([, t]) => t.kind === 'checkin' && t.work === work && t.state === 'open')?.[0]
+
+/** Orchestration's check-in to the lead: the work row has logged past its budget. */
+function overrunCheckIn(board, work, { at, mint }) {
+  const row = board.assignments[work]
+  const spent = budgetOf(board, work)
+  if (checkinFor(board, work) !== undefined) return board
+  const summary = `${row.agent} logged ${spent.logged} ${spent.unit} of ${spent.budget.amount}`
+  const checkin = { status: 'ok', needs: 'manager', summary: `over budget: ${summary}` }
+  return commentOn(board, { goal: row.goal, caller: 'orchestration', role: 'orch',
+    kind: 'checkin', checkin, work, at, mint }).board
+}
+
+/**
+ * The assignee logs hours or points on its work. Past the budget it also
+ * opens one check-in thread to the lead from Orchestration (a new one only
+ * after the lead or Orchestration resolves the old one), and the lead may then
+ * reassign the work (reassignWork). Returns { board, ...budgetOf }.
+ */
+export function logHours(board, { work, agent, hours, points, note, at, mint }) {
+  const logged = logWork(board, { work, agent, hours, points, note, at })
+  const spent = budgetOf(logged, work)
+  if (!spent.over) return { board: logged, ...spent }
+  return { board: overrunCheckIn(normalizeBoard(logged), work, { at, mint }), ...spent }
+}
+
+/**
+ * Work over its budget, as pings for its team's lead (step `budget`), until the
+ * lead reassigns it or the log stops exceeding the budget. Derived, like the
+ * held-work pings (heldPings).
+ */
+export function budgetPings(board, { lead } = {}) {
+  const next = normalizeBoard(board)
+  return Object.entries(next.assignments)
+    .filter(([id]) => budgetOf(next, id).over)
+    .map(([work, w]) => ({
+      goal: w.goal, work, step: 'budget', lead: teamLead(next, w.team), by: w.agent,
+    }))
+    .filter(p => lead === undefined || p.lead === lead)
 }

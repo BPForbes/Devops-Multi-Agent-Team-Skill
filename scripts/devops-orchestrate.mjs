@@ -8,18 +8,26 @@ import {
 import {
   BOARD_FILE, emptyBoard, mintId, normalizeBoard,
 } from './devops-board.mjs'
+import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
 } from './devops-catalog.mjs'
+import { closeFor, closureView, setClosure } from './devops-closure.mjs'
+import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { writeDashboard } from './devops-dashboard.mjs'
+import { dutyPlan, dutyView, idleSeats, lendIdle, mayJudge } from './devops-duty.mjs'
 import { batchItems, messagePolicy, MESSAGES_FILE } from './devops-messages.mjs'
 import {
   LOOP_FILE, addReport, clientDecision, nextStep, pauseLoop, publicationReady, recordAllocation,
   signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
+import { guard, needsPerson } from './devops-permissions.mjs'
 import {
   ensurePublication, publicationOf, pushScopeOf, setPublication, setPushScope, treeOf,
 } from './devops-publication.mjs'
+import { leadOf } from './devops-roster.mjs'
+import { commentOn, logHours } from './devops-scrum.mjs'
+import { knownSeats } from './devops-seats.mjs'
 import {
   approveChain, chainGate, denyChain, signChain,
 } from './devops-signatures.mjs'
@@ -29,12 +37,15 @@ import {
 import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
 import { projectPath, readJson, updateJson, UNFENCED } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
+import { statusOf } from './devops-status.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
+import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
   stalledGoals, teamOfGoal,
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
+import { whoami } from './devops-whoami.mjs'
 
 const need = (ok, message) => {
   if (!ok) throw new Error(message)
@@ -207,15 +218,6 @@ export function deliverModule(dest, roots, { work, module }) {
   const row = workRow(dest, work)
   const entry = entryFor(currentMap(dest, roots), module, row.job, 0)
   return deliver(dest, roots, { work, row, slice: { job: row.job, unknown: [], entries: [entry] } })
-}
-
-/** The team lead named in the allocation for `team`, or undefined. */
-export function teamLeadOf(board, team) {
-  for (const allocation of Object.values(board.allocations ?? {})) {
-    const row = allocation.teams.find(t => t.team === team)
-    if (row !== undefined) return row.lead
-  }
-  return undefined
 }
 
 /** The Business Analyst of the loop, or of the draft before it. */
@@ -512,7 +514,7 @@ const WORDS = {
   'deadlock-raise'({ dest, input }) {
     const board = readBoard(dest)
     const team = teamOfGoal(board, input.goal)
-    const lead = teamLeadOf(board, team)
+    const lead = leadOf(board, team)
     need(lead !== undefined && lead === input.caller,
       `only the lead of the goal's team (${lead ?? 'none'}) raises a deadlock`)
     return boardChange(dest, current => raiseDeadlock(current, {
@@ -531,7 +533,7 @@ const WORDS = {
     const board = readBoard(dest)
     const record = board.deadlocks?.[input.id]
     need(record !== undefined, `unknown deadlock: ${input.id}`)
-    const lead = teamLeadOf(board, record.team)
+    const lead = leadOf(board, record.team)
     const members = (readMembers(teamFile(dest, record.team)) ?? []).filter(m => m !== lead)
     return boardChange(dest, current => ({
       board: forwardDeadlock(current, {

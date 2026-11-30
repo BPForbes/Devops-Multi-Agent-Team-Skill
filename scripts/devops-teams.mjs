@@ -9,11 +9,14 @@ import { admit, securitySignOff, transition } from './devops-items.mjs'
 /** The folder of the team boards, relative to the project folder. */
 export const TEAM_DIR = path.join('.devops', 'teams')
 
-/** The seat hashes listed on a team board file, or undefined when the team has none. */
-export function readMembers(file) {
+/** The member rows listed on a team board file, or undefined when the team has none. */
+export function readMemberRows(file) {
   if (!fs.existsSync(file)) return undefined
-  return JSON.parse(fs.readFileSync(file, 'utf8')).members?.map(m => m.agent)
+  return JSON.parse(fs.readFileSync(file, 'utf8')).members
 }
+
+/** The seat hashes listed on a team board file, or undefined when the team has none. */
+export const readMembers = file => readMemberRows(file)?.map(m => m.agent)
 
 export const LEAD_ROLE = 'manager'
 export const MEMBER_ROLES = Object.freeze([
@@ -23,7 +26,7 @@ export const MEMBER_ROLES = Object.freeze([
 const ROLE_AS = Object.freeze({ coder: 'assignee' })
 
 /** The roles one member holds: `roles`, or the single `role` of a board written before roles were lists. */
-const rolesFrom = member => (Array.isArray(member.roles) ? member.roles : [member.role])
+export const rolesFrom = member => (Array.isArray(member.roles) ? member.roles : [member.role])
   .filter(Boolean)
 const rolesOf = (board, caller) => {
   const member = board.members.find(m => m.agent === caller)

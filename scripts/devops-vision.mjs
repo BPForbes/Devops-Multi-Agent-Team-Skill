@@ -1,6 +1,6 @@
 // Client vision and deadlocks (references/deadlock.md). Pure rules; the server
 // and the mod persist the board.
-import { mintId } from './devops-board.mjs'
+import { mintId, teamRowOf } from './devops-board.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 
 /** Standups (daily or refinement) a goal may go unchanged across before it is stalled. */
@@ -39,13 +39,7 @@ export function lastChangeOf(goal) {
 }
 
 /** The team an allocated goal is built by, or undefined. */
-export function teamOfGoal(board, goal) {
-  for (const allocation of Object.values(board.allocations ?? {})) {
-    const team = allocation.teams.find(t => (t.goals ?? []).includes(goal))
-    if (team !== undefined) return team.team
-  }
-  return undefined
-}
+export const teamOfGoal = (board, goal) => teamRowOf(board, goal)?.team
 
 /** Feedback meetings of one team held after a time. */
 function standupsAfter(board, team, at) {

@@ -389,3 +389,118 @@ export function commitInfo(command: string): { isCommit: boolean; stagesAll: boo
   }
   return { isCommit: false, stagesAll: false }
 }
+
+/** The scripts that write the board and the person's gates: a bound seat goes through the hook. */
+const SEAT_SCRIPTS = ['devops-orchestrate.mjs', 'devops-chain.mjs', 'devops-token.mjs']
+const INTERPRETERS = new Set([
+  'node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'npx', 'sh', 'bash', 'zsh', 'dash',
+  'python', 'python3', 'perl', 'ruby',
+])
+/** Wrapper flags that take a value, so the value is not mistaken for the command. */
+const PREFIX_VALUE_FLAGS = new Set(['-u', '--unset', '-C', '--chdir', '-S', '-n'])
+
+const baseName = (word: string): string => word.split('/').pop() ?? word
+
+/** The words of one command after wrappers, assignments and wrapper flags, quotes removed. */
+function commandWords(segment: string): string[] {
+  const words = segment.replace(/[\\'"]/g, '').split(/\s+/).filter(Boolean)
+  while (words.length > 0 && isPrefix(words[0])) {
+    const flag = words.shift() as string
+    if (PREFIX_VALUE_FLAGS.has(flag)) words.shift()
+  }
+  return words
+}
+
+const isSeatScript = (word: string): boolean => SEAT_SCRIPTS.some(name => word.endsWith(name))
+
+/** A direct run of a seat-sealed script, or an interpreter handed one. */
+function runsSealedScript(words: string[]): boolean {
+  const [cmd = '', ...args] = words
+  if (isSeatScript(cmd)) return true
+  const named = (arg: string): boolean => SEAT_SCRIPTS.some(name => arg.includes(name))
+  return INTERPRETERS.has(baseName(cmd)) && args.some(named)
+}
+
+const CONFIG_READS = new Set(['--get', '--get-all', '--get-regexp', '-l', '--list'])
+const CONFIG_WRITES = new Set([
+  '--add', '--replace-all', '--unset', '--unset-all', '--remove-section', '--rename-section',
+])
+const DEVOPS_KEY = /^devops\./i
+
+/** `git -c devops.x=y`, `git config devops.x v`, `--unset devops.x` and `git config -e`. */
+function writesDevopsConfig(words: string[]): boolean {
+  if (baseName(words[0] ?? '') !== 'git') return false
+  if (words.some((w, i) => words[i - 1] === '-c' && DEVOPS_KEY.test(w))) return true
+  const { sub, rest } = gitSubcommand(words)
+  if (sub !== 'config') return false
+  if (rest.includes('-e') || rest.includes('--edit')) return true
+  if (!rest.some(w => DEVOPS_KEY.test(w))) return false
+  if (rest.some(w => CONFIG_WRITES.has(w))) return true
+  if (rest.some(w => CONFIG_READS.has(w))) return false
+  return rest.filter(w => !w.startsWith('-')).length >= 2
+}
+
+/** Files a seat must not write because they decide a gate. Seat notes and Push JSON stay open. */
+const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/exclude|hooks/)'
+  + '|\\.claude/settings[^/]*\\.json'
+  + '|\\.devops/(?:standards\\.json|languages\\.local\\.json|catalogs\\.json|loop\\.json'
+  + '|autopilot\\.json|teams/)'
+  + '|devops-skill/kit/'
+  + '|devops-skill/thoughts/non-final/(?:board|person-token|messages|recent-log|version)\\.json)')
+
+/** Whether `path` names a protected file, however it is spelled (`./`, `a/../`, `\\`). */
+export function isProtectedPath(path: string): boolean {
+  const parts = path.replace(/\\/g, '/').split('/').filter(part => part !== '.' && part !== '')
+  return PROTECTED_PATH.test(parts.join('/'))
+}
+
+const FILE_WRITERS = new Set([
+  'tee', 'cp', 'mv', 'rm', 'truncate', 'install', 'ln', 'dd', 'chmod', 'touch',
+])
+const DD_OUTPUT = 'of='
+const REDIRECT = /^\d*>>?(.*)$/
+
+/** A redirect target (`>f`, `> f`, `2>>f`) or a `of=f` operand, as the path it names. */
+function targetsOf(words: string[]): string[] {
+  return words.flatMap((word, at) => {
+    const redirect = REDIRECT.exec(word)
+    if (redirect === null) return word.startsWith(DD_OUTPUT) ? [word.slice(DD_OUTPUT.length)] : []
+    return [redirect[1] === '' ? words[at + 1] ?? '' : redirect[1]]
+  })
+}
+
+const editsInPlace = (word: string): boolean =>
+  /^-[a-zA-Z]*i/.test(word) || word.startsWith('--in-place')
+
+/** A redirect, tee, cp, mv, rm, dd or `sed -i` aimed at a protected file. */
+function writesProtected(words: string[]): boolean {
+  if (targetsOf(words).some(isProtectedPath)) return true
+  const named = words.slice(1).some(isProtectedPath)
+  const cmd = baseName(words[0] ?? '')
+  if (cmd === 'sed') return named && words.some(editsInPlace)
+  return named && FILE_WRITERS.has(cmd)
+}
+
+const SCRIPT_REASON = 'a seat does not run the orchestrator, chain or token scripts directly; '
+  + 'type the /devops word or call the MCP tool, which carry its identity'
+
+/**
+ * The reason a command is refused to a bound seat, or undefined. The caller
+ * applies it only to a bound seat. It reads text, so a disguised run gets
+ * past it: friction, not a boundary (devops-token.mjs states the limit).
+ */
+export function seatSealDenial(command: string): string | undefined {
+  for (const segment of command.split(SEPARATORS)) {
+    const words = commandWords(segment)
+    if (writesDevopsConfig(words)) {
+      return 'a seat does not write git config devops.* (the person sets gates with /devops)'
+    }
+    if (writesProtected(words)) return PROTECTED_REASON
+    if (runsSealedScript(words)) return SCRIPT_REASON
+  }
+  return undefined
+}
+
+export const PROTECTED_REASON = 'a seat does not write the git config or hooks, the Claude '
+  + 'settings, the board, token or loop state, the .devops settings or the kit; '
+  + 'the person or the orchestrator does'

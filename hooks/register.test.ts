@@ -52,6 +52,9 @@ function fakeGit(argv: string[], git: Record<string, string | undefined>) {
 
 /** The fake session's notes and git output; a test sets only what it needs. */
 interface Setup {
+  seat?: { value?: string; fails?: boolean }
+  tokenFails?: boolean
+  echoArgv?: boolean
   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
   runs?: string[][]
   chainRefuses?: string
@@ -59,8 +62,11 @@ interface Setup {
   gate?: string
 }
 
+const TOKEN = 'tok-0123456789abcdef'
+
 function engine(on: any, note: string | undefined, setup: Setup = {}) {
   const { security, git = {}, cwd = '/work', runs, chainRefuses, chainWaiting, gate } = setup
+  const { seat, tokenFails, echoArgv } = setup
   const state = new Map<string, unknown>()
   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
@@ -83,6 +89,19 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
     if (argv.some(a => a.endsWith('devops-orchestrate.mjs')) && argv[2] === 'publication') {
       const stdout = gate === undefined ? undefined : `${gate}\n`
       return { value: stdout === undefined ? undefined : { exitCode: 0, stdout, stderr: '' } }
+    }
+    if (argv[0] === 'printenv') {
+      const bound = seat?.value
+      if (seat?.fails === true) return { value: { exitCode: 127, stdout: '', stderr: 'no' } }
+      const exitCode = bound === undefined ? 1 : 0
+      return { value: { exitCode, stdout: `${bound ?? ''}\n`, stderr: '' } }
+    }
+    if (argv.some(a => a.endsWith('devops-token.mjs'))) {
+      if (tokenFails === true) return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
+      return { value: { exitCode: 0, stdout: `${TOKEN}\n`, stderr: '' } }
+    }
+    if (echoArgv === true && argv.some(a => /devops-(chain|orchestrate)\.mjs$/.test(a))) {
+      return { value: { exitCode: 2, stdout: '', stderr: `failed: ${argv.join(' ')}\n` } }
     }
     if (argv.some(a => a.endsWith('devops-chain.mjs'))) {
       const refused = chainRefuses !== undefined
@@ -649,7 +668,7 @@ test('a push is refused when the shell\'s directory cannot be read', async ($, o
 /** The devops-chain.mjs runs among the fake session's process calls, without --dest. */
 const chainRuns = (runs: string[][]) => runs
   .filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
-  .map(argv => argv.slice(2, -2))
+  .map(argv => wordArgs(argv))
 
 const PERSON = { command: 'devops', origin: { kind: 'composer' } }
 const REPORT = 'report-abcabc'
@@ -870,9 +889,12 @@ test('a harmless read chain with an echo of $? runs without a refusal', async ($
 })
 
 /** The devops-loop.mjs runs among the fake session's process calls, without --dest. */
+const wordArgs = (argv: string[]) => argv.slice(2, -2)
+  .filter((a, i, all) => a !== '--person-token' && all[i - 1] !== '--person-token')
+
 const loopRuns = (runs: string[][]) => runs
   .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
-  .map(argv => argv.slice(2, -2))
+  .map(wordArgs)
 
 test('the person signs off the sprint loop; a seat may not', async ($, on) => {
   const runs: string[][] = []
@@ -889,9 +911,7 @@ test('the person signs off the sprint loop; a seat may not', async ($, on) => {
   ])
 })
 
-const visionRuns = (runs: string[][]) => runs
-  .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
-  .map(argv => argv.slice(2, -2))
+const visionRuns = loopRuns
 
 test('the person adds the client\'s vision and answers the BA; a seat may not', async ($, on) => {
   const runs: string[][] = []
@@ -992,402 +1012,196 @@ test('a seat cannot name another caller or folder; the person may', async ($, on
   ])
 })
 
-const publicationRuns = (runs: string[][]) => runs.filter(a => a[2] === 'publication')
+const tokenFlags = (runs: string[][]) => runs
+  .filter(argv => argv.some(a => a.endsWith('devops-orchestrate.mjs')))
+  .map(argv => argv.filter((a, i) => argv[i - 1] === '--person-token'))
 
-test('signed but unfinished work does not publish: readiness is checked too', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, git: publicationGit(PUBLICATION),
-    gate: '{"gate":{"complete":true,"next":null},"ready":false,'
-      + '"blockers":["1 work item(s) still open"]}',
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
-  expect(merged.deny).toContain('not ready')
-  expect(merged.deny).toContain('still open')
-})
-
-test('a quoted merge word does not hide a merge from the gate', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const spellings = ['git "merge" side/dev-login', "git 'merge' side/dev-login",
-    'git me"rge" side/dev-login']
-  for (const command of spellings) {
-    const merged = await $.tool.call({ tool: 'Bash', command })
-    expect(merged.deny, command).toContain('publication branch')
-  }
-  const message = 'git commit -m "git merge the side branch"'
-  const commit = await $.tool.call({ tool: 'Bash', command: message })
-  expect(commit.deny).toBeUndefined()
-})
-
-test('a merge in a longer command near publication must be its own command', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const first = await $.tool.call({
-    tool: 'Bash', command: 'git merge side/dev-login && git checkout side/dev-ui',
-  })
-  expect(first.deny).toContain('command of its own')
-})
-
-test('a merge followed by a checkout of the publication branch is refused', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const chained = await $.tool.call({
-    tool: 'Bash', command: `git merge side/dev-ui && git checkout ${PUBLICATION}`,
-  })
-  expect(chained.deny).toContain('command of its own')
-})
-
-test('the gate reads the tree a merge would make, in the session checkout', async ($, on) => {
+test('the person word carries the issued token; a seat word never does', async ($, on) => {
   const runs: string[][] = []
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE, runs,
-  })
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
-  const asked = publicationRuns(runs).at(-1) ?? []
-  expect(asked).toContain('--repo')
-  expect(asked[asked.indexOf('--tree') + 1]).toBe('c'.repeat(40))
+  const forged = '--person-token forged'
+  await $.command.run({ ...PERSON, args: `satisfied ok ${forged}` })
+  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: `advance ${forged}` })
+  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: 'satisfied ok' })
+  expect(tokenFlags(runs)).toEqual([[TOKEN], []])
+  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(1)
 })
 
-test('a merge whose tree cannot be computed is refused, not waved through', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE,
-    git: { ...publicationGit(PUBLICATION), 'merge-tree --write-tree': undefined },
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const merged = await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
-  expect(merged.deny).toContain('cannot be computed')
-})
-
-test('a merge in another worktree is judged by that worktree\'s branch', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE,
-    git: {
-      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
-      ...publicationGit('side/dev-login'),
-    },
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const merged = await $.tool.call({
-    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui',
-  })
-  expect(merged.deny).toContain('publication branch')
-})
-
-test('a merge grant for another worktree HEAD tree is refused', async ($, on) => {
-  const other = 'b'.repeat(40)
-  const state = engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE,
-    git: {
-      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
-      '-C /work/publication rev-parse HEAD^{tree}': other,
-      ...publicationGit('side/dev-login'),
-    },
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  state.set('pushAuthorized', TREE)
-  const merged = await $.tool.call({
-    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui',
-  })
-  expect(merged.deny).toContain('current tree')
-  expect(state.get('pushAuthorized')).toBe(TREE)
-})
-
-test('the side-branch exception covers a git push only, not opening a PR', async ($, on) => {
-  engine(on, undefined, { git: publicationGit('side/dev-login') })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const pr = await $.tool.call({ tool: 'Bash', command: 'gh -R o/r pr create --title t' })
-  expect(pr.deny).toBeTruthy()
-})
-
-test('a seat cannot run a person word through the script from its shell', async ($, on) => {
-  engine(on, undefined, {})
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const run = await $.tool.call({
-    tool: 'Bash', command: 'node scripts/devops-orchestrate.mjs publish-approve --dest .',
-  })
-  expect(run.deny).toContain("the person's")
-})
-
-test('the gate reads the repository checkout when the session root is above it', async ($, on) => {
+test('closure is shown to anyone and set only by the person, with the token', async ($, on) => {
   const runs: string[][] = []
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE, runs, cwd: '/work/repo',
-    git: { ...ABOVE_REPO, ...publicationGit(PUBLICATION) },
-  })
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'git merge --no-ff side/dev-login' })
-  const asked = publicationRuns(runs).at(-1) ?? []
-  expect(asked[asked.indexOf('--repo') + 1]).toBe('/work/repo')
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  await $.command.run({ ...agent, args: 'closure' })
+  const refused = await $.command.run({ ...agent, args: 'closure bugs-evidenced' })
+  expect(refused.text).toContain('only the person can run it')
+  await $.command.run({ ...PERSON, args: 'closure bugs-evidenced' })
+  expect(loopRuns(runs)).toEqual([['closure'], ['closure', 'bugs-evidenced']])
+  expect(tokenFlags(runs)).toEqual([[], [TOKEN]])
 })
 
-test('an escaped merge word does not hide a merge from the gate', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const escaped = await $.tool.call({ tool: 'Bash', command: "git 'mer'\\ge side/dev-login" })
-  expect(escaped.deny).toContain('publication branch')
-})
-
-test('a merge in another worktree, chained, is judged by that worktree', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE,
-    git: {
-      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
-      ...publicationGit('side/dev-login'),
-    },
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const chained = await $.tool.call({
-    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui && echo ok',
-  })
-  expect(chained.deny).toContain('command of its own')
-})
-
-test('a flag in another command of the chain does not make a merge a no-op', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const chained = await $.tool.call({
-    tool: 'Bash', command: 'git merge side/dev-ui && echo --abort',
-  })
-  expect(chained.deny).toContain('command of its own')
-})
-
-test('a merge that stops before its commit cannot land on publication', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const deferring = ['git merge --no-ff --no-commit side/dev-ui', 'git merge --squash side/dev-ui',
-    'git merge --continue']
-  for (const command of deferring) {
-    const deferred = await $.tool.call({ tool: 'Bash', command })
-    expect(deferred.deny, command).toContain('commits in one step')
-  }
-})
-
-test('the publication and scope words follow the repository checkout', async ($, on) => {
+test('the role-checked words reach the script for a seat, without --as', async ($, on) => {
   const runs: string[][] = []
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, runs, cwd: '/work/repo', git: ABOVE_REPO,
-  })
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await $.command.run({ ...PERSON, args: 'push-scope all' })
-  const scope = runs.filter(argv => argv[2] === 'push-scope').at(-1) ?? []
-  expect(scope[scope.indexOf('--repo') + 1]).toBe('/work/repo')
-})
-
-test('a quoted fragment does not hide a person word typed through the script', async ($, on) => {
-  engine(on, undefined, {})
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const run = await $.tool.call({
-    tool: 'Bash', command: "node scripts/devops-orchestrate.mjs publish-appro've' --dest .",
-  })
-  expect(run.deny).toContain("the person's")
-})
-
-test('a line continuation inside a merge word does not hide the merge', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const split = await $.tool.call({ tool: 'Bash', command: 'git mer\\\nge side/dev-login' })
-  expect(split.deny).toContain('publication branch')
-})
-
-test('a flag that is only the value of -m does not make a merge a no-op', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const message = await $.tool.call({
-    tool: 'Bash', command: 'git merge --no-ff -m --abort side/dev-ui',
-  })
-  expect(message.deny).toContain('publication branch')
-})
-
-test('a merge strategy cannot commit a tree the gate did not check', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  for (const command of ['git merge --no-ff -s ours side/dev-ui -m merge',
-    'git merge -X theirs side/dev-ui', 'git merge --strategy=ours side/dev-ui']) {
-    const strategic = await $.tool.call({ tool: 'Bash', command })
-    expect(strategic.deny, command).toContain('default strategy')
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  const words = ['comment', 'hours', 'budget', 'reassign', 'concern', 'close', 'duty', 'open']
+  for (const word of words) {
+    await $.command.run({ ...agent, args: `${word} goal-111111 --as agent-0b0b0b` })
   }
+  expect(loopRuns(runs)).toEqual(words.map(word => [word, 'goal-111111']))
+  expect(tokenFlags(runs).flat()).toEqual([])
 })
 
-test('an expansion near the orchestrator script is refused, not guessed at', async ($, on) => {
-  engine(on, undefined, {})
+test('a bound seat cannot run the scripts or write devops git config', async ($, on) => {
+  const seat: { value?: string } = {}
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const run = await $.tool.call({
-    tool: 'Bash', command: 'node scripts/devops-orchestrate.mjs publish-$(printf approve) --dest .',
-  })
-  expect(run.deny).toContain('expansion')
-})
-
-const MERGE_ON_PUBLICATION = 'git merge side/dev-login'
-
-test('every spelling of a merge near the publication branch is refused', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const spellings = [
-    `echo x\n${MERGE_ON_PUBLICATION}`, `if true; then ${MERGE_ON_PUBLICATION}; fi`,
-    `time ${MERGE_ON_PUBLICATION}`, `env ${MERGE_ON_PUBLICATION}`, `(${MERGE_ON_PUBLICATION})`,
-    'git --no-pager merge side/dev-login', 'git -P merge side/dev-login',
-    'git --git-dir=.git merge side/dev-login', 'git --work-tree=. merge side/dev-login',
-    'bash -c "git merge side/dev-login"', "sh -c 'git merge side/dev-login'",
-    'eval "git merge side/dev-login"', 'echo side/dev-login | xargs git merge',
-    'sudo git merge side/dev-login', 'git-merge side/dev-login',
-  ]
-  for (const command of spellings) {
-    const merged = await $.tool.call({ tool: 'Bash', command })
-    expect(merged.deny, command).toContain('publication branch')
+  const script = 'node scripts/devops-orchestrate.mjs publish-approve --dest .'
+  const config = 'git config devops.closure none'
+  for (const command of [script, config]) {
+    seat.value = 'agent-0b0b0b'
+    expect((await $.tool.call({ tool: 'Bash', command })).deny).toContain('a seat does not')
+    for (const other of ['orchestration', undefined]) {
+      seat.value = other
+      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
+    }
   }
+  seat.value = 'agent-0b0b0b'
+  expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).deny).toBeUndefined()
 })
 
-test('git -C is folded, read as typed, and an unreadable folder is refused', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE,
-    git: {
-      '-C a -C /work/pub#1?x%20 rev-parse --abbrev-ref HEAD': PUBLICATION,
-      '-C /nowhere rev-parse --abbrev-ref HEAD': undefined,
-      ...publicationGit('side/dev-login'),
-    },
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const folded = await $.tool.call({
-    tool: 'Bash', command: "git -C a -C '/work/pub#1?x%20' merge side/dev-ui",
-  })
-  expect(folded.deny).toContain('publication branch')
-  const lost = await $.tool.call({ tool: 'Bash', command: 'git -C /nowhere merge side/dev-ui' })
-  expect(lost.deny).toContain('cannot be read')
-  const other = await $.tool.call({ tool: 'Bash', command: 'git -C /work/side merge side/dev-ui' })
-  expect(other.deny).toBeUndefined()
-})
-
-test('a command the gate cannot read is refused near the publication branch', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const unreadable = ['git $SUB side/dev-ui', 'git -C "$D" merge side/dev-ui',
-    'sh -c "$CMD"; git status']
-  for (const command of unreadable) {
-    const unread = await $.tool.call({ tool: 'Bash', command })
-    expect(unread.deny, command).toContain('cannot be read')
-  }
-})
-
-test('pull, rebase, reset and other branch movers are refused near publication', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const movers = ['git pull', 'git cherry-pick abc', 'git rebase main', 'git reset --hard HEAD~1',
-    `git fetch . x:${PUBLICATION}`, `git branch -f ${PUBLICATION} x`,
-    `git update-ref refs/heads/${PUBLICATION} abc`, `git push . x:${PUBLICATION}`]
-  for (const command of movers) {
-    const moved = await $.tool.call({ tool: 'Bash', command })
-    expect(moved.deny, command).toContain('publication branch')
-  }
-  for (const command of ['git rebase --abort', 'git fetch origin', 'git reset HEAD']) {
-    const harmless = await $.tool.call({ tool: 'Bash', command })
-    expect(harmless.deny, command).toBeUndefined()
-  }
-})
-
-test('a branch mover on a side branch is allowed unless it names publication', async ($, on) => {
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, git: publicationGit('side/dev-login'), gate: GATE_DONE,
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const side = await $.tool.call({ tool: 'Bash', command: 'git rebase main' })
-  expect(side.deny).toBeUndefined()
-  const named = await $.tool.call({ tool: 'Bash', command: `git fetch . x:${PUBLICATION}` })
-  expect(named.deny).toContain('publication branch')
-})
-
-test('an agent may not set devops.* settings, directly, by -c, alias or file', async ($, on) => {
-  const aliased = { 'config --get-regexp': 'alias.pc config devops.publication evil' }
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, git: aliased, gate: GATE_DONE })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const refused = ['git config devops.publication feat/x',
-    'git config --global devops.pushScope all',
-    'git config --unset devops.publication', 'git -c devops.pushScope=all status', 'git pc',
-    'git config --file .git/config devops.publication x', 'echo "[devops]" >> .git/config']
-  for (const command of refused) {
-    const set = await $.tool.call({ tool: 'Bash', command })
-    expect(set.deny, command).toContain("person's")
-  }
-  const reads = ['git config --get devops.publication', 'git config --list', 'cat .git/config']
-  for (const command of reads) {
-    const read = await $.tool.call({ tool: 'Bash', command })
-    expect(read.deny, command).toBeUndefined()
-  }
-})
-
-const MERGE_SETTINGS = [
-  ['branch.feat/indepen-side-push.mergeoptions -s ours', 'mergeoptions'],
-  ['merge.renormalize true', 'merge.renormalize'], ['merge.mine.driver x', 'merge.mine.driver'],
-]
-
-for (const [config, name] of MERGE_SETTINGS) {
-  test(`the setting ${name} refuses a merge into publication and is named`, async ($, on) => {
-    engine(on, PASS_NOTE, {
-      security: CLEAR_NOTE, gate: GATE_DONE,
-      git: { 'config --get-regexp': config, ...publicationGit(PUBLICATION) },
-    })
-    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-    const merged = await $.tool.call({ tool: 'Bash', command: MERGE_ON_PUBLICATION })
-    expect(merged.deny).toContain(name)
-  })
-}
-
-test('a -c option or GIT_ variable on a merge into publication is refused', async ($, on) => {
-  engine(on, PASS_NOTE, { security: CLEAR_NOTE, gate: GATE_DONE, git: publicationGit(PUBLICATION) })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  for (const command of ['git -c merge.renormalize=true merge side/dev-login',
-    'GIT_CONFIG_COUNT=1 git merge side/dev-login']) {
-    const inline = await $.tool.call({ tool: 'Bash', command })
-    expect(inline.deny, command).toContain('can change what the merge commits')
-  }
-})
-
-test('another branch\'s mergeOptions does not refuse a merge that has push-ok', async ($, on) => {
-  const state = engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, gate: GATE_DONE,
-    git: {
-      'config --get-regexp': 'branch.other.mergeoptions -s ours', ...publicationGit(PUBLICATION),
-    },
-  })
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  state.set('pushAuthorized', TREE)
-  const merged = await $.tool.call({ tool: 'Bash', command: MERGE_ON_PUBLICATION })
-  expect(merged.deny).toBeUndefined()
-})
-
-test('a person word cannot reach the scripts by glob, eval, copy or seat', async ($, on) => {
-  engine(on, undefined, {})
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const forged = ['node scripts/devops-orch*.mjs publish-approve --dest .',
-    'node scripts/devops-orchestrate.m?s vision x',
-    'node -e "import(\'./scripts/devops-orchestrate.mjs\')"',
-    'cp scripts/devops-orchestrate.mjs /tmp/o.mjs',
-    'env -u DEVOPS_SEAT node scripts/devops-orchestrate.mjs status',
-    'node scripts/devops-orchestrate.mjs status --as agent-0b0b0b --dest .']
-  for (const command of forged) {
-    const run = await $.tool.call({ tool: 'Bash', command })
-    expect(run.deny, command).toBeTruthy()
-  }
-  const status = await $.tool.call({
-    tool: 'Bash', command: 'node scripts/devops-orchestrate.mjs status --dest .',
-  })
-  expect(status.deny).toBeUndefined()
-})
-
-test('the tree a merge is checked on is the one merge-tree computed', async ($, on) => {
+test('the person chain words carry the token; a seat chain word does not', async ($, on) => {
   const runs: string[][] = []
-  engine(on, PASS_NOTE, {
-    security: CLEAR_NOTE, git: publicationGit(PUBLICATION), gate: GATE_DONE, runs,
-  })
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await $.tool.call({ tool: 'Bash', command: 'git -C /work merge --no-ff side/dev-login' })
-  const computed = runs.find(argv => argv.includes('merge-tree')) ?? []
-  expect(computed.slice(-4)).toEqual(['merge-tree', '--write-tree', 'HEAD', 'side/dev-login'])
-  const asked = runs.filter(argv => argv[2] === 'publication').at(-1) ?? []
-  expect(asked[asked.indexOf('--tree') + 1]).toBe('c'.repeat(40))
+  await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  await $.command.run({ ...agent, args: 'merge-ok goal-111111' })
+  const flags = runs.filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
+    .map(argv => [argv[2], argv.includes('--person-token')])
+  expect(flags).toEqual([['approve', true], ['merge-ok', false]])
+})
+
+test('with no token the person word is not run and the user is told', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, tokenFails: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  expect(said.text).toContain('could not be issued')
+  const approved = await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
+  expect(approved.text).toContain('No push granted')
+  expect(loopRuns(runs)).toEqual([])
+  expect(runs.some(argv => argv.some(a => a.endsWith('devops-chain.mjs')))).toBe(false)
+})
+
+test('two person words in a row each get their own token', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.command.run({ ...PERSON, args: 'satisfied one' })
+  await $.command.run({ ...PERSON, args: 'continue two' })
+  expect(tokenFlags(runs)).toEqual([[TOKEN], [TOKEN]])
+  expect(runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs'))).length).toBe(2)
+})
+
+test('an undetermined seat is treated as bound: sealed commands are refused', async ($, on) => {
+  const seat = { fails: true }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const script = 'node scripts/devops-orchestrate.mjs publish-approve --dest .'
+  expect((await $.tool.call({ tool: 'Bash', command: script })).deny).toContain('a seat does not')
+  const write = await $.tool.call({ tool: 'Write', file_path: '/work/.git/config' })
+  expect(write.deny).toContain('a seat does not')
+  expect((await $.tool.call({ tool: 'Bash', command: 'git status' })).deny).toBeUndefined()
+})
+
+test('a bound seat cannot write gate files with a file tool', async ($, on) => {
+  const seat: { value?: string } = {}
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const targets = [
+    ['Write', { file_path: '/work/.git/config' }],
+    ['Edit', { file_path: '.devops/standards.json' }],
+    ['Edit', { file_path: '/work/.claude/settings.json' }],
+    ['Write', { file_path: '/work/.git/hooks/pre-push' }],
+    ['NotebookEdit', { notebook_path: '/work/devops-skill/thoughts/non-final/board.json' }],
+    ['MultiEdit', { file_path: '/work/./.git/../.git/config' }],
+  ] as const
+  seat.value = 'agent-0b0b0b'
+  for (const [tool, input] of targets) {
+    expect((await $.tool.call({ tool, ...input })).deny).toContain('a seat does not')
+  }
+  const thoughts = '/work/devops-skill/thoughts/non-final'
+  for (const own of ['qa-sec-0a0a0a.md', 'push-agent-0a0a0a.json', 'review-agent-0a0a0a.md']) {
+    const write = await $.tool.call({ tool: 'Write', file_path: `${thoughts}/${own}` })
+    expect(write.deny).toBeUndefined()
+  }
+  const story = { tool: 'Edit', file_path: '/work/.devops/stories/DM-1.md' }
+  expect((await $.tool.call(story)).deny).toBeUndefined()
+  const code = { tool: 'Write', file_path: '/work/src/a.ts' }
+  expect((await $.tool.call(code)).deny).toBeUndefined()
+  for (const other of ['orchestration', undefined]) {
+    seat.value = other
+    const config = { tool: 'Write', file_path: '/work/.git/config' }
+    expect((await $.tool.call(config)).deny).toBeUndefined()
+  }
+})
+
+test('/devops identity shows the script facts and the hook probe', async ($, on) => {
+  const runs: string[][] = []
+  const seat: { value?: string; fails?: boolean } = { value: 'agent-0b0b0b' }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const agent = { command: 'devops', origin: { kind: 'agent' } }
+  const shown = await $.command.run({ ...agent, args: 'identity' })
+  expect(loopRuns(runs)).toEqual([['identity']])
+  expect(tokenFlags(runs)).toEqual([[]])
+  expect(shown.text).toContain('printenv DEVOPS_SEAT -> exit 0, value "agent-0b0b0b"')
+  expect(shown.text).toContain('a bound seat')
+  seat.value = undefined
+  const person = await $.command.run({ ...PERSON, args: 'identity' })
+  expect(person.text).toContain('exit 1, value ""')
+  expect(person.text).toContain('unbound or orchestration')
+  seat.fails = true
+  const unknown = await $.command.run({ ...PERSON, args: 'identity' })
+  expect(unknown.text).toContain('exit 127')
+  expect(unknown.text).toContain('a bound seat')
+})
+
+test('a write call with no recognised path field is refused for a bound seat', async ($, on) => {
+  const seat: { value?: string } = { value: 'agent-0b0b0b' }
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) {
+    const odd = await $.tool.call({ tool, target: '/work/src/a.ts' })
+    expect(odd.deny).toContain('no file path the hook recognises')
+  }
+  seat.value = undefined
+  expect((await $.tool.call({ tool: 'Write', target: '/work/src/a.ts' })).deny).toBeUndefined()
+})
+
+test('identity says loudly that unbound may mean an invisible seat variable', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const shown = await $.command.run({ ...PERSON, args: 'identity' })
+  expect(shown.text).toContain('WARNING: "unbound" can also mean')
+  expect(shown.text).toContain('Run /devops identity once inside a seat session')
+})
+
+test('the token is issued for the typed word and never echoed into the output', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, echoArgv: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const word = await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  const chain = await $.command.run({ ...PERSON, args: `push-ok ${REPORT}` })
+  expect(word.text).toContain('failed:')
+  expect(word.text).not.toContain(TOKEN)
+  expect(word.text).toContain('[token]')
+  expect(chain.text).not.toContain(TOKEN)
+  const issued = runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs')))
+    .map(argv => argv.slice(argv.indexOf('--word')))
+  expect(issued).toEqual([['--word', 'satisfied', '--dest', '/work'],
+    ['--word', 'approve', '--dest', '/work']])
 })

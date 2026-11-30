@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 import {
-  appendEvent, readEvents, replay, UNFENCED, updateJson, writeAtomic,
+  appendEvent, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
 } from './devops-store.mjs'
 
 const STORE = fileURLToPath(new URL('./devops-store.mjs', import.meta.url))
@@ -144,4 +144,15 @@ test('replaying the same events always gives the same state', () => {
   const second = replay(events, reduce, { total: 0 })
   assert.deepEqual(first, second)
   assert.deepEqual(first, { total: 6 })
+})
+
+test('withLock takes over a stale lock of a dead writer when given staleMs', () => {
+  const dir = scratch()
+  const file = path.join(dir, 'state.json')
+  const DEAD_PID = 2 ** 22 + 54321
+  const STALE_MS = 1000
+  const OLD_MS = 60000
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
+  assert.equal(withLock(file, () => 'ran', { staleMs: STALE_MS }), 'ran')
+  assert.equal(fs.existsSync(`${file}.lock`), false)
 })

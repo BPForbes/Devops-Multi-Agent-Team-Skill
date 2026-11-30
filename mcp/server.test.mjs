@@ -68,7 +68,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 96)
+    assert.equal(tools.length, 105)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -666,9 +666,9 @@ test('a bound seat cannot spin up the board or hold a meeting as another seat', 
     merge: { branch: 'main', design: 'x', implementation: 'x' },
   }
   const report = await c.call('report_forward', forward)
-  assert.match(report.text, /only Orchestration reports to the person/)
+  assert.match(report.text, /only Orchestration may use report_forward/)
   const prepare = await c.call('report_prepare', { dest: root, ids: ['report-aaaaaa'] })
-  assert.match(prepare.text, /only Orchestration prepares the merge presentation/)
+  assert.match(prepare.text, /only Orchestration may use report_prepare/)
   const foreign = await c.call('meeting_hold', {
     dest: root, caller: 'agent-a1a1a1', id: 'meeting-aaaaaa', minutes: 5,
     attendees: ['agent-a1a1a1'],
@@ -913,7 +913,7 @@ test('autopilot: only Orchestration drafts', async () => {
   try {
     const refused = await c.call('autopilot_draft', { ba: AUTOPILOT_BA, tasks: [{ title: 'x' }] })
     assert.equal(refused.isError, true)
-    assert.match(refused.text, /only Orchestration/)
+    assert.match(refused.text, /needs orch or ba|only Orchestration/)
   } finally {
     c.close()
   }
@@ -994,7 +994,7 @@ test('dashboard: files and hashes, vision, and a deadlock raised and forwarded',
     const saved = JSON.parse(readThought(root, 'board.json'))
     const goal = saved.allocations[allocated.sprint].teams.flatMap(t => t.goals ?? [])[0]
     assert.ok(goal, 'the team has a goal')
-    const note = { caller: AUTOPILOT_BA, goal, text: 'Slugs keep unicode', source: 'client' }
+    const note = { caller: AUTOPILOT_BA, goal, text: 'Slugs keep unicode', source: 'ba' }
     assert.equal((await c.call('goal_vision', note)).json().notes, 1)
     assert.match(readThought(root, 'DASHBOARD.md'), /Slugs keep unicode/)
     assert.ok(Array.isArray((await c.call('deadlock_scan')).json().stalled))

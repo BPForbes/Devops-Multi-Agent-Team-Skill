@@ -7,7 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { BOARD_FILE, emptyBoard } from './devops-board.mjs'
-import { decide } from './devops-chain.mjs'
+import { decide, main } from './devops-chain.mjs'
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-chain.mjs')
 /** Env for a temp repo: clear seat binds and inherited Git location selectors. */
@@ -22,6 +22,19 @@ function cleanEnv(extra = {}) {
 const run = (args, env = {}) => execFileSync('node', [CLI, ...args], {
   encoding: 'utf8', env: cleanEnv(env),
 }).trim()
+/** One command line run in process as the verified person; returns what it printed. */
+function runPerson(args) {
+  const lines = []
+  const log = console.log
+  console.log = (...parts) => lines.push(parts.join(' '))
+  try {
+    main(args, { person: true })
+  } finally {
+    console.log = log
+  }
+  return lines.join('\n')
+}
+const ORCH = { DEVOPS_SEAT: 'orchestration' }
 const AT = '2026-11-25T10:00:00Z'
 const GOAL = 'goal-111111'
 const OTHER = 'goal-222222'
@@ -56,12 +69,13 @@ test('a seat cannot record a risk override; the client can, on a goal or a depen
     command: 'done', goal: GOAL, who: seat, risk: reason, at: AT,
   }), /only the client records a risk override/)
   assert.throws(() => decide(waiting(), {
-    command: 'approve', ids: ['report-aaaaa0'], who: 'agent-0a0a0a', risk: reason, at: AT,
+    command: 'approve', person: true, ids: ['report-aaaaa0'], who: 'agent-0a0a0a',
+    risk: reason, at: AT,
   }), /a seat's words never grant a push/)
   const board = waiting([GOAL, OTHER])
   board.goals[GOAL].depends_on = [OTHER]
   const over = decide(board, {
-    command: 'approve', ids: ['report-aaaaa0'], risk: reason, at: AT,
+    command: 'approve', person: true, ids: ['report-aaaaa0'], risk: reason, at: AT,
   })
   assert.equal(over.board.reports['report-aaaaa0'].state, 'approved')
   assert.notEqual(over.board.goals[OTHER].signoffs.at(-1)?.step, 'client')
@@ -80,20 +94,26 @@ test('a seat cannot record a risk override; the client can, on a goal or a depen
 test('the client approves named reports, dependencies first, and records who pushed', () => {
   const board = waiting([GOAL, OTHER])
   board.goals[GOAL].depends_on = [OTHER]
-  const approve = ids => decide(board, { command: 'approve', ids, at: AT })
+  const approve = ids => decide(board, { command: 'approve', person: true, ids, at: AT })
   assert.throws(() => approve(['report-aaaaa0']), /waits on goal-222222/)
   const both = approve(['report-aaaaa0', 'report-aaaaa1'])
   assert.equal(both.board.reports['report-aaaaa0'].state, 'approved')
   const pushed = decide(both.board, {
-    command: 'pushed', ids: ['report-aaaaa0'], tree: 'a'.repeat(40), who: 'agent-0a0a0a', at: AT,
+    command: 'pushed', ids: ['report-aaaaa0'], tree: 'a'.repeat(40), who: 'orchestration', at: AT,
   })
-  assert.equal(pushed.board.reports['report-aaaaa0'].pushed_by, 'agent-0a0a0a')
-  assert.match(pushed.text, /Push recorded on report-aaaaa0 by agent-0a0a0a/)
+  assert.equal(pushed.board.reports['report-aaaaa0'].pushed_by, 'orchestration')
+  assert.match(pushed.text, /Push recorded on report-aaaaa0 by orchestration/)
+  assert.throws(() => decide(both.board, {
+    command: 'pushed', ids: ['report-aaaaa0'], tree: 'a'.repeat(40), who: 'agent-0a0a0a', at: AT,
+  }), /needs orch or client/)
+  assert.throws(() => decide(both.board, {
+    command: 'pushed', ids: ['report-aaaaa0'], tree: 'a'.repeat(40), at: AT,
+  }), /unbound/)
 })
 
 test('the client denies named reports, or every waiting one, with a reason', () => {
   const deny = (ids, reason) => decide(waiting([GOAL, OTHER]), {
-    command: 'deny', ids, reason, at: AT,
+    command: 'deny', person: true, ids, reason, at: AT,
   })
   assert.throws(() => deny([], undefined), /merge-deny says why/)
   const one = deny(['report-aaaaa1'], 'Warn instead').board
@@ -105,13 +125,13 @@ test('the client denies named reports, or every waiting one, with a reason', () 
 
 test('a seat word needs a bound seat, and runs only that seat\'s own step', () => {
   const seat = (command, who) => decide(waiting(), { command, goal: GOAL, who, at: AT })
-  assert.throws(() => seat('merge-ok', {}), /only a seat bound with DEVOPS_SEAT/)
+  assert.throws(() => seat('merge-ok', {}), /unbound caller/)
   assert.throws(() => seat('merge-ok', { seat: 'agent-0a0a0a' }), /only the client signs/)
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
   const file = path.join(root, BOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify(waiting()))
-  assert.throws(() => run(['done', GOAL, '--dest', root]), /only a seat bound with DEVOPS_SEAT/)
+  assert.throws(() => run(['done', GOAL, '--dest', root]), /unbound caller/)
 })
 
 /** A board file under `root` holding `board`. */
@@ -143,7 +163,7 @@ test('merged needs the pushed tree on the base, then deletes the side branches',
     state: 'approved', pushed_at: AT, pushed_tree: 'b'.repeat(40), merge: { side: [side, '/x'] },
   })
   boardAt(root, board)
-  const merged = () => run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  const merged = () => run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
   assert.throws(merged, e => /the real PR is not merged/.test(e.stderr))
   board.reports['report-aaaaa0'].pushed_tree = git(['rev-parse', 'HEAD^{tree}'])
   boardAt(root, board)
@@ -177,7 +197,7 @@ test('a side/ branch leaves local and origin once merged; publication stays', ()
     merge: { side: ['side/dev-login', 'feat/indepen-side-push'] },
   })
   boardAt(root, board)
-  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
   assert.match(out, /deleted side\/dev-login \(and on origin\)/)
   assert.match(out, /left feat\/indepen-side-push/)
   assert.equal(git(root, ['branch', '--list', 'side/dev-login']), '')
@@ -196,24 +216,26 @@ test('the client answers a bug report: fine, a proposal, or its own alternative'
   }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
   boardAt(root, board)
-  const bug = (...args) => run(['bug', 'report-b00b00', ...args, '--dest', root])
-  assert.throws(() => bug('maybe'), e => /fine or has it fixed/.test(e.stderr))
+  const bug = (...args) => runPerson(['bug', 'report-b00b00', ...args, '--dest', root])
+  assert.throws(() => run(['bug', 'report-b00b00', 'fine', '--dest', root]), /unbound/)
+  assert.throws(() => bug('maybe'), /fine or has it fixed/)
   assert.equal(bug('fix', '--proposal', '2'), 'Bug report report-b00b00: fix, default object')
-  assert.throws(() => bug('fine'), e => /not a bug report waiting for the client/.test(e.stderr))
+  assert.throws(() => bug('fine'), /not a bug report waiting for the client/)
   const alt = decide(board, {
-    command: 'bug', ids: ['report-b00b00'], words: ['fix'], extra: { alternative: 'Warn' }, at: AT,
+    command: 'bug', person: true, ids: ['report-b00b00'], words: ['fix'],
+    extra: { alternative: 'Warn' }, at: AT,
   })
   assert.equal(alt.board.reports['report-b00b00'].fix, 'Warn')
   const load = structuredClone(board)
   load.assignments['work-aaaaaa'] = { state: 'held_for_client', held: { open: 3 } }
   load.reports['report-10ad00'] = { kind: 'load', work: 'work-aaaaaa', state: 'load_to_person' }
   const decided = decide(load, {
-    command: 'load', ids: ['report-10ad00'], words: ['approve'], at: AT,
+    command: 'load', person: true, ids: ['report-10ad00'], words: ['approve'], at: AT,
   })
   assert.equal(decided.text, 'Load report report-10ad00: held work approved')
   assert.equal(decided.board.assignments['work-aaaaaa'].state, 'assigned')
   const raise = who => decide(waiting(), { command: 'raise', goal: GOAL, reason: 'x', who, at: AT })
-  assert.throws(() => raise({}), /types merge-ok, merge-deny, done or raise/)
+  assert.throws(() => raise({}), /unbound caller/)
   assert.throws(() => raise({ seat: 'agent-0a0a0a' }), /not waiting for the BA's first signature/)
 })
 
