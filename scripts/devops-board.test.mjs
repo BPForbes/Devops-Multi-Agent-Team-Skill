@@ -570,7 +570,8 @@ test('a seat is promoted to the next stage when its work is done', () => {
   assert.equal(after.current, 'reviewer')
   assert.equal(after.doing, null)
   assert.equal(after.promotions, 1)
-  assert.deepEqual(after.history, [{ from: 'coder', to: 'reviewer', goal: GOAL, at: AT }])
+  assert.deepEqual(after.history,
+    [{ from: 'coder', to: 'reviewer', goal: GOAL, work: given.id, at: AT }])
 })
 
 test('a researcher whose work is done is promoted to coder for that task', () => {

@@ -212,8 +212,8 @@ const RESEARCH_SCHEMA = {
   additionalProperties: false,
 }
 
-/** The assignment tool names its assignee by seat hash, which is never the caller. */
-const TARGET_SEAT_TOOLS = new Set(['work_assign'])
+/** Tools whose seat argument is the seat acted on, never the caller. */
+const TARGET_SEAT_TOOLS = new Set(['work_assign', 'handoff_route'])
 
 /** Refuses a tool call that names another seat. Returns true when it refused. */
 function refuseForeignSeat(message) {

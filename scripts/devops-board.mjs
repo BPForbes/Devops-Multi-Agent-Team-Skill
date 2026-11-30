@@ -670,6 +670,6 @@ function settleSeatRole(board, { agent, row, id, at }) {
     return
   }
   const to = NEXT_JOB[row.job] ?? row.job
-  const step = { from: row.job, to, goal: row.goal, at }
+  const step = { from: row.job, to, goal: row.goal, work: id, at }
   setSeatRole(board, agent, { current: to, doing: null, since: at, history: [...history, step] })
 }

@@ -134,11 +134,13 @@ export function mayJudgeAllowed(board, agent, goal, { known = [], team } = {}) {
   const seen = teamsSeen(board, agent, known)
   if (didAs(stakes, agent, 'coded') || seen.length === 0) return false
   const apart = list => list.filter(each => each !== team)
+  const authors = [...new Set(stakesOn(board, goal).filter(entry => entry.coded)
+    .map(entry => entry.agent))]
+  if (authors.some(author => teamsSeen(board, author, known).length === 0)) return false
   const own = apart(seen)
   if (own.length === 0) return true
   const listed = normalizeBoard(board).goals[goal]?.authors
   if (own.some(each => (Array.isArray(listed) ? listed : []).includes(each))) return false
-  const authors = [...new Set(stakes.filter(entry => entry.coded).map(entry => entry.agent))]
   const records = authors.map(author => ({
     agent: author, teams: apart(teamsSeen(board, author, known)),
   }))
@@ -257,13 +259,9 @@ function returnPatch({ board, seat, role }, mark, at) {
   return { current: mark.from, doing: null, since: at, history: [...role.history, step] }
 }
 
-/** The history without the promotion step this stint's completeWork wrote, which follows its loan row. */
+/** The history without the promotion step this stint's own work wrote; other work's steps stay. */
 function withoutStintPromotion(history, mark) {
-  const loan = history.findLastIndex(step => step.temporary && step.to === mark.job
-    && step.goal === mark.goal)
-  const own = history.findIndex((step, i) => i > loan && !step.temporary
-    && step.from === mark.job && step.goal === mark.goal)
-  return own === -1 ? history : history.filter((_, i) => i !== own)
+  return history.filter(step => step.temporary || step.work !== mark.work)
 }
 
 /**
