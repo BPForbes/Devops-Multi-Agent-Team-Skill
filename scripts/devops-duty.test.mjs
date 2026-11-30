@@ -5,7 +5,7 @@ import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal, roleView,
 } from './devops-board.mjs'
 import {
-  applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, mayJudge,
+  applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, mayJudge, mayJudgeAllowed,
   releaseTemporary, settleLoans,
   temporaryWork,
 } from './devops-duty.mjs'
@@ -350,4 +350,53 @@ test('the team a lent judge joins does not depend on the order of its teams', ()
     return made.board.assignments[made.id].team
   })
   assert.deepEqual(joined, [OTHER, OTHER])
+})
+
+function loanThenOrdinary() {
+  const board = seatDid(boardWith(G1, G2), { agent: A, job: 'researcher' })
+  const loan = temporaryWork(board, ask(A, 'coder', G2))
+  const accepted = acceptWork(loan.board, { id: loan.id, agent: A, at: AT })
+  const next = give(accepted, { agent: A, job: 'coder', goal: G1 })
+  return { loan, next }
+}
+
+test('work given after a loan ended keeps the role fields when the loan settles', () => {
+  const { loan, next } = loanThenOrdinary()
+  const finished = completeWork(next.board, { id: loan.id, agent: A, at: AT })
+  const before = finished.seatRoles[A]
+  const settled = settleLoans(finished, AT).board.seatRoles[A]
+  assert.equal(settled.temporary, undefined)
+  assert.equal(settled.current, before.current)
+  assert.equal(settled.doing, before.doing)
+})
+
+test('finishing a loan while other work is open leaves that work its role fields', () => {
+  const { loan, next } = loanThenOrdinary()
+  const before = next.board.seatRoles[A]
+  const done = finishTemporary(next.board, { seat: A, work: loan.id, at: AT }).seatRoles[A]
+  assert.equal(done.temporary, undefined)
+  assert.equal(done.current, before.current)
+  assert.equal(done.doing, before.doing)
+  const stint = step => step.temporary && step.goal === G2 && step.to === 'reviewer'
+  assert.ok(!done.history.some(stint))
+})
+
+function authoredBy(...teams) {
+  let board = boardWith(G1, G2)
+  teams.forEach((team, at) => {
+    board = seatDid(board, { agent: ['agent-0000a1', 'agent-0000a2'][at], job: 'coder', team })
+  })
+  return board
+}
+
+test('an allowance lifts only the shared team; other refusals stay', () => {
+  const allowed = (board, agent) => mayJudgeAllowed(board, agent, G1, { team: TEAM })
+  const alone = seatDid(authoredBy(TEAM), { agent: B, job: 'qa', goal: G2, team: TEAM })
+  assert.equal(mayJudge(alone, B, G1), false)
+  assert.equal(allowed(alone, B), true)
+  assert.equal(allowed(alone, 'agent-0000a1'), false, 'the author still refuses')
+  assert.equal(allowed(alone, 'agent-0000ff'), false, 'a seat with no known team')
+  const qa = seatDid(authoredBy(TEAM, OTHER), { agent: B, job: 'qa', goal: G2, team: TEAM })
+  const both = seatDid(qa, { agent: B, job: 'reviewer', goal: G2, team: OTHER })
+  assert.equal(allowed(both, B), false, 'an author team the allowance does not cover')
 })

@@ -276,6 +276,7 @@ function fixRepo(changes) {
   git(dest, 'add', '.')
   git(dest, 'commit', '-q', '-m', 'base')
   const base = git(dest, 'rev-parse', 'HEAD')
+  git(dest, 'branch', 'main')
   git(dest, 'checkout', '-q', '-b', 'side/x')
   changes(dest)
   git(dest, 'add', '-A')
@@ -303,6 +304,7 @@ test('closeFor reads the level from git config and the paths from git', () => {
   assert.throws(() => closeFor(made.dest, mine, { ...INPUT, paths: ['hooks/guard.ts'] }),
     /not in the goal/)
   const bare = goalFor(made, { bare: true })
+  git(made.dest, 'branch', '-q', '-D', 'main')
   assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare main/)
 })
 
@@ -333,6 +335,7 @@ test('git-derived paths: spaces, quotes, unicode, a rename out of hooks, a mode 
 test('an empty diff and a goal without a fixed tree are refused', () => {
   const same = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
   setClosure(same.dest, 'all-but-risky')
+  git(same.dest, 'branch', '-q', '-f', 'main', same.fixed.commit)
   const noChange = goalFor({ base: same.fixed.commit, fixed: same.fixed })
   assert.throws(() => closeFor(same.dest, noChange, INPUT), /paths are not known/)
   const noTree = board({ concerns: { fixed: { branch: 'side/x', commit: HASH } } })
@@ -349,6 +352,7 @@ test('the base is the publication branch fork when set, and refuses naming main 
   const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
   setClosure(made.dest, 'all-but-risky')
   const bare = goalFor(made, { bare: true })
+  git(made.dest, 'branch', '-q', '-D', 'main')
   assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare main/)
   git(made.dest, 'config', 'devops.publication', 'trunk')
   assert.equal(closeFor(made.dest, bare, INPUT).goals[GOAL].closed.by, 'policy')
@@ -395,6 +399,8 @@ test('a hostile profile pattern makes every path sensitive and returns at once',
   const hostile = [
     'Sensitive paths: `(a+)+$`', 'Sensitive paths: `^(a|aa)+$`', 'Sensitive paths: `(`',
     'Sensitive paths: `((a+))+$`', 'Sensitive paths: `a*a*a*a*a*a*a*a*b`',
+    `Sensitive paths: \`^docs/${'(a?)?'.repeat(25)}$\``,
+    `Sensitive paths: \`^${'a?'.repeat(25)}${'a'.repeat(25)}$\``,
     `Sensitive paths: \`${'a'.repeat(201)}\``, `Sensitive paths: \`x\` ${'y'.repeat(2000)}`,
   ]
   for (const line of hostile) {
@@ -481,4 +487,20 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
   })
   assert.equal(closing('bugs-evidenced').goals[GOAL].closed.by, 'policy')
   assert.throws(() => closing('all'), /needs the person/)
+})
+
+test('a stored found commit cannot hide a sensitive path the server base shows', () => {
+  const made = fixRepo(dest => writeFileSync(join(dest, 'hooks/x.ts'), 'two'))
+  const hidden = join(made.dest, 'docs/a.md')
+  writeFileSync(hidden, 'two')
+  git(made.dest, 'add', '-A')
+  git(made.dest, 'commit', '-q', '-m', 'docs')
+  const tip = git(made.dest, 'rev-parse', 'HEAD')
+  const fixed = { ...made.fixed, commit: tip, tree: treeOf(made.dest) }
+  const found = { branch: 'side/x', commit: git(made.dest, 'rev-parse', 'HEAD~1') }
+  const mine = retree(board({ concerns: { found, fixed } }), fixed.tree)
+  setClosure(made.dest, 'all-but-risky')
+  assert.throws(() => closeFor(made.dest, mine, INPUT), /sensitive path: hooks\/x.ts/)
+  git(made.dest, 'branch', '-q', '-D', 'main')
+  assert.throws(() => closeFor(made.dest, mine, INPUT), /cannot compare main/)
 })

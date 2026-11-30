@@ -210,9 +210,10 @@ export const analystOf = dest => readLoop(dest)?.ba ?? readDraft(dest)?.ba
  * lent seat keeps its other memberships. The registry is read here, from the
  * project, and never from a word's input.
  */
-export const judgeFor = dest => (board, id, goal, { exempt = false } = {}) => {
+export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {}) => {
   const seats = knownSeats(dest, board).seats
-  return (exempt ? mayJudgeAllowed : mayJudge)(board, id, goal, seats)
+  if (exempt) return mayJudgeAllowed(board, id, goal, { known: seats, team })
+  return mayJudge(board, id, goal, seats)
 }
 
 /** The seats with no open work, read from the project's board and team boards. */

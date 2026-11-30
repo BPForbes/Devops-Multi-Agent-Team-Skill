@@ -1,7 +1,7 @@
 // The one permission table: which role may run which verb. Every write path
 // (runWord, the MCP dispatcher, devops-chain's decide) asks `authorize`; none
 // keeps a table of its own. Pure: it reads the board it is given.
-import { normalizeBoard } from './devops-board.mjs'
+import { isExempt, normalizeBoard } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { roleMayUse } from './devops-identity.mjs'
@@ -157,19 +157,22 @@ const worksOn = (board, id) => Object.values(board.assignments ?? {})
 /**
  * Whether `id` may judge `goal` in `role`: it acts in that role now and not on
  * loan (`seatRoles.temporary`), and the injected `mayJudge(board, id, goal)`
- * (devops-duty.mjs) says it did not author the goal. Without `mayJudge` the
+ * (devops-duty.mjs) says it did not author the goal; an allowSameTeam
+ * allowance for the row's team is passed on as `{ exempt, team }`. Without `mayJudge` the
  * answer is no: the check fails closed.
  */
-function judgesGoal(board, { id, role }, goal, mayJudge) {
+function judgesGoal(board, { id, role, team }, goal, mayJudge) {
   const seat = board.seatRoles?.[id]
-  const free = typeof mayJudge === 'function' && mayJudge(board, id, goal) === true
+  const exempt = team !== undefined && isExempt(board, goal, { team, agent: id, job: role })
+  const free = typeof mayJudge === 'function'
+    && mayJudge(board, id, goal, { exempt, team }) === true
   return free && seat?.current === role && !seat.temporary
 }
 
 const jobRoles = (board, id, goal, mayJudge) => {
   const held = worksOn(board, id).filter(w => w.goal === goal)
-  return JOB_ROLES.filter(role => held.some(w => w.job === role)
-    && judgesGoal(board, { id, role }, goal, mayJudge))
+  return JOB_ROLES.filter(role => held.some(w => w.job === role
+    && judgesGoal(board, { id, role, team: w.team }, goal, mayJudge)))
 }
 
 /**
@@ -184,7 +187,7 @@ export function holdsRole(board, by, role, { ba, mayJudge } = {}) {
   const normal = normalizeBoard(board)
   const given = worksOn(normal, by).filter(w => w.job === role)
   if (JOB_ROLES.includes(role)) {
-    const judges = w => judgesGoal(normal, { id: by, role }, w.goal, mayJudge)
+    const judges = w => judgesGoal(normal, { id: by, role, team: w.team }, w.goal, mayJudge)
     return given.length > 0 && given.every(judges)
   }
   const seat = normal.seatRoles[by]
@@ -209,7 +212,7 @@ function sends(board, id, ctx) {
   const given = worksOn(board, id).some(w => w.goal === ctx.goal && w.job === ctx.job
     && w.team === ctx.fromTeam)
   if (!given) return false
-  const judge = { id, role: ctx.job }
+  const judge = { id, role: ctx.job, team: ctx.fromTeam }
   return !JOB_ROLES.includes(ctx.job) || judgesGoal(board, judge, ctx.goal, ctx.mayJudge)
 }
 
