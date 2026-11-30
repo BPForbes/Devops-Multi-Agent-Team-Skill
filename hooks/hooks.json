@@ -1,1 +1,15 @@
-{ "modules": ["./register.ts"] }
+{
+  "description": "The DevOps mod, and the agent-team hooks that keep a teammate from closing work the board would refuse.",
+  "modules": ["./register.ts"],
+  "hooks": {
+    "TaskCreated": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-team-gate.mjs\" TaskCreated" }] }
+    ],
+    "TaskCompleted": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-team-gate.mjs\" TaskCompleted" }] }
+    ],
+    "TeammateIdle": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-team-gate.mjs\" TeammateIdle" }] }
+    ]
+  }
+}
