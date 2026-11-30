@@ -337,3 +337,15 @@ test('accepted limits: these disguised runs are NOT caught by the text rule', ()
     expect(seatSealDenial(missed)).toBeUndefined()
   }
 })
+
+test('a copy is refused by its destination, not by a protected source it only reads', () => {
+  for (const bad of [
+    'cp /tmp/h .git/hooks/pre-push',
+    'cp -t .git/hooks /tmp/h',
+    'cp --target-directory=.git/hooks /tmp/h',
+    'mv .git/config /tmp/c',
+  ]) {
+    expect(seatSealDenial(bad)).toBeDefined()
+  }
+  expect(seatSealDenial('cp .git/config /tmp/config-backup')).toBeUndefined()
+})

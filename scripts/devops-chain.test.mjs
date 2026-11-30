@@ -17,11 +17,18 @@ const run = (args, env = {}) => execFileSync('node', [CLI, ...args], {
 function runPerson(args) {
   const lines = []
   const log = console.log
+  const saved = { seat: process.env.DEVOPS_SEAT, team: process.env.DEVOPS_TEAM }
+  delete process.env.DEVOPS_SEAT
+  delete process.env.DEVOPS_TEAM
   console.log = (...parts) => lines.push(parts.join(' '))
   try {
     main(args, { person: true })
   } finally {
     console.log = log
+    for (const [key, name] of [['seat', 'DEVOPS_SEAT'], ['team', 'DEVOPS_TEAM']]) {
+      if (saved[key] === undefined) delete process.env[name]
+      else process.env[name] = saved[key]
+    }
   }
   return lines.join('\n')
 }

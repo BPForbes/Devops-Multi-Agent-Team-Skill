@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 
 import {
-  CHECK_REF, GOAL, ORCHESTRATION, PERSON, SEAT, call, clientSigns, closableGoal, makeProject,
+  CHECK_REF, GOAL, ORCHESTRATION, PERMISSION, PERSON, SEAT, call, clientSigns, closableGoal,
+  makeProject,
   moveFixOn, patchGoal, personCall, readBoard, refuses,
 } from './devops-acceptance-fixture.mjs'
 
@@ -69,8 +70,8 @@ test('the optional tree is kept when valid and refused when not a hash', () => {
 test('nobody but orchestration writes found-in or fixed-in', () => {
   const { dest } = makeProject()
   const input = { kind: 'fixed', branch: 'b', commit: SHA_A }
-  for (const who of ROLES) refuses(() => concern(dest, SEAT[who], input))
-  refuses(() => concern(dest, PERSON, input))
+  for (const who of ROLES) refuses(() => concern(dest, SEAT[who], input), PERMISSION)
+  refuses(() => concern(dest, PERSON, input), PERMISSION)
   assert.equal(readBoard(dest).goals[GOAL].concerns, undefined)
 })
 
@@ -99,10 +100,11 @@ test('the closure level defaults to all and the ladder is shown to anyone', () =
 test('only the person with the token sets the level', () => {
   const { dest } = makeProject()
   for (const who of [...ROLES.map(role => SEAT[role]), ORCHESTRATION]) {
-    refuses(() => call(dest, 'closure', who, { level: 'bugs-evidenced' }))
+    refuses(() => call(dest, 'closure', who, { level: 'bugs-evidenced' }), PERMISSION)
   }
   refuses(() => call(dest, 'closure', PERSON, { level: 'bugs-evidenced' }), /token|person/)
-  refuses(() => call(dest, 'closure', PERSON, { level: 'bugs-evidenced', personToken: 'x' }))
+  const forged = { level: 'bugs-evidenced', personToken: 'x' }
+  refuses(() => call(dest, 'closure', PERSON, forged), PERMISSION)
   assert.equal(call(dest, 'closure', ORCHESTRATION, {}).level, 'all')
   assert.equal(level(dest, 'bugs-evidenced').level, 'bugs-evidenced')
   assert.equal(call(dest, 'closure', ORCHESTRATION, {}).level, 'bugs-evidenced')

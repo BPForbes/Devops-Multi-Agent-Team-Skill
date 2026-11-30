@@ -166,6 +166,9 @@ const DENIAL_WORDS = [
   'above zero', 'listed twice',
 ]
 const DENIAL = new RegExp(DENIAL_WORDS.join('|'), 'i')
+/** A refusal about who may act, for the tests that check a role boundary. */
+export const PERMISSION =
+  /only|may not|cannot|not allowed|needs|token|person|bound|refus|lead|orch/i
 
 /**
  * Asserts the call is refused for a reason of its own: never because the word is

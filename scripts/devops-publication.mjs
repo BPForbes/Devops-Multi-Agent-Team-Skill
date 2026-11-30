@@ -47,6 +47,7 @@ export function refArg(ref) {
 /** True when git accepts `name` as a branch name and it cannot be read as an option. */
 export function isBranchName(name) {
   if (typeof name !== 'string' || name === '' || name.startsWith('-')) return false
+  if (name.includes('@{')) return false
   try {
     git(undefined, ['check-ref-format', '--branch', name])
     return true
@@ -137,7 +138,7 @@ export function choiceOf(dest, { key, choices, fallback }) {
 /** Stores `value` under `key` after checking it is one of `choices`; `label` names the setting. */
 export function setChoice(dest, { key, choices, label }, value) {
   need(choices.includes(value), `the ${label} is ${choices.join(' or ')}`)
-  git(dest, ['config', key, value])
+  git(dest, ['config', '--local', '--replace-all', key, value])
   return value
 }
 

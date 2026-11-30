@@ -326,8 +326,9 @@ client's sign-off unless the client set a closure level that allows less
 (default: `all`).
 
 **No seat sits idle.** A seat with no open work is lent temporary work in
-another role (`duty`), only on Orchestration's `loop-advance` and at most 4
-seats per advance. When the work ends the seat returns to its previous role;
+another role (`duty`), through Orchestration's `duty assign` or `loop-advance`.
+`loop-advance` lends at most 4 seats per advance; `duty assign` has no such
+limit. When the work ends the seat returns to its previous role;
 a loan never promotes it. Promotion along researcher, coder, reviewer, QA,
 security happens only when a seat finishes its own stage work. A seat never
 judges a goal it coded or researched, a loan included.

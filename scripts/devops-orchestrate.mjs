@@ -33,7 +33,9 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
-import { dutyPlan, dutyView, idleSeats, lendIdle, mayJudge } from './devops-duty.mjs'
+import {
+  dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed,
+} from './devops-duty.mjs'
 import { isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
@@ -208,9 +210,10 @@ export const analystOf = dest => readLoop(dest)?.ba ?? readDraft(dest)?.ba
  * lent seat keeps its other memberships. The registry is read here, from the
  * project, and never from a word's input.
  */
-export const judgeFor = dest => (board, id, goal) => (
-  mayJudge(board, id, goal, knownSeats(dest, board).seats)
-)
+export const judgeFor = dest => (board, id, goal, { exempt = false } = {}) => {
+  const seats = knownSeats(dest, board).seats
+  return (exempt ? mayJudgeAllowed : mayJudge)(board, id, goal, seats)
+}
 
 /** The seats with no open work, read from the project's board and team boards. */
 function idleNow(dest) {
@@ -359,7 +362,9 @@ function advanceLoop(dest, roots) {
 /** One advance: a steering draft with no question is allocated at once, else the loop's next step. */
 function stepLoop(dest, roots) {
   const draft = readDraft(dest)
-  if (draft?.state === 'steering' && draft.questions.length === 0 && readLoop(dest)) {
+  const loop = readLoop(dest)
+  const open = loop !== undefined && nextStep(loop, readBoard(dest)).action === 'draft'
+  if (draft?.state === 'steering' && draft.questions.length === 0 && open) {
     return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba) }
   }
   return advanceLoop(dest, roots)

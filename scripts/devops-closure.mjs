@@ -43,6 +43,7 @@ const MAX_PATTERN_LENGTH = 200
 const MAX_PROFILE_LINE = 2000
 /** A group that holds a quantifier or an alternation and is itself repeated: exponential backtracking. */
 const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*{|](?:[^()\\]|\\.)*\)[+*{]/
+const UNBOUNDED = new Set(['*', '+', '{'])
 const CLOSURE_SETTING = { key: CLOSURE_KEY, choices: CLOSURE_LEVELS, label: 'closure level' }
 const FALLBACK = 'all'
 /** The integration base a change is measured against when the goal has no found commit. */
@@ -87,8 +88,30 @@ export function profileSensitive(dest) {
 
 const EVERYTHING = /./
 
+/**
+ * True when a pattern cannot backtrack for long on a path: at most one
+ * unbounded quantifier, none on a group, so a match is at most quadratic in
+ * MAX_PATH_LENGTH. Escapes and character classes are skipped.
+ */
+function boundedWork(source) {
+  let unbounded = 0
+  let inClass = false
+  for (let at = 0; at < source.length; at += 1) {
+    const char = source[at]
+    if (char === '\\') at += 1
+    else if (inClass) inClass = char !== ']'
+    else if (char === '[') inClass = true
+    else if (UNBOUNDED.has(char)) {
+      unbounded += 1
+      if (source[at - 1] === ')') return false
+    }
+  }
+  return unbounded <= 1
+}
+
 function compiled(source) {
   if (source.length > MAX_PATTERN_LENGTH || NESTED_QUANTIFIER.test(source)) return EVERYTHING
+  if (!boundedWork(source)) return EVERYTHING
   try {
     return new RegExp(source, 'i')
   } catch {
@@ -107,15 +130,16 @@ function normalPath(candidate) {
 }
 
 /**
- * What a change is measured against: the goal's found commit, else the
- * commit where the fix left the publication branch (when one is marked),
- * else the integration base.
+ * The bases a change is measured against. The server's own base always counts:
+ * the commit where the fix left the publication branch (when one is marked),
+ * else the integration base. The goal's found commit counts too, but it is a
+ * stored claim, so it can only add paths: a found commit that already holds a
+ * sensitive change cannot hide it from the server's base.
  */
-function baseFor(dest, { found, fixed }) {
-  if (found?.commit !== undefined) return found.commit
+function basesFor(dest, { found, fixed }) {
   const publication = publicationOf(dest)
   const forked = publication === undefined ? undefined : mergeBase(dest, publication, fixed.commit)
-  return forked ?? INTEGRATION_BASE
+  return [forked ?? INTEGRATION_BASE, found?.commit].filter(base => base !== undefined)
 }
 
 /**
@@ -127,9 +151,10 @@ function baseFor(dest, { found, fixed }) {
 export function derivedPaths(dest, row, supplied) {
   const { found, fixed } = row?.concerns ?? {}
   if (fixed?.tree === undefined) return undefined
-  const base = baseFor(dest, { found, fixed })
-  const derived = changedPaths(dest, base, fixed.tree)
-  need(derived !== undefined, `git cannot compare ${base} with the fixed tree`)
+  const bases = basesFor(dest, { found, fixed })
+  const sets = bases.map(base => changedPaths(dest, base, fixed.tree)).filter(Array.isArray)
+  need(sets.length > 0, `git cannot compare ${bases.join(' or ')} with the fixed tree`)
+  const derived = [...new Set(sets.flat())]
   const known = new Set(derived)
   for (const given of supplied ?? []) {
     need(known.has(normalPath(given)), `${given} is not in the goal's change`)

@@ -219,7 +219,7 @@ function exceptionFor(board, goal, judge) {
     .find(e => e.goal === goal && e.team === judge.team && (!e.used_at || sameReview(e, judge)))
 }
 
-function isExempt(board, goal, judge) {
+export function isExempt(board, goal, judge) {
   return exceptionFor(board, goal, judge) !== undefined
 }
 

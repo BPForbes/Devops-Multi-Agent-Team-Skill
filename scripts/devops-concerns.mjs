@@ -47,7 +47,7 @@ export function writeConcern(target, kind, where, { at, by = 'orchestration' }) 
 /** The `concern` word's board change: writes one set on the goal. Returns the board. */
 export function setConcern(board, { goal, kind, at, by, ...where }) {
   const next = normalizeBoard(structuredClone(board))
-  need(next.goals[goal] !== undefined, `unknown goal: ${goal}`)
+  need(Object.hasOwn(next.goals, goal), `unknown goal: ${goal}`)
   need(where.branch !== undefined, 'a concern names its branch')
   writeConcern(next.goals[goal], kind, where, { at, by })
   return next
@@ -55,7 +55,7 @@ export function setConcern(board, { goal, kind, at, by, ...where }) {
 
 /** The goal's found and fixed sets with the audit log; `{}` when none was written. */
 export function concernsOf(board, goal) {
-  const row = normalizeBoard(board).goals[goal]
-  need(row !== undefined, `unknown goal: ${goal}`)
-  return row.concerns ?? {}
+  const { goals } = normalizeBoard(board)
+  need(Object.hasOwn(goals, goal), `unknown goal: ${goal}`)
+  return goals[goal].concerns ?? {}
 }

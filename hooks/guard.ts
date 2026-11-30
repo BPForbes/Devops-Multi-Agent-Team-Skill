@@ -503,11 +503,11 @@ function writesDevopsConfig(words: string[]): boolean {
 }
 
 /** Files a seat must not write because they decide a gate. Seat notes and Push JSON stay open. */
-const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/exclude|hooks/)'
+const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/exclude|hooks(?:/|$))'
   + '|\\.claude/settings[^/]*\\.json'
   + '|\\.devops/(?:standards\\.json|languages\\.local\\.json|catalogs\\.json|loop\\.json'
-  + '|autopilot\\.json|teams/)'
-  + '|devops-skill/kit/'
+  + '|autopilot\\.json|teams(?:/|$))'
+  + '|devops-skill/kit(?:/|$)'
   + '|devops-skill/thoughts/non-final/(?:board|person-token|messages|recent-log|version)\\.json)')
 
 /** Whether `path` names a protected file, however it is spelled (`./`, `a/../`, `\\`). */
@@ -534,11 +534,24 @@ function targetsOf(words: string[]): string[] {
 const editsInPlace = (word: string): boolean =>
   /^-[a-zA-Z]*i/.test(word) || word.startsWith('--in-place')
 
+const COPIERS = new Set(['cp', 'install', 'ln'])
+
+/** What a copy writes: the `-t DIR` operand, else the last operand; sources are only read. */
+function copyDestinations(words: string[]): string[] {
+  const at = words.findIndex(w => w === '-t' || w === '--target-directory')
+  if (at !== -1) return [`${words[at + 1] ?? ''}/`]
+  const joined = words.find(w => w.startsWith('--target-directory='))
+  if (joined !== undefined) return [`${joined.slice('--target-directory='.length)}/`]
+  const operands = words.slice(1).filter(w => !w.startsWith('-'))
+  return operands.slice(-1)
+}
+
 /** A redirect, tee, cp, mv, rm, dd or `sed -i` aimed at a protected file. */
 function writesProtected(words: string[]): boolean {
   if (targetsOf(words).some(isProtectedPath)) return true
-  const named = words.slice(1).some(isProtectedPath)
   const cmd = baseName(words[0] ?? '')
+  if (COPIERS.has(cmd)) return copyDestinations(words).some(isProtectedPath)
+  const named = words.slice(1).some(isProtectedPath)
   if (cmd === 'sed') return named && words.some(editsInPlace)
   return named && FILE_WRITERS.has(cmd)
 }

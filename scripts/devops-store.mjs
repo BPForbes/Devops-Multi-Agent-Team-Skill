@@ -51,9 +51,9 @@ export function readJson(file, fallback) {
  * writer runs. With `staleMs`, a lock older than that whose writer process is
  * gone is taken over, so a crashed writer cannot block everyone.
  */
-function acquire(lock, file, staleMs) {
+function acquire(lock, file, staleMs, id) {
   const deadline = Date.now() + LOCK_WAIT_MS
-  while (!tryCreate(lock)) {
+  while (!tryCreate(lock, id)) {
     if (staleMs !== undefined && takeOverIfStale(lock, staleMs)) continue
     if (Date.now() > deadline) {
       throw new Error(`the lock for ${file} is held; if no writer runs, remove ${lock}`)
@@ -71,23 +71,43 @@ function writerAlive(pid) {
   }
 }
 
-/** Moves a stale lock aside (one renamer wins) and says whether it did. */
+/**
+ * Removes a stale lock and says whether it did. Only one contender at a time
+ * holds the `.takeover` file, so the check and the removal act on the same
+ * lock: a second contender re-reads and finds the fresh one. A takeover file
+ * older than `staleMs` is a dead contender's and is cleared.
+ */
 function takeOverIfStale(lock, staleMs) {
+  const guard = `${lock}.takeover`
+  if (!tryCreate(guard)) {
+    clearOldFile(guard, staleMs)
+    return false
+  }
   try {
     const { pid, at } = JSON.parse(fs.readFileSync(lock, 'utf8'))
     if (Date.now() - at <= staleMs || writerAlive(pid)) return false
-    fs.renameSync(lock, `${lock}.stale.${process.pid}`)
-    fs.rmSync(`${lock}.stale.${process.pid}`, { force: true })
+    fs.rmSync(lock, { force: true })
     return true
   } catch {
     return false
+  } finally {
+    fs.rmSync(guard, { force: true })
   }
 }
 
-function tryCreate(lock) {
+function clearOldFile(file, staleMs) {
+  try {
+    if (Date.now() - fs.statSync(file).mtimeMs > staleMs) fs.rmSync(file, { force: true })
+  } catch {
+    // Gone already.
+  }
+}
+
+/** Creates the lock file holding this holder's id; false when it exists. */
+function tryCreate(lock, id = '') {
   try {
     const fd = fs.openSync(lock, 'wx')
-    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }))
+    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), id }))
     fs.closeSync(fd)
     return true
   } catch (error) {
@@ -96,15 +116,25 @@ function tryCreate(lock) {
   }
 }
 
+/** Removes the lock only when it still carries `id`, so a holder never frees another's. */
+function release(lock, id) {
+  try {
+    if (JSON.parse(fs.readFileSync(lock, 'utf8')).id === id) fs.rmSync(lock, { force: true })
+  } catch {
+    // Already gone or replaced.
+  }
+}
+
 /** Runs fn while holding the lock file for `file`; `staleMs` lets a dead writer's old lock be taken over. */
 export function withLock(file, fn, { staleMs } = {}) {
   const lock = `${file}.lock`
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  acquire(lock, file, staleMs)
+  const id = crypto.randomUUID()
+  acquire(lock, file, staleMs, id)
   try {
     return fn()
   } finally {
-    fs.rmSync(lock, { force: true })
+    release(lock, id)
   }
 }
 
