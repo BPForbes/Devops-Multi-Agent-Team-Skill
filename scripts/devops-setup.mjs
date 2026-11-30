@@ -35,12 +35,19 @@ export function loadServices(dest) {
 }
 
 export const VERIFY_ARGS = new Set(['--version', '-version', 'version', '-v', '-V', '--client'])
+/** A version check is the program and one to two of VERIFY_ARGS. */
+const MIN_VERIFY_WORDS = 2
+const MAX_VERIFY_WORDS = 3
+/** Limits on running a version check: time, output bytes and the text kept. */
+const VERIFY_TIMEOUT_MS = 5000
+const VERIFY_MAX_BUFFER = 65536
+const VERIFY_TEXT_CHARS = 200
 
 /** Argv for a `tool --version` style check, or null for anything else: paths, shell syntax and other flags are never run. */
 export function parseVerify(text) {
   if (typeof text !== 'string') return null
   const words = text.trim().split(/\s+/)
-  if (words.length < 2 || words.length > 3) return null
+  if (words.length < MIN_VERIFY_WORDS || words.length > MAX_VERIFY_WORDS) return null
   if (!/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(words[0])) return null
   return words.slice(1).every(word => VERIFY_ARGS.has(word)) ? words : null
 }
@@ -460,11 +467,25 @@ export function renderProfile(config, selected, dest, ctx = {}) {
 export function checkTool(verify) {
   const argv = parseVerify(verify)
   if (argv === null) return { checked: false, installed: null, reason: 'no version check defined' }
-  const ran = spawnSync(argv[0], argv.slice(1), { env: { PATH: process.env.PATH ?? '' }, timeout: 5000, maxBuffer: 65536, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: false })
+  const ran = spawnSync(argv[0], argv.slice(1), {
+    env: { PATH: process.env.PATH ?? '' },
+    timeout: VERIFY_TIMEOUT_MS,
+    maxBuffer: VERIFY_MAX_BUFFER,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    shell: false,
+  })
   if (ran.error?.code === 'ENOENT') return { checked: true, installed: false, reason: `${argv[0]} not found on PATH` }
   if (ran.error) return { checked: true, installed: false, reason: ran.error.message }
-  const text = `${ran.stdout ?? ''}${ran.stderr ?? ''}`.trim().split('\n')[0]?.slice(0, 200) ?? ''
-  return { checked: true, installed: ran.status === 0, version: text, reason: ran.status === 0 ? undefined : `exit ${ran.status}` }
+  const output = `${ran.stdout ?? ''}${ran.stderr ?? ''}`.trim()
+  const text = output.split('\n')[0]?.slice(0, VERIFY_TEXT_CHARS) ?? ''
+  const ok = ran.status === 0
+  return {
+    checked: true,
+    installed: ok,
+    version: text,
+    reason: ok ? undefined : `exit ${ran.status}`,
+  }
 }
 
 /** Environment variables are reported by name as set or unset, never by value. */
