@@ -15,10 +15,17 @@ export const LOG_CAPACITY = 200
 
 const fileOf = dest => projectPath(dest, LOG_FILE)
 
-/** Moves a log that is not JSON aside so the next write starts a fresh one. */
+/** A name beside `file` that no earlier damaged log holds. */
+function damagedName(file) {
+  let name = `${file}.damaged`
+  for (let n = 1; fs.existsSync(name); n += 1) name = `${file}.damaged.${n}`
+  return name
+}
+
+/** Moves a damaged log aside, keeping every earlier one, so the next write starts fresh. */
 function quarantine(file) {
   try {
-    fs.renameSync(file, `${file}.damaged`)
+    fs.renameSync(file, damagedName(file))
   } catch {
     // Already gone: the retry starts clean.
   }
@@ -29,12 +36,13 @@ function savedEntries(file) {
   if (!fs.existsSync(file)) return []
   const text = fs.readFileSync(file, 'utf8')
   try {
-    return JSON.parse(text).entries ?? []
+    const { entries = [] } = JSON.parse(text) ?? {}
+    if (Array.isArray(entries)) return entries
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error
-    quarantine(file)
-    return []
   }
+  quarantine(file)
+  return []
 }
 
 /** Finding a damaged log, setting it aside and appending all happen under one lock. */
@@ -62,7 +70,8 @@ export function recordLog(dest, entry, {
 export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
   if (limit <= 0) return []
   try {
-    return (readJson(fileOf(dest), { entries: [] }).entries ?? []).slice(-limit)
+    const { entries } = readJson(fileOf(dest), { entries: [] }) ?? {}
+    return Array.isArray(entries) ? entries.slice(-limit) : []
   } catch {
     return []
   }

@@ -76,10 +76,20 @@ export const readBoard = dest => normalizeBoard(readState(dest, BOARD_FILE, empt
  */
 function repoOf(dest, input) {
   if (input.repo === undefined) return dest
-  const inside = path.relative(path.resolve(dest), path.resolve(input.repo))
+  const real = realOrRefuse(input.repo)
+  const inside = path.relative(realOrRefuse(dest), real)
   need(inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside),
     `--repo ${input.repo} is outside the project`)
-  return input.repo
+  return real
+}
+
+/** The folder with every symlink resolved; a folder that cannot be resolved is refused. */
+function realOrRefuse(dir) {
+  try {
+    return fs.realpathSync(path.resolve(dir))
+  } catch {
+    throw new Error(`${dir} cannot be resolved to a folder`)
+  }
 }
 
 /** The tree HEAD points at, or undefined outside a repository. */
@@ -661,6 +671,16 @@ export function callerOf(as, bound) {
   return seat ?? as
 }
 
+/** The JSON in `--input FILE`; a parse error says so without quoting the file's text. */
+function readInput(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    throw new Error('--input is not valid JSON')
+  }
+}
+
 const GLOBAL_OPTIONS = ['--dest', '--as', '--input', '--meeting', '--repo', '--tree']
 
 /**
@@ -682,7 +702,7 @@ export function inputFor(argv, env = process.env) {
     && !GLOBAL_OPTIONS.includes(head[i - 1])), ...body]
   const input = inputFile === undefined
     ? wordInput(word, typed)
-    : JSON.parse(fs.readFileSync(inputFile, 'utf8'))
+    : readInput(inputFile)
   input.caller = callerOf(argOf(options, '--as'), env.DEVOPS_SEAT)
   const meeting = argOf(options, '--meeting')
   if (meeting !== undefined) input.meeting = meeting
@@ -710,6 +730,10 @@ if (isMain(import.meta.url)) {
 }
 
 
+/** What the log keeps of an error: its message, but never a parser's quote of the input. */
+const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
+  : error.message)
+
 /**
  * Runs one /devops word on the project at `dest`. `input` holds the word's
  * arguments, `caller` the seat or person acting, and `roots` the allowed folders.
@@ -724,7 +748,7 @@ export function runWord(dest, word, input = {}, roots) {
     recordLog(dest, { word, caller, ok: true })
     return result
   } catch (error) {
-    recordLog(dest, { word, caller, ok: false, error: error.message })
+    recordLog(dest, { word, caller, ok: false, error: loggable(error) })
     throw error
   }
 }

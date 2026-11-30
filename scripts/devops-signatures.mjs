@@ -1,5 +1,5 @@
 // Publication signatures, kept in an LRU cache per sprint (see devops-lru.mjs).
-import { need, normalizeBoard } from './devops-board.mjs'
+import { JUDGING_JOBS, need, normalizeBoard } from './devops-board.mjs'
 import { LruCache } from './devops-lru.mjs'
 
 /** The chain, in the order the signatures are given. */
@@ -26,20 +26,37 @@ function saved(board, sprint, cache, denials) {
   return next
 }
 
+/** The states in which a seat holds the work it was given: taken up, or finished. */
+const HOLDING = new Set(['accepted', 'done'])
+
+/** Whether the seat took up (or finished) work in `role`; held, released and carried work is not held. */
+const wasGiven = (normal, by, role) => Object.values(normal.assignments)
+  .some(w => w.agent === by && w.job === role && HOLDING.has(w.state))
+
 /**
- * Whether `by` holds `role`. A job is held by the seat it was given to, or
- * promoted into. The BA holds `ba` (the loop's Business Analyst). The client
- * holds `client`, the person. The orchestration holds `orchestration`.
+ * Whether `by` holds `role`. A job is held by the seat that took it up (work
+ * accepted or done), or, for a building job, promoted into. A judging job
+ * (reviewer, qa, security) needs work taken up in it: promotion alone never
+ * gives it, since the seat that built a tree may not judge it. The BA holds
+ * `ba` (the loop's Business Analyst). The client holds `client`, the person.
+ * The orchestration holds `orchestration`.
  */
 export function holdsRole(board, by, role, { ba } = {}) {
   if (role === 'orchestration') return by === 'orchestration'
   if (role === 'client') return by === 'client'
   if (role === 'ba') return by === ba
   const normal = normalizeBoard(board)
-  const given = Object.values(normal.assignments).some(w => w.agent === by && w.job === role)
+  if (wasGiven(normal, by, role)) return true
+  if (JUDGING_JOBS.has(role)) return false
   const seat = normal.seatRoles[by]
-  return given || seat?.primary === role || seat?.current === role
+  return seat?.primary === role || seat?.current === role
 }
+
+/** Whether `by` already signed another role on `tree`: a seat signs once per tree. */
+const signedTree = (cache, by, tree) => CHAIN.some(role => {
+  const sig = cache.index.get(`${tree}:${role}`)?.value
+  return sig !== undefined && sig.by === by && by !== 'orchestration'
+})
 
 /**
  * Where the chain stands for `tree`: complete, or the next role it waits for.
@@ -69,6 +86,7 @@ export function signChain(board, { sprint, role, by, tree, at, ba }) {
   need(gate.next === role, `the next signature is ${gate.next}, not ${role}`)
   const record = recordOf(board, sprint)
   const cache = cacheOf(record)
+  need(!signedTree(cache, by, tree), `${by} already signed this tree: a seat signs once`)
   cache.put(`${tree}:${role}`, { role, by, tree, at })
   return saved(board, sprint, cache, record.denials)
 }

@@ -471,7 +471,7 @@ export function allowSameTeam(board, { goal, team, reason, at }) {
 }
 
 // Judging jobs may not be given to a team that authored the goal.
-const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
+export const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
 
 /** Open pieces of work (assigned or accepted) a seat may hold at once. */
 export const OPEN_WORK_LIMIT = 3

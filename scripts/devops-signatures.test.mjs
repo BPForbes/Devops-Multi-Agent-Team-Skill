@@ -102,3 +102,44 @@ test('a seat holds a role when it was given that job or promoted into it', () =>
   assert.equal(holdsRole(board, 'agent-777777', 'researcher'), true)
   assert.equal(holdsRole(board, 'agent-777777', 'qa'), false)
 })
+
+test('work that is held, released, carried or only assigned gives no role', () => {
+  const given = state => ({
+    ...emptyBoard(), assignments: { 'work-000001': { agent: 'agent-888888', job: 'qa', state } },
+  })
+  for (const state of ['held', 'released', 'carried', 'assigned', 'held_for_client']) {
+    assert.equal(holdsRole(given(state), 'agent-888888', 'qa'), false, state)
+  }
+  for (const state of ['accepted', 'done']) {
+    assert.equal(holdsRole(given(state), 'agent-888888', 'qa'), true, state)
+  }
+})
+
+test('a seat promoted from building into a judging role does not hold it', () => {
+  const board = {
+    ...emptyBoard(),
+    assignments: { 'work-000001': { agent: 'agent-777777', job: 'coder', state: 'done' } },
+    seatRoles: {
+      'agent-777777': {
+        primary: 'coder', current: 'reviewer', doing: null,
+        history: [{ from: 'coder', to: 'reviewer', goal: 'goal-000001', at: AT }],
+      },
+    },
+  }
+  assert.equal(holdsRole(board, 'agent-777777', 'reviewer'), false)
+  assert.equal(holdsRole(board, 'agent-777777', 'coder'), true)
+})
+
+test('one seat signs once per tree, even when it holds two roles', () => {
+  const both = staffed()
+  both.assignments['work-000009'] = { agent: SEATS.researcher, job: 'coder', state: 'done' }
+  let board = signChain(both, {
+    sprint: SPRINT, role: 'orchestration', by: 'orchestration', tree: TREE, at: AT, ba: BA,
+  })
+  board = signChain(board, {
+    sprint: SPRINT, role: 'researcher', by: SEATS.researcher, tree: TREE, at: AT, ba: BA,
+  })
+  assert.throws(() => signChain(board, {
+    sprint: SPRINT, role: 'coder', by: SEATS.researcher, tree: TREE, at: AT, ba: BA,
+  }), /already signed this tree/)
+})

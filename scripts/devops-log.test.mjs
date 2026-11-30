@@ -5,7 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { BOARD_FILE } from './devops-board.mjs'
 import { LOG_FILE, readLog, recordLog } from './devops-log.mjs'
+import { inputFor, runWord } from './devops-orchestrate.mjs'
 import { projectPath } from './devops-store.mjs'
 
 function project() {
@@ -29,4 +31,40 @@ test('a log that cannot be written does not stop the word', () => {
   fs.mkdirSync(path.dirname(blocker), { recursive: true })
   fs.mkdirSync(blocker)
   assert.doesNotThrow(() => recordLog(dest, { word: 'x', ok: true }))
+})
+
+test('a damaged log is set aside under a new name each time, never overwriting one', () => {
+  const dest = project()
+  const file = projectPath(dest, LOG_FILE)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'first {damage')
+  recordLog(dest, { word: 'a', ok: true })
+  fs.writeFileSync(file, '{"entries": "not a list"}')
+  recordLog(dest, { word: 'b', ok: true })
+  assert.equal(fs.readFileSync(`${file}.damaged`, 'utf8'), 'first {damage')
+  assert.equal(fs.readFileSync(`${file}.damaged.1`, 'utf8'), '{"entries": "not a list"}')
+  assert.deepEqual(readLog(dest).map(entry => entry.word), ['b'])
+})
+
+test('an entries value that is not a list reads as an empty log', () => {
+  const dest = project()
+  const file = projectPath(dest, LOG_FILE)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, '{"entries": {"a": 1}}')
+  assert.deepEqual(readLog(dest), [])
+})
+
+test('an unparsable --input is logged with a fixed message, not the file text', () => {
+  const dest = project()
+  const input = path.join(dest, 'in.json')
+  fs.writeFileSync(input, '{"secret": tok-12345')
+  assert.throws(() => inputFor(['log', '--dest', dest, '--input', input]),
+    error => error.message === '--input is not valid JSON')
+  const board = projectPath(dest, BOARD_FILE)
+  fs.mkdirSync(path.dirname(board), { recursive: true })
+  fs.writeFileSync(board, '{"a": tok-12345')
+  assert.throws(() => runWord(dest, 'scan', {}, [dest]), SyntaxError)
+  const [entry] = readLog(dest)
+  assert.equal(entry.error, 'the input could not be parsed')
+  assert.ok(!JSON.stringify(readLog(dest)).includes('tok-12345'))
 })
