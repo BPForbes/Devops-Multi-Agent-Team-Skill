@@ -1063,3 +1063,17 @@ from any one source.
   example third person, "Returns ...").
 - Keep a comment at the indentation of the code it describes.
 - Make each comment self-contained; avoid chains of "see the comment above".
+
+## 16.24 Role discovery and authority
+
+The role list is not hand-kept. `scripts/devops-roles.mjs` reads the
+frontmatter `name:` of each `agents/*.md`, maps it to a role id (`role:` in the
+file must agree), and skips a file it cannot use, with the reason. An
+unreadable `agents/` leaves only the standard roles. `JOBS` in
+`scripts/devops-ids.mjs` is built from that result once, at load.
+
+A discovered role beyond the standard set may be given work, so the board
+accepts it as a job. It has no authority: the permission table has no row for
+it, it is never a judging, next or chain role, and `holdsRole` refuses it, so
+it cannot sign. Naming it in the permission table is a reviewed change to
+`scripts/devops-permissions.mjs`, not a side effect of adding a file.
