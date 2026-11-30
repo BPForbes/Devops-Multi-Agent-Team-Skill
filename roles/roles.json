@@ -21,8 +21,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/researcher.md"
+      "background": true
     },
     {
       "id": "coder",
@@ -43,8 +42,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/coder.md"
+      "background": true
     },
     {
       "id": "reviewer",
@@ -65,8 +63,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/reviewer.md"
+      "background": true
     },
     {
       "id": "security",
@@ -87,8 +84,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/security.md"
+      "background": true
     },
     {
       "id": "qa",
@@ -109,8 +105,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/qa.md"
+      "background": true
     },
     {
       "id": "ci",
@@ -131,8 +126,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/ci.md"
+      "background": true
     },
     {
       "id": "verifier",
@@ -153,8 +147,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/verifier.md"
+      "background": true
     },
     {
       "id": "integrator",
@@ -175,8 +168,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/integrator.md"
+      "background": true
     },
     {
       "id": "communicator",
@@ -197,8 +189,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/communicator.md"
+      "background": true
     },
     {
       "id": "cleaner",
@@ -219,8 +210,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/cleaner.md"
+      "background": true
     },
     {
       "id": "ticket-lead",
@@ -241,8 +231,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/ticket-lead.md"
+      "background": true
     },
     {
       "id": "business-analyst",
@@ -263,8 +252,7 @@
         }
       },
       "model": "inherit",
-      "background": true,
-      "body": "roles/prompts/business-analyst.md"
+      "background": true
     }
   ]
 }
