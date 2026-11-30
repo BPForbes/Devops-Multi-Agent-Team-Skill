@@ -610,8 +610,35 @@ export function wordInput(word, words) {
   }
 }
 
-/** The command line: WORD, --dest DIR, then the word's arguments. */
-function main(argv) {
+/** The short words typed after /devops, and the WORDS keys they run. */
+const ALIASES = Object.freeze({
+  advance: 'loop-advance', sign: 'loop-sign', raise: 'deadlock-raise',
+  resolve: 'deadlock-resolve', forward: 'deadlock-forward', scan: 'deadlock-scan',
+})
+
+/** The WORDS key a typed word runs. */
+export const wordOf = word => ALIASES[word] ?? word
+
+/** Whether a typed word runs something. */
+export const hasWord = word => WORDS[wordOf(word)] !== undefined
+
+/**
+ * Who is acting. A seat bound with DEVOPS_SEAT acts only as itself and cannot
+ * name another. With no seat bound (the person), `--as` names the seat the
+ * person speaks for.
+ */
+export function callerOf(as, bound) {
+  const seat = bound === '' ? undefined : bound
+  need(seat === undefined || as === undefined || as === seat,
+    `this seat is bound to ${seat}; it cannot act as ${as}`)
+  return seat ?? as
+}
+
+/**
+ * The word, folder and input a command line asks for. The caller comes only
+ * from `callerOf`; a `caller` written in an input file is ignored.
+ */
+export function inputFor(argv, env = process.env) {
   const [word, ...rest] = argv
   const dest = argOf(argv, '--dest')
   const usage = 'usage: devops-orchestrate WORD --dest DIR [--as AGENT] [--input FILE] [args]'
@@ -622,10 +649,15 @@ function main(argv) {
   const input = inputFile === undefined
     ? wordInput(word, typed)
     : JSON.parse(fs.readFileSync(inputFile, 'utf8'))
-  const as = argOf(argv, '--as')
-  if (as !== undefined) input.caller = as
+  input.caller = callerOf(argOf(argv, '--as'), env.DEVOPS_SEAT)
   const meeting = argOf(argv, '--meeting')
   if (meeting !== undefined) input.meeting = meeting
+  return { word, dest, input }
+}
+
+/** The command line: WORD, --dest DIR, then the word's arguments. */
+function main(argv) {
+  const { word, dest, input } = inputFor(argv)
   console.log(JSON.stringify(runWord(dest, word, input)))
   return 0
 }
@@ -646,7 +678,7 @@ if (isMain(import.meta.url)) {
  * Returns the word's result.
  */
 export function runWord(dest, word, input = {}, roots) {
-  const run = WORDS[word]
+  const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)
   const caller = input.caller ?? null
   try {

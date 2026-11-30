@@ -965,3 +965,16 @@ test('the push scope "all" makes side-branch pushes need the person push-ok', as
   })
   expect(refused.deny).toContain('push-ok')
 })
+
+test('a seat cannot name another caller or folder; the person may', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const typed = 'advance --as agent-0b0b0b --dest /elsewhere'
+  await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: typed })
+  await $.command.run({ ...PERSON, args: typed })
+  expect(visionRuns(runs)).toEqual([
+    ['advance'],
+    ['advance', '--as', 'agent-0b0b0b'],
+  ])
+})

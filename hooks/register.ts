@@ -226,9 +226,22 @@ const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
  * The person's words that change the project's state (vision, answer,
  * satisfied, continue, messages). One script applies them all.
  */
-async function wordRun($: EngineInterface, word: string, rest: string): Promise<string> {
-  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...shellWords(rest)])
+async function wordRun(
+  $: EngineInterface, word: string, rest: string, dropped: readonly string[],
+): Promise<string> {
+  const args = withoutFlags(shellWords(rest), dropped)
+  const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args])
   return ran.out ?? `/devops ${word} could not be applied`
+}
+
+/** Typed flags dropped for the person: the hook sets the folder itself. */
+const PERSON_DROPPED = ['--dest'] as const
+/** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
+const OTHER_DROPPED = ['--dest', '--as'] as const
+
+/** The words without the named flags and their values. */
+function withoutFlags(words: string[], names: readonly string[]): string[] {
+  return words.filter((w, i) => !names.includes(w) && !names.includes(words[i - 1]))
 }
 
 const LOAD_USAGE = 'Usage: /devops load REPORT approve|decline [REASON]'
@@ -888,7 +901,8 @@ export const register: Register = on => {
     }
     if (word === 'bug') return { text: await bugAnswer($, rest) }
     if (PERSON_WORDS.has(word) || ORCHESTRATION_WORDS.has(word)) {
-      return { text: await wordRun($, word, rest) }
+      const dropped = isHuman(e) ? PERSON_DROPPED : OTHER_DROPPED
+      return { text: await wordRun($, word, rest, dropped) }
     }
     if (word === 'load') return { text: await loadAnswer($, rest) }
     if (word === 'push-reset') {
