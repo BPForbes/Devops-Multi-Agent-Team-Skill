@@ -591,7 +591,8 @@ test('a researcher whose work is done is promoted to coder for that task', () =>
 test('teamSeats counts a seat only while its work on the team stands', async () => {
   const { teamSeats } = await import('./devops-board.mjs')
   const board = { allocations: {}, assignments: {} }
-  const row = state => ({ team: 'team-aaaaaa', agent: `agent-${state.padEnd(6, '0').slice(0, 6)}`, state })
+  const agentOf = state => `agent-${state.padEnd(6, '0').slice(0, 6)}`
+  const row = state => ({ team: 'team-aaaaaa', agent: agentOf(state), state })
   for (const state of ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried']) {
     board.assignments[`work-${state}`] = row(state)
   }

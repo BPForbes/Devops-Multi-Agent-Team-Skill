@@ -163,7 +163,8 @@ export function hookKeyEnv(dest) {
 export function personCall(dest, word, input = {}) {
   const hook = hookKeyEnv(dest)
   const issueArgs = [scriptOf('devops-token.mjs'), 'issue', '--word', word, '--dest', dest]
-  const issued = spawnSync('node', issueArgs, { encoding: 'utf8', env: { ...process.env, ...hook } })
+  const env = { ...process.env, ...hook }
+  const issued = spawnSync('node', issueArgs, { encoding: 'utf8', env })
   assert.equal(issued.status, 0, `no person token: ${issued.stderr}`)
   const file = path.join(dest, `person-${Math.random().toString(16).slice(2)}.json`)
   fs.writeFileSync(file, JSON.stringify(input))

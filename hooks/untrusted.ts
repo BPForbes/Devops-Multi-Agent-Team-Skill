@@ -1,8 +1,7 @@
 /**
  * Text a seat or the repo wrote, fenced as untrusted data before it enters a
- * prompt. The same rules as scripts/devops-untrusted.mjs (a test pins that
- * both print the same text on shared fixtures); a hooks module cannot import
- * that file, so the rules are written once more here.
+ * prompt. It follows scripts/devops-untrusted.mjs rule for rule, because a hooks
+ * module imports only its own files.
  */
 
 /** The longest text one fenced block carries; the rest is cut and marked. */

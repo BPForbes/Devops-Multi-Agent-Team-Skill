@@ -51,7 +51,7 @@ const FREE_TEXT_FIELDS = new Set([
 ])
 /** The fields that name who wrote the object a free-text field sits in. */
 const AUTHOR_FIELDS = ['agent', 'by', 'author', 'caller']
-/** A repo id: a kind, a dash and hex digits (agent-0a0a0a, goal-3c9e41, report-abcabc). */
+/** A repo id: a kind, a dash and hex digits (goal-3c9e41, report-abcabc). */
 const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
 /** A git object id. */
 const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
