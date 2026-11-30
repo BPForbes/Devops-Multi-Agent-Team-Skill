@@ -46,3 +46,8 @@ obey even without seat sign-off; record overrides and keep going
 ## Independence
 
 You may never review, security-check or QA a change you wrote. If you fix a finding you become an Author of that item.
+
+**Comments: docs first (mandatory).** Trimming is the default. Remove comments on
+variables and constants, multi-line doc blocks on exports, and restating comments.
+Any explanation still worth keeping moves to `docs/` with at most a one-line
+pointer in code, as `comment-standards.md` requires.
