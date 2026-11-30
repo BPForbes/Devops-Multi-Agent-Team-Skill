@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -87,4 +88,36 @@ test('the last finished work promotes the seat; an old board keeps its primary',
   legacy.seatRoles = {}
   const role = roleView(completeWork(legacy, { id: first, agent: A, at: AT }))[0]
   assert.equal(role.primary, 'coder')
+})
+
+test('writers racing over a damaged log lose no entry', async () => {
+  const dest = tmp()
+  const file = projectPath(dest, LOG_FILE)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, '{"entries": [')
+  const module = new URL('./devops-log.mjs', import.meta.url).href
+  const script = `import { recordLog } from ${JSON.stringify(module)}
+    const [dest, who] = process.argv.slice(1)
+    for (let n = 0; n < 10; n += 1) recordLog(dest, { word: who + n, ok: true })`
+  await Promise.all(['a', 'b', 'c', 'd'].map(who => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script, dest, who])
+    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))))
+  })))
+  assert.equal(readLog(dest).length, 40)
+})
+
+test('the publication and scope words configure the nested checkout', () => {
+  const dest = tmp()
+  const nested = path.join(dest, 'repo')
+  fs.mkdirSync(nested)
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: nested })
+  const who = { caller: ORCH, repo: nested }
+  const named = runWord(dest, 'publication', { ...who, branch: 'feat/nested' })
+  assert.equal(named.branch, 'feat/nested')
+  assert.equal(runWord(dest, 'push-scope', { ...who, scope: 'all' }).scope, 'all')
+  const read = key => execFileSync('git', ['config', '--get', key],
+    { cwd: nested, encoding: 'utf8' }).trim()
+  assert.equal(read('devops.publication'), 'feat/nested')
+  assert.equal(read('devops.pushScope'), 'all')
+  assert.equal(runWord(dest, 'publication', who).branch, 'feat/nested')
 })

@@ -3,8 +3,9 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Found } from '../types'
 import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
-  interpretDevopsIntent, isMerge, isSideBranch, isSingleCommand, mergeOf, namesPush, pushTarget,
-  securityVerdictOf, shellWords, splitArgs, treeOf, verdictOf,
+  asGitSeesIt, interpretDevopsIntent, isMerge, isSideBranch, isSingleCommand, mergeOf,
+  mergeSegments, namesPush, pushTarget, securityVerdictOf, shellWords, splitArgs, treeOf,
+  verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
@@ -242,7 +243,10 @@ const PERSON_DROPPED = ['--dest', '--repo', '--tree'] as const
 /** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree'] as const
 /** The words that stand for the checkout's tree. */
-const REPO_WORDS = new Set(['publication', 'publish-sign', 'publish-deny', 'publish-approve'])
+const REPO_WORDS = new Set([
+  'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
+  'advance', 'sign',
+])
 
 /** The words without the named flags and their values; a body after `--` is kept as typed. */
 function withoutFlags(words: string[], names: readonly string[]): string[] {
@@ -546,22 +550,27 @@ async function mergeGate(
 ): Promise<{ deny?: string; consume?: boolean }> {
   const publication = isMerge(command) ? await publicationOf($) : undefined
   if (publication === undefined) return {}
-  const merge = mergeOf(command)
-  if (merge.noop) return {}
+  const merges = mergeSegments(command).map(mergeOf)
+  if (merges.every(merge => merge.noop)) return {}
   const here = await currentBranch($)
-  if (!isSingleCommand(command)) {
-    const reaches = here === publication || checkoutTargets(command).includes(publication)
+  if (!isSingleCommand(command) || merges.length !== 1) {
+    const landings = await Promise.all(merges.map(merge => branchIn($, merge.dir)))
+    const reaches = [here, ...landings, ...checkoutTargets(command)].includes(publication)
     return reaches
       ? { deny: `${PLUGIN}: a merge near the publication branch is refused in a longer command: `
         + 'run the merge as a command of its own, on the branch it is meant for.' }
       : {}
   }
+  const [merge] = merges
   const home = await checkoutRoot($)
   const where = merge.dir === undefined || home === undefined
     ? home : new URL(merge.dir, `file://${await $.session.cwd()}/`).pathname
-  const elsewhere = await gitOut($, where ?? '', ['rev-parse', '--abbrev-ref', 'HEAD'])
-  const landing = where === home ? here : elsewhere
+  const landing = where === home ? here : await branchIn($, merge.dir)
   if (landing !== publication) return {}
+  if (merge.deferred) {
+    return { deny: `${PLUGIN}: a merge into the publication branch ${publication} commits in one `
+      + 'step: no --no-commit, --squash or --continue, so the gate sees the tree that lands.' }
+  }
   const tree = merge.branch === undefined || where === undefined
     ? undefined : await mergedTree($, where, merge.branch)
   if (tree === undefined) {
@@ -572,6 +581,14 @@ async function mergeGate(
   if (gated !== undefined) return { deny: gated }
   const denied = await publishDenial($, `git merge into the publication branch ${publication}`)
   return denied === undefined ? { consume: true } : { deny: denied }
+}
+
+/** The branch checked out in `dir` (relative to the shell), or in the session checkout with none. */
+async function branchIn($: EngineInterface, dir: string | undefined): Promise<string | undefined> {
+  if (dir === undefined) return currentBranch($)
+  const where = new URL(dir, `file://${await $.session.cwd()}/`).pathname
+  const name = await gitOut($, where, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  return name === undefined || name === 'HEAD' ? undefined : name
 }
 
 /** The tree `git merge BRANCH` would make in `dir`, without touching it; undefined when git cannot say. */
@@ -585,7 +602,7 @@ async function mergedTree(
 
 /** The person's words typed through the script from a seat's shell instead of through /devops. */
 function runsPersonWord(command: string): string | undefined {
-  const words = shellWords(command.replace(/[;&|]/g, ' '))
+  const words = shellWords(asGitSeesIt(command).replace(/[;&|]/g, ' '))
   const at = words.findIndex(word => /(?:^|\/)devops-orchestrate\.mjs$/.test(word))
   return at === -1 ? undefined : words.slice(at + 1).find(word => PERSON_WORDS.has(word))
 }
