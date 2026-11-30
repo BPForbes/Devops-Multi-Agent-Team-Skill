@@ -1,0 +1,722 @@
+diff --git a/scripts/devops-dashboard.mjs b/scripts/devops-dashboard.mjs
+index 05f28ad..e42e4ca 100644
+--- a/scripts/devops-dashboard.mjs
++++ b/scripts/devops-dashboard.mjs
+@@ -112,7 +112,8 @@ function seatSection(board, known) {
+     ]
+   })
+   const listed = new Set(duty.roles.map(seat => seat.agent))
+-  rows.push(...known.filter(seat => !listed.has(seat.agent)).map(registeredRow))
++  const fresh = known.filter(seat => !seat.lead && !listed.has(seat.agent))
++  rows.push(...fresh.map(registeredRow))
+   const idle = duty.idle.length > 0 ? duty.idle.join(', ') : '_none_'
+   const head = ['Seat', 'Primary', 'Current', 'Doing', 'Temporary loan']
+   return `## Seats and duty\n\n${table(head, rows)}\nIdle: ${idle}. ${duty.line}.\n\n`
+@@ -156,7 +157,7 @@ export function writeDashboard(dest) {
+   const board = normalizeBoard(readJson(projectPath(dest, BOARD_FILE), emptyBoard()))
+   const ledger = readJson(projectPath(dest, CATALOG_FILE), emptyLedger())
+   const loop = readJson(projectPath(dest, LOOP_FILE), undefined)
+-  const known = knownSeats(dest)
++  const { seats: known } = knownSeats(dest, board)
+   const text = renderDashboard({ board, ledger, loop, project: path.basename(dest), known })
+   const file = projectPath(dest, DASHBOARD_FILE)
+   fs.mkdirSync(path.dirname(file), { recursive: true })
+diff --git a/scripts/devops-dashboard.test.mjs b/scripts/devops-dashboard.test.mjs
+index ea32d13..d42e68c 100644
+--- a/scripts/devops-dashboard.test.mjs
++++ b/scripts/devops-dashboard.test.mjs
+@@ -59,7 +59,9 @@ test('the loan column follows the live work row, not a stale marker', () => {
+   assert.match(text, /Idle: agent-00000a/)
+ })
+ 
+-function projectWith(boards, board = emptyBoard()) {
++function projectWith(boards, given = emptyBoard()) {
++  const allocations = { 'sprint-000001': { teams: [{ team: TEAM, goals: [] }] } }
++  const board = { ...given, allocations }
+   const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dash-')))
+   fs.mkdirSync(path.join(dest, TEAM_DIR), { recursive: true })
+   fs.mkdirSync(path.dirname(path.join(dest, BOARD_FILE)), { recursive: true })
+@@ -100,3 +102,15 @@ test('a cell from a team board is escaped like any other', () => {
+   const odd = renderDashboard({ board: emptyBoard(), known: weird })
+   assert.match(odd, /\| a\\\|b c \| - \| - \| - \| - \|/)
+ })
++
++test('a lead on a team board is not listed as an idle registered seat', () => {
++  const dest = projectWith({ [TEAM]: [{ agent: B, roles: ['manager', 'coder'] }] })
++  const text = fs.readFileSync(writeDashboard(dest), 'utf8')
++  assert.doesNotMatch(text, new RegExp(B))
++})
++
++test('a forged team file adds no seat to the dashboard', () => {
++  const dest = projectWith({ evil: [{ agent: B, roles: ['qa'] }] })
++  const text = fs.readFileSync(writeDashboard(dest), 'utf8')
++  assert.doesNotMatch(text, new RegExp(B))
++})
+diff --git a/scripts/devops-duty-loop.test.mjs b/scripts/devops-duty-loop.test.mjs
+index 0d0d4c5..13fd7c9 100644
+--- a/scripts/devops-duty-loop.test.mjs
++++ b/scripts/devops-duty-loop.test.mjs
+@@ -4,7 +4,7 @@ import test from 'node:test'
+ import {
+   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal,
+ } from './devops-board.mjs'
+-import { MAX_LOANS_PER_ADVANCE, idleSeats, lendIdle, mayJudge } from './devops-duty.mjs'
++import { MAX_LOANS_PER_ADVANCE, idleSeats, lendIdle } from './devops-duty.mjs'
+ 
+ const AT = '2026-11-28T10:00:00Z'
+ const [G1, G2, G3] = ['goal-000001', 'goal-000002', 'goal-000003']
+@@ -73,7 +73,6 @@ test('an idle QA seat is lent, works, returns and is lent again, one loan at a t
+   assert.deepEqual(second.returned.map(({ seat, to }) => `${seat} ${to}`), [`${QA} qa`])
+   assert.equal(second.board.seatRoles[QA].temporary.goal, G1)
+   assert.equal(openRows(second.board).length, 1)
+-  assert.equal(mayJudge(second.board, QA, G2), false)
+   assert.equal(second.assigned.length, 1)
+   assert.deepEqual(second.log.map(line => line.note),
+     [`seat ${QA} returned to qa`, `seat ${QA} lent to reviewer on goal ${G1}`])
+diff --git a/scripts/devops-duty-scale.test.mjs b/scripts/devops-duty-scale.test.mjs
+new file mode 100644
+index 0000000..62d3eca
+--- /dev/null
++++ b/scripts/devops-duty-scale.test.mjs
+@@ -0,0 +1,119 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++
++import { emptyBoard } from './devops-board.mjs'
++import {
++  MAX_LOANS_PER_ADVANCE, applyDuty, dutyPlan, dutyView, idleSeats, lendIdle, mayJudge,
++} from './devops-duty.mjs'
++
++const AT = '2026-11-29T10:00:00Z'
++const LIMIT_MS = 1500
++const SEATS = 200
++const GOALS = 500
++const TEAMS = 40
++const STATES = ['backlog', 'ready', 'in_progress', 'review', 'qa', 'security']
++const JOBS = ['researcher', 'coder', 'reviewer', 'qa', 'security']
++const hex = (prefix, n) => `${prefix}-${n.toString(16).padStart(6, '0')}`
++const seatId = n => hex('agent', n + 1)
++const teamId = n => hex('team', n + 1)
++const goalId = n => hex('goal', n + 1)
++let counter = 0x700000
++const mint = () => (counter += 1).toString(16).padStart(6, '0')
++
++function bigBoard() {
++  const board = { ...emptyBoard(), seatRoles: {} }
++  for (let g = 0; g < GOALS; g += 1) {
++    const state = STATES[g % STATES.length]
++    board.goals[goalId(g)] = {
++      title: 'g', state, sprint: '', history: [],
++      authors: [teamId(g % TEAMS), teamId((g + 7) % TEAMS)],
++      author_agents: [seatId(g % SEATS)],
++    }
++  }
++  for (let s = 0; s < SEATS; s += 1) {
++    const job = JOBS[s % JOBS.length]
++    board.seatRoles[seatId(s)] = { primary: job, current: job, history: [], doing: null }
++    const busy = s % 2 === 0
++    board.assignments[hex('work', s + 1)] = {
++      goal: goalId(s), job, agent: seatId(s), team: teamId(s % TEAMS), description: 'w',
++      state: busy ? 'accepted' : 'done', assigned_by: 'orchestration', assigned_at: AT,
++    }
++  }
++  return board
++}
++
++function timed(run) {
++  const start = performance.now()
++  const value = run()
++  return { value, ms: performance.now() - start }
++}
++
++test('the planner, the lending step and the idle list stay fast on a large board', () => {
++  const board = bigBoard()
++  const before = structuredClone(board)
++  const idle = timed(() => idleSeats(board))
++  const plan = timed(() => dutyPlan(board))
++  const lend = timed(() => lendIdle(board, { at: AT, mint }))
++  console.log(`scale ms: idleSeats ${idle.ms.toFixed(0)}, dutyPlan ${plan.ms.toFixed(0)}, `
++    + `lendIdle ${lend.ms.toFixed(0)} (idle ${idle.value.length}, plan ${plan.value.length})`)
++  assert.equal(idle.value.length, SEATS / 2)
++  for (const { ms } of [idle, plan, lend]) assert.ok(ms < LIMIT_MS, `took ${ms} ms`)
++  assert.deepEqual(board, before, 'the board is not mutated')
++  assert.ok(lend.value.assigned.length <= MAX_LOANS_PER_ADVANCE)
++})
++
++test('a second advance does not lend a seat that already has a loan', () => {
++  const board = bigBoard()
++  const first = lendIdle(board, { at: AT, mint })
++  const second = lendIdle(first.board, { at: AT, mint })
++  const lent = new Set(first.assigned.map(entry => entry.seat))
++  assert.ok(first.assigned.length > 0)
++  assert.equal(second.assigned.some(entry => lent.has(entry.seat)), false)
++  assert.ok(second.assigned.length <= MAX_LOANS_PER_ADVANCE)
++})
++
++function hostileBoard() {
++  const board = bigBoard()
++  delete board.goals[goalId(3)].authors
++  board.goals[goalId(4)].author_agents = ['not-a-seat', seatId(5)]
++  board.goals[goalId(6)].authors = 'team-000001'
++  board.goals[goalId(7)].author_agents = 'agent-000001'
++  const row = (goal, job, agent, team) => ({
++    goal, job, agent, team, description: 'x', state: 'done', assigned_by: 'orchestration',
++    assigned_at: AT,
++  })
++  board.assignments[hex('work', 900)] = row('goal-ffffff', 'coder', seatId(1), teamId(2))
++  board.assignments[hex('work', 901)] = row(goalId(8), 'qa', seatId(1), teamId(3))
++  board.handoffs[hex('handoff', 1)] = { payload: { goal: goalId(9), kind: 'review-to-qa' } }
++  board.handoffs[hex('handoff', 2)] = {}
++  board.seatRoles[seatId(1)].temporary = { job: 'coder', goal: goalId(1), work: hex('work', 999) }
++  return board
++}
++
++test('a hostile board never throws: missing teams, two teams, deleted goals, bad rows', () => {
++  const board = hostileBoard()
++  const before = structuredClone(board)
++  assert.doesNotThrow(() => dutyPlan(board))
++  assert.doesNotThrow(() => dutyView(board))
++  assert.doesNotThrow(() => idleSeats(board))
++  for (const goal of ['goal-ffffff', goalId(3), goalId(4), goalId(6), goalId(7), goalId(9)]) {
++    assert.doesNotThrow(() => mayJudge(board, seatId(1), goal))
++  }
++  const out = lendIdle(board, { at: AT, mint })
++  assert.ok(Array.isArray(out.skipped))
++  assert.deepEqual(board, before)
++})
++
++test('a plan entry for a deleted goal is skipped with a reason and the others go on', () => {
++  const board = hostileBoard()
++  const idle = idleSeats(board)
++  const plan = [
++    { seat: idle[0], goal: 'goal-ffffff', job: 'researcher', description: 'x' },
++    { seat: idle[1], goal: goalId(0), job: 'researcher', description: 'x' },
++  ]
++  const out = applyDuty(board, plan, { at: AT, mint })
++  assert.equal(out.skipped.length, 1)
++  assert.equal(out.skipped[0].seat, idle[0])
++  assert.match(out.skipped[0].reason, /not on the board/)
++  assert.equal(out.assigned.length, 1)
++})
+diff --git a/scripts/devops-duty.mjs b/scripts/devops-duty.mjs
+index 6099b82..e38b32e 100644
+--- a/scripts/devops-duty.mjs
++++ b/scripts/devops-duty.mjs
+@@ -50,20 +50,28 @@ function buildingTeam(board, goal) {
+ }
+ 
+ /**
+- * The team a seat works under: its latest work row, else its team board. A
+- * seat with neither joins the goal's building team for a producing job
+- * (researcher, coder) and has no team for a judging one: independence cannot
+- * be shown, so it fails closed.
++ * The team a seat works under on `goal`: its latest work row, else the team on
++ * its team boards that suits the job, else (producing jobs only) the goal's
++ * building team. Judging jobs reach here only after mayJudge, which refuses a
++ * seat with no team. On the boards a judge takes a team that did not author
++ * the goal; any other job takes the building team when the seat is on it;
++ * otherwise the lowest team hash, so the order of the files never decides.
+  */
+ function teamFor(board, seat, known, { goal, job }) {
+-  return rowsOf(board).filter(([, row]) => row.agent === seat).at(-1)?.[1].team
+-    ?? knownOf(known, seat)?.team ?? (JUDGES.has(job) ? undefined : buildingTeam(board, goal))
++  const fromRows = rowsOf(board).filter(([, row]) => row.agent === seat).at(-1)?.[1].team
++  if (fromRows !== undefined) return fromRows
++  const teams = [...(knownOf(known, seat)?.teams ?? [])].sort()
++  const authors = normalizeBoard(board).goals[goal]?.authors
++  const builds = buildingTeam(board, goal)
++  const free = teams.find(team => !(Array.isArray(authors) ? authors : []).includes(team))
++  const chosen = JUDGES.has(job) ? free : (teams.includes(builds) ? builds : teams[0])
++  return chosen ?? (JUDGES.has(job) ? undefined : builds)
+ }
+ 
+-/** Every team the seat ever worked for: its assignment rows and the handoffs it sent or got. */
++/** Every team the seat ever worked for: its assignment rows, the handoffs it sent or got and its team boards. */
+ function teamsSeen(board, seat, known = []) {
+   const handoffs = Object.values(normalizeBoard(board).handoffs)
+-    .flatMap(({ payload }) => [payload.from, payload.to])
++    .flatMap(({ payload }) => [payload?.from ?? {}, payload?.to ?? {}])
+   const teams = [...rowsOf(board).map(([, row]) => row), ...handoffs]
+     .filter(entry => entry.agent === seat).map(entry => entry.team)
+   return teamsOf({ teams: [...teams, ...(knownOf(known, seat)?.teams ?? [])] })
+@@ -76,15 +84,16 @@ function stakesOn(board, goal) {
+     .map(([, row]) => ({
+       agent: row.agent, coded: row.job === 'coder', judged: JUDGES.has(row.job),
+     }))
+-  const sent = Object.values(b.handoffs).map(h => h.payload).filter(p => p.goal === goal)
++  const sent = Object.values(b.handoffs).map(h => h.payload).filter(p => p?.goal === goal)
+     .flatMap(p => [
+       {
+-        agent: p.from.agent, coded: AUTHOR_KINDS.has(p.kind),
++        agent: p.from?.agent, coded: AUTHOR_KINDS.has(p.kind),
+         judged: JUDGED_BY_SENDER.has(p.kind),
+       },
+-      { agent: p.to.agent, coded: false, judged: JUDGED_BY_RECEIVER.has(p.kind) },
++      { agent: p.to?.agent, coded: false, judged: JUDGED_BY_RECEIVER.has(p.kind) },
+     ])
+-  const listed = (b.goals[goal]?.author_agents ?? []).map(agent => ({ agent, coded: true }))
++  const named = b.goals[goal]?.author_agents
++  const listed = (Array.isArray(named) ? named : []).map(agent => ({ agent, coded: true }))
+   return [...fromRows, ...sent, ...listed].filter(entry => entry.agent)
+ }
+ 
+@@ -94,8 +103,9 @@ const didAs = (stakes, seat, kind) => stakes.some(entry => entry.agent === seat
+ const judgedBefore = (board, seat, goal) => didAs(stakesOn(board, goal), seat, 'judged')
+ 
+ /**
+- * Judging is allowed only to a seat that never coded or judged the goal, in
+- * any state or handoff, and shares no team with its authors. Teams come from
++ * Judging is allowed only to a seat that never coded the goal, in any state
++ * or handoff, and shares no team with its authors. A judging row the seat
++ * already holds does not disqualify it: independence is about authorship. Teams come from
+  * the seat's work, its handoffs and the team boards (`known`, knownSeats in
+  * devops-seats.mjs); a seat with none refuses: independence cannot be shown.
+  * Overlap is independenceOk (devops-ids.mjs).
+@@ -105,8 +115,9 @@ export function mayJudge(board, agent, goal, known = []) {
+   const teams = teamsSeen(board, agent, known)
+   const authors = [...new Set(stakes.filter(entry => entry.coded).map(entry => entry.agent))]
+   const records = authors.map(author => ({ agent: author, teams: teamsSeen(board, author, known) }))
+-  const authoring = normalizeBoard(board).goals[goal]?.authors ?? []
+-  if (didAs(stakes, agent, 'coded') || didAs(stakes, agent, 'judged')) return false
++  const listedTeams = normalizeBoard(board).goals[goal]?.authors
++  const authoring = Array.isArray(listedTeams) ? listedTeams : []
++  if (didAs(stakes, agent, 'coded')) return false
+   if (teams.some(team => authoring.includes(team))) return false
+   return records.length === 0 ? teams.length > 0 : independenceOk({ agent, teams }, records).ok
+ }
+@@ -114,18 +125,33 @@ export function mayJudge(board, agent, goal, known = []) {
+ const holdsHeld = (board, seat) => rowsOf(board)
+   .some(([, row]) => row.agent === seat && row.state === 'held')
+ 
+-/** Seats with no open work and no live temporary assignment. `known` (knownSeats) adds registered seats with no work yet. */
++/** Refuses a `known` list that is not a list of seat records (hashes were the old form). */
++function checkKnown(known) {
++  const ok = Array.isArray(known) && known.every(entry => entry !== null
++    && typeof entry === 'object' && typeof entry.agent === 'string')
++  need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
++}
++
++const isLead = (known, seat) => knownOf(known, seat)?.lead === true
++
++/**
++ * Seats with no open work, no held work and no live temporary assignment.
++ * `known` (knownSeats) adds registered seats with no work yet. A team lead is
++ * never idle for duty, whether it is on the boards or has a seatRoles record.
++ */
+ export function idleSeats(board, known = []) {
++  checkKnown(known)
+   const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
+     ...known.map(entry => entry.agent)])
+   return [...seats].sort()
+     .filter(seat => workInbox(board, seat).length === 0 && !holdsHeld(board, seat)
+-      && liveMarker(board, seat) === undefined)
++      && liveMarker(board, seat) === undefined && !isLead(known, seat))
+ }
+ 
+ /** The reason the seat may not take this job on the goal; undefined when it may. */
+ function lendableReason(board, { seat, job, goal }, known = []) {
+   if (JUDGES.has(job)) {
++    if (judgedBefore(board, seat, goal)) return `${seat} already judged ${goal}`
+     return mayJudge(board, seat, goal, known) ? undefined : `${seat} cannot judge ${goal}`
+   }
+   return judgedBefore(board, seat, goal) ? `${seat} judged ${goal}: no coding` : undefined
+@@ -247,21 +273,27 @@ export function releaseTemporary(board, { seat, work, by, at }) {
+  * finishTemporary, released or carried work just returns the seat. Without
+  * `at` the return is stamped with the row's own end time, so the result can
+  * be read without writing. The given board is not changed.
+- * Returns { board, returned: [{ seat, work, to }] }.
++ * A seat that cannot be settled is skipped with its reason.
++ * Returns { board, returned: [{ seat, work, to }], skipped: [{ seat, reason }] }.
+  */
+ export function settleLoans(given, at) {
+   let next = structuredClone(normalizeBoard(given))
+   const returned = []
++  const skipped = []
+   for (const [seat, role] of Object.entries(next.seatRoles).sort()) {
+     const mark = role.temporary
+     const row = mark === undefined ? undefined : next.assignments[mark.work]
+     if (mark === undefined || OPEN.has(row?.state)) continue
+     const when = at ?? row?.done_at ?? row?.released_at ?? mark.at
+-    next = row?.state === 'done' ? finishTemporary(next, { seat, work: mark.work, at: when })
+-      : endLoan(next, seat, when)
+-    returned.push({ seat, work: mark.work, to: mark.from })
++    try {
++      next = row?.state === 'done' ? finishTemporary(next, { seat, work: mark.work, at: when })
++        : endLoan(next, seat, when)
++      returned.push({ seat, work: mark.work, to: mark.from })
++    } catch (error) {
++      skipped.push({ seat, reason: error.message })
++    }
+   }
+-  return { board: next, returned }
++  return { board: next, returned, skipped }
+ }
+ 
+ /** Goals waiting for a job nobody holds, closest to done first. */
+@@ -277,10 +309,10 @@ function openNeeds(board, goals) {
+ 
+ /** True when assignWork would accept the seat for this need; it owns the team independence rule. */
+ function canTake(board, seat, { goal, job }, known) {
+-  if (lendableReason(board, { seat, job, goal }, known) !== undefined) return false
+-  const team = teamFor(board, seat, known, { goal, job })
+-  const probe = { goal, job, agent: seat, team, by: ORCHESTRATION }
+   try {
++    if (lendableReason(board, { seat, job, goal }, known) !== undefined) return false
++    const team = teamFor(board, seat, known, { goal, job })
++    const probe = { goal, job, agent: seat, team, by: ORCHESTRATION }
+     assignWork(board, { ...probe, description: 'probe', at: PROBE_TIME })
+     return true
+   } catch {
+@@ -302,6 +334,8 @@ function bestFor(board, seat, needs, known) {
+  * ended are read as returned first. Returns a list of work requests.
+  */
+ export function dutyPlan(given, goals = Object.keys(given.goals), options = {}) {
++  need(options !== null && typeof options === 'object',
++    'dutyPlan options are { limit, known }, not a number')
+   const { limit = Infinity, known = [] } = options
+   const board = settleLoans(given).board
+   let needs = openNeeds(board, goals)
+@@ -363,12 +397,12 @@ export function lendIdle(board, { at, mint, known = [] }) {
+   const back = after.returned.map(({ seat, to }) => ({ note: `seat ${seat} returned to ${to}` }))
+   const lent = plan.filter(({ seat }) => applied.assigned.some(entry => entry.seat === seat))
+     .map(({ seat, goal, job }) => ({ note: `seat ${seat} lent to ${job} on goal ${goal}` }))
+-  const left = applied.skipped.map(({ seat, reason }) => ({
++  const left = [...after.skipped, ...applied.skipped].map(({ seat, reason }) => ({
+     note: `seat ${seat} skipped: ${reason}`,
+   }))
+   const log = [...back, ...lent, ...left]
+   return {
+     board: applied.board, returned: after.returned, assigned: applied.assigned,
+-    skipped: applied.skipped, log,
++    skipped: [...after.skipped, ...applied.skipped], log,
+   }
+ }
+diff --git a/scripts/devops-duty.test.mjs b/scripts/devops-duty.test.mjs
+index 9b3cb7e..b974f66 100644
+--- a/scripts/devops-duty.test.mjs
++++ b/scripts/devops-duty.test.mjs
+@@ -6,7 +6,7 @@ import {
+ } from './devops-board.mjs'
+ import {
+   applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, mayJudge,
+-  releaseTemporary,
++  releaseTemporary, settleLoans,
+   temporaryWork,
+ } from './devops-duty.mjs'
+ 
+@@ -107,11 +107,8 @@ test('never 1: a seat does not judge a goal it authored, by hash or team', () =>
+     true)
+ })
+ 
+-test('never 2: no second judging role, open or done, or judging and coding one goal', () => {
++test('never 2: no second judging role (done row) and no judging plus coding on one goal', () => {
+   const board = inReview(boardWith(G1), G1)
+-  const open = give(seatDid(board, { agent: A, job: 'researcher', goal: G1, team: OTHER }),
+-    { agent: A, job: 'reviewer', team: OTHER }).board
+-  assert.equal(mayJudge(open, A, G1), false)
+   const judged = seatDid(board, { agent: B, job: 'qa', goal: G1, team: OTHER })
+   assert.throws(() => temporaryWork(judged, ask(B, 'coder', G1)), /judged/)
+ })
+@@ -120,8 +117,8 @@ test('a seat that finished reviewing a goal is refused qa on the same goal', ()
+   const board = inReview(boardWith(G1, G2), G1)
+   const done = seatDid(board, { agent: A, job: 'reviewer', goal: G1, team: OTHER })
+   assert.equal(done.seatRoles[A].current, 'qa')
+-  assert.equal(mayJudge(done, A, G1), false)
+-  assert.throws(() => temporaryWork(done, ask(A, 'qa', G1)), /cannot judge/)
++  assert.equal(mayJudge(done, A, G1), true, 'independence is about authorship, not rows')
++  assert.throws(() => temporaryWork(done, ask(A, 'qa', G1)), /already judged/)
+ })
+ 
+ test('a seat that only judged by handoff is refused coding on that goal', () => {
+@@ -130,7 +127,6 @@ test('a seat that only judged by handoff is refused coding on that goal', () =>
+     kind: 'review-to-qa', goal: G1, from: { team: TEAM, agent: C }, to: { team: OTHER, agent: A },
+   }
+   board.handoffs['handoff-000001'] = { payload, state: 'sent' }
+-  assert.equal(mayJudge(board, A, G1), false)
+   assert.throws(() => temporaryWork(board, ask(A, 'coder', G1)), /judged/)
+ })
+ 
+@@ -289,3 +285,69 @@ test('a seat on no board and no rows is lent to code but never to judge', () =>
+   const made = temporaryWork(ready, ask(C, 'researcher', G1))
+   assert.equal(made.board.assignments[made.id].team, TEAM)
+ })
++
++test('a seat holding an open judging row on a goal it did not write may still judge it', () => {
++  const board = inReview(boardWith(G1), G1)
++  const authored = seatDid(board, { agent: B, job: 'coder', goal: G1, team: TEAM })
++  authored.goals[G1].authors = [TEAM]
++  const holding = give(authored, { agent: A, job: 'qa', goal: G1, team: OTHER }).board
++  assert.equal(mayJudge(holding, A, G1), true)
++  assert.equal(mayJudge(holding, B, G1), false, 'the author still may not')
++})
++
++test('a registered seat that is on the authors team too may not judge (known.teams counts)', () => {
++  const board = inReview(boardWith(G1), G1)
++  const authored = seatDid(board, { agent: B, job: 'coder', goal: G1, team: TEAM })
++  authored.goals[G1].authors = [TEAM]
++  const both = seatDid(authored, { agent: A, job: 'researcher', goal: G1, team: OTHER })
++  const known = [{ agent: A, team: OTHER, teams: [OTHER, TEAM], roles: ['qa'] }]
++  assert.equal(mayJudge(both, A, G1, known), false)
++  assert.equal(mayJudge(both, A, G1, []), true, 'without the registration it passes')
++})
++
++test('a lead is never idle, on the boards or by its seatRoles record', () => {
++  const board = seatDid(boardWith(G1, G2), { agent: A, job: 'researcher' })
++  const lead = { agent: A, team: TEAM, teams: [TEAM], roles: ['manager', 'coder'], lead: true }
++  assert.deepEqual(idleSeats(board, [lead]), [])
++  assert.deepEqual(idleSeats(board, [{ ...lead, lead: false }]), [A])
++  const request = { ...ask(A, 'researcher', G2), known: [lead] }
++  assert.throws(() => temporaryWork(board, request), /not idle/)
++})
++
++test('a wrong kind of known or options is refused loudly', () => {
++  const board = boardWith(G1)
++  assert.throws(() => idleSeats(board, [A]), /seat records/)
++  assert.throws(() => idleSeats(board, 'agent'), /seat records/)
++  assert.throws(() => dutyPlan(board, [G1], 3), /options/)
++  assert.throws(() => dutyPlan(board, [G1], null), /options/)
++})
++
++test('a loan that cannot be settled is skipped with a reason and the others are settled', () => {
++  const board = seatDid(seatDid(boardWith(G1, G2), { agent: A, job: 'researcher' }),
++    { agent: B, job: 'researcher', goal: G2 })
++  const one = temporaryWork(board, ask(A, 'researcher', G2))
++  const two = temporaryWork(one.board, ask(B, 'researcher', G1))
++  const done = ['one', 'two'].reduce((acc, name) => {
++    const made = name === 'one' ? one : two
++    const agent = name === 'one' ? A : B
++    const step = { id: made.id, agent, at: AT }
++    return completeWork(acceptWork(acc, step), step)
++  }, two.board)
++  done.seatRoles[A].history = null
++  const out = settleLoans(done, AT)
++  assert.deepEqual(out.returned.map(entry => entry.seat), [B])
++  assert.equal(out.skipped[0].seat, A)
++})
++
++test('the team a lent judge joins does not depend on the order of its teams', () => {
++  const board = inReview(boardWith(G1), G1)
++  const row = seatDid(board, { agent: B, job: 'coder', goal: G1, team: TEAM })
++  row.goals[G1].authors = [TEAM]
++  const third = 'team-00000c'
++  const joined = [[third, OTHER], [OTHER, third]].map(teams => {
++    const known = [{ agent: C, team: teams[0], teams, roles: ['qa'], lead: false }]
++    const made = temporaryWork(row, { ...ask(C, 'qa', G1), known })
++    return made.board.assignments[made.id].team
++  })
++  assert.deepEqual(joined, [OTHER, OTHER])
++})
+diff --git a/scripts/devops-seats.mjs b/scripts/devops-seats.mjs
+index 44b39e3..6555c2f 100644
+--- a/scripts/devops-seats.mjs
++++ b/scripts/devops-seats.mjs
+@@ -1,11 +1,11 @@
+ // The seats registered on the team boards (.devops/teams/<team>.json), with
+-// their team and roles. A freshly spawned seat has no work rows yet, so the
+-// boards are where its team is found; the duty rules (devops-duty.mjs) take
+-// the list as `known`.
++// their team and roles; devops-duty.mjs takes the list as `known`. The folder
++// is data from writers this module does not trust, so a seat counts only when
++// its hash and team are well formed and Orchestration allocated the team.
+ import fs from 'node:fs'
+ import path from 'node:path'
+ 
+-import { isJob } from './devops-ids.mjs'
++import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
+ import { projectPath } from './devops-store.mjs'
+ import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.mjs'
+ 
+@@ -18,29 +18,67 @@ function teamFiles(dest) {
+     .map(name => ({ team: path.basename(name, BOARD_EXT), file: path.join(dir, name) }))
+ }
+ 
+-/** The job a seat is registered for: its first role that is a job (researcher, coder, ...). */
++/** The job a seat is registered for: the first of its roles that is a job (researcher, coder, ...). */
+ export const jobOfSeat = seat => seat.roles.find(isJob)
+ 
++/** The team hashes the sprint allocations name. */
++const allocatedTeams = board => new Set(Object.values(board?.allocations ?? {})
++  .flatMap(allocation => (allocation.teams ?? []).map(row => row.team)))
++
++/** The reason a team file is not read, or undefined when it may be. */
++function refusal({ team }, allocated) {
++  if (!isTeamId(team)) return 'the file name is not a team hash'
++  return allocated.has(team) ? undefined : 'no sprint allocation names this team'
++}
++
++/** The member rows of one file that are real seats; a damaged file throws. */
++function seatsOfFile({ team, file }) {
++  const rows = readMemberRows(file) ?? []
++  need(Array.isArray(rows), 'members is not a list')
++  return rows.filter(member => isAgentId(member?.agent))
++    .map(member => ({ agent: member.agent, team, roles: rolesFrom(member) }))
++}
++
++function need(condition, message) {
++  if (!condition) throw new Error(message)
++}
++
+ /**
+  * The seats on the team boards, sorted by hash, each with its first team, all
+- * its teams and its roles. Team leads (managers) are
+- * omitted because a lead takes no loan. A seat on no board has no team:
+- * duty lends it only to a researcher or coder job, because a judging job
+- * needs a team to show independence and fails closed.
++ * its teams, its roles and `lead` (true when it is a manager on any board).
++ * `board` supplies the allocations: a file counts only when it is named for a
++ * team hash that Orchestration allocated. A damaged or refused file is skipped
++ * and returned in `skipped` as `{ file, reason }`; this never throws.
++ * A seat on no board has no team: duty lends it only to a researcher or coder
++ * job, because a judging job needs a team to show independence and fails
++ * closed. Returns `{ seats, skipped }`.
+  */
+-export function knownSeats(dest) {
++export function knownSeats(dest, board) {
++  const allocated = allocatedTeams(board)
+   const found = new Map()
+-  for (const { team, file } of teamFiles(dest)) {
+-    for (const member of readMemberRows(file) ?? []) {
+-      const before = found.get(member.agent) ?? { agent: member.agent, teams: [], roles: [] }
+-      found.set(member.agent, {
+-        ...before,
+-        teams: [...before.teams, team],
+-        roles: [...new Set([...before.roles, ...rolesFrom(member)])],
+-      })
++  const skipped = []
++  for (const entry of teamFiles(dest)) {
++    const reason = refusal(entry, allocated)
++    if (reason !== undefined) {
++      skipped.push({ file: path.basename(entry.file), reason })
++      continue
++    }
++    try {
++      for (const seat of seatsOfFile(entry)) merge(found, seat)
++    } catch (error) {
++      skipped.push({ file: path.basename(entry.file), reason: error.message })
+     }
+   }
+-  return [...found.values()].filter(seat => !seat.roles.includes(LEAD_ROLE))
+-    .map(seat => ({ ...seat, team: seat.teams[0] }))
+-    .sort((a, b) => a.agent.localeCompare(b.agent))
++  const seats = [...found.values()].map(seat => ({ ...seat, team: seat.teams[0] }))
++  return { seats: seats.sort((a, b) => a.agent.localeCompare(b.agent)), skipped }
++}
++
++function merge(found, seat) {
++  const before = found.get(seat.agent) ?? { agent: seat.agent, teams: [], roles: [], lead: false }
++  found.set(seat.agent, {
++    ...before,
++    teams: [...new Set([...before.teams, seat.team])],
++    roles: [...new Set([...before.roles, ...seat.roles])],
++    lead: before.lead || seat.roles.includes(LEAD_ROLE),
++  })
+ }
+diff --git a/scripts/devops-seats.test.mjs b/scripts/devops-seats.test.mjs
+index a6565ba..1074057 100644
+--- a/scripts/devops-seats.test.mjs
++++ b/scripts/devops-seats.test.mjs
+@@ -5,41 +5,96 @@ import path from 'node:path'
+ import test from 'node:test'
+ 
+ import { jobOfSeat, knownSeats } from './devops-seats.mjs'
+-import { TEAM_DIR } from './devops-teams.mjs'
++import { TEAM_DIR, readMemberRows, readMembers } from './devops-teams.mjs'
+ 
+ const LEAD = 'agent-000001'
+ const CODER = 'agent-000002'
+ const QA = 'agent-000003'
+ const T1 = 'team-000001'
+ const T2 = 'team-000002'
++const T3 = 'team-000003'
++const allocation = (...teams) => ({
++  allocations: { 'sprint-000001': { teams: teams.map(team => ({ team, goals: [] })) } },
++})
+ 
+ function project(boards) {
+   const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seats-')))
+   fs.mkdirSync(path.join(dest, TEAM_DIR), { recursive: true })
+-  for (const [team, members] of Object.entries(boards)) {
+-    fs.writeFileSync(path.join(dest, TEAM_DIR, `${team}.json`), JSON.stringify({ team, members }))
++  for (const [name, members] of Object.entries(boards)) {
++    const text = typeof members === 'string' ? members : JSON.stringify({ team: name, members })
++    fs.writeFileSync(path.join(dest, TEAM_DIR, `${name}.json`), text)
+   }
+   return dest
+ }
+ 
+-test('seats come from the team boards with their team and roles; leads are left out', () => {
++test('seats come from allocated team boards with their teams and roles; a lead is flagged', () => {
+   const dest = project({
+     [T1]: [{ agent: LEAD, roles: ['manager', 'coder'] }, { agent: CODER, roles: ['coder'] },
+       { agent: QA, role: 'qa' }],
+     [T2]: [{ agent: CODER, roles: ['researcher'] }],
+   })
+-  assert.deepEqual(knownSeats(dest), [
+-    { agent: CODER, team: T1, teams: [T1, T2], roles: ['coder', 'researcher'] },
+-    { agent: QA, team: T1, teams: [T1], roles: ['qa'] },
++  const { seats, skipped } = knownSeats(dest, allocation(T1, T2))
++  assert.deepEqual(skipped, [])
++  assert.deepEqual(seats, [
++    { agent: LEAD, team: T1, teams: [T1], roles: ['manager', 'coder'], lead: true },
++    { agent: CODER, team: T1, teams: [T1, T2], roles: ['coder', 'researcher'], lead: false },
++    { agent: QA, team: T1, teams: [T1], roles: ['qa'], lead: false },
+   ])
+ })
+ 
+ test('a project with no team boards has no known seats', () => {
+   const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seats-')))
+-  assert.deepEqual(knownSeats(dest), [])
++  assert.deepEqual(knownSeats(dest, allocation(T1)), { seats: [], skipped: [] })
++})
++
++test('a forged file registers nobody: bad hashes, a bad file name, no allocation', () => {
++  const dest = project({
++    evil: [{ agent: 'orchestration', roles: ['coder'] }, { agent: 'not an agent', roles: ['qa'] },
++      { agent: 'agent-0a0a0a', roles: ['reviewer'] }],
++    [T2]: [{ agent: CODER, roles: ['coder'] }],
++  })
++  const { seats, skipped } = knownSeats(dest, allocation(T1))
++  assert.deepEqual(seats, [])
++  assert.deepEqual(skipped.map(entry => entry.file).sort(), ['evil.json', `${T2}.json`])
++  assert.match(skipped.find(entry => entry.file === 'evil.json').reason, /team hash/)
++  assert.match(skipped.find(entry => entry.file === `${T2}.json`).reason, /allocation/)
++})
++
++test('inside an allocated team file a row with a bad hash is ignored and the rest count', () => {
++  const dest = project({
++    [T1]: [{ agent: 'orchestration', roles: ['coder'] }, { agent: CODER, roles: ['coder'] }, null],
++  })
++  assert.deepEqual(knownSeats(dest, allocation(T1)).seats.map(seat => seat.agent), [CODER])
++})
++
++test('a damaged file is skipped and reported; the others still count; nothing throws', () => {
++  const dest = project({
++    [T1]: '{bad', [T2]: [{ agent: QA, roles: ['qa'] }], [T3]: '{"members":7}',
++  })
++  const { seats, skipped } = knownSeats(dest, allocation(T1, T2, T3))
++  assert.deepEqual(seats.map(seat => seat.agent), [QA])
++  assert.deepEqual(skipped.map(entry => entry.file).sort(), [`${T1}.json`, `${T3}.json`])
++})
++
++test('without a board nothing is allocated, so nothing is registered', () => {
++  const dest = project({ [T1]: [{ agent: CODER, roles: ['coder'] }] })
++  assert.deepEqual(knownSeats(dest).seats, [])
+ })
+ 
+ test('the job a seat is registered for is its first role that is a job', () => {
+   assert.equal(jobOfSeat({ roles: ['assignee', 'coder'] }), 'coder')
++  assert.equal(jobOfSeat({ roles: ['qa', 'coder'] }), 'qa')
+   assert.equal(jobOfSeat({ roles: ['assignee'] }), undefined)
+ })
++
++test('readMembers keeps its old answers, rows without an agent included', () => {
++  const dest = project({
++    [T1]: [{ agent: CODER, roles: ['coder'] }, { roles: ['qa'] }],
++    [T2]: '{"team":"x"}',
++  })
++  const file = name => path.join(dest, TEAM_DIR, `${name}.json`)
++  assert.deepEqual(readMembers(file(T1)), [CODER, undefined])
++  assert.equal(readMembers(file(T2)), undefined)
++  assert.equal(readMembers(file('team-ffffff')), undefined)
++  assert.equal(readMemberRows(file(T1)).length, 2)
++})

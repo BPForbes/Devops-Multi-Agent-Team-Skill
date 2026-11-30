@@ -1,0 +1,1346 @@
+diff --git a/scripts/devops-closure.mjs b/scripts/devops-closure.mjs
+new file mode 100644
+index 0000000..604d9bd
+--- /dev/null
++++ b/scripts/devops-closure.mjs
+@@ -0,0 +1,364 @@
++// When a goal is closed: by the person's client sign-off, or by policy when
++// the `devops.closure` level allows it. A policy close never grants a push
++// or publish and never covers sensitive paths, overrides or recorded risks.
++import fs from 'node:fs'
++import path from 'node:path'
++
++import { need, normalizeBoard } from './devops-board.mjs'
++import {
++  changedPaths, choiceOf, mergeBase, publicationOf, setChoice, treeOf,
++} from './devops-publication.mjs'
++import { reportedBugs, verdictGaps } from './devops-scrum.mjs'
++
++/** The config key for the closure level. */
++export const CLOSURE_KEY = 'devops.closure'
++/** The levels, strictest first: what may close without the person grows to the right. */
++export const CLOSURE_LEVELS = Object.freeze([
++  'all', 'bugs-evidenced', 'basic-evidenced', 'all-but-risky',
++])
++/** What each level lets close without the person. */
++export const CLOSURE_LADDER = Object.freeze({
++  all: 'nothing: every goal needs the person',
++  'bugs-evidenced': 'a bug goal with evidence',
++  'basic-evidenced': 'a bug or docs-only goal with evidence',
++  'all-but-risky': 'any goal with evidence except sensitive paths, overrides or risks',
++})
++/**
++ * Paths no policy close covers even when the allowlist names them: the guards,
++ * the chain, the identity, this setting, and the tests of those modules.
++ */
++const SENSITIVE_PATHS = Object.freeze([
++  /^hooks\//i, /^mcp\//i, /^\.github\//i, /^\.devops\//i, /^\.claude(-plugin)?\//i,
++  /^(agents|commands|rules|skills)\//i, /^package(-lock)?\.json$/i, /^standards\.json$/i,
++  /^scripts\/devops-(signatures|chain|identity|permissions|token|closure|publication|concerns)/i,
++])
++/** The only paths a policy close may cover: test files, docs/ and the root README and CHANGELOG. */
++const ALLOWED_PATHS = Object.freeze([
++  /\.test\.(mjs|js|ts)$/i, /^docs\//i, /^(README|CHANGELOG)[^/]*\.md$/i,
++])
++const DOCS_PATH = /^docs\/|^(README|CHANGELOG)[^/]*\.md$/i
++/** Patterns and paths longer than this are not evaluated: a long path is sensitive. */
++const MAX_PATH_LENGTH = 512
++const MAX_PATTERN_LENGTH = 200
++const MAX_PROFILE_LINE = 2000
++/** A group that holds a quantifier or an alternation and is itself repeated: exponential backtracking. */
++const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*{|](?:[^()\\]|\\.)*\)[+*{]/
++const CLOSURE_SETTING = { key: CLOSURE_KEY, choices: CLOSURE_LEVELS, label: 'closure level' }
++const FALLBACK = 'all'
++/** The integration base a change is measured against when the goal has no found commit. */
++export const INTEGRATION_BASE = 'main'
++const PROFILE = '.devops/project.md'
++const PROFILE_LINE = /sensitive paths/i
++const BACKTICKED = /`([^`]+)`/g
++
++/** The closure level; a missing or unknown value is `all`. */
++export function closureOf(dest) {
++  return choiceOf(dest, { ...CLOSURE_SETTING, fallback: FALLBACK })
++}
++
++/** Sets the closure level. Only the person's word reaches this (wiring/W2.md). */
++export function setClosure(dest, level) {
++  return setChoice(dest, CLOSURE_SETTING, level)
++}
++
++/** The level and the ladder, as the `closure` word shows them. */
++export function closureView(dest) {
++  return { level: closureOf(dest), levels: CLOSURE_LADDER }
++}
++
++/**
++ * The patterns the project profile adds on its "Sensitive paths" line (each
++ * in backticks, a regular expression). A line over 2000 characters, a pattern
++ * over 200, one that does not compile or one that repeats a group holding a
++ * quantifier makes every path sensitive, so the profile cannot loosen the
++ * floor or stall the board lock with a backtracking pattern.
++ */
++export function profileSensitive(dest) {
++  let text
++  try {
++    text = fs.readFileSync(path.join(dest, PROFILE), 'utf8')
++  } catch {
++    return []
++  }
++  const line = text.split('\n').find(l => PROFILE_LINE.test(l)) ?? ''
++  if (line.length > MAX_PROFILE_LINE) return [EVERYTHING]
++  return [...line.matchAll(BACKTICKED)].map(([, source]) => compiled(source))
++}
++
++const EVERYTHING = /./
++
++function compiled(source) {
++  if (source.length > MAX_PATTERN_LENGTH || NESTED_QUANTIFIER.test(source)) return EVERYTHING
++  try {
++    return new RegExp(source, 'i')
++  } catch {
++    return EVERYTHING
++  }
++}
++
++/** A repo-relative path in normal form, or a refusal: no absolute, `..`, `./`, `//` or backslash. */
++function normalPath(candidate) {
++  const ok = typeof candidate === 'string' && candidate !== '' && !candidate.includes('\\')
++    && !candidate.includes('\0') && !path.posix.isAbsolute(candidate)
++  const normal = ok ? path.posix.normalize(candidate) : undefined
++  need(normal === candidate && !normal.startsWith('../') && normal !== '..' && normal !== '.',
++    `not a normal repo path: ${String(candidate)}`)
++  return normal
++}
++
++/**
++ * What a change is measured against: the goal's found commit, else the
++ * commit where the fix left the publication branch (when one is marked),
++ * else the integration base.
++ */
++function baseFor(dest, { found, fixed }) {
++  if (found?.commit !== undefined) return found.commit
++  const publication = publicationOf(dest)
++  const forked = publication === undefined ? undefined : mergeBase(dest, publication, fixed.commit)
++  return forked ?? INTEGRATION_BASE
++}
++
++/**
++ * The paths a policy close rests on, from git: what differs between the
++ * goal's base and its fixed tree. A supplied list may only name paths inside
++ * that difference. Undefined when the goal has no fixed tree; a base git
++ * cannot compare refuses, naming the base (fail closed).
++ */
++export function derivedPaths(dest, row, supplied) {
++  const { found, fixed } = row?.concerns ?? {}
++  if (fixed?.tree === undefined) return undefined
++  const base = baseFor(dest, { found, fixed })
++  const derived = changedPaths(dest, base, fixed.tree)
++  need(derived !== undefined, `git cannot compare ${base} with the fixed tree`)
++  const known = new Set(derived)
++  for (const given of supplied ?? []) {
++    need(known.has(normalPath(given)), `${given} is not in the goal's change`)
++  }
++  return derived
++}
++
++const filled = value => typeof value === 'string' && value.trim() !== ''
++
++/** The check records a `check` entry may name: QA's hand-off to Security and a clear sign-off. */
++const CHECK_RECORDS = Object.freeze({
++  'qa-to-security': () => true,
++  'security-signoff': payload => payload.result === 'clear',
++})
++/** The hand-offs that carry the Done chain's judgement, in order. */
++const GATE_KINDS = Object.freeze(['review-to-qa', 'qa-to-security', 'security-signoff'])
++const HOLDING_STATES = Object.freeze(['accepted', 'done'])
++
++/**
++ * A hand-off's claims are only claims: its sender must hold (or have held)
++ * the job it names, on this goal, with its own team, and not have authored the goal.
++ */
++function senderHolds(board, goal, payload) {
++  const { agent, job, team } = payload.from ?? {}
++  const held = Object.values(board.assignments ?? {}).some(w => w.agent === agent
++    && w.goal === goal && w.job === job && w.team === team && HOLDING_STATES.includes(w.state))
++  const authored = (board.goals[goal].author_agents ?? []).includes(agent)
++  return held && !authored
++}
++
++/** The hand-off was made on the fixed tree: it names that tree itself. */
++const onFixedTree = (payload, row) => payload.tree !== undefined
++  && payload.tree === row.concerns?.fixed?.tree
++
++/** Resolves a `check` entry against the board's hand-offs; the result comes from the record. */
++function resolvedCheck(board, goal, entry) {
++  const payload = board.handoffs?.[entry.ref]?.payload
++  const row = board.goals[goal]
++  const holds = payload?.goal === goal && CHECK_RECORDS[payload.kind]?.(payload) === true
++    && onFixedTree(payload, row) && senderHolds(board, goal, payload)
++  if (!holds) return []
++  return [{ type: 'check', ref: entry.ref, kind: payload.kind, by: payload.from?.agent }]
++}
++
++/** The latest hand-off of each gate kind must come from a seat holding that job, on the fixed tree. */
++function chainGaps(board, goal) {
++  const mine = Object.values(board.handoffs ?? {}).filter(h => h.payload?.goal === goal)
++  return GATE_KINDS.flatMap(kind => {
++    const latest = mine.filter(h => h.payload.kind === kind).at(-1)?.payload
++    if (latest === undefined) return []
++    const from = latest.from?.agent
++    if (!senderHolds(board, goal, latest)) {
++      return [`${kind} from ${from} is not from a seat holding that job on ${goal}`]
++    }
++    return onFixedTree(latest, board.goals[goal]) ? [] : [`${kind} was not made on the fixed tree`]
++  })
++}
++
++/** The supplied evidence that holds: checks resolved from the board, reproduction notes. */
++function supplied(board, goal, evidence) {
++  return (Array.isArray(evidence) ? evidence : []).flatMap(entry => {
++    if (entry?.type === 'check') return resolvedCheck(board, goal, entry)
++    const note = entry?.type === 'repro' && filled(entry.note)
++    return note ? [{ type: 'repro', note: entry.note }] : []
++  })
++}
++
++/** The goal's fixed-in place as an evidence entry, read from the board, never supplied. */
++function fixedIn(row) {
++  const { commit, tree } = row.concerns?.fixed ?? {}
++  return commit === undefined ? [] : [{ type: 'fixed-in', commit, ...(tree ? { tree } : {}) }]
++}
++
++const has = (list, type) => list.some(e => e.type === type)
++
++/** The evidence a goal of this kind must show; the reasons it falls short. */
++function evidenceGaps(row, found) {
++  const gaps = has(found, 'check') ? [] : ['no check record names this goal']
++  return row.kind === 'bug' && !has(found, 'fixed-in')
++    ? [...gaps, 'no fixed-in commit recorded'] : gaps
++}
++
++const isDocsOnly = paths => paths.length > 0 && paths.every(p => DOCS_PATH.test(p))
++const KINDS_BY_LEVEL = Object.freeze({
++  'bugs-evidenced': row => row.kind === 'bug',
++  'basic-evidenced': (row, paths) => row.kind === 'bug' || isDocsOnly(paths),
++  'all-but-risky': () => true,
++})
++
++/** Review, QA and Security hand-offs the Done chain needs; a missing one is a reason. */
++function checkGaps(board, goal) {
++  try {
++    return verdictGaps(board, board.goals[goal].sprint, goal).map(gap => gap.detail)
++  } catch (error) {
++    return [error.message]
++  }
++}
++
++/**
++ * The fixed tree must be the one the person's push-ok covered (recordPush
++ * keeps it on the merge report, from the hook), never a lead's claim.
++ */
++function pushedGaps(board, goal) {
++  const pushed = Object.values(board.reports)
++    .filter(r => r.goal === goal && r.pushed_tree !== undefined)
++    .sort((a, b) => String(a.pushed_at).localeCompare(String(b.pushed_at))).at(-1)
++  if (pushed === undefined) return ['the fix is not pushed: no push-ok covers it yet']
++  const same = pushed.pushed_tree === board.goals[goal].concerns?.fixed?.tree
++  return same ? [] : ['the fixed tree is not the tree the person\'s push covered']
++}
++
++/** Reasons a goal is never closed by policy: security, paths, overrides, risks, open bugs. */
++function riskGaps(board, goal, { paths, sensitive }) {
++  const row = board.goals[goal]
++  const floor = [...SENSITIVE_PATHS, ...sensitive]
++  const guarded = p => p.length > MAX_PATH_LENGTH || floor.some(re => re.test(p))
++  const reasons = [
++    ...paths.filter(guarded).map(p => `touches a sensitive path: ${p}`),
++    ...paths.filter(p => !guarded(p) && !ALLOWED_PATHS.some(re => re.test(p)))
++      .map(p => `outside what a policy close covers (tests, docs/, README, CHANGELOG): ${p}`),
++  ]
++  const signed = row.signoffs ?? []
++  const waived = signed.some(s => s.override !== undefined || s.risk !== undefined)
++  if (waived) reasons.push('carries an override or a recorded risk')
++  if ((row.risks ?? []).length > 0) reasons.push('has recorded risks')
++  const open = reportedBugs(board, goal)
++  if (open.length > 0) reasons.push(`has open bugs: ${open.join(', ')}`)
++  if (signed.at(-1)?.step !== 'ba_final') {
++    reasons.push('the Done chain has not reached the BA final signature')
++  }
++  return [
++    ...reasons, ...pushedGaps(board, goal), ...checkGaps(board, goal), ...chainGaps(board, goal),
++  ]
++}
++
++/** The paths as normal repo paths, or undefined when none were given (fail closed). */
++function checkedPaths(paths) {
++  return Array.isArray(paths) && paths.length > 0 ? paths.map(normalPath) : undefined
++}
++
++/** The evidence was recorded for the tree the fix branch points at now, or it is stale. */
++function staleGaps(row, current) {
++  const recorded = row.concerns?.fixed?.tree
++  if (current === undefined) return ['the fix branch cannot be read: the evidence may be stale']
++  if (recorded === current) return []
++  return ['the evidence is stale: the fix branch moved after it was recorded']
++}
++
++/**
++ * What the policy finds against closing `goal` at `level` with `evidence` and
++ * the `paths` its change touches and the `current` tree of its fix branch
++ * (`sensitive` adds profile patterns). No
++ * paths, or a bad one, fails closed. Returns { reasons, evidence }; the goal
++ * closes by policy when `reasons` is empty.
++ */
++export function policyCheck(board, { goal, level, evidence, paths, current, sensitive = [] }) {
++  const row = board.goals[goal]
++  const rule = KINDS_BY_LEVEL[level]
++  const stop = reasons => ({ reasons, evidence: [] })
++  if (rule === undefined) return stop(['the closure level is all: the person closes'])
++  const normal = checkedPaths(paths)
++  if (normal === undefined) return stop(['the changed paths are not known'])
++  const found = [...fixedIn(row), ...supplied(board, goal, evidence)]
++  const reasons = [
++    ...riskGaps(board, goal, { paths: normal, sensitive }), ...evidenceGaps(row, found),
++    ...staleGaps(row, current),
++  ]
++  if (!rule(row, normal)) reasons.push(`level ${level} does not cover this goal`)
++  return { reasons, evidence: found }
++}
++
++/** True when the client's sign-off is the goal's last signature. */
++const clientSigned = row => (row.signoffs ?? []).at(-1)?.step === 'client'
++
++/** The merge report still waiting on the person for `goal`, if any: a policy close leaves it live. */
++function liveReportOf(board, goal) {
++  const [id, report] = Object.entries(board.reports)
++    .find(([, r]) => r.goal === goal && r.state === 'to_person') ?? []
++  return id === undefined ? {} : { report: id, report_state: report.state, awaits_push_ok: true }
++}
++
++/**
++ * Closes a goal: with the person's client sign-off (`by: 'client'`), or by
++ * policy when `level` allows it (`by: 'policy'`, with the evidence). Records
++ * `closed = { at, by, level, evidence }`; a policy close also names the
++ * merge report it leaves waiting for the person's push-ok. Changes nothing
++ * else: no push grant, no signature. Returns the board.
++ */
++export function closeGoal(board, { goal, level, evidence, paths, current, sensitive, at }) {
++  const next = normalizeBoard(structuredClone(board))
++  const row = next.goals[goal]
++  need(row !== undefined, `unknown goal: ${goal}`)
++  need(row.closed === undefined, `${goal} is already closed`)
++  const stored = CLOSURE_LEVELS.includes(level) ? level : FALLBACK
++  if (clientSigned(row)) {
++    row.closed = { at, by: 'client', level: stored, evidence: supplied(next, goal, evidence) }
++    return next
++  }
++  const found = policyCheck(next, { goal, level: stored, evidence, paths, current, sensitive })
++  need(found.reasons.length === 0, `${goal} needs the person: ${found.reasons.join('; ')}`)
++  row.closed = {
++    at, by: 'policy', level: stored, evidence: found.evidence, ...liveReportOf(next, goal),
++  }
++  return next
++}
++
++/**
++ * The `close` word's board change. The level is read from git config and
++ * the paths from git (the goal's found and fixed trees), never from input;
++ * a supplied path list only narrows what git reports.
++ */
++export function closeFor(dest, board, { goal, evidence, paths, at }) {
++  const level = closureOf(dest)
++  const row = board.goals[goal]
++  const needsPaths = level !== FALLBACK && row !== undefined && !clientSigned(row)
++  return closeGoal(board, {
++    goal, level, evidence, at, sensitive: profileSensitive(dest),
++    paths: needsPaths ? derivedPaths(dest, row, paths) : undefined,
++    current: needsPaths ? currentTreeOf(dest, row) : undefined,
++  })
++}
++
++/** The tree the goal's fix branch points at now, or undefined when it cannot be read. */
++function currentTreeOf(dest, row) {
++  const branch = row.concerns?.fixed?.branch
++  if (branch === undefined) return undefined
++  try {
++    return treeOf(dest, branch)
++  } catch {
++    return undefined
++  }
++}
+diff --git a/scripts/devops-closure.test.mjs b/scripts/devops-closure.test.mjs
+new file mode 100644
+index 0000000..5fce87f
+--- /dev/null
++++ b/scripts/devops-closure.test.mjs
+@@ -0,0 +1,483 @@
++import assert from 'node:assert/strict'
++import { execFileSync } from 'node:child_process'
++import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import test from 'node:test'
++
++import { acceptWork, assignWork, completeWork, emptyBoard, sendHandoff } from './devops-board.mjs'
++import {
++  CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, policyCheck, setClosure,
++} from './devops-closure.mjs'
++import { makeHandoff } from './devops-handoff.mjs'
++import { recordPush } from './devops-scrum.mjs'
++import {
++  publicationOf, pushScopeOf, setPushScope, treeOf,
++} from './devops-publication.mjs'
++
++const GOAL = 'goal-aaaaaa'
++const SPRINT = 'sprint-111111'
++const HASH = 'a'.repeat(40)
++const TREE = 'c'.repeat(40)
++const CODE = ['docs/a.md', 'scripts/parse.test.mjs']
++const [BUILD, QA, SEC] = ['team-b1b1b1', 'team-b2b2b2', 'team-b3b3b3']
++const [LEAD, REVIEWER, QA_SEAT, SEC_SEAT] = ['b1', 'b2', 'b3', 'b4'].map(n => `agent-0000${n}`)
++const CHECK = { type: 'check', ref: 'handoff-000002' }
++
++function git(dir, ...args) {
++  return execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
++    { encoding: 'utf8' }).trim()
++}
++
++function repo() {
++  const dir = mkdtempSync(join(tmpdir(), 'closure-'))
++  git(dir, 'init', '-q')
++  return dir
++}
++
++const SENDER_JOB = {
++  'review-to-qa': 'reviewer', 'qa-to-security': 'qa', 'security-signoff': 'security',
++}
++const handoff = (kind, agent, team, to, more = {}) => ({
++  state: 'done',
++  payload: {
++    kind, goal: GOAL, from: { job: SENDER_JOB[kind], agent, team }, to: { team: to }, ...more,
++  },
++})
++
++/** The board with every check hand-off and the push record naming `tree`. */
++function retree(next, tree) {
++  for (const row of Object.values(next.handoffs)) row.payload.tree = tree
++  next.reports['report-000001'].pushed_tree = tree
++  next.goals[GOAL].concerns.fixed.tree = tree
++  return next
++}
++
++/** A goal at the BA's final signature with review, QA and a clear Security sign-off. */
++function board(more = {}, { security = true } = {}) {
++  const next = emptyBoard()
++  next.sprints[SPRINT] = { status: 'active', goals: [GOAL] }
++  const judge = job => ({ team: job === 'qa' ? QA : SEC, goals: [], [`${job}_goals`]: [GOAL] })
++  next.allocations[SPRINT] = {
++    teams: [{ team: BUILD, lead: LEAD, goals: [GOAL] }, judge('qa'), judge('security')],
++  }
++  const row = (agent, job, team, state) => ({ agent, goal: GOAL, job, team, state })
++  next.assignments['work-000001'] = row(REVIEWER, 'reviewer', 'team-b9b9b9', 'done')
++  next.assignments['work-000002'] = row(QA_SEAT, 'qa', QA, 'accepted')
++  next.assignments['work-000003'] = row(SEC_SEAT, 'security', SEC, 'done')
++  const treed = { tree: TREE }
++  next.handoffs['handoff-000001'] = handoff('review-to-qa', REVIEWER, 'team-b9b9b9', QA, treed)
++  next.handoffs['handoff-000002'] = handoff('qa-to-security', QA_SEAT, QA, SEC, { tree: TREE })
++  if (security) {
++    const clear = { result: 'clear', tree: TREE }
++    next.handoffs['handoff-000003'] = handoff('security-signoff', SEC_SEAT, SEC, '', clear)
++  }
++  next.reports['report-000001'] = {
++    goal: GOAL, state: 'approved', pushed_tree: TREE, pushed_at: '2026-01-01T00:00:00Z',
++  }
++  next.goals[GOAL] = {
++    kind: 'bug', sprint: SPRINT, history: [],
++    concerns: { fixed: { branch: 'side/x', commit: HASH, tree: TREE } },
++    signoffs: [{ step: 'lead' }, { step: 'ba' }, { step: 'ba_final' }], ...more,
++  }
++  return next
++}
++
++const close = (b, level, extra = {}) => closeGoal(b, {
++  goal: GOAL, level, evidence: [CHECK], paths: CODE, current: TREE, at: 1, ...extra,
++})
++
++test('the level is stored in git config; missing or unknown reads as all', () => {
++  const dest = repo()
++  assert.equal(closureOf(dest), 'all')
++  assert.equal(setClosure(dest, 'bugs-evidenced'), 'bugs-evidenced')
++  assert.equal(closureOf(dest), 'bugs-evidenced')
++  git(dest, 'config', 'devops.closure', 'everything')
++  assert.equal(closureOf(dest), 'all')
++  assert.throws(() => setClosure(dest, 'everything'), /closure level is all or/)
++  assert.deepEqual(Object.keys(closureView(dest).levels), CLOSURE_LEVELS)
++})
++
++test('the push scope keeps working through the shared setting helper', () => {
++  const dest = repo()
++  assert.equal(pushScopeOf(dest), 'publication')
++  setPushScope(dest, 'all')
++  assert.equal(pushScopeOf(dest), 'all')
++  assert.throws(() => setPushScope(dest, 'x'), /push scope is publication or all/)
++  git(dest, 'config', 'devops.pushScope', 'nonsense')
++  assert.equal(pushScopeOf(dest), 'publication')
++})
++
++test('at level all only the client sign-off closes a goal', () => {
++  assert.throws(() => close(board(), 'all'), /needs the person/)
++  const signed = board({ signoffs: [{ step: 'ba_final' }, { step: 'client' }] })
++  const closed = close(signed, 'all').goals[GOAL].closed
++  assert.deepEqual([closed.by, closed.level, closed.at], ['client', 'all', 1])
++  assert.throws(() => close(board(), 'bogus'), /needs the person/)
++})
++
++test('a bug with a fixed-in commit and a resolved check record closes by policy', () => {
++  const closed = close(board(), 'bugs-evidenced').goals[GOAL].closed
++  assert.deepEqual([closed.by, closed.level], ['policy', 'bugs-evidenced'])
++  assert.deepEqual(closed.evidence.map(e => e.type), ['fixed-in', 'check'])
++  assert.equal(closed.evidence[1].kind, 'qa-to-security')
++})
++
++test('a check entry is read from the board record, not from what it says', () => {
++  const claim = (extra, b = board()) => () => close(b, 'bugs-evidenced', { evidence: [extra] })
++  assert.throws(claim({ type: 'check', ref: 'x', result: 'pass' }), /no check record/)
++  assert.throws(claim({ type: 'check', ref: 'handoff-000001' }), /no check record/)
++  const other = board()
++  other.handoffs['handoff-000002'].payload.goal = 'goal-bbbbbb'
++  assert.throws(claim(CHECK, other), /no check record/)
++  const blocked = board()
++  blocked.handoffs['handoff-000003'].payload.result = 'blocked'
++  const named = { type: 'check', ref: 'handoff-000003' }
++  assert.throws(claim(named, blocked), /no check record|Security/)
++  assert.throws(claim({ type: 'repro', note: 'crashes' }), /no check record/)
++  assert.throws(() => close(board({ concerns: {} }), 'bugs-evidenced'), /no fixed-in/)
++})
++
++test('stale evidence waits for the person: the fix branch moved or cannot be read', () => {
++  for (const level of CLOSURE_LEVELS.slice(1)) {
++    const moved = { current: 'd'.repeat(40) }
++    assert.throws(() => close(board(), level, moved), /evidence is stale/, level)
++    assert.throws(() => close(board(), level, { current: undefined }), /may be stale/, level)
++  }
++})
++
++test('levels cover only their kinds', () => {
++  const feature = board({ kind: 'feature' })
++  assert.throws(() => close(feature, 'bugs-evidenced'), /does not cover/)
++  assert.throws(() => close(feature, 'basic-evidenced'), /does not cover/)
++  const docs = close(feature, 'basic-evidenced', { paths: ['docs/a.md'] })
++  assert.equal(docs.goals[GOAL].closed.by, 'policy')
++  assert.equal(close(feature, 'all-but-risky').goals[GOAL].closed.by, 'policy')
++})
++
++test('bad paths are refused and sensitive paths never close', () => {
++  const sensitive = [
++    'hooks/guard.ts', 'mcp/server.mjs', 'scripts/devops-orchestrate.mjs',
++    'scripts/devops-board.mjs', 'package.json', '.github/workflows/x.yml', 'Hooks/guard.ts',
++    'scripts/devops-closure.mjs', '.devops/standards.json', 'rules/a.md',
++  ]
++  const bad = [
++    './hooks/guard.ts', 'docs/../hooks/guard.ts', '/etc/passwd', '../x', 'a//b', '', 'a\\b',
++  ]
++  for (const level of CLOSURE_LEVELS.slice(1)) {
++    for (const path of sensitive) {
++      const refused = () => close(board(), level, { paths: [path] })
++      assert.throws(refused, /sensitive path|outside what/, path)
++    }
++    for (const path of bad) {
++      const paths = ['docs/a.md', path]
++      assert.throws(() => close(board(), level, { paths }), /not a normal/, path)
++    }
++    assert.throws(() => close(board(), level, { paths: [] }), /paths are not known/)
++    assert.throws(() => close(board(), level, { paths: undefined }), /paths are not known/)
++    const extra = [/^docs\/secret/]
++    const secret = { paths: ['docs/secret/a.md'], sensitive: extra }
++    assert.throws(() => close(board(), level, secret), /sensitive/)
++  }
++})
++
++test('overrides, risks and open bugs refuse; so does a chain short of the BA final', () => {
++  for (const level of CLOSURE_LEVELS.slice(1)) {
++    const waiver = { step: 'ba', override: { reason: 'x' } }
++    const overridden = board({ signoffs: [waiver, { step: 'ba_final' }] })
++    assert.throws(() => close(overridden, level), /override or a recorded risk/)
++    assert.throws(() => close(board({ risks: ['r'] }), level), /recorded risks/)
++    assert.throws(() => close(board({ bug_issues: [7] }), level), /open bugs/)
++    const early = board({ signoffs: [{ step: 'lead' }, { step: 'ba' }] })
++    assert.throws(() => close(early, level), /final signature/)
++  }
++})
++
++test('without the security sign-off nothing closes by policy, at any level', () => {
++  for (const level of CLOSURE_LEVELS.slice(1)) {
++    const none = board({ kind: 'feature' }, { security: false })
++    assert.throws(() => close(none, level), /Security sign-off/, level)
++    const blocked = board()
++    blocked.handoffs['handoff-000003'].payload.result = 'blocked'
++    assert.throws(() => close(blocked, level), /Security sign-off/, level)
++    const noAllocation = board()
++    noAllocation.allocations = {}
++    assert.throws(() => close(noAllocation, level), /needs the person/, level)
++  }
++})
++
++test('a policy close leaves the report, the signatures and the push grant alone', () => {
++  const before = board()
++  before.reports['report-111111'] = { goal: GOAL, state: 'to_person' }
++  before.goals[GOAL].pushed = undefined
++  const after = close(before, 'bugs-evidenced')
++  const { closed, ...rest } = after.goals[GOAL]
++  assert.deepEqual(rest, before.goals[GOAL])
++  assert.deepEqual(after.reports, before.reports)
++  assert.deepEqual(after.signatures, before.signatures)
++  assert.deepEqual(
++    [closed.report, closed.report_state, closed.awaits_push_ok],
++    ['report-111111', 'to_person', true],
++  )
++  assert.throws(() => close(after, 'bugs-evidenced'), /already closed/)
++  const all = policyCheck(before, { goal: GOAL, level: 'all', paths: CODE })
++  assert.notEqual(all.reasons.length, 0)
++})
++
++test('only tests, docs/ and the root README and CHANGELOG may close by policy', () => {
++  const outside = [
++    'languages.json', 'Dockerfile', 'Makefile', '.gitmodules', 'skills/a/SKILL.md',
++    'scripts/devops-board.mjs', 'src/parse.js', 'notes.md', 'docs-extra/a.md',
++  ]
++  const floorTests = [
++    'scripts/devops-permissions.test.mjs', 'hooks/guard.test.ts', 'mcp/server.test.mjs',
++  ]
++  const allowed = ['docs/a.md', 'scripts/devops-board.test.mjs', 'README.md', 'CHANGELOG.md']
++  for (const level of CLOSURE_LEVELS.slice(1)) {
++    for (const path of [...outside, ...floorTests]) {
++      assert.throws(() => close(board(), level, { paths: [path] }), /outside|sensitive/, path)
++    }
++    assert.equal(close(board(), level, { paths: allowed }).goals[GOAL].closed.by, 'policy')
++  }
++})
++
++test('the fix must be the tree the person\'s push covered', () => {
++  for (const level of CLOSURE_LEVELS.slice(1)) {
++    const unpushed = board()
++    delete unpushed.reports['report-000001']
++    assert.throws(() => close(unpushed, level), /not pushed/, level)
++    const other = board()
++    other.reports['report-000001'].pushed_tree = 'e'.repeat(40)
++    assert.throws(() => close(other, level), /not the tree the person/, level)
++  }
++})
++
++test('a check made on another tree does not count after the fix moved', () => {
++  const moved = board()
++  moved.goals[GOAL].concerns.fixed.tree = 'f'.repeat(40)
++  moved.reports['report-000001'].pushed_tree = 'f'.repeat(40)
++  const stale = () => close(moved, 'bugs-evidenced', { current: 'f'.repeat(40) })
++  assert.throws(stale, /no check record/)
++  const untied = board()
++  delete untied.handoffs['handoff-000002'].payload.tree
++  assert.throws(() => close(untied, 'bugs-evidenced'), /no check record/)
++  assert.equal(close(retree(board(), 'f'.repeat(40)), 'bugs-evidenced', { current: 'f'.repeat(40) })
++    .goals[GOAL].closed.by, 'policy')
++})
++
++/** A repo with a base commit on `trunk` and a `side/x` branch carrying the given changes. */
++function fixRepo(changes) {
++  const dest = repo()
++  git(dest, 'checkout', '-q', '-b', 'trunk')
++  mkdirSync(join(dest, 'docs'))
++  mkdirSync(join(dest, 'hooks'))
++  writeFileSync(join(dest, 'docs/a.md'), 'one')
++  writeFileSync(join(dest, 'hooks/x.ts'), 'one')
++  git(dest, 'add', '.')
++  git(dest, 'commit', '-q', '-m', 'base')
++  const base = git(dest, 'rev-parse', 'HEAD')
++  git(dest, 'checkout', '-q', '-b', 'side/x')
++  changes(dest)
++  git(dest, 'add', '-A')
++  git(dest, 'commit', '-q', '-m', 'fix')
++  const fixed = { branch: 'side/x', commit: git(dest, 'rev-parse', 'HEAD'), tree: treeOf(dest) }
++  return { dest, base, fixed }
++}
++
++/** The goal board for a repo from fixRepo; `found` is the base commit unless `bare`. */
++function goalFor({ base, fixed }, { bare = false } = {}) {
++  const found = bare ? {} : { found: { branch: 'trunk', commit: base } }
++  return retree(board({ concerns: { ...found, fixed } }), fixed.tree)
++}
++
++const INPUT = { goal: GOAL, evidence: [CHECK], at: 1 }
++
++test('closeFor reads the level from git config and the paths from git', () => {
++  const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
++  const mine = goalFor(made)
++  assert.throws(() => closeFor(made.dest, mine, INPUT), /needs the person/)
++  setClosure(made.dest, 'bugs-evidenced')
++  assert.equal(closeFor(made.dest, mine, INPUT).goals[GOAL].closed.by, 'policy')
++  const narrowed = closeFor(made.dest, mine, { ...INPUT, paths: ['docs/a.md'] })
++  assert.equal(narrowed.goals[GOAL].closed.by, 'policy')
++  assert.throws(() => closeFor(made.dest, mine, { ...INPUT, paths: ['hooks/guard.ts'] }),
++    /not in the goal/)
++  const bare = goalFor(made, { bare: true })
++  assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare main/)
++})
++
++test('a supplied narrow list never hides a sensitive file git reports', () => {
++  const made = fixRepo(dest => {
++    writeFileSync(join(dest, 'docs/a.md'), 'two')
++    writeFileSync(join(dest, 'hooks/x.ts'), 'two')
++  })
++  setClosure(made.dest, 'all-but-risky')
++  assert.throws(() => closeFor(made.dest, goalFor(made), { ...INPUT, paths: ['docs/a.md'] }),
++    /sensitive path: hooks\/x.ts/)
++})
++
++test('git-derived paths: spaces, quotes, unicode, a rename out of hooks, a mode change', () => {
++  const quoted = fixRepo(dest => writeFileSync(join(dest, 'docs/a "b" é.md'), 'x'))
++  setClosure(quoted.dest, 'all-but-risky')
++  const done = closeFor(quoted.dest, goalFor(quoted), { ...INPUT, paths: ['docs/a "b" é.md'] })
++  assert.equal(done.goals[GOAL].closed.by, 'policy')
++  const renamed = fixRepo(dest => git(dest, 'mv', 'hooks/x.ts', 'docs/y.md'))
++  setClosure(renamed.dest, 'all-but-risky')
++  const out = () => closeFor(renamed.dest, goalFor(renamed), INPUT)
++  assert.throws(out, /sensitive path: hooks\/x.ts/)
++  const mode = fixRepo(dest => execFileSync('chmod', ['+x', join(dest, 'hooks/x.ts')]))
++  setClosure(mode.dest, 'all-but-risky')
++  assert.throws(() => closeFor(mode.dest, goalFor(mode), INPUT), /sensitive path: hooks\/x.ts/)
++})
++
++test('an empty diff and a goal without a fixed tree are refused', () => {
++  const same = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
++  setClosure(same.dest, 'all-but-risky')
++  const noChange = goalFor({ base: same.fixed.commit, fixed: same.fixed })
++  assert.throws(() => closeFor(same.dest, noChange, INPUT), /paths are not known/)
++  const noTree = board({ concerns: { fixed: { branch: 'side/x', commit: HASH } } })
++  assert.throws(() => closeFor(same.dest, noTree, INPUT), /paths are not known/)
++})
++
++test('a symlink under docs/ is a docs path (pinned: its target is not followed)', () => {
++  const linked = fixRepo(dest => execFileSync('ln', ['-s', '../hooks/x.ts', join(dest, 'docs/l')]))
++  setClosure(linked.dest, 'all-but-risky')
++  assert.equal(closeFor(linked.dest, goalFor(linked), INPUT).goals[GOAL].closed.by, 'policy')
++})
++
++test('the base is the publication branch fork when set, and refuses naming main otherwise', () => {
++  const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
++  setClosure(made.dest, 'all-but-risky')
++  const bare = goalFor(made, { bare: true })
++  assert.throws(() => closeFor(made.dest, bare, INPUT), /cannot compare main/)
++  git(made.dest, 'config', 'devops.publication', 'trunk')
++  assert.equal(closeFor(made.dest, bare, INPUT).goals[GOAL].closed.by, 'policy')
++})
++
++test('the fix branch moving, or a detached fix, waits for the person', () => {
++  const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
++  setClosure(made.dest, 'all-but-risky')
++  const mine = goalFor(made)
++  writeFileSync(join(made.dest, 'docs/a.md'), 'three')
++  git(made.dest, 'commit', '-q', '-am', 'later')
++  assert.throws(() => closeFor(made.dest, mine, INPUT), /evidence is stale/)
++  const detached = goalFor(made)
++  delete detached.goals[GOAL].concerns.fixed.branch
++  assert.throws(() => closeFor(made.dest, detached, INPUT), /cannot be read/)
++})
++
++test('only the repository config counts, not global config or a second value', () => {
++  const dest = repo()
++  const file = join(mkdtempSync(join(tmpdir(), 'gitcfg-')), 'config')
++  const lines = ['[devops]', '\tclosure = all-but-risky', '\tpushScope = all']
++  lines.push('\tpublication = evil')
++  writeFileSync(file, `${lines.join('\n')}\n`)
++  const before = process.env.GIT_CONFIG_GLOBAL
++  process.env.GIT_CONFIG_GLOBAL = file
++  try {
++    assert.equal(closureOf(dest), 'all')
++    assert.equal(pushScopeOf(dest), 'publication')
++    assert.equal(publicationOf(dest), undefined)
++    setClosure(dest, 'bugs-evidenced')
++    git(dest, 'config', '--add', 'devops.closure', 'all-but-risky')
++    assert.equal(closureOf(dest), 'all')
++  } finally {
++    if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL
++    else process.env.GIT_CONFIG_GLOBAL = before
++  }
++})
++
++test('a hostile profile pattern makes every path sensitive and returns at once', () => {
++  const made = fixRepo(dest => writeFileSync(join(dest, 'docs/a.md'), 'two'))
++  setClosure(made.dest, 'all-but-risky')
++  mkdirSync(join(made.dest, '.devops'))
++  const profile = line => writeFileSync(join(made.dest, '.devops/project.md'), `${line}\n`)
++  const hostile = [
++    'Sensitive paths: `(a+)+$`', 'Sensitive paths: `^(a|aa)+$`', 'Sensitive paths: `(`',
++    `Sensitive paths: \`${'a'.repeat(201)}\``, `Sensitive paths: \`x\` ${'y'.repeat(2000)}`,
++  ]
++  for (const line of hostile) {
++    profile(line)
++    const started = Date.now()
++    assert.throws(() => closeFor(made.dest, goalFor(made), INPUT), /sensitive path/, line)
++    assert.ok(Date.now() - started < 2000, 'returns promptly')
++  }
++  profile('Sensitive paths: `^docs/b`')
++  assert.equal(closeFor(made.dest, goalFor(made), INPUT).goals[GOAL].closed.by, 'policy')
++  profile('Sensitive paths: `^docs/`')
++  assert.throws(() => closeFor(made.dest, goalFor(made), INPUT), /sensitive path: docs\/a.md/)
++})
++
++test('a path longer than the limit is sensitive', () => {
++  const long = `docs/${'a'.repeat(600)}.md`
++  assert.throws(() => close(board(), 'all-but-risky', { paths: [long] }), /sensitive path/)
++})
++
++test('a forged hand-off chain does not close: the sender must hold the job on this goal', () => {
++  const forge = (change, why) => {
++    const forged = board()
++    change(forged)
++    for (const level of CLOSURE_LEVELS.slice(1)) {
++      assert.throws(() => close(forged, level), /needs the person/, `${why} at ${level}`)
++    }
++  }
++  forge(b => { b.assignments = {} }, 'no work rows')
++  forge(b => { b.assignments['work-000002'].state = 'assigned' }, 'QA row not accepted')
++  forge(b => { b.assignments['work-000002'].team = 'team-eeeeee' }, 'QA team is not its own')
++  forge(b => { b.assignments['work-000003'].job = 'qa' }, 'security row is another job')
++  forge(b => { b.assignments['work-000002'].goal = 'goal-bbbbbb' }, 'QA row is on another goal')
++  forge(b => { b.goals[GOAL].author_agents = [QA_SEAT] }, 'the QA seat authored the goal')
++  forge(b => { b.handoffs['handoff-000003'].payload.from.agent = 'agent-0000ee' }, 'unknown sender')
++  forge(b => { delete b.handoffs['handoff-000001'].payload.tree }, 'review not on the fixed tree')
++  const other = b => { b.handoffs['handoff-000003'].payload.tree = 'e'.repeat(40) }
++  forge(other, 'security on another tree')
++})
++
++test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, not at all', () => {
++  const [coder, reviewer, qa, sec] = ['d1', 'd2', 'd3', 'd4'].map(n => `agent-0000${n}`)
++  const [build, rev, qat, sect] = ['team-d1d1d1', 'team-d2d2d2', 'team-d3d3d3', 'team-d4d4d4']
++  const tree = 'd'.repeat(40)
++  let b = emptyBoard()
++  b.sprints[SPRINT] = { status: 'active', goals: [GOAL], name: 's', opened: 't', weeks: 1 }
++  const team = (name, id, lead, more) => ({ name, team: id, lead, goals: [], judges: [], ...more })
++  b.allocations[SPRINT] = { task: 't', teams: [
++    team('B', build, coder, { goals: [GOAL] }), team('R', rev, reviewer, { review_goals: [GOAL] }),
++    team('Q', qat, qa, { qa_goals: [GOAL] }), team('S', sect, sec, { security_goals: [GOAL] }),
++  ] }
++  b.goals[GOAL] = {
++    kind: 'bug', sprint: SPRINT, state: 'done', history: [], title: 'x',
++    signoffs: [{ step: 'lead' }, { step: 'ba' }, { step: 'ba_final' }],
++  }
++  const work = (job, agent, teamId) => {
++    const row = { goal: GOAL, job, agent, team: teamId, description: job, by: 'orchestration' }
++    const given = assignWork(b, { ...row, at: 't' })
++    b = acceptWork(given.board, { id: given.id, agent, at: 't' })
++    b = completeWork(b, { id: given.id, agent, at: 't' })
++  }
++  work('coder', coder, build)
++  work('reviewer', reviewer, rev)
++  work('qa', qa, qat)
++  work('security', sec, sect)
++  const send = (kind, [job, agent, from], [toJob, to], more = {}) => {
++    const made = makeHandoff(kind, {
++      item: 'item-aaaaaa', goal: GOAL, signedBy: agent, fromAgent: agent, fromTeam: from,
++      toTeam: to, created: '2026-11-29T10:00:00Z', tree, ...more,
++    })
++    b = sendHandoff(b, { payload: made, caller: agent, at: 't' }).board
++  }
++  send('coder-to-review', ['coder', coder, build], ['reviewer', rev])
++  send('review-to-qa', ['reviewer', reviewer, rev], ['qa', qat])
++  send('qa-to-security', ['qa', qa, qat], ['security', sect])
++  send('security-signoff', ['security', sec, sect], ['orchestrator', ''], { result: 'clear' })
++  b.reports['report-aaaaaa'] = { goal: GOAL, state: 'approved' }
++  const pushed = { ids: ['report-aaaaaa'], by: 'agent-0000ff', tree, branch: 'side/x' }
++  pushed.commit = HASH
++  b = recordPush(b, { ...pushed, at: 't' })
++  const check = Object.entries(b.handoffs).find(([, h]) => h.payload.kind === 'qa-to-security')[0]
++  const closing = level => closeGoal(b, {
++    goal: GOAL, level, evidence: [{ type: 'check', ref: check }],
++    paths: ['docs/a.md'], current: tree, at: 1,
++  })
++  assert.equal(closing('bugs-evidenced').goals[GOAL].closed.by, 'policy')
++  assert.throws(() => closing('all'), /needs the person/)
++})
+diff --git a/scripts/devops-concerns.mjs b/scripts/devops-concerns.mjs
+new file mode 100644
+index 0000000..ea09415
+--- /dev/null
++++ b/scripts/devops-concerns.mjs
+@@ -0,0 +1,61 @@
++// Where a goal was found and where it was fixed: `goal.concerns` holds a
++// `found` and a `fixed` place, each overwritten as the goal moves. Only
++// orchestration writes them; `concerns.log` is a ring of what was replaced.
++import { need, normalizeBoard } from './devops-board.mjs'
++import { isBranchName } from './devops-publication.mjs'
++import { RingBuffer } from './devops-ring.mjs'
++
++/** The two sets a goal carries. */
++export const CONCERN_KINDS = Object.freeze(['found', 'fixed'])
++/** How many overwrites the audit ring keeps per goal. */
++export const CONCERN_LOG_CAPACITY = 20
++
++/** A commit or tree id as git prints it: 40 hex digits (sha1) or 64 (sha256), never abbreviated. */
++const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
++
++/** A place with a validated branch (absent on a detached HEAD), a commit and an optional tree. */
++function checkedPlace(where) {
++  const branch = where?.branch
++  need(branch === undefined || isBranchName(branch), `not a branch name: ${branch}`)
++  need(HASH.test(where?.commit ?? ''), 'a concern names its commit (a full hex hash)')
++  need(where.tree === undefined || HASH.test(where.tree), 'a concern tree is a full hex hash')
++  const place = { commit: where.commit, ...(branch === undefined ? {} : { branch }) }
++  return where.tree === undefined ? place : { ...place, tree: where.tree }
++}
++
++/** `{ branch, commit, tree }` for a call site, or undefined when it has no commit to record. */
++export function placeOf({ branch, commit, tree }) {
++  return commit === undefined ? undefined : { branch, commit, tree }
++}
++
++/**
++ * Sets `kind` on the goal row to `where` (branch, commit, optional tree) and
++ * logs the place it replaced. An undefined `where` changes nothing, so call
++ * sites without a place pass theirs straight through. Mutates the row.
++ */
++export function writeConcern(target, kind, where, { at, by = 'orchestration' }) {
++  if (where === undefined) return target
++  need(CONCERN_KINDS.includes(kind), `a concern is ${CONCERN_KINDS.join(' or ')}`)
++  const place = checkedPlace(where)
++  const before = target.concerns ?? {}
++  const log = RingBuffer.from(before.log ?? [], CONCERN_LOG_CAPACITY)
++  log.push({ at, by, kind, to: place, replaced: before[kind] ?? null })
++  target.concerns = { ...before, [kind]: place, log: log.toArray() }
++  return target
++}
++
++/** The `concern` word's board change: writes one set on the goal. Returns the board. */
++export function setConcern(board, { goal, kind, at, by, ...where }) {
++  const next = normalizeBoard(structuredClone(board))
++  need(next.goals[goal] !== undefined, `unknown goal: ${goal}`)
++  need(where.branch !== undefined, 'a concern names its branch')
++  writeConcern(next.goals[goal], kind, where, { at, by })
++  return next
++}
++
++/** The goal's found and fixed sets with the audit log; `{}` when none was written. */
++export function concernsOf(board, goal) {
++  const row = normalizeBoard(board).goals[goal]
++  need(row !== undefined, `unknown goal: ${goal}`)
++  return row.concerns ?? {}
++}
+diff --git a/scripts/devops-concerns.test.mjs b/scripts/devops-concerns.test.mjs
+new file mode 100644
+index 0000000..79c35e4
+--- /dev/null
++++ b/scripts/devops-concerns.test.mjs
+@@ -0,0 +1,134 @@
++import assert from 'node:assert/strict'
++import { execFileSync } from 'node:child_process'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import test from 'node:test'
++
++import { emptyBoard } from './devops-board.mjs'
++import {
++  CONCERN_LOG_CAPACITY, concernsOf, setConcern, writeConcern,
++} from './devops-concerns.mjs'
++import { commitOf, placeAt, treeOf } from './devops-publication.mjs'
++import { bugIssue, recordMerged, recordPush } from './devops-scrum.mjs'
++
++const A = 'a'.repeat(40)
++const B = 'b'.repeat(40)
++const GOAL = 'goal-aaaaaa'
++
++function boardWithGoal() {
++  const board = emptyBoard()
++  board.goals[GOAL] = { title: 'x', history: [] }
++  return board
++}
++
++test('a found and a fixed set are kept apart and each is overwritten', () => {
++  const set = (board, more) => setConcern(board, { goal: GOAL, at: 1, ...more })
++  let board = set(boardWithGoal(), { kind: 'found', branch: 'main', commit: A })
++  board = set(board, { kind: 'fixed', branch: 'side/x', commit: B })
++  board = set(board, { kind: 'fixed', branch: 'feat/y', commit: A, tree: B })
++  const concerns = concernsOf(board, 'goal-aaaaaa')
++  assert.deepEqual(concerns.found, { branch: 'main', commit: A })
++  assert.deepEqual(concerns.fixed, { branch: 'feat/y', commit: A, tree: B })
++})
++
++test('every overwrite is in the log with what it replaced', () => {
++  let board = boardWithGoal()
++  const set = (b, more) => setConcern(b, { goal: GOAL, kind: 'fixed', at: 1, ...more })
++  board = set(board, { branch: 'side/x', commit: A })
++  board = set(board, { branch: 'feat/y', commit: B })
++  const { log } = concernsOf(board, 'goal-aaaaaa')
++  assert.equal(log.length, 2)
++  assert.equal(log[0].replaced, null)
++  assert.deepEqual(log[1].replaced, { branch: 'side/x', commit: A })
++})
++
++test('the log keeps only the newest overwrites', () => {
++  const row = { history: [] }
++  for (let i = 0; i < CONCERN_LOG_CAPACITY + 5; i += 1) {
++    writeConcern(row, 'found', { branch: `b${i}`, commit: A }, { at: i })
++  }
++  assert.equal(row.concerns.log.length, CONCERN_LOG_CAPACITY)
++  assert.equal(row.concerns.log.at(-1).at, CONCERN_LOG_CAPACITY + 4)
++  assert.equal(row.concerns.found.branch, `b${CONCERN_LOG_CAPACITY + 4}`)
++})
++
++test('no place given changes nothing; a bad place or kind is refused', () => {
++  const row = { history: [] }
++  assert.equal(writeConcern(row, 'found', undefined, { at: 1 }).concerns, undefined)
++  const write = (kind, where) => () => writeConcern(row, kind, where, { at: 1 })
++  assert.throws(write('found', { branch: 'x', commit: 'zz' }), /hex hash/)
++  for (const branch of ['bad..name', '-x', 'a b', 'a\nb', '--upload-pack=x', '--help', '']) {
++    assert.throws(write('found', { branch, commit: A }), /not a branch name/, branch)
++  }
++  assert.equal(writeConcern({}, 'found', { commit: A }, { at: 1 }).concerns.found.branch, undefined)
++  const bare = { goal: GOAL, kind: 'found', commit: A }
++  assert.throws(() => setConcern(boardWithGoal(), bare), /branch/)
++  assert.throws(write('found', { branch: 'x', commit: 'a'.repeat(7) }), /full hex hash/)
++  assert.throws(write('other', { branch: 'x', commit: A }), /found or fixed/)
++  const unknown = { goal: 'goal-bbbbbb', kind: 'found', branch: 'x', commit: A }
++  assert.throws(() => setConcern(boardWithGoal(), unknown), /unknown goal/)
++})
++
++test('commitOf is the commit and treeOf the tree HEAD points at', () => {
++  const dir = mkdtempSync(join(tmpdir(), 'concerns-'))
++  const run = args => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })
++  run(['init', '-q'])
++  writeFileSync(join(dir, 'f'), 'x')
++  run(['add', 'f'])
++  run(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'm'])
++  assert.match(commitOf(dir), /^[0-9a-f]{40}$/)
++  assert.notEqual(commitOf(dir), treeOf(dir))
++  assert.deepEqual(placeAt(dir), {
++    branch: run(['rev-parse', '--abbrev-ref', 'HEAD']).toString().trim(),
++    commit: commitOf(dir), tree: treeOf(dir),
++  })
++  assert.equal(placeAt(mkdtempSync(join(tmpdir(), 'nogit-'))), undefined)
++  assert.equal(placeAt(dir, '--help'), undefined)
++  run(['checkout', '-q', '--detach'])
++  assert.equal(placeAt(dir).branch, undefined)
++  assert.equal(placeAt(dir).commit, commitOf(dir))
++  assert.throws(() => commitOf(dir, '--help'), /not a usable ref/)
++})
++
++function reportBoard() {
++  const board = boardWithGoal()
++  board.reports['report-111111'] = { goal: 'goal-aaaaaa', state: 'approved', merge: { side: [] } }
++  return board
++}
++
++test('a push sets the fixed-in place; a merge leaves it alone', () => {
++  const pushed = recordPush(reportBoard(), {
++    ids: ['report-111111'], by: 'agent-aaaaaa', tree: B, branch: 'feat/y', commit: A, at: 1,
++  })
++  const place = b => b.goals[GOAL].concerns.fixed
++  assert.deepEqual(place(pushed), { branch: 'feat/y', commit: A, tree: B })
++  assert.equal(pushed.goals[GOAL].concerns.log[0].by, 'agent-aaaaaa')
++  const merged = recordMerged(pushed, { ids: ['report-111111'], by: 'person', at: 2 })
++  assert.deepEqual(place(merged.board), { branch: 'feat/y', commit: A, tree: B })
++})
++
++test('a push without a commit leaves the concerns alone', () => {
++  const pushed = recordPush(reportBoard(), { ids: ['report-111111'], by: 'a', tree: B, at: 1 })
++  assert.equal(pushed.goals['goal-aaaaaa'].concerns, undefined)
++})
++
++test('a bug issue records where the bug was found', () => {
++  const board = emptyBoard()
++  const team = { team: 'team-a1a1a1', lead: 'agent-a1a1a1', goals: [] }
++  board.allocations['sprint-1'] = { teams: [team] }
++  board.reports['report-222222'] = {
++    kind: 'bug', state: 'bug_fix', sprint: 'sprint-1', team: 'team-a1a1a1', fix: 'warn',
++    envelope: { body: {
++      title: 'Empty config', explanation: 'x', behavior: 'crash', expected: 'defaults',
++      plan: 'p', files: ['f'], lines: ['f:1'], snippets: ['s'],
++    } },
++  }
++  const made = bugIssue(board, {
++    id: 'report-222222', lead: 'agent-a1a1a1', goal: 'goal-777777', at: 1,
++    found: { branch: 'main', commit: A },
++  })
++  const found = made.board.goals['goal-777777'].concerns.found
++  assert.deepEqual(found, { branch: 'main', commit: A })
++  assert.equal(made.board.goals['goal-777777'].concerns.log[0].by, 'agent-a1a1a1')
++})
+diff --git a/scripts/devops-handoff.mjs b/scripts/devops-handoff.mjs
+index ffdbdf4..c488e88 100644
+--- a/scripts/devops-handoff.mjs
++++ b/scripts/devops-handoff.mjs
+@@ -64,6 +64,7 @@ export function makeHandoff(kind, fields) {
+     created: fields.created,
+   }
+   if (kind === 'security-signoff') payload.result = fields.result
++  if (fields.tree !== undefined) payload.tree = fields.tree
+   return payload
+ }
+ 
+@@ -100,6 +101,9 @@ function isEmptyOr(value, check) {
+   return value === '' || check(value)
+ }
+ 
++/** A full git tree id, as `git rev-parse HEAD^{tree}` prints it (sha1 or sha256). */
++const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
++
+ function extraErrors(payload, rule) {
+   const present = payload.blame !== null && payload.blame !== undefined
+   if (rule.sendBack && !isBlame(payload.blame)) {
+@@ -109,6 +113,9 @@ function extraErrors(payload, rule) {
+   if (present && !isBlame(payload.blame)) {
+     return ['blame must be {agent, team} with an agent hash and a team hash']
+   }
++  if (payload.tree !== undefined && !TREE_ID.test(payload.tree)) {
++    return ['tree must be a full git tree id (40 or 64 hex digits)']
++  }
+   if (payload.kind === 'security-signoff' && !SIGN_OFFS.includes(payload.result)) {
+     return ['result must be clear or blocked']
+   }
+diff --git a/scripts/devops-publication.mjs b/scripts/devops-publication.mjs
+index f81f642..c4e2b0a 100644
+--- a/scripts/devops-publication.mjs
++++ b/scripts/devops-publication.mjs
+@@ -19,30 +19,55 @@ const SEGMENT = /^[a-z0-9][a-z0-9-]{0,39}$/
+ /** The longest slug a generated branch name takes. */
+ const MAX_SLUG_LENGTH = 40
+ 
+-const git = (dest, args) => execFileSync('git', ['-C', dest, ...args], {
++const git = (dest, args) => execFileSync('git', dest === undefined ? args : ['-C', dest, ...args], {
+   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+ }).trim()
+ 
+-/** The publication branch marked for this clone, or undefined. */
+-export function publicationOf(dest) {
++/**
++ * The values of `key` in the repository's own config. System and global
++ * config are never read: a seat can write those without touching a path the
++ * hook protects, so a setting that guards something is read from `.git/config` only.
++ */
++export function localValues(dest, key) {
+   try {
+-    return git(dest, ['config', '--get', PUBLICATION_KEY]) || undefined
++    return git(dest, ['config', '--local', '--get-all', key]).split('\n').filter(Boolean)
+   } catch {
+-    return undefined
++    return []
++  }
++}
++
++/** A ref given to git as an argument may not start with `-`: git would read it as an option. */
++export function refArg(ref) {
++  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-')) {
++    throw new Error(`not a usable ref: ${String(ref)}`)
++  }
++  return ref
++}
++
++/** True when git accepts `name` as a branch name and it cannot be read as an option. */
++export function isBranchName(name) {
++  if (typeof name !== 'string' || name === '' || name.startsWith('-')) return false
++  try {
++    git(undefined, ['check-ref-format', '--branch', name])
++    return true
++  } catch {
++    return false
+   }
+ }
+ 
++/** The publication branch marked for this clone, or undefined. */
++export function publicationOf(dest) {
++  const values = localValues(dest, PUBLICATION_KEY)
++  return values.length === 1 ? values[0] : undefined
++}
++
+ /** Marks `branch` as the publication branch. git decides whether the name is valid. */
+ export function setPublication(dest, branch) {
+   if (typeof branch !== 'string' || branch.trim() === '') {
+     throw new Error('name the publication branch')
+   }
+   const name = branch.trim()
+-  try {
+-    git(dest, ['check-ref-format', '--branch', name])
+-  } catch {
+-    throw new Error(`not a valid branch name: ${name}`)
+-  }
++  if (!isBranchName(name)) throw new Error(`not a valid branch name: ${name}`)
+   git(dest, ['config', PUBLICATION_KEY, name])
+   return name
+ }
+@@ -99,20 +124,33 @@ function hasCommit(dest) {
+   }
+ }
+ 
++/**
++ * A setting kept in git config as one of a fixed set of choices. A missing,
++ * unreadable or unknown value reads as `fallback`, so a damaged setting can
++ * never widen what it guards.
++ */
++export function choiceOf(dest, { key, choices, fallback }) {
++  const values = localValues(dest, key)
++  return values.length === 1 && choices.includes(values[0]) ? values[0] : fallback
++}
++
++/** Stores `value` under `key` after checking it is one of `choices`; `label` names the setting. */
++export function setChoice(dest, { key, choices, label }, value) {
++  need(choices.includes(value), `the ${label} is ${choices.join(' or ')}`)
++  git(dest, ['config', key, value])
++  return value
++}
++
++const PUSH_SCOPE_SETTING = { key: PUSH_SCOPE_KEY, choices: PUSH_SCOPES, label: 'push scope' }
++
+ /** The push scope: which pushes the person's push-ok covers. Default: the publication branch only. */
+ export function pushScopeOf(dest) {
+-  try {
+-    return git(dest, ['config', '--get', PUSH_SCOPE_KEY]) || 'publication'
+-  } catch {
+-    return 'publication'
+-  }
++  return choiceOf(dest, { ...PUSH_SCOPE_SETTING, fallback: 'publication' })
+ }
+ 
+ /** Sets the push scope, `publication` (default) or `all`. */
+ export function setPushScope(dest, scope) {
+-  need(PUSH_SCOPES.includes(scope), `the push scope is ${PUSH_SCOPES.join(' or ')}`)
+-  git(dest, ['config', PUSH_SCOPE_KEY, scope])
+-  return scope
++  return setChoice(dest, PUSH_SCOPE_SETTING, scope)
+ }
+ 
+ /**
+@@ -128,7 +166,45 @@ export function sideBranchName(dept, topic) {
+   return `${SIDE_PREFIX}${dept}-${topic}`
+ }
+ 
+-/** The tree HEAD points at: what the signatures and the push-ok stand for. */
+-export function treeOf(dest) {
+-  return git(dest, ['rev-parse', 'HEAD^{tree}'])
++/** The tree `ref` (default HEAD) points at: what the signatures and the push-ok stand for. */
++export function treeOf(dest, ref = 'HEAD') {
++  return git(dest, ['rev-parse', `${refArg(ref)}^{tree}`])
++}
++
++/** The commit `ref` (default HEAD) points at; the trees are what signatures key on, the commit is what people look up. */
++export function commitOf(dest, ref = 'HEAD') {
++  return git(dest, ['rev-parse', refArg(ref)])
++}
++
++/** Where `ref` (default HEAD) is: { branch, commit, tree }, or undefined outside a repository or before a commit. */
++export function placeAt(dest, ref = 'HEAD') {
++  try {
++    const named = git(dest, ['rev-parse', '--abbrev-ref', refArg(ref)])
++    return {
++      branch: named === 'HEAD' ? undefined : named,
++      commit: commitOf(dest, ref),
++      tree: treeOf(dest, ref),
++    }
++  } catch {
++    return undefined
++  }
++}
++
++/** The paths that differ between two trees, or undefined when git cannot compare them. */
++export function changedPaths(dest, from, to) {
++  try {
++    const args = ['diff', '--name-only', '--no-renames', '-z', refArg(from), refArg(to), '--']
++    return git(dest, args).split('\0').filter(Boolean)
++  } catch {
++    return undefined
++  }
++}
++
++/** The commit where `other` left `branch`, or undefined when git cannot say. */
++export function mergeBase(dest, branch, other) {
++  try {
++    return git(dest, ['merge-base', refArg(branch), refArg(other)])
++  } catch {
++    return undefined
++  }
+ }
+diff --git a/scripts/devops-scrum.mjs b/scripts/devops-scrum.mjs
+index 4096909..f38b01e 100644
+--- a/scripts/devops-scrum.mjs
++++ b/scripts/devops-scrum.mjs
+@@ -3,6 +3,7 @@
+ import {
+   addGoal, assignWork, mintId, need, normalizeBoard, openThread, releaseWork,
+ } from './devops-board.mjs'
++import { placeOf, writeConcern } from './devops-concerns.mjs'
+ import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
+ 
+ /** Minutes per sprint week each kind may take at most; a daily scrum is 15 minutes flat. */
+@@ -645,7 +646,7 @@ function handoffGaps(next, sprint, goal, teams) {
+ }
+ 
+ /** Review, QA and Security checks still missing, in the order a refusal names them. */
+-function verdictGaps(next, sprint, goal) {
++export function verdictGaps(next, sprint, goal) {
+   const teams = allocatedTeams(next, sprint)
+   const named = job => teams.find(t => (t[`${job}_goals`] ?? []).includes(goal))?.team
+   const qa = named('qa')
+@@ -1152,7 +1153,7 @@ function overrideOf(next, goal, override) {
+  * whose bug goal is not done). A listed issue stops counting once its bug
+  * goal is done; a filed bug report counts as its issue.
+  */
+-function reportedBugs(next, goal) {
++export function reportedBugs(next, goal) {
+   const fixed = n => Object.values(next.goals)
+     .some(g => g.kind === 'bug' && g.issue === n && g.state === 'done')
+   const issues = (next.goals[goal].bug_issues ?? []).filter(n => !fixed(n)).map(n => `issue #${n}`)
+@@ -1437,15 +1438,17 @@ function blockingDependency(next, goal) {
+ 
+ /**
+  * Records the push of approved merge reports: who ran it (`by`), the tree
+- * and when, on each report and in its goal's history. Returns the board.
++ * and when, on each report and in its goal's history. With `branch` and
++ * `commit` it also sets the goal's fixed-in place. Returns the board.
+  */
+-export function recordPush(board, { ids, by, tree, at }) {
++export function recordPush(board, { ids, by, tree, branch, commit, at }) {
+   const next = normalizeBoard(structuredClone(board))
+   for (const id of ids) {
+     const row = next.reports[id]
+     need(row?.state === 'approved', `report ${id} is not approved`)
+     Object.assign(row, { pushed_by: by, pushed_at: at, pushed_tree: tree })
+     next.goals[row.goal].history.push({ at, event: 'pushed', by, report: id, tree })
++    writeConcern(next.goals[row.goal], 'fixed', placeOf({ branch, commit, tree }), { at, by })
+   }
+   return next
+ }
+@@ -1586,11 +1589,12 @@ function fixChoice(proposals, proposal, alternative) {
+ /**
+  * The team lead makes the issue from the BA's report and the client's
+  * choice: a backlog goal of kind bug carrying the issue draft, which the
+- * lead files in the project's repo; the board files nothing. The optional
++ * lead files in the project's repo; the board files nothing. `found` (branch,
++ * commit, tree) is where the bug was seen. The optional
+  * `assign` (the seat hash, its job and a description) goes through assignWork, which
+  * refuses a seat holding OPEN_WORK_LIMIT open pieces. Returns { board, work }.
+  */
+-export function bugIssue(board, { id, lead, goal, title, assign, at, mint }) {
++export function bugIssue(board, { id, lead, goal, title, assign, found, at, mint }) {
+   const next = normalizeBoard(structuredClone(board))
+   const row = next.reports[id]
+   need(row?.kind === 'bug' && row.state === 'bug_fix',
+@@ -1605,6 +1609,7 @@ export function bugIssue(board, { id, lead, goal, title, assign, at, mint }) {
+     issue_draft: draft, ...(body.goal === undefined ? {} : { bug_of: body.goal }),
+   })
+   Object.assign(added.reports[id], { state: 'issue_drafted', bug_goal: goal, issue_at: at })
++  writeConcern(added.goals[goal], 'found', found, { at, by: lead })
+   if (assign === undefined) return { board: added }
+   const { id: work, board: given, held } = assignWork(added, {
+     ...assign, goal, team: row.team, by: lead, at, mint,
+diff --git a/skills/devops-multi-agent-team/references/handoff-payloads.md b/skills/devops-multi-agent-team/references/handoff-payloads.md
+index c28d27f..ffb49eb 100644
+--- a/skills/devops-multi-agent-team/references/handoff-payloads.md
++++ b/skills/devops-multi-agent-team/references/handoff-payloads.md
+@@ -88,6 +88,9 @@ Every payload has these fields, in this order:
+   ([virtual-git.md](virtual-git.md)).
+ - `created`: UTC timestamp.
+ - `result` (only `security-signoff`): `clear` or `blocked`.
++- `tree` (optional): the git tree the sender reviewed (`git rev-parse HEAD^{tree}` of the side
++  branch), 40 or 64 hex digits. A closure by policy needs it on the review, QA and security hand-offs
++  and equal to the tree the person's push covered; without it the person closes.
+ 
+ ## Triage resend
+ 

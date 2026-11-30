@@ -1,0 +1,103 @@
+diff --git a/scripts/devops-dashboard.mjs b/scripts/devops-dashboard.mjs
+index 66683df..1a19536 100644
+--- a/scripts/devops-dashboard.mjs
++++ b/scripts/devops-dashboard.mjs
+@@ -5,6 +5,7 @@ import path from 'node:path'
+ 
+ import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
+ import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
++import { dutyView } from './devops-duty.mjs'
+ import { LOOP_FILE } from './devops-loop.mjs'
+ import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
+ import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
+@@ -92,6 +93,22 @@ function deadlockSection(board) {
+   ].join('\n')
+ }
+ 
++/** Each seat's roles and loans, then the idle seats (dutyView). */
++function seatSection(board) {
++  const duty = dutyView(board)
++  const loans = new Map(duty.temporary.map(loan => [loan.seat, loan]))
++  const rows = duty.roles.map(seat => {
++    const loan = loans.get(seat.agent)
++    return [
++      seat.agent, seat.primary, seat.current, seat.doing ?? '-',
++      loan === undefined ? '-' : `${loan.job} on ${loan.goal} (${loan.work})`,
++    ]
++  })
++  const idle = duty.idle.length > 0 ? duty.idle.join(', ') : '_none_'
++  const head = ['Seat', 'Primary', 'Current', 'Doing', 'Temporary loan']
++  return `## Seats and duty\n\n${table(head, rows)}\nIdle: ${idle}. ${duty.line}.\n\n`
++}
++
+ function sprintSection(board, loop) {
+   const rows = Object.entries(board.sprints ?? {}).map(([id, sprint]) => [
+     id, sprint.name, sprint.status, sprint.weeks ?? '-', (sprint.goals ?? []).length,
+@@ -112,6 +129,7 @@ export function renderDashboard({ board, ledger, loop, project = 'project' }) {
+     deadlockSection(board),
+     '',
+     sprintSection(board, loop),
++    seatSection(board),
+     goalsSection(board),
+     '',
+     visionSection(board),
+diff --git a/scripts/devops-dashboard.test.mjs b/scripts/devops-dashboard.test.mjs
+new file mode 100644
+index 0000000..7d34059
+--- /dev/null
++++ b/scripts/devops-dashboard.test.mjs
+@@ -0,0 +1,54 @@
++import assert from 'node:assert/strict'
++import test from 'node:test'
++
++import { acceptWork, addGoal, assignWork, completeWork, emptyBoard } from './devops-board.mjs'
++import { renderDashboard } from './devops-dashboard.mjs'
++import { temporaryWork } from './devops-duty.mjs'
++
++const AT = '2026-11-27T10:00:00Z'
++const G1 = 'goal-000001'
++const G2 = 'goal-000002'
++const A = 'agent-00000a'
++const B = 'agent-00000b'
++const TEAM = 'team-00000a'
++
++function seatDid(board, agent, goal) {
++  const made = assignWork(board, {
++    goal, job: 'researcher', agent, team: TEAM, description: 'work', by: 'orchestration', at: AT,
++  })
++  const accepted = acceptWork(made.board, { id: made.id, agent, at: AT })
++  return completeWork(accepted, { id: made.id, agent, at: AT })
++}
++
++test('the dashboard lists seat roles, temporary loans and idle seats', () => {
++  let board = [G1, G2].reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }),
++    emptyBoard())
++  board = seatDid(seatDid(board, A, G1), B, G1)
++  const loan = temporaryWork(board, {
++    seat: A, job: 'coder', goal: G2, description: 'temp', by: 'orchestration', at: AT,
++  })
++  const text = renderDashboard({ board: loan.board, project: 'demo' })
++  assert.match(text, /## Seats and duty/)
++  assert.match(text, new RegExp(`\\| ${A} \\| researcher \\| coder \\| temp \\| coder on ${G2}`))
++  assert.match(text, new RegExp(`Idle: ${B}\\. duty: 1 idle, 1 on temporary work`))
++})
++
++test('the seat section renders with no seats', () => {
++  const text = renderDashboard({ board: emptyBoard() })
++  assert.match(text, /## Seats and duty\n\n_none_/)
++  assert.match(text, /Idle: _none_/)
++})
++
++test('the loan column follows the live work row, not a stale marker', () => {
++  let board = [G1, G2].reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }),
++    emptyBoard())
++  board = seatDid(board, A, G1)
++  const loan = temporaryWork(board, {
++    seat: A, job: 'coder', goal: G2, description: 'temp', by: 'orchestration', at: AT,
++  })
++  const accepted = acceptWork(loan.board, { id: loan.id, agent: A, at: AT })
++  const done = completeWork(accepted, { id: loan.id, agent: A, at: AT })
++  const text = renderDashboard({ board: done, project: 'demo' })
++  assert.doesNotMatch(text, /coder on goal-000002/)
++  assert.match(text, /Idle: agent-00000a/)
++})

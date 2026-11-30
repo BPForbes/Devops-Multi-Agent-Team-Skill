@@ -1,0 +1,425 @@
+diff --git a/scripts/devops-store.mjs b/scripts/devops-store.mjs
+index e65fb27..9a54828 100644
+--- a/scripts/devops-store.mjs
++++ b/scripts/devops-store.mjs
+@@ -45,13 +45,16 @@ export function readJson(file, fallback) {
+ }
+ 
+ /**
+- * Takes the lock by exclusive create. A lock is never broken automatically:
+- * a second writer waits, and if the lock is still held after LOCK_WAIT_MS it
+- * fails with the lock path, so a person can remove it once no writer runs.
++ * Takes the lock by exclusive create. By default a lock is never broken
++ * automatically: a second writer waits, and if the lock is still held after
++ * LOCK_WAIT_MS it fails with the lock path, so a person can remove it once no
++ * writer runs. With `staleMs`, a lock older than that whose writer process is
++ * gone is taken over, so a crashed writer cannot block everyone.
+  */
+-function acquire(lock, file) {
++function acquire(lock, file, staleMs) {
+   const deadline = Date.now() + LOCK_WAIT_MS
+   while (!tryCreate(lock)) {
++    if (staleMs !== undefined && takeOverIfStale(lock, staleMs)) continue
+     if (Date.now() > deadline) {
+       throw new Error(`the lock for ${file} is held; if no writer runs, remove ${lock}`)
+     }
+@@ -59,6 +62,28 @@ function acquire(lock, file) {
+   }
+ }
+ 
++function writerAlive(pid) {
++  try {
++    process.kill(pid, 0)
++    return true
++  } catch (error) {
++    return error.code === 'EPERM'
++  }
++}
++
++/** Moves a stale lock aside (one renamer wins) and says whether it did. */
++function takeOverIfStale(lock, staleMs) {
++  try {
++    const { pid, at } = JSON.parse(fs.readFileSync(lock, 'utf8'))
++    if (Date.now() - at <= staleMs || writerAlive(pid)) return false
++    fs.renameSync(lock, `${lock}.stale.${process.pid}`)
++    fs.rmSync(`${lock}.stale.${process.pid}`, { force: true })
++    return true
++  } catch {
++    return false
++  }
++}
++
+ function tryCreate(lock) {
+   try {
+     const fd = fs.openSync(lock, 'wx')
+@@ -71,11 +96,11 @@ function tryCreate(lock) {
+   }
+ }
+ 
+-/** Runs fn while holding the lock file for `file`. */
+-export function withLock(file, fn) {
++/** Runs fn while holding the lock file for `file`; `staleMs` lets a dead writer's old lock be taken over. */
++export function withLock(file, fn, { staleMs } = {}) {
+   const lock = `${file}.lock`
+   fs.mkdirSync(path.dirname(file), { recursive: true })
+-  acquire(lock, file)
++  acquire(lock, file, staleMs)
+   try {
+     return fn()
+   } finally {
+diff --git a/scripts/devops-store.test.mjs b/scripts/devops-store.test.mjs
+index 974b365..ca6d29b 100644
+--- a/scripts/devops-store.test.mjs
++++ b/scripts/devops-store.test.mjs
+@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
+ import test from 'node:test'
+ 
+ import {
+-  appendEvent, readEvents, replay, UNFENCED, updateJson, writeAtomic,
++  appendEvent, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
+ } from './devops-store.mjs'
+ 
+ const STORE = fileURLToPath(new URL('./devops-store.mjs', import.meta.url))
+@@ -145,3 +145,14 @@ test('replaying the same events always gives the same state', () => {
+   assert.deepEqual(first, second)
+   assert.deepEqual(first, { total: 6 })
+ })
++
++test('withLock takes over a stale lock of a dead writer when given staleMs', () => {
++  const dir = scratch()
++  const file = path.join(dir, 'state.json')
++  const DEAD_PID = 2 ** 22 + 54321
++  const STALE_MS = 1000
++  const OLD_MS = 60000
++  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
++  assert.equal(withLock(file, () => 'ran', { staleMs: STALE_MS }), 'ran')
++  assert.equal(fs.existsSync(`${file}.lock`), false)
++})
+diff --git a/scripts/devops-token.mjs b/scripts/devops-token.mjs
+new file mode 100644
+index 0000000..a8c3056
+--- /dev/null
++++ b/scripts/devops-token.mjs
+@@ -0,0 +1,111 @@
++#!/usr/bin/env node
++// The person token: the hook issues one per person word and passes it as
++// `--person-token`; the script spends it once, within a minute. Only the hash
++// is stored. It proves "typed through the hook", not "is the person": a shell
++// of the same OS user can read the file and the argument or run `issue`.
++import crypto from 'node:crypto'
++import fs from 'node:fs'
++import path from 'node:path'
++
++import { BOARD_FILE, need } from './devops-board.mjs'
++import { argOf, isMain } from './devops-main.mjs'
++import { projectPath, readJson, withLock } from './devops-store.mjs'
++
++export const TOKEN_FLAG = '--person-token'
++export const TOKEN_FILE = path.join(path.dirname(BOARD_FILE), 'person-token.json')
++export const TOKEN_TTL_MS = 60000
++const TOKEN_BYTES = 24
++const OWNER_ONLY = 0o600
++
++/** Whether a word needs the person: the permission table's own answer (devops-permissions.mjs). */
++export { needsPerson as requiresPerson } from './devops-permissions.mjs'
++
++const hashOf = token => crypto.createHash('sha256').update(token).digest('hex')
++const fileOf = dest => projectPath(dest, TOKEN_FILE)
++const LOCK_STALE_MS = 5000
++
++/** Writes the file owner-only from the first byte: a 0600 temp file, then a rename. */
++function writeOwnerOnly(file, text) {
++  const tmp = `${file}.${process.pid}.${crypto.randomBytes(TOKEN_BYTES).toString('hex')}.tmp`
++  const fd = fs.openSync(tmp, 'wx', OWNER_ONLY)
++  try {
++    fs.writeSync(fd, text)
++  } finally {
++    fs.closeSync(fd)
++  }
++  fs.renameSync(tmp, file)
++}
++
++/** Reads the token record under the lock and stores what `change` returns, owner-only. */
++function changeRecord(file, change) {
++  withLock(file, () => writeOwnerOnly(file, `${JSON.stringify(change(readJson(file, null)))}\n`),
++    { staleMs: LOCK_STALE_MS })
++}
++
++/**
++ * Mints a token for the person's next word and stores its hash; any earlier
++ * one is void. The token is for `word` only. A process bound to a seat cannot
++ * mint one: the person is the unbound terminal.
++ */
++export function issueToken(dest, { now = Date.now(), word = null, env = process.env } = {}) {
++  need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot issue the person token')
++  const token = crypto.randomBytes(TOKEN_BYTES).toString('hex')
++  changeRecord(fileOf(dest), () => ({ hash: hashOf(token), expires: now + TOKEN_TTL_MS, word }))
++  return token
++}
++
++/** True and the token is spent when `token` is the live one issued for `word`. */
++export function consumeToken(dest, token, { now = Date.now(), word = null } = {}) {
++  if (typeof token !== 'string' || token === '') return false
++  const file = fileOf(dest)
++  if (readJson(file, null) === null) return false
++  let accepted = false
++  changeRecord(file, current => {
++    const held = Buffer.from(current?.hash ?? '')
++    const given = Buffer.from(hashOf(token))
++    accepted = held.length === given.length && crypto.timingSafeEqual(held, given)
++      && now <= current.expires && (current.word ?? null) === word
++    return accepted ? null : current
++  })
++  return accepted
++}
++
++/**
++ * Whether the command line carries the live person token (it is spent when so).
++ * A process bound to a seat, `orchestration` included, is never the person: its
++ * token is neither honoured nor spent. Person words are the unbound terminal's.
++ */
++export function personProof(argv, dest, env = process.env) {
++  if ((env.DEVOPS_SEAT ?? '') !== '') return false
++  return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word: argv[0] })
++}
++
++/** Throws unless the person proved themself; `what` names the refused word. */
++export function requireProof(proved, what) {
++  if (!proved) {
++    throw new Error(`${what} is the person's: it needs the token the /devops hook issues`)
++  }
++}
++
++function main(argv) {
++  const dest = argOf(argv, '--dest')
++  const word = argOf(argv, '--word')
++  if (argv[0] === 'issue' && dest !== undefined) {
++    console.log(issueToken(dest, { word }))
++    return 0
++  }
++  if (argv[0] === 'verify' && dest !== undefined) {
++    return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word }) ? 0 : 2
++  }
++  console.error('usage: devops-token issue|verify --dest DIR [--word WORD] [--person-token T]')
++  return 2
++}
++
++if (isMain(import.meta.url)) {
++  try {
++    process.exitCode = main(process.argv.slice(2))
++  } catch (error) {
++    console.error(`devops-token: ${error.message}`)
++    process.exitCode = 2
++  }
++}
+diff --git a/scripts/devops-token.test.mjs b/scripts/devops-token.test.mjs
+new file mode 100644
+index 0000000..4e9349e
+--- /dev/null
++++ b/scripts/devops-token.test.mjs
+@@ -0,0 +1,205 @@
++import assert from 'node:assert/strict'
++import { execFileSync, spawnSync } from 'node:child_process'
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import test from 'node:test'
++import { fileURLToPath } from 'node:url'
++
++import { VERBS, verbOf } from './devops-permissions.mjs'
++import {
++  TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS, consumeToken, issueToken, personProof,
++  requireProof, requiresPerson,
++} from './devops-token.mjs'
++
++const here = path.dirname(fileURLToPath(import.meta.url))
++const script = path.join(here, 'devops-token.mjs')
++const GROUP_AND_OTHER_BITS = 0o100
++const START = 1000
++const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'token-'))
++const issue = (dest, options = {}) => issueToken(dest, { env: {}, ...options })
++const CLEAN_ENV = { PATH: process.env.PATH }
++
++test('a token works once', () => {
++  const dest = tmp()
++  const token = issue(dest)
++  assert.equal(consumeToken(dest, token), true)
++  assert.equal(consumeToken(dest, token), false)
++})
++
++test('a wrong, empty or missing token is refused and does not spend the live one', () => {
++  const dest = tmp()
++  assert.equal(consumeToken(dest, 'x'), false)
++  const token = issue(dest)
++  for (const bad of [undefined, '', 'nope', token.slice(1), 7]) {
++    assert.equal(consumeToken(dest, bad), false)
++  }
++  assert.equal(consumeToken(dest, token), true)
++})
++
++test('a token expires', () => {
++  const dest = tmp()
++  const token = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, token, { now: START + TOKEN_TTL_MS + 1 }), false)
++})
++
++test('a new token voids the earlier one', () => {
++  const dest = tmp()
++  const first = issue(dest)
++  const second = issue(dest)
++  assert.equal(consumeToken(dest, first), false)
++  assert.equal(consumeToken(dest, second), true)
++})
++
++test('only the hash is stored, and the file is the owner only', () => {
++  const dest = tmp()
++  const token = issue(dest)
++  const file = path.join(dest, TOKEN_FILE)
++  assert.ok(!fs.readFileSync(file, 'utf8').includes(token))
++  assert.equal(fs.statSync(file).mode % GROUP_AND_OTHER_BITS, 0)
++})
++
++test('the command line carries the token as --person-token', () => {
++  const dest = tmp()
++  const token = issue(dest, { word: 'vision' })
++  assert.equal(personProof(['vision', TOKEN_FLAG, 'bad'], dest, {}), false)
++  assert.equal(personProof(['vision', TOKEN_FLAG, token], dest, {}), true)
++  assert.throws(() => requireProof(false, 'satisfied'), /the person's/)
++  assert.doesNotThrow(() => requireProof(true, 'satisfied'))
++})
++
++test('person-only is the permission table: client alone, setting forms only when set', () => {
++  for (const word of ['vision', 'answer', 'satisfied', 'continue', 'publish-approve']) {
++    assert.equal(requiresPerson(word, {}), true)
++  }
++  assert.equal(requiresPerson('closure', {}), false)
++  assert.equal(requiresPerson('closure', { level: 'bugs-evidenced' }), true)
++  assert.equal(requiresPerson('publication', {}), false)
++  assert.equal(requiresPerson('publication', { branch: 'x' }), true)
++  assert.equal(requiresPerson('messages', {}), false)
++  assert.equal(requiresPerson('messages', { action: 'batches' }), true)
++  assert.equal(requiresPerson('hours', {}), false)
++  assert.equal(requiresPerson('no-such-word', {}), false)
++})
++
++test('every setting form the table names is a row of the table', () => {
++  const setting = [['publication', { branch: 'x' }], ['push-scope', { scope: 'x' }],
++    ['documents', { request: true }], ['messages', { action: 'batches' }],
++    ['closure', { level: 'all' }]]
++  for (const [word, input] of setting) {
++    assert.ok(VERBS[verbOf(word, input)] !== undefined, `${verbOf(word, input)} has a row`)
++  }
++})
++
++/** The hook's `const NAME = new Set([...])` words. */
++function hookSet(name) {
++  const text = fs.readFileSync(path.join(here, '..', 'hooks', 'register.ts'), 'utf8')
++  const body = text.match(new RegExp(`const ${name} = new Set\\(\\[([\\s\\S]*?)\\]\\)`))[1]
++  return new Set([...body.matchAll(/'([a-z-]+)'/g)].map(m => m[1]))
++}
++
++test('the hook PERSON_WORDS equal the client-only words of the permission table', () => {
++  const derived = new Set(Object.entries(VERBS)
++    .filter(([name, { who }]) => !name.startsWith('chain.') && !name.includes('_')
++      && who.join() === 'client')
++    .map(([name]) => name.replace(/\.(set|request)$/, '')))
++  assert.deepEqual([...hookSet('PERSON_WORDS')].sort(), [...derived].sort())
++  const wholeWord = hookSet('HUMAN_ONLY_WORDS')
++  for (const word of derived) {
++    if (word !== 'closure') assert.ok(wholeWord.has(word), `${word} is person-only in the hook`)
++  }
++})
++
++const cli = (args, env = CLEAN_ENV) =>
++  spawnSync('node', [script, ...args], { env, encoding: 'utf8' })
++
++test('the command line issues and verifies, for the word it was issued for', () => {
++  const dest = tmp()
++  const token = cli(['issue', '--dest', dest, '--word', 'vision']).stdout.trim()
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, 'bad']).status, 2)
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'answer', TOKEN_FLAG, token]).status, 2)
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, token]).status, 0)
++  assert.equal(cli(['verify', '--dest', dest, '--word', 'vision', TOKEN_FLAG, token]).status, 2)
++})
++
++test('issue refuses for any bound seat, orchestration included', () => {
++  const dest = tmp()
++  for (const seat of ['agent-0a0b0c', 'orchestration']) {
++    const ran = cli(['issue', '--dest', dest], { ...CLEAN_ENV, DEVOPS_SEAT: seat })
++    assert.equal(ran.status, 2)
++    assert.equal(ran.stdout, '')
++    assert.match(ran.stderr, /bound seat cannot issue/)
++  }
++  assert.equal(fs.existsSync(path.join(dest, TOKEN_FILE)), false)
++  assert.throws(() => issueToken(dest, { env: { DEVOPS_SEAT: 'orchestration' } }), /bound seat/)
++})
++
++test('a token works only for the word it was issued for, and the miss does not spend it', () => {
++  const dest = tmp()
++  const token = issue(dest, { word: 'satisfied' })
++  assert.equal(consumeToken(dest, token, { word: 'continue' }), false)
++  assert.equal(consumeToken(dest, token), false)
++  assert.equal(consumeToken(dest, token, { word: 'satisfied' }), true)
++})
++
++test('the lifetime is 60 seconds: one second inside is accepted, past it refused', () => {
++  const dest = tmp()
++  const SECOND = 1000
++  const LIFETIME = 60 * SECOND
++  assert.equal(TOKEN_TTL_MS, LIFETIME)
++  const token = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, token, { now: START + LIFETIME + SECOND }), false)
++  const again = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, again, { now: START + LIFETIME - SECOND }), true)
++  const edge = issue(dest, { now: START })
++  assert.equal(consumeToken(dest, edge, { now: START + LIFETIME }), true)
++})
++
++test('a token that differs only in its last character is refused and not spent', () => {
++  const dest = tmp()
++  const token = issue(dest)
++  const last = token.at(-1) === '0' ? '1' : '0'
++  assert.equal(consumeToken(dest, `${token.slice(0, -1)}${last}`), false)
++  assert.equal(consumeToken(dest, token), true)
++})
++
++test('the file is owner-only from creation, whatever the umask', () => {
++  const dest = tmp()
++  const before = process.umask(0)
++  try {
++    issue(dest)
++    const file = path.join(dest, TOKEN_FILE)
++    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
++    consumeToken(dest, 'wrong')
++    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
++  } finally {
++    process.umask(before)
++  }
++})
++
++test('a stale lock from a dead writer is taken over', () => {
++  const dest = tmp()
++  const lock = `${path.join(dest, TOKEN_FILE)}.lock`
++  fs.mkdirSync(path.dirname(lock), { recursive: true })
++  const DEAD_PID = 2 ** 22 + 12345
++  fs.writeFileSync(lock, JSON.stringify({ pid: DEAD_PID, at: Date.now() - 60000 }))
++  const token = issue(dest)
++  assert.equal(consumeToken(dest, token), true)
++  assert.equal(fs.existsSync(lock), false)
++})
++
++test('a bound seat is never the person and does not spend the token', () => {
++  const dest = tmp()
++  const token = issue(dest, { word: 'vision' })
++  const argv = ['vision', TOKEN_FLAG, token]
++  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: 'agent-0a0b0c' }), false)
++  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: 'orchestration' }), false)
++  assert.equal(personProof(argv, dest, { DEVOPS_SEAT: '' }), true)
++})
++
++test('a refused token leaves the file owner-only', () => {
++  const dest = tmp()
++  issue(dest)
++  consumeToken(dest, 'wrong')
++  assert.equal(fs.statSync(path.join(dest, TOKEN_FILE)).mode % GROUP_AND_OTHER_BITS, 0)
++})
