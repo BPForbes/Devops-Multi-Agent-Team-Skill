@@ -57,8 +57,8 @@ const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
 const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 /** An ISO date or timestamp. */
 const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
-/** One lower-case token (a state, kind, job, role, version or slug): no spaces, nothing to read. */
-const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/
+/** One token (a state, kind, job, role, version or slug): no spaces, nothing to read. */
+const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/i
 const MAX_TOKEN = 40
 const FIXED_SPEAKERS = new Set(['client', 'orchestration'])
 
