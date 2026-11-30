@@ -81,13 +81,13 @@ const nextHex = () => {
 
 function meet(state, kind, options = {}) {
   const {
-    minutes, attendees = [LEAD, DEV, BA], record, by = LEAD, team = TEAM, lead = LEAD,
+    minutes, attendees = [LEAD, DEV, BA], record, by = LEAD, team = TEAM, lead = LEAD, at = AT,
   } = options
   const made = scheduleMeeting(state.board, {
-    sprint: state.sprint, team, kind, lead, at: AT, mint: nextHex,
+    sprint: state.sprint, team, kind, lead, at, mint: nextHex,
   })
   const board = holdMeeting(made.board, {
-    id: made.id, by, minutes: minutes ?? timebox(kind, 1), attendees, record, at: AT,
+    id: made.id, by, minutes: minutes ?? timebox(kind, 1), attendees, record, at,
   })
   return { ...state, board, id: made.id }
 }
@@ -356,20 +356,56 @@ test('only the lead the allocation names runs a team\'s meetings, for an allocat
 test('the sprint closes only when every allocated team held its retrospective', () => {
   const both = sprintBoard(2, { two: true })
   let state = meet(both, 'planning', { record: PLAN })
-  // One joint Sprint Review for the whole sprint (hosted by TEAM).
-  state = meet(state, 'review', {
-    attendees: [LEAD, BA],
-    record: { businessAnalyst: BA, roster: [], feedback: [] },
-  })
-  state = meet(state, 'retro', { record: { actions: ['Cache it'] } })
-  assert.equal(state.board.sprints[state.sprint].status, 'active', 'A2 has not held its retro')
   const other = {
     lead: OTHER_LEAD, by: OTHER_LEAD, attendees: [OTHER_LEAD, BA], team: OTHER_TEAM,
   }
   const plan2 = { ...PLAN, goals: [NEXT], tasks: [{ goal: NEXT, job: 'coder', title: 'Do it' }] }
   state = meet(state, 'planning', { ...other, record: plan2 })
+  // One joint Sprint Review (hosted by TEAM), both teams attending.
+  state = meet(state, 'review', {
+    attendees: [LEAD, OTHER_LEAD, BA],
+    record: { businessAnalyst: BA, roster: [], feedback: [] },
+  })
+  state = meet(state, 'retro', { record: { actions: ['Cache it'] } })
+  assert.equal(state.board.sprints[state.sprint].status, 'active', 'A2 has not held its retro')
   state = meet(state, 'retro', { ...other, record: { actions: ['Pair on CI'] } })
   assert.equal(state.board.sprints[state.sprint].status, 'closed')
+})
+
+const OTHER = { lead: OTHER_LEAD, by: OTHER_LEAD, attendees: [OTHER_LEAD, BA], team: OTHER_TEAM }
+const OTHER_PLAN = {
+  ...PLAN, goals: [NEXT], tasks: [{ goal: NEXT, job: 'coder', title: 'Do it' }],
+}
+const RETRO = { record: { actions: ['Cache it'] } }
+const LATER = '2026-11-25T10:00:00Z'
+
+test('a team closes its sprint after its planning, a joint review naming every team, its retro',
+  () => {
+    const planned = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
+    const absent = meet(planned, 'review', withBa())
+    assert.throws(() => meet(absent, 'retro', RETRO),
+      /team-a1a1a1 cannot close .*neither attendance nor an excuse for team-d4d4d4/)
+    const excused = [{ team: OTHER_TEAM, reason: 'on call' }]
+    const outsider = [{ team: 'team-e5e5e5', reason: 'x' }]
+    const stranger = { ...withBa(), record: { ...EMPTY_REVIEW, excused: outsider } }
+    assert.throws(() => meet(planned, 'review', stranger), /excused team is an allocated team/)
+    const reviewed = meet(planned, 'review', { ...withBa(), record: { ...EMPTY_REVIEW, excused } })
+    const closed = meet(reviewed, 'retro', RETRO)
+    assert.equal(closed.board.sprints[closed.sprint].team_closed[TEAM], AT)
+    assert.throws(() => meet(closed, 'retro', { ...OTHER, ...RETRO }),
+      /team-d4d4d4 cannot close .*hold its Sprint Planning first/)
+    const late = meet(closed, 'planning', { ...OTHER, record: OTHER_PLAN, at: LATER })
+    assert.throws(() => meet(late, 'retro', { ...OTHER, ...RETRO, at: LATER }),
+      /Sprint Planning must come before the joint Sprint Review/)
+  })
+
+test('a team\'s retrospective waits for the joint Sprint Review', () => {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  assert.throws(() => meet(planned, 'retro', RETRO), /after the joint Sprint Review/)
+  const reviewed = meet(planned, 'review', withBa())
+  const closed = meet(reviewed, 'retro', RETRO)
+  assert.equal(closed.board.sprints[closed.sprint].status, 'closed')
+  assert.throws(() => meet(closed, 'retro', RETRO), /is closed/)
 })
 
 test('a closed sprint holds no more meetings, even ones scheduled before it closed', () => {
@@ -442,7 +478,7 @@ test('every team lead runs its own meetings, the judging team\'s lead too', () =
 
 test('the sprint waits for the judging team\'s retrospective too', () => {
   let state = meet(judgedBoard(), 'planning', { record: PLAN })
-  state = meet(state, 'review', withBa())
+  state = meet(state, 'review', withBa([LEAD, JUDGE_LEAD, SEC_LEAD, BA]))
   state = meet(state, 'retro', { record: { actions: ['Cache it'] } })
   assert.equal(state.board.sprints[state.sprint].status, 'active')
 })
@@ -821,18 +857,19 @@ test('a goal returned from a closed sprint is judged again: old verdicts do not 
     board = moveGoal(board, { goal: GOAL, state: step, at: AT })
   }
   state = { ...state, board: passedSecurity(board) }
-  const close = (s, team, lead, { holdReview = false } = {}) => {
-    const who = { team, lead, by: lead, attendees: [lead, BA] }
-    const tasks = [{ goal: GOAL, job: 'qa', title: 'x' }]
-    const record = { businessAnalyst: BA, sprintGoal: 'x', goals: [GOAL], tasks }
-    let next = team === TEAM ? s : meet(s, 'planning', { ...who, record })
-    if (holdReview) next = meet(next, 'review', { ...who, record: EMPTY_REVIEW })
-    return meet(next, 'retro', { ...who, record: { actions: ['x'] } })
+  const who = (team, lead) => ({ team, lead, by: lead, attendees: [lead, BA] })
+  const tasks = [{ goal: GOAL, job: 'qa', title: 'x' }]
+  const plan = { businessAnalyst: BA, sprintGoal: 'x', goals: [GOAL], tasks }
+  const judging = [[JUDGE_TEAM, JUDGE_LEAD], [SEC_TEAM, SEC_LEAD]]
+  for (const [team, lead] of judging) {
+    state = meet(state, 'planning', { ...who(team, lead), record: plan })
   }
-  // One joint review (hosted by TEAM), then each team's retro.
-  state = close(state, TEAM, LEAD, { holdReview: true })
-  state = close(state, JUDGE_TEAM, JUDGE_LEAD)
-  state = close(state, SEC_TEAM, SEC_LEAD)
+  // One joint review (hosted by TEAM, all attend), then each team's retro.
+  const everyone = { ...who(TEAM, LEAD), attendees: [LEAD, JUDGE_LEAD, SEC_LEAD, BA] }
+  state = meet(state, 'review', { ...everyone, record: EMPTY_REVIEW })
+  for (const [team, lead] of [[TEAM, LEAD], ...judging]) {
+    state = meet(state, 'retro', { ...who(team, lead), record: { actions: ['x'] } })
+  }
   assert.equal(state.board.sprints[state.sprint].status, 'closed')
   const next = createSprint(state.board, { name: 'Sprint 2', at: AT, mint: () => 'dddddd' })
   const allocation = structuredClone(state.board.allocations[state.sprint])
