@@ -819,6 +819,8 @@ const CHECK_BINARIES = new Set([
   'pip-audit', 'govulncheck', 'staticcheck', 'clippy-driver', 'cppcheck', 'clang-tidy', 'codeql',
 ])
 const DEFAULT_RETRY_CAP = 3
+const MAX_RETRY_CAP = 10
+const MAX_SHOWN_FINDINGS = 6
 
 /** "cargo test --locked" -> "cargo test"; "pytest -q" -> "pytest". Words that are flags or placeholders are not part of the key. */
 function checkKeyOf(words: string[]): string | undefined {
@@ -860,7 +862,7 @@ async function retryCap($: EngineInterface): Promise<number> {
   const text = await $.fs.read(`${root}/.devops/project.md`).catch(() => '')
   const m = /check retry cap\*\* for auto-correction: `(\d+)`/.exec(typeof text === 'string' ? text : '')
   const cap = m ? Number(m[1]) : DEFAULT_RETRY_CAP
-  return cap >= 1 && cap <= 10 ? cap : DEFAULT_RETRY_CAP
+  return cap >= 1 && cap <= MAX_RETRY_CAP ? cap : DEFAULT_RETRY_CAP
 }
 
 async function appendLedger($: EngineInterface, row: string): Promise<void> {
@@ -891,7 +893,10 @@ async function auditCommit($: EngineInterface, stagesAll: boolean): Promise<Audi
 }
 
 function auditContext(audit: AuditSummary): string {
-  const first = audit.findings.slice(0, 6).map(f => `${f.file}:${f.line} ${f.remark}`).join(' | ')
+  const first = audit.findings
+    .slice(0, MAX_SHOWN_FINDINGS)
+    .map(f => `${f.file}:${f.line} ${f.remark}`)
+    .join(' | ')
   const counts = `${audit.blocking} blocking, ${audit.nonBlocking} non-blocking`
   const advice = 'Each finding names its rule and its fix; fix them all before handoff, ' +
     'then run the open-source linters (lint_commands) in the sandbox.'
@@ -942,8 +947,13 @@ export const register: Register = on => {
     await runPluginScript($, TOKEN_SCRIPT, ['register'], HOOK_KEY_ENV)
     await currentStandards($, await $.session.root())
     const found = await detect($)
-    await $.state.set({ plugin: 'devops-multi-agent-team', key: 'languages' } as const, found.map(f => f.id))
-    $.ui.status(found.length === 0 ? undefined : `devops: ${found.slice(0, 4).map(f => f.id).join('+')}`)
+    await $.state.set(
+      { plugin: 'devops-multi-agent-team', key: 'languages' } as const,
+      found.map(f => f.id),
+    )
+    $.ui.status(
+      found.length === 0 ? undefined : `devops: ${found.slice(0, 4).map(f => f.id).join('+')}`,
+    )
 
     return next(e)
   })
@@ -1019,20 +1029,35 @@ export const register: Register = on => {
             + 'session card are inactive. Type /devops on (or enable) to restore.',
         }
       }
-      const gates = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true
+      const gates = (
+        await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)
+      ).value ?? true
       const authorized = (await $.state.get(PUSH_KEY)).value ?? false
       const tree = await headTree($)
       const security = await latestSecurityVerdict($)
-      const branches = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
-      const languages = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'languages' } as const)).value ?? []
+      const branches = (
+        await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)
+      ).value ?? []
+      const languages = (
+        await $.state.get({ plugin: 'devops-multi-agent-team', key: 'languages' } as const)
+      ).value ?? []
       const qa = await latestQaVerdict($)
+      const monitorOn = (
+        await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)
+      ).value ?? true
+      const failures = (
+        await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)
+      ).value ?? {}
+      const failing = Object.entries(failures).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'
       return {
         text: [
           `skill: on`,
           `languages: ${languages.length === 0 ? '(none detected)' : languages.join(', ')}`,
           `branch gate: ${gates ? 'on' : 'OFF'}; push check: push-ok (human final)`,
-          `check monitor: ${((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)).value ?? true) ? 'on' : 'OFF'}; failing checks now: ${Object.entries((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)).value ?? {}).map(([k, n]) => `${k} x${n}`).join(', ') || 'none'}`,
-          `latest QA note: ${qa.verdict ?? 'none'}${qa.file ? ` (${qa.file.split('/').pop()})` : ''}`,
+          `check monitor: ${monitorOn ? 'on' : 'OFF'}; failing checks now: ${failing}`,
+          `latest QA note: ${qa.verdict ?? 'none'}${
+            qa.file ? ` (${qa.file.split('/').pop()})` : ''
+          }`,
           `latest security note: ${security.verdict ?? 'none'}`,
           `push authorized (push-ok or chat "push", this tree): ${grantText(authorized, tree)}`,
           `branches allowed: ${branches.length === 0 ? 'none' : branches.join(', ')}`,
@@ -1118,8 +1143,13 @@ export const register: Register = on => {
     if (word === 'allow-branch') {
       const name = branchNameOf(rest)
       if (name === undefined) return { text: 'Usage: /devops allow-branch NAME (letters, digits, . _ / -).' }
-      const current = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const, [...new Set([...current, name])])
+      const current = (
+        await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)
+      ).value ?? []
+      await $.state.set(
+        { plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const,
+        [...new Set([...current, name])],
+      )
       return { text: `Creating the git branch "${name}" is allowed.` }
     }
     if (word === 'comments') {
@@ -1140,7 +1170,10 @@ export const register: Register = on => {
     }
     if (word === 'monitor') {
       if (rest !== 'on' && rest !== 'off') return { text: 'Usage: /devops monitor on|off' }
-      await $.state.set({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const, rest === 'on')
+      await $.state.set(
+        { plugin: 'devops-multi-agent-team', key: 'monitor' } as const,
+        rest === 'on',
+      )
       return { text: `Check monitor ${rest}.` }
     }
     if (word === 'gates') {
@@ -1204,13 +1237,17 @@ export const register: Register = on => {
     const named = seatSealDenial(e.command)
     const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
     if (sealed !== undefined) return { deny: `${PLUGIN}: ${sealed}.` }
-    const gatesOn = ((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)).value ?? true) !== false
+    const gatesOn = ((
+      await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)
+    ).value ?? true) !== false
     const actions = classify(e.command)
     let consumeAuthorization = false
 
     for (const action of gatesOn ? actions : []) {
       if (action.kind === 'branch') {
-        const allowed = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)).value ?? []
+        const allowed = (
+          await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)
+        ).value ?? []
         if (action.name !== undefined && allowed.includes(action.name)) continue
         return {
           deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. Stay on the current branch and use a detached worktree (git worktree add --detach) for side work; the person can allow a branch with /devops allow-branch NAME.`,
@@ -1266,7 +1303,9 @@ export const register: Register = on => {
     }
 
     const commit = commitInfo(e.command)
-    const auditMode = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'commentAudit' } as const)).value ?? 'warn'
+    const auditMode = (
+      await $.state.get({ plugin: 'devops-multi-agent-team', key: 'commentAudit' } as const)
+    ).value ?? 'warn'
     const audit = commit.isCommit && auditMode !== 'off' ? await auditCommit($, commit.stagesAll) : undefined
     if (audit !== undefined && auditMode === 'strict' && audit.blocking > 0) return { deny: auditContext(audit) }
 
@@ -1275,11 +1314,17 @@ export const register: Register = on => {
       return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
     }
     if (consumeAuthorization && ran.deny === undefined) await consumeGrant($)
-    if (ran.deny !== undefined || ((await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)).value ?? true) === false) return ran
+    if (ran.deny !== undefined) return ran
+    const monitorEnabled = (
+      await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)
+    ).value ?? true
+    if (monitorEnabled === false) return ran
 
     const check = await checkRunBy($, e.command)
     if (check === undefined) return ran
-    const counts = (await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)).value ?? {}
+    const counts = (
+      await $.state.get({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const)
+    ).value ?? {}
     const stamp = new Date().toISOString()
     if (ran.isError !== true) {
       if (counts[check] === undefined) return ran
@@ -1290,14 +1335,23 @@ export const register: Register = on => {
     }
     const attempt = (counts[check] ?? 0) + 1
     const cap = await retryCap($)
-    await $.state.set({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const, { ...counts, [check]: attempt })
+    await $.state.set(
+      { plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const,
+      { ...counts, [check]: attempt },
+    )
     await appendLedger($, `${stamp} | ${check} | local | non-zero | ${attempt} | unclassified | see tool output | ${attempt >= cap ? 'escalated' : 'open'}`)
     const context = attempt >= cap
       ? `${PLUGIN} monitor: "${check}" has failed ${attempt} times (cap ${cap}). Stop trying variations. Open triage-<seat-id>.md with the rows in devops-skill/thoughts/non-final/check-ledger.md and ask the person. Never skip, loosen or disable a test, rule or check to get green.`
-      : `${PLUGIN} monitor: "${check}" failed (attempt ${attempt} of ${cap}). Correct it per monitoring.md: record, classify (ours, existing, environment, flaky with evidence), reproduce in the sandbox, fix the cause on your side-branch, then re-run this same check. Never skip, loosen or disable a test, rule or check to get green.`
+      : `${PLUGIN} monitor: "${check}" failed (attempt ${attempt} of ${cap}). `
+        + 'Correct it per monitoring.md: record, classify (ours, existing, environment, flaky '
+        + 'with evidence), reproduce in the sandbox, fix the cause on your side-branch, then '
+        + 're-run this same check. Never skip, loosen or disable a test, rule or check '
+        + 'to get green.'
     return { ...ran, context: [...(ran.context ?? []), context] }
   }).catch(($, e, next) =>
-    next.called ? next(e) : { deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.` },
+    next.called ? next(e) : {
+      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`,
+    },
   )
 
   on('tool.run', { tool: `mcp__${PLUGIN}__${BRIEF_TOOL}` }, async ($, e) => {

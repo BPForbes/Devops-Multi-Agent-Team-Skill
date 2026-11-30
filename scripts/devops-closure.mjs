@@ -1,5 +1,5 @@
 // Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// When a goal is closed: by the person's client sign-off, or by policy when
+// When a goal is closed: by the person's client sign-off, or by policy when.
 import fs from 'node:fs'
 import path from 'node:path'
 

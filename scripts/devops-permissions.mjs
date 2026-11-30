@@ -1,4 +1,4 @@
-// The one permission table: which role may run which verb. Every write path
+// The one permission table: which role may run which verb. Every write path.
 import { isExempt, normalizeBoard } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
