@@ -18,13 +18,18 @@
   implemented, at the design level, so the source needs fewer. Relaxed limits,
   not loose ones: no restating, no line-by-line narration, no tutorial. A
   source comment that repeats the interface is deleted.
-- **Comment or docs?** Text about a concept, flow or decision that spans
-  several files, or about how to use or run something, goes in the docs (extend
-  the existing doc) with at most a one-line pointer in code. Local detail stays
-  a comment or nothing. Docs only as needed: update the existing doc with the
-  smallest edit that makes it true; a new doc file only for a new system or
-  module (named in the Push JSON `docs` row as `new`). One place per fact,
-  updated in the same change. List every doc edit in the Push JSON `docs`.
+- **Docs first, mandatory.** When a comment seems needed, the explanation goes
+  in `docs/` instead: extend the existing doc with the smallest edit that makes
+  it true, or add a doc file only for a new system or module (named in the Push
+  JSON `docs` row as `new`). Text about a concept, flow, decision or how to run
+  something spanning several files always goes in the docs, with at most a
+  one-line pointer in code. One place per fact, updated in the same change; list
+  every doc edit in the Push JSON `docs`.
+- **No comment on a variable or constant**: the name says what it holds. No doc
+  block on an export unless its contract (units, errors, side effects, security
+  assumptions) is not obvious from the name and signature, and then one line.
+- **Keep the comment short**: one line for a reason, a constraint or a trap. A
+  multi-paragraph block in code is a defect; the explanation moves to `docs/`.
 - Follow the language's standard style guide for comments (profile
   "Comments and documentation", `docs.guide`).
 - Prefer self-documenting code: descriptive names and clean structure first.
