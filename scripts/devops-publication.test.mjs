@@ -52,5 +52,25 @@ test('a branch name the person gives is the publication branch, not the generate
   const dir = repo()
   setPublication(dir, 'feat/indepen-side-push')
   const made = ensurePublication(dir, { title: 'Sprint 1' })
-  assert.deepEqual(made, { branch: 'feat/indepen-side-push', created: false })
+  assert.deepEqual(made, { branch: 'feat/indepen-side-push', created: true })
+  assert.equal(ensurePublication(dir, { title: 'Sprint 2' }).created, false)
+})
+
+test('a mark made before the first commit gets its branch from a later call', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publication-')))
+  const git = args => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+  git(['init', '-q', '-b', 'main'])
+  const early = ensurePublication(dir, { name: 'feat/later' })
+  assert.equal(early.created, false)
+  assert.match(early.reason, /no commit yet/)
+  git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
+  const later = ensurePublication(dir, { title: 'Sprint 1' })
+  assert.deepEqual(later, { branch: 'feat/later', created: true })
+  assert.match(git(['branch', '--list', 'feat/later']), /feat\/later/)
+})
+
+test('checkout shorthand is refused instead of stored as written', () => {
+  const dir = repo()
+  assert.throws(() => setPublication(dir, '@{-1}'), /not a valid branch name/)
+  assert.equal(publicationOf(dir), undefined)
 })

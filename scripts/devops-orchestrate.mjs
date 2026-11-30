@@ -70,13 +70,34 @@ export function stateChange(dest, rel, fallback, change) {
 }
 
 export const readBoard = dest => normalizeBoard(readState(dest, BOARD_FILE, emptyBoard()))
+/**
+ * The checkout the publication words read: `input.repo` when given (a session
+ * root above its repository), which must lie inside the project, else the project.
+ */
+function repoOf(dest, input) {
+  if (input.repo === undefined) return dest
+  const inside = path.relative(path.resolve(dest), path.resolve(input.repo))
+  need(inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside),
+    `--repo ${input.repo} is outside the project`)
+  return input.repo
+}
+
 /** The tree HEAD points at, or undefined outside a repository. */
-const treeNow = dest => {
+const treeNow = repo => {
   try {
-    return treeOf(dest)
+    return treeOf(repo)
   } catch {
     return undefined
   }
+}
+
+/** The tree a publication word stands for: a given tree (the gate's read), else the checkout's HEAD. */
+function publicationTree(dest, input, { given = false } = {}) {
+  if (given && input.tree !== undefined) {
+    need(/^[0-9a-f]{40}$/.test(input.tree), `--tree ${input.tree} is not a tree hash`)
+    return input.tree
+  }
+  return treeOf(repoOf(dest, input))
 }
 export const boardChange = (dest, change) => stateChange(
   dest, BOARD_FILE, emptyBoard(), current => {
@@ -235,13 +256,15 @@ function updateTeamMembers(dest, updates) {
 function allocateDraft(dest, roots, by) {
   const draft = readDraft(dest)
   if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-  // The first sprint makes the publication branch unless the person named one.
-  if (readLoop(dest) === undefined) ensurePublication(dest, { title: draft.title })
+  const first = readLoop(dest) === undefined
   const versions = { node: process.versions.node, schema: '1' }
   const carry = readLoop(dest)?.carry
   const out = boardChange(dest, board => allocateAutopilot(board, draft, {
     by, at: now(), versions, carry,
   }))
+  // The first sprint makes the publication branch unless the person named one;
+  // it is made only once the allocation has been accepted.
+  if (first) ensurePublication(dest, { title: draft.title })
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -354,7 +377,8 @@ const WORDS = {
     return {
       branch: publicationOf(dest) ?? null,
       ...publicationReady(loop, board),
-      gate: chainGate(board, loop?.sprints.at(-1), treeNow(dest)),
+      gate: chainGate(board, loop?.sprints.at(-1), input.tree === undefined
+        ? treeNow(repoOf(dest, input)) : publicationTree(dest, input, { given: true })),
     }
   },
   'push-scope'({ dest, input }) {
@@ -366,7 +390,7 @@ const WORDS = {
     const loop = readLoop(dest)
     need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
     const sprint = loop.sprints.at(-1)
-    const tree = treeOf(dest)
+    const tree = publicationTree(dest, input)
     boardChange(dest, board => ({
       board: signChain(board, {
         sprint, role: input.role, by: input.caller, tree, at: now(), ba: loop.ba,
@@ -379,7 +403,7 @@ const WORDS = {
     const loop = readLoop(dest)
     need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
     const sprint = loop.sprints.at(-1)
-    const tree = treeOf(dest)
+    const tree = publicationTree(dest, input)
     boardChange(dest, board => ({
       board: denyChain(board, {
         sprint, role: input.role, by: input.caller, reason: input.reason, tree, at: now(),
@@ -389,11 +413,11 @@ const WORDS = {
     return chainGate(readBoard(dest), sprint, tree)
   },
   // The client's approval. The hook keeps this word to the person.
-  'publish-approve'({ dest }) {
+  'publish-approve'({ dest, input }) {
     const loop = readLoop(dest)
     need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
     const sprint = loop.sprints.at(-1)
-    const tree = treeOf(dest)
+    const tree = publicationTree(dest, input)
     boardChange(dest, board => ({ board: approveChain(board, { sprint, tree, at: now() }) }))
     return chainGate(readBoard(dest), sprint, tree)
   },
@@ -634,24 +658,35 @@ export function callerOf(as, bound) {
   return seat ?? as
 }
 
+const GLOBAL_OPTIONS = ['--dest', '--as', '--input', '--meeting', '--repo', '--tree']
+
 /**
  * The word, folder and input a command line asks for. The caller comes only
  * from `callerOf`; a `caller` written in an input file is ignored.
  */
 export function inputFor(argv, env = process.env) {
   const [word, ...rest] = argv
-  const dest = argOf(argv, '--dest')
+  // Options are read only before a `--`; a body after it stays as typed.
+  const stop = argv.indexOf('--')
+  const options = stop === -1 ? argv : argv.slice(0, stop)
+  const dest = argOf(options, '--dest')
   const usage = 'usage: devops-orchestrate WORD --dest DIR [--as AGENT] [--input FILE] [args]'
   need(word !== undefined && dest !== undefined, usage)
-  const inputFile = argOf(argv, '--input')
-  const typed = rest.filter((w, i) => !['--dest', '--as', '--input', '--meeting'].includes(w)
-    && !['--dest', '--as', '--input', '--meeting'].includes(rest[i - 1]))
+  const inputFile = argOf(options, '--input')
+  const head = stop === -1 ? rest : rest.slice(0, stop - 1)
+  const body = stop === -1 ? [] : argv.slice(stop)
+  const typed = [...head.filter((w, i) => !GLOBAL_OPTIONS.includes(w)
+    && !GLOBAL_OPTIONS.includes(head[i - 1])), ...body]
   const input = inputFile === undefined
     ? wordInput(word, typed)
     : JSON.parse(fs.readFileSync(inputFile, 'utf8'))
-  input.caller = callerOf(argOf(argv, '--as'), env.DEVOPS_SEAT)
-  const meeting = argOf(argv, '--meeting')
+  input.caller = callerOf(argOf(options, '--as'), env.DEVOPS_SEAT)
+  const meeting = argOf(options, '--meeting')
   if (meeting !== undefined) input.meeting = meeting
+  for (const key of ['repo', 'tree']) {
+    const value = argOf(options, `--${key}`)
+    if (value !== undefined) input[key] = value
+  }
   return { word, dest, input }
 }
 
