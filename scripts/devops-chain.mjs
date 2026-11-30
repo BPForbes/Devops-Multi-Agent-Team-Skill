@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
+import { publicationOf } from './devops-publication.mjs'
 import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
@@ -169,15 +170,6 @@ function treesOn(root, base) {
  */
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
-/** The publication branch marked with `devops.publication`, or undefined. */
-function publicationName(git) {
-  try {
-    return git(['config', '--get', 'devops.publication']).trim() || undefined
-  } catch {
-    return undefined
-  }
-}
-
 /**
  * Whether `name` exists as a branch of `remote`; undefined when the remote
  * cannot be asked.
@@ -265,7 +257,7 @@ function deleteSide(root, side, base) {
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   const worktrees = git(['worktree', 'list', '--porcelain']).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
-  const publication = publicationName(git)
+  const publication = publicationOf(root)
   const own = { publication, into: publication ?? base, worktrees }
   return side.map(name => deleteOne(git, name, own))
 }
