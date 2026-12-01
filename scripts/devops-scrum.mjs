@@ -3,7 +3,7 @@ import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
   checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isSendBack,
   mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
-  resolveThread, teamLead, teamRowOf, teamSeats,
+  resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -756,7 +756,9 @@ export function verdictGaps(next, sprint, goal) {
   if (qa === undefined || security === undefined) {
     return [{ check: 'allocation', detail: allocationDetail(goal) }]
   }
-  return handoffGaps(next, sprint, goal, { qa, security })
+  const gap = reviewGap(next, goal)
+  const review = gap === undefined ? [] : [{ check: 'review', detail: `${goal}: ${gap}` }]
+  return [...review, ...handoffGaps(next, sprint, goal, { qa, security })]
 }
 
 /** True when a client risk record already names every check in `skipped`. */

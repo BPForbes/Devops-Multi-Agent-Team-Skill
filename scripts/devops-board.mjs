@@ -436,6 +436,34 @@ function assertNoWorkOn(board, payload) {
     + 'a seat with work on a goal cannot review it')
 }
 
+/** The kinds that pass a goal on after review: each needs its latest request reviewed. */
+const AFTER_REVIEW = new Set(['qa-to-security', 'security-signoff'])
+
+/**
+ * The reason the goal's latest review request still holds QA, Security and
+ * the done step, or undefined when it does not or the goal has none: it must be
+ * decided by its team (lead_ok, or sent straight to a seat of that team) and
+ * have a review-to-qa after it (16.37).
+ */
+export function reviewGap(board, goal) {
+  const [latest, ...after] = sinceResend(board, goal)
+  if (latest === undefined || latest[1].payload.kind !== REVIEW_KIND) return undefined
+  const [id, row] = latest
+  if (row.state === LEAD_SENT_BACK) return `review request ${id} was sent back by its team lead`
+  const to = row.payload.to?.agent ?? ''
+  const decided = row.lead_ok !== undefined || (to !== '' && !otherTeam(board, row, to))
+  if (!decided) return `review request ${id} waits for its team lead's decision`
+  const reviewed = after.some(([, h]) => h.payload.kind === 'review-to-qa')
+  return reviewed ? undefined : `review request ${id} has no review-to-qa after it`
+}
+
+/** Refuses QA's or Security's step while the latest review request is not reviewed. */
+function checkReviewed(board, payload) {
+  if (!AFTER_REVIEW.has(payload.kind)) return
+  const gap = reviewGap(board, payload.goal)
+  need(gap === undefined, `${payload.kind} on ${payload.goal} is refused: ${gap}`)
+}
+
 /**
  * Refuses a Security sign-off before QA passed the item to the signer: a
  * qa-to-security for the same item, to the signer or its team, since the
@@ -464,6 +492,7 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host })
   const reviewCommand = host === undefined ? undefined : hostReviewCommand(host)
   const check = validateHandoff(payload, { allowSameTeam, reviewCommand })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkReviewed(board, payload)
   checkQaPassed(board, payload)
   checkReviewDecided(board, payload)
   checkSentBack(board, payload, waivers)

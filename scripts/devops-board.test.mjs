@@ -908,7 +908,7 @@ test('Security signs an item off only after QA handed it to Security', () => {
   assert.throws(signOff(qaPassedToTeam(T_REVIEW)), /only after QA hands it/)
   assert.doesNotThrow(signOff(qaPassed()))
   const resent = coderToReview(qaPassed()).board
-  assert.throws(signOff(resent), /only after QA hands it to Security/)
+  assert.throws(signOff(resent), /review request handoff-333333 has no review-to-qa after it/)
   const payload = makeHandoff('security-signoff', {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
     fromTeam: T_SECURITY, created: AT, result: 'clear',
