@@ -82,6 +82,7 @@ const CONTRACT = {
   'client,orch': ['chain.pushed', 'chain.merged', 'seat-move'],
   sender: ['handoff_send.judge'],
   party: ['handoff_ack', 'handoff_close'],
+  'lead,member': ['handoff_lead_decide'],
   seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request'],
@@ -104,13 +105,13 @@ const CALLERS = {
   client: { caller: undefined, person: true, roles: ['client'] },
   orch: { caller: 'orchestration', roles: ['orch'] },
   stranger: { caller: STRANGER, roles: ['seat'] },
-  assignee: { caller: CODER, roles: ['seat', 'assignee', 'party'] },
-  lead: { caller: LEAD, roles: ['seat', 'lead', 'party'] },
+  assignee: { caller: CODER, roles: ['seat', 'assignee', 'party', 'member'] },
+  lead: { caller: LEAD, roles: ['seat', 'lead', 'party', 'member'] },
   ba: { caller: BA, roles: ['seat', 'ba'] },
   researcher: { caller: RES, roles: ['seat', 'researcher'] },
-  qa: { caller: QA, roles: ['seat', 'qa', 'sender'] },
-  reviewer: { caller: REV, roles: ['seat', 'reviewer'] },
-  security: { caller: SEC, roles: ['seat', 'security'] },
+  qa: { caller: QA, roles: ['seat', 'qa', 'sender', 'member'] },
+  reviewer: { caller: REV, roles: ['seat', 'reviewer', 'member'] },
+  security: { caller: SEC, roles: ['seat', 'security', 'member'] },
 }
 
 test('every row: a caller holding a listed role passes, any other is refused', () => {

@@ -1375,3 +1375,47 @@ returns its instructions; the lead is the existing `manager` seat.
 
 **Sprint Planning.** It gates the team's Retrospective and the sprint, not a
 goal's done (16.31 table).
+
+## 16.36 Lead decision before review, judge check at routing, host review method
+
+**Lead decision.** An unrouted `coder-to-review` waits for its sending team's
+decision before Orchestration may route it (`routeHandoff` refuses it without
+`lead_ok`). The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records it.
+The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
+another member of the team decides. This is the done step's rule, shared as
+`checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
+helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
+`send-back` needs a reason (the coder's feedback): the request's state becomes
+`sent_back`, `lead_sent_back` keeps the reason, and `recordBlame` (the helper
+`sendHandoff` uses for send-backs) blames the coder with kind `lead-send-back`.
+`openSendBacks` counts that request until the coder sends a new review request,
+so the goal cannot be done meanwhile. `inboxFor` shows a waiting request to its
+deciders and a sent-back one to its coder.
+
+The decision is its own tool, not `approve`: `approve` is the client's
+publication approval, which a lead (`manager`) may never use (`ROLE_DENIED`). The
+permission row is `handoff_lead_decide: lead or member`, both read for the
+hand-off's sending team (`contextOf` takes `from.team`; `member` is a seat
+`teamSeats` puts on that team). The board check then narrows it to the lead, or
+a non-author member.
+
+**Judge check at routing.** `routeHandoff` takes the duty predicate as
+`mayJudge` (the server passes `judgeFor`, as the permission guard does; the
+board does not import duty). For a forward judging kind it refuses a seat that
+may not judge the goal, under a same-team allowance by `mayJudgeAllowed`. A
+seat whose coder row is done is now refused when routed, not later at its
+verdict.
+
+**Host review method.** The server reads the host from the MCP `initialize`
+`clientInfo.name` (`hostOfClient`: a registry host named as a word of it, so
+`claude-code` is `claude`), else from `DEVOPS_HOST`, which the `seat.setup`
+payload recommends. `sendHandoff` passes `hostReviewCommand(host)` to
+`validateHandoff` as `reviewCommand`. On a host with a command the
+`security_review.method` must be exactly that command (`/security-review` on
+Claude). On a host with none it must be exactly `no host command`
+(`NO_HOST_COMMAND`). With no known host the method stays free text.
+
+**QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
+`qa-to-security` for the same item, addressed to the signer or the signer's
+team, was sent since the goal's latest review request. `sinceResend` gives that
+window, and `openSendBacks` uses the same window.

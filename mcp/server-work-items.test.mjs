@@ -387,11 +387,44 @@ test('a server bound as orchestration routes a handoff to another seat', async (
     assert.equal(sent.isError, false, sent.text)
   })
   const [id] = Object.keys(readBoard(dest).handoffs)
+  const route = { dest, id, agent: SEAT.idle, team: 'team-7a8b9c' }
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
-    const out = await c.call('handoff_route', { dest, id, agent: SEAT.idle, team: 'team-7a8b9c' })
+    const early = await c.call('handoff_route', route)
+    assert.match(early.text, /waits for its team lead's decision/, early.text)
+  })
+  const decide = { dest, id, decision: 'approve' }
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder2 }, async ({ c }) => {
+    const out = await c.call('handoff_lead_decide', { ...decide, caller: SEAT.coder2 })
+    assert.match(out.text, /only team-000001's lead/, out.text)
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const out = await c.call('handoff_lead_decide', { ...decide, caller: SEAT.lead })
+    assert.equal(out.isError, false, out.text)
+    assert.equal(readBoard(dest).handoffs[id].lead_ok.by, SEAT.lead)
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const out = await c.call('handoff_route', route)
     assert.doesNotMatch(out.text, /bound to|cannot act as/, out.text)
     const routed = readBoard(dest).handoffs[id]
     assert.equal(routed.payload.to.agent, SEAT.idle, out.text)
+  })
+})
+
+test('an outside seat may not decide a review request for the sending team', async () => {
+  const { dest } = makeProject()
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z',
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    await c.call('handoff_send', { dest, caller: SEAT.coder, payload })
+  })
+  const [id] = Object.keys(readBoard(dest).handoffs)
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.otherLead }, async ({ c }) => {
+    const args = { dest, id, decision: 'approve', caller: SEAT.otherLead }
+    const out = await c.call('handoff_lead_decide', args)
+    assert.match(out.text, /needs lead or member/, out.text)
   })
 })
 
