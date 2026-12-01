@@ -2,6 +2,7 @@ import { CEILING } from './devops-allocation.mjs'
 import { independenceOk, teamsOf } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
+import { isLead } from './devops-teams.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, holdsBuildWork,
   isExempt, movedTeam, need, normalizeBoard, releaseWork, roleView, workInbox,
@@ -182,9 +183,6 @@ function checkKnown(known) {
     && typeof entry === 'object' && typeof entry.agent === 'string')
   need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
 }
-
-/** True when `seat` is a team lead in `known`. */
-export const isLead = (known, seat) => knownOf(known, seat)?.lead === true
 
 /** Seats with no open work, no held work and no live temporary assignment. */
 export function idleSeats(board, known = []) {
