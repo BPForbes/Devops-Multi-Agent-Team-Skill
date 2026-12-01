@@ -137,7 +137,9 @@ One Sprint Review per sprint. All teams attend. The Business Analyst
    the demo; **features and improvements should** be demoed live.
    Every AI seat that can demo does so. The roster lists **every** Done
    goal of the sprint; a bug fix is listed with kind `bug` so it skips
-   the demo. The board refuses a roster that leaves a Done goal out.
+   the demo. A goal the person holds for sign-off may be added to the
+   roster but is not required there. The board refuses a roster that
+   leaves another Done goal out.
    A goal the client marked Done past missing Review, QA or Security
    checks is listed as Done. The roster does not show those checks as
    passed; the risk record on the goal says they were skipped.

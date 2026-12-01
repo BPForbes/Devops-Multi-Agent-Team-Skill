@@ -364,14 +364,18 @@ function checkDemoer(goal, meeting, row) {
 }
 
 /**
- * The goals the BA schedules on a sprint's demo roster: Done goals the person
- * holds for sign-off (closed-pending-on-human-check). The BA schedules them and
- * reports; only the client's sign-off closes them (closeGoal, 16.35).
+ * A Done goal the person holds for sign-off. The BA may schedule it on the
+ * roster, but it is never required there: only the client's sign-off closes it
+ * (closeGoal, 16.35).
  */
+function isDemoCandidate(board, goal) {
+  return statusOf(board, goal) === 'closed-pending-on-human-check'
+}
+
+/** The goals the BA may add to a sprint's demo roster (see isDemoCandidate). */
 export function demoCandidates(board, sprint) {
   return Object.keys(normalizeBoard(board).goals)
-    .filter(goal => board.goals[goal].sprint === sprint
-      && statusOf(board, goal) === 'closed-pending-on-human-check')
+    .filter(goal => board.goals[goal].sprint === sprint && isDemoCandidate(board, goal))
 }
 
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */
@@ -390,7 +394,8 @@ function parseRoster(next, meeting, roster) {
   }
   const listed = new Set(roster.map(r => r.goal))
   const missing = Object.entries(next.goals)
-    .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done' && !listed.has(g))
+    .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done'
+      && !listed.has(g) && !isDemoCandidate(next, g))
     .map(([g]) => g)
   need(missing.length === 0,
     `the demo roster lists every Done goal of the sprint (kind bug skips the demo): ${missing}`)

@@ -65,7 +65,8 @@ and carry the client's feedback back as goals.
    Refinement and Review without you). Ahead of the Sprint Review,
    publish the **attendance and demo roster**: every Done goal of the
    sprint, who demos which feature or improvement, and on which **surface** (GUI, browser,
-   terminal, other). Bug fixes are not required in the demo; features
+   terminal, other). A goal the person holds for sign-off may be added to the roster;
+   it is not required there, and only the client's sign-off closes it. Bug fixes are not required in the demo; features
    and improvements should be **live demos**.
 6. **Sprint Review follow-up.** Capture questions AI seats ask of
    demoing teams and the answers; file them for later refinement
