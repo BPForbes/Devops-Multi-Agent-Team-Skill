@@ -87,8 +87,11 @@ function deadlockSection(board) {
   const rows = open.map(d => [d.id, d.goal, d.team ?? '-', d.state, d.reason])
   const forwarded = Object.values(board.deadlocks ?? {}).filter(d => d.state === 'forwarded')
     .map(d => [d.id, d.goal, d.team ?? '-', 'forwarded', (d.forwarded_to ?? []).join(', ')])
-  const questions = open.filter(d => d.state === 'with_client')
-    .map(d => `- ${d.id} (${d.goal}): ${d.question ?? ''}`)
+  const asked = Object.entries(board.threads ?? {})
+    .filter(([, t]) => t.ask_client === true && t.state === 'open')
+    .map(([id, t]) => `- ${id} (${t.goal}): ${t.topic}; answer on the thread`)
+  const questions = [...open.filter(d => d.state === 'with_client')
+    .map(d => `- ${d.id} (${d.goal}): ${d.question ?? ''}`), ...asked]
   const stalled = stalledGoals(board).map(s => `- ${s.goal}: ${s.reasons.join('; ')}`)
   return [
     '## Deadlocks and questions\n',
