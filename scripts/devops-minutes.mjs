@@ -77,15 +77,15 @@ function desiresSection(board, record) {
   return `## Client desires\n\n${table(['Goal', 'Title', 'Objective', 'Acceptance'], rows)}`
 }
 
-/** Fields whose name mentions a ping: the meeting's word that it pinged the BA. */
-const pingsOf = holder => Object.entries(holder ?? {}).filter(([key]) => /ping/i.test(key))
-
 /** Whether the Business Analyst attended, was pinged instead, or neither. */
 function analystLine(meeting) {
   const ba = meeting.record?.businessAnalyst
   if (ba) return `present (${ba})`
-  const pings = [...pingsOf(meeting), ...pingsOf(meeting.record)]
-  if (pings.length > 0) return `pinged: ${flat(pings.map(([, value]) => value))}`
+  const ping = meeting.record?.ba_ping
+  if (ping) {
+    const who = [ping.to ?? 'no BA named', ...(ping.client ? ['the client'] : [])].join(' and ')
+    return `pinged ${who}; thread: ${ping.thread ?? '-'}; questions: ${flat(ping.questions)}`
+  }
   return 'not present'
 }
 

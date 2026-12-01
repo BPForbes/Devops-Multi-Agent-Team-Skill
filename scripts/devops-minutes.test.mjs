@@ -80,8 +80,10 @@ test('a meeting that pinged the BA instead says so in the minutes', () => {
   const { board, sprint } = sprintBoard()
   const { meeting } = hold(board, sprint, 'planning', PLAN)
   delete meeting.record.businessAnalyst
-  meeting.record.baPing = { thread: 'thread-0000aa', questions: ['scope?'] }
-  const pinged = /\| Business Analyst \| pinged: thread: thread-0000aa/
+  meeting.record.ba_ping = {
+    to: 'agent-ba0001', client: true, questions: ['scope?'], thread: 'thread-0000aa',
+  }
+  const pinged = /\| Business Analyst \| pinged agent-ba0001 and the client; thread: thread-0000aa/
   assert.match(renderMinutes(board, meeting), pinged)
 })
 
@@ -117,7 +119,9 @@ test('every board change writes the minutes beside the dashboard (MCP and CLI pa
 test('retro minutes list the agreed actions; a scheduled meeting is listed unlinked', () => {
   const { board, sprint } = sprintBoard()
   let next = hold(board, sprint, 'planning', PLAN).board
-  next = hold(next, sprint, 'review', { businessAnalyst: BA, roster: [], feedback: [] }).board
+  next.goals[GOAL].state = 'done'
+  const roster = [{ agent: DEV, goal: GOAL, kind: 'feature' }]
+  next = hold(next, sprint, 'review', { businessAnalyst: BA, roster, feedback: [] }).board
   const retro = hold(next, sprint, 'retro', { actions: ['Cache it'], wentWell: ['pairing'] })
   const text = renderMinutes(retro.board, retro.meeting)
   assert.match(text, /### Retro actions\n\n- Cache it/)
