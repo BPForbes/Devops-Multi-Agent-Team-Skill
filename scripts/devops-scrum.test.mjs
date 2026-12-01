@@ -911,6 +911,19 @@ test('when the lead wrote the goal, another member signs for the lead', () => {
   assert.equal(signed.board.reports[signed.id].lead, LEAD)
 })
 
+test('a lead who coded signs its own step when only the peer is left to sign', () => {
+  const { board } = unverified()
+  board.goals[GOAL].author_agents = [LEAD, MATE]
+  const verified = step(board, DEV).board
+  assert.throws(() => ok(verified, MATE), /only team-a1a1a1's lead \(agent-a1a1a1\) signs/)
+  const signed = step(verified, LEAD)
+  const lead = signed.board.goals[GOAL].signoffs.find(s => s.step === 'lead')
+  assert.equal(lead.by, LEAD)
+  const none = unverified().board
+  none.goals[GOAL].author_agents = [LEAD, MATE, DEV]
+  assert.throws(() => ok(none, DEV), /wrote goal-111111; another member looks at it/)
+})
+
 /** GOAL signed by its peer and lead, the sprint's Sprint Review scheduled. */
 /** The client's expectations on GOAL, and the BA's first-signature details that meet them. */
 const EXPECTED = { objective: 'Empty config parses', acceptance: ['empty config loads'] }

@@ -1510,12 +1510,19 @@ The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records the decision.
 The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
 another member of the team decides. A seat wrote the goal when it sent an
 authoring hand-off, received the researcher's hand-off, or was given a coder
-row on the goal in any state (`goalAuthors`, shared with the done step's
-`checkSigner` and the scrum independence check), so a lead who coded the
-goal hands the decision on even when the coder sent the request. When every seat of the team wrote the goal
-(researchers count, `goalAuthors`), the lead decides (`deciderAuthors`), so the
-request is never stuck; Orchestration can still lend the team a seat or give the
-busy allowance instead. This is the done step's rule, shared as
+row on the goal in any state, or is listed in the goal's `author_agents`
+(`goalAuthors`, shared with the done step's `checkSigner` and the scrum
+independence check). `listedAuthors` is the one reader of `author_agents`
+(`goalAuthors`, `duty.stakesOn`, closure, threads) and `addAuthor` the one
+writer, so the lead, done-step and judge rules read the same authors. A lead
+who coded the goal hands the decision on even when the coder sent the request.
+`deciderAuthors` keeps the rule from sticking: when fewer than `needed` other
+seats of the team are free of the goal, the lead acts instead. The lead
+decision needs one such seat; the done step needs two (`DONE_SIGNERS`: the peer
+and the member signing for the lead), so with one free member that member
+signs the peer step and the lead signs its own. With none free the peer step
+cannot be signed; Orchestration then lends the team a seat (`temporaryWork`,
+`lendIdle`), or gives the busy allowance for a review. This is the done step's rule, shared as
 `checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
 helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
 `send-back` needs a reason (the coder's feedback): the request's state becomes
@@ -1549,7 +1556,11 @@ payload recommends; `DEVOPS_HOST` goes through the same word match, so
 `claude-code` there is Claude too. When neither names a registry host, the
 client name as given is the host, else the `DEVOPS_HOST` value as given: an
 unregistered client such as `windsurf` is held to `no host command` exactly
-like `DEVOPS_HOST=windsurf`, and its row records `windsurf`.
+like `DEVOPS_HOST=windsurf`, and its row records `windsurf`. A name as given
+is client text, so `hostOfClient` normalises it to a safe id before it is used
+or stored: lowercase letters and digits, other runs become one dash, at most
+`MAX_HOST_NAME` (40) characters. Nothing is refused; a name with no letter or
+digit counts as absent.
 The host is the signer's: the server passes its client's host only when it is
 bound to the signing seat (`hostOf`). An unbound (Orchestration) server signing
 for a claimed seat passes none, since its host is not that seat's, and the

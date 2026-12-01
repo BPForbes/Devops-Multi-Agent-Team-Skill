@@ -4,8 +4,9 @@ import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
 import {
-  JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, holdsBuildWork,
-  isExempt, movedTeam, need, normalizeBoard, releaseWork, roleView, workInbox,
+  JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
+  holdsBuildWork, isExempt, listedAuthors, movedTeam, need, normalizeBoard, releaseWork, roleView,
+  workInbox,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -87,8 +88,7 @@ function stakesOn(board, goal) {
       },
       { agent: p.to?.agent, coded: false, judged: JUDGED_BY_RECEIVER.has(p.kind) },
     ])
-  const named = b.goals[goal]?.author_agents
-  const listed = (Array.isArray(named) ? named : []).map(agent => ({ agent, coded: true }))
+  const listed = listedAuthors(b, goal).map(agent => ({ agent, coded: true }))
   return [...fromRows, ...sent, ...listed].filter(entry => entry.agent)
 }
 
@@ -222,10 +222,7 @@ function assertLendable(board, request) {
 
 /** A coder loan makes the seat and its team authors of the goal at once, before any handoff. */
 function recordAuthor(board, { seat, goal, job, team }) {
-  if (job !== 'coder') return
-  const row = board.goals[goal]
-  row.author_agents = [...new Set([...(row.author_agents ?? []), seat])]
-  row.authors = [...new Set([...(row.authors ?? []), team])]
+  if (job === 'coder') addAuthor(board, goal, { agent: seat, team })
 }
 
 /** Gives an idle seat temporary work. */

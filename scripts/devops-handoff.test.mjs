@@ -5,7 +5,7 @@ import {
   HANDOFF_KINDS, NO_HOST_COMMAND, makeHandoff, validateHandoff,
 } from './devops-handoff.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
-import { hostOfClient, hostReviewCommand } from './devops-roles.mjs'
+import { MAX_HOST_NAME, hostOfClient, hostReviewCommand } from './devops-roles.mjs'
 
 const QA = 'agent-0c0c0c'
 const CODER = 'agent-0a0a0a'
@@ -160,6 +160,10 @@ test('the host is the MCP client name, else the seat setup, as named or as given
   assert.equal(hostOfClient(' Windsurf ', undefined), 'windsurf')
   assert.equal(hostReviewCommand(hostOfClient('windsurf')), '')
   assert.equal(hostOfClient('', ' '), undefined)
+  assert.equal(hostOfClient('Wind Surf <b>!</b>'), 'wind-surf-b-b')
+  assert.equal(hostOfClient('x'.repeat(500)), 'x'.repeat(MAX_HOST_NAME))
+  assert.equal(hostOfClient(`${'a'.repeat(39)}--b`), 'a'.repeat(39))
+  assert.equal(hostOfClient('<>', 'zed'), 'zed')
   assert.equal(hostOfClient('test', 'claude-code'), 'claude')
   assert.equal(hostOfClient(undefined, ' Claude-Code '), 'claude')
   assert.equal(hostOfClient('test', 'zed'), 'test')
