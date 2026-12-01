@@ -19,6 +19,7 @@ import {
   closeHandoff,
   createSprint,
   emptyBoard,
+  goalAuthors,
   inboxFor,
   leadReviewDecision,
   moveGoal,
@@ -816,6 +817,27 @@ test('an author-lead cannot decide its own item; another member of the team may'
   assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
 })
 
+test('a lead holding a coder row on the goal hands the decision to another member', () => {
+  const give = (board, agent, job, mint) => {
+    const made = assignWork(board, {
+      goal: GOAL, job, agent, team: T_CODER, description: job, by: 'orchestration', at: AT,
+      mint: () => mint,
+    })
+    return acceptWork(made.board, { id: made.id, agent, at: AT })
+  }
+  const coded = give(led(withGoal().board), LEAD_SEAT, 'coder', '595959')
+  const member = give(coded, MEMBER_SEAT, 'researcher', '5a5a5a')
+  assert.ok(goalAuthors(member, GOAL).has(LEAD_SEAT))
+  const sent = unroutedReview(member)
+  const decide = by => () => leadReviewDecision(sent.board, {
+    id: sent.id, by, decision: 'approve', at: AT,
+  })
+  assert.throws(decide(LEAD_SEAT), /wrote goal-3c9e41; another member looks at it/)
+  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT), [])
+  assert.deepEqual(inboxFor(sent.board, MEMBER_SEAT).map(h => h.id), [sent.id])
+  assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
+})
+
 test('when every seat of the team wrote the goal, its lead decides the request', () => {
   const byLead = makeHandoff('coder-to-review', {
     review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
@@ -936,6 +958,13 @@ test('a review request without its fields, or past their bounds, is refused', ()
   assert.throws(() => unroutedReview(withGoal().board, { review: badSha }), /review.commits/)
   const long2 = { ...REVIEW_FIXTURE, pr_description: 'x'.repeat(4001) }
   assert.throws(() => unroutedReview(withGoal().board, { review: long2 }), /pr_description/)
+  for (const pr of ['', '  ']) {
+    const empty = { ...REVIEW_FIXTURE, pr_description: pr }
+    assert.throws(() => unroutedReview(withGoal().board, { review: empty }), /pr_description/)
+  }
+  const noHistory = { ...REVIEW_FIXTURE, commits: [] }
+  assert.throws(() => unroutedReview(withGoal().board, { review: noHistory }),
+    /review.commits lists 1 to 20/)
 })
 
 test('a seat with open work on the goal cannot be routed a review, its own judging row can', () => {

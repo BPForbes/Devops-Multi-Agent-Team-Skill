@@ -282,12 +282,17 @@ export function openSendBacks(board, goal) {
     .map(([id]) => id)
 }
 
-/** The seats that wrote a goal's work: each authoring sender, and a researcher's coder. */
+/**
+ * The seats that wrote a goal's work: each authoring sender, a researcher's
+ * coder, and every seat given a coder row on the goal, in any state.
+ */
 export function goalAuthors(board, goal) {
   const ever = Object.values(board.handoffs ?? {}).filter(h => h.payload.goal === goal)
-  return new Set(ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
+  const coders = Object.values(board.assignments ?? {})
+    .filter(w => w.goal === goal && w.job === 'coder').map(w => w.agent)
+  return new Set([...coders, ...ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
     h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
-  ]))
+  ])])
 }
 
 /** Records a send-back's blame on the board and `sent_back` in the goal's history. */
