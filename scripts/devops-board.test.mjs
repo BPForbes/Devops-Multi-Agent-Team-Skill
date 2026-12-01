@@ -33,7 +33,7 @@ import {
 } from './devops-board.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import { makeHandoff, validateHandoff } from './devops-handoff.mjs'
-import { REVIEW_FIXTURE } from './devops-review-fixture.mjs'
+import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
 
 const AT = '2026-11-23T10:00:00Z'
 const GOAL = 'goal-3c9e41'
@@ -619,6 +619,7 @@ function fromSecurity(board, kind, extra, waivers) {
   const payload = makeHandoff(kind, {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
     fromTeam: T_SECURITY, created: AT, ...extra,
+    securityReview: kind === 'security-signoff' ? securityReviewOf('item-3c9e41') : undefined,
   })
   const mint = () => (kind === 'security-signoff' ? '666666' : '555555')
   return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint, waivers })
@@ -724,4 +725,14 @@ test('only Orchestration may declare a team busy, and the allowance never covers
   const judged = (board, seatHash) => reviewToSeat(board, { qaTeam: T_CODER, qaSeat: seatHash, mint: 'ddd111' })
   assert.throws(() => judged(researching, RESEARCHER), /holds open work on goal-3c9e41/)
   assert.equal(judged(allowed, RESEARCHER).board.handoffs['handoff-ddd111'].state, 'sent')
+})
+
+test('a security sign-off without its review record is refused by the board itself', () => {
+  const { board } = withGoal()
+  const bare = makeHandoff('security-signoff', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
+    fromTeam: T_SECURITY, created: AT,
+  })
+  assert.throws(() => sendHandoff(board, { payload: bare, caller: SECURITY_SEAT, at: AT }),
+    /security_review/)
 })

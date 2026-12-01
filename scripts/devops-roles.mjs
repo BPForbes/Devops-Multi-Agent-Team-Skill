@@ -85,6 +85,11 @@ export function registryError() {
   return REGISTRY.error
 }
 
+/** The host's security-review command for `host` (claude, cursor, codex), or '' when it has none. */
+export function hostReviewCommand(host) {
+  return roleEntry('security')?.hostReview?.[host] ?? ''
+}
+
 /** The registry entry for a role id, or undefined. */
 export function roleEntry(id) {
   return REGISTRY.roles.find(role => role.id === id)

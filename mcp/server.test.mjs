@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { hookKeyEnv } from '../scripts/devops-acceptance-fixture.mjs'
-import { REVIEW_FIXTURE } from '../scripts/devops-review-fixture.mjs'
+import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
@@ -649,7 +649,7 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   })
   const clear = makeHandoff('security-signoff', {
     ...base, signedBy: sec, fromAgent: sec, fromTeam: 'team-d4d4d4',
-    toAgent: '', toTeam: '', result: 'clear',
+    toAgent: '', toTeam: '', result: 'clear', securityReview: securityReviewOf(base.item),
   })
   const judges = [['reviewer', rev, 'team-b2b2b2'], ['qa', qa, 'team-c3c3c3'],
     ['security', sec, 'team-d4d4d4']]
