@@ -289,7 +289,7 @@ same-team review needs Orchestration's allowance, and only Orchestration may giv
 the `busy` reason. Security signs off only after QA's `qa-to-security`. The
 sign-off carries `security_review` (method, date, item, summary) whether clear or
 blocked; the method is `/security-review` on Claude and `no host command` on a
-host without one. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
+host without one; the board records the signer's host on the sign-off row. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
 
 ### Reviewer entrypoint (before QA)
 
