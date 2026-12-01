@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   KNOWN_SKILLS,
   PLUGIN_ID,
@@ -18,7 +18,7 @@ import {
 } from './devops-claude-settings.mjs'
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-claude-settings.mjs')
-const project = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-claude-')))
+const project = () => tempDir('dmat-claude-', { real: true })
 const settingsFile = dir => path.join(dir, '.claude', 'settings.json')
 const readFile = dir => JSON.parse(fs.readFileSync(settingsFile(dir), 'utf8'))
 

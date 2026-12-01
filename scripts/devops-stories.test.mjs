@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from './devops-test-tmp.mjs'
 import { buildGraph, checkStory, emptyCatalog, guidance, linkStories, loadCatalog, newStory, parseStory } from './devops-stories.mjs'
 import { install } from './devops-setup.mjs'
 
@@ -85,7 +85,7 @@ pub fn requirement() {}
 `
 
 function repo(files = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-st-')))
+  const dir = tempDir('dmat-st-', { real: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir })
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })

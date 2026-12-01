@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { runWord, wordInput } from './devops-orchestrate.mjs'
 import { startLoop } from './devops-loop.mjs'
@@ -13,7 +13,7 @@ const AT = '2026-11-27T10:00:00Z'
 const THOUGHTS = path.join('devops-skill', 'thoughts', 'non-final')
 
 function projectWith(files = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-orch-')))
+  const dir = tempDir('dmat-orch-', { real: true })
   for (const [rel, value] of Object.entries(files)) {
     fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), JSON.stringify(value))

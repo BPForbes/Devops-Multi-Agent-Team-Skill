@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { UNFENCED } from './devops-store.mjs'
 
 import {
@@ -15,7 +15,7 @@ const MIN = 60000
 const T0 = Date.UTC(2026, 10, 24, 9, 0, 0)
 
 function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-ticks-'))
+  return tempDir('dmat-ticks-')
 }
 
 test('three completed items make a tick; two do not', () => {

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   ensurePublication, publicationOf, setPublication, sideBranchName,
 } from './devops-publication.mjs'
 
 function repo() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publication-')))
+  const dir = tempDir('publication-', { real: true })
   const git = args => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
@@ -57,7 +57,7 @@ test('a branch name the person gives is the publication branch, not the generate
 })
 
 test('a mark made before the first commit gets its branch from a later call', () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publication-')))
+  const dir = tempDir('publication-', { real: true })
   const git = args => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   const early = ensurePublication(dir, { name: 'feat/later' })
@@ -77,7 +77,7 @@ test('checkout shorthand is refused instead of stored as written', () => {
 
 test('an include file cannot supply the publication branch', () => {
   const dir = repo()
-  const evil = path.join(os.tmpdir(), `evil-${process.pid}.cfg`)
+  const evil = path.join(tempDir('evil-'), 'include.cfg')
   fs.writeFileSync(evil, '[devops]\n\tpublication = feat/evil\n')
   execFileSync('git', ['-C', dir, 'config', 'include.path', evil])
   assert.equal(execFileSync('git', ['-C', dir, 'config', '--get', 'devops.publication'],

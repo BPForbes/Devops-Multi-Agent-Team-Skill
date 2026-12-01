@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE, emptyBoard } from './devops-board.mjs'
 import { decide, main } from './devops-chain.mjs'
 
@@ -62,7 +62,7 @@ function waiting(goals = [GOAL]) {
 }
 
 test('without a board the CLI changes nothing; an unknown command prints the usage', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   assert.equal(run(['approve', 'report-aaaaa0', '--dest', root]), 'There is no board yet.')
   assert.equal(fs.existsSync(path.join(root, 'devops-skill')), false)
   const usage = e => e.status === 2 && /merge-ok\|merge-deny\|done/.test(e.stdout)
@@ -88,7 +88,7 @@ test('a seat cannot record a risk override; the client can, on a goal or a depen
   assert.notEqual(over.board.goals[OTHER].signoffs.at(-1)?.step, 'client')
   assert.equal(over.board.reports['report-aaaaa0'].risks[0].skipped[0].check, 'dependency')
   assert.match(over.text, /Risk recorded/)
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   boardAt(root, waiting())
   assert.throws(() => run(
     ['approve', '--risk', 'ship', '--goal', GOAL, '--dest', root],
@@ -134,7 +134,7 @@ test('a seat word needs a bound seat, and runs only that seat\'s own step', () =
   const seat = (command, who) => decide(waiting(), { command, goal: GOAL, who, at: AT })
   assert.throws(() => seat('merge-ok', {}), /unbound caller/)
   assert.throws(() => seat('merge-ok', { seat: 'agent-0a0a0a' }), /only the client signs/)
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   const file = path.join(root, BOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify(waiting()))
@@ -142,7 +142,7 @@ test('a seat word needs a bound seat, and runs only that seat\'s own step', () =
 })
 
 test('a seat word under a DEVOPS_TEAM that is not a team hash is refused', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   const file = path.join(root, BOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify(waiting()))
@@ -158,7 +158,7 @@ function boardAt(root, board) {
 }
 
 test('a push the person proved is recorded as the client\'s, never with no pusher', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   const board = waiting()
   board.reports['report-aaaaa0'].state = 'approved'
   boardAt(root, board)
@@ -171,7 +171,7 @@ test('a push the person proved is recorded as the client\'s, never with no pushe
 })
 
 test('waiting lists the merge reports a bare push-ok must name', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   boardAt(root, waiting([GOAL, OTHER]))
   assert.equal(run(['waiting', '--dest', root]), 'waiting: report-aaaaa0 report-aaaaa1')
   boardAt(root, emptyBoard())
@@ -179,10 +179,8 @@ test('waiting lists the merge reports a bare push-ok must name', () => {
 })
 
 test('merged needs the pushed tree on the base, then deletes the side branches', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
-  const git = args => execFileSync('git', args, {
-    cwd: root, encoding: 'utf8', env: cleanEnv(),
-  }).trim()
+  const root = tempDir('chain-')
+  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
   const side = 'local/item-a1a1a1-agent-c0c0c0-1'
@@ -204,7 +202,7 @@ test('merged needs the pushed tree on the base, then deletes the side branches',
 })
 
 test('a side/ branch leaves local and origin once merged; publication stays', () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-origin-'))
+  const base = tempDir('chain-origin-')
   const origin = path.join(base, 'origin.git')
   const root = path.join(base, 'work')
   const git = (dir, args) => execFileSync('git', args, {
@@ -243,7 +241,7 @@ test('the client answers a bug report: fine, a proposal, or its own alternative'
     kind: 'bug', state: 'bug_to_person',
     envelope: { body: { proposals: ['guard in parse()', 'default object'] } },
   }
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
+  const root = tempDir('chain-')
   boardAt(root, board)
   const bug = (...args) => runPerson(['bug', 'report-b00b00', ...args, '--dest', root])
   assert.throws(() => run(['bug', 'report-b00b00', 'fine', '--dest', root]), /unbound/)
@@ -270,7 +268,7 @@ test('the client answers a bug report: fine, a proposal, or its own alternative'
 
 /** A work clone with an origin, a publication mark and a merge report listing `side`. */
 function mergeSetup(publication, side, { origin = true } = {}) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-merge-'))
+  const base = tempDir('chain-merge-')
   const bare = path.join(base, 'origin.git')
   const root = path.join(base, 'work')
   const git = (dir, args) => execFileSync('git', args, {

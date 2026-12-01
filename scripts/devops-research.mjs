@@ -144,6 +144,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-team-plan.test.mjs': 'planning',
   'devops-teams.mjs': 'people',
   'devops-teams.test.mjs': 'people',
+  'devops-test-tmp.mjs': 'shared-misc',
+  'devops-test-tmp.test.mjs': 'shared-misc',
   'devops-ticks.mjs': 'board-state',
   'devops-ticks.test.mjs': 'board-state',
   'devops-token.mjs': 'shared-misc',

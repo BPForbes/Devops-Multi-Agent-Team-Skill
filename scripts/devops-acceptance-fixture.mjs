@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
 import { readLog } from './devops-log.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
@@ -35,10 +35,6 @@ const HANDOFF_COUNT = 3
 const RADIX = 16
 
 const FIRST_ID = 0x500000
-const made = []
-process.on('exit', () => {
-  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true })
-})
 
 const counter = () => {
   let n = FIRST_ID
@@ -116,8 +112,7 @@ function seedBoard(board, mint) {
 
 /** A fresh project folder; returns { dest, work } with work ids by name (main, second, other). */
 export function makeProject() {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acceptance-')))
-  made.push(dest)
+  const dest = tempDir('acceptance-', { real: true })
   const git = args => execFileSync('git', ['-C', dest, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])

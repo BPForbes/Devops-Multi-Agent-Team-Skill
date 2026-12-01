@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { runWord } from './devops-orchestrate.mjs'
 
 test('publish-sign reaches signChain with the role the person or seat typed', () => {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rt-pub-')))
+  const dest = tempDir('rt-pub-', { real: true })
   const git = args => execFileSync('git', ['-C', dest, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   BOARD_FILE, acceptWork, addGoal, assignWork, completeWork, emptyBoard,
 } from './devops-board.mjs'
@@ -88,7 +88,7 @@ test('the loan column follows the live work row, not a stale marker', () => {
 function projectWith(boards, given = emptyBoard()) {
   const allocations = { 'sprint-000001': { teams: [{ team: TEAM, goals: [] }] } }
   const board = { ...given, allocations }
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dash-')))
+  const dest = tempDir('dash-', { real: true })
   fs.mkdirSync(path.join(dest, TEAM_DIR), { recursive: true })
   fs.mkdirSync(path.dirname(path.join(dest, BOARD_FILE)), { recursive: true })
   fs.writeFileSync(path.join(dest, BOARD_FILE), JSON.stringify(board))

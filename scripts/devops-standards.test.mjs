@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from './devops-test-tmp.mjs'
 import { commentAudit } from './devops-comments.mjs'
 import {
   cleanupLimits, commentLimits, loadStandards, standardsFor, validateStandards,
@@ -13,7 +13,7 @@ const WHO = ['-c', 'user.name=t', '-c', 'user.email=t@t']
 const STANDARDS = '.devops/standards.json'
 
 function project(files = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-std-')))
+  const dir = tempDir('dmat-std-', { real: true })
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir })
   execFileSync('git', [...WHO, 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: dir })
   for (const [rel, text] of Object.entries(files)) {

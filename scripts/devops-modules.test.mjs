@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './devops-test-tmp.mjs'
 import { connectClients, hostFolders, initProject, install } from './devops-setup.mjs'
 import { AUTOPILOT_FILE } from './devops-autopilot.mjs'
 import { ghasPlan } from './devops-ghas.mjs'
@@ -15,7 +15,7 @@ import { readDraft, readLedger, migrateLegacyState } from './devops-orchestrate.
 import { parseSemver, tagCreate, tagHistory, tagPlan } from './devops-tags.mjs'
 
 function project(files) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-mod-')))
+  const dir = tempDir('dmat-mod-', { real: true })
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)
@@ -269,8 +269,8 @@ test('the process puts notes in the PR and not in code, and gives Coders, Resear
 
 test('install creates the story catalog with a project code; local unless shared', () => {
   const dir = project({ 'a.py': '' })
-  fs.renameSync(dir, dir + '-ProjectX')
-  const named = dir + '-ProjectX'
+  const named = path.join(tempDir('dmat-mod-'), `${path.basename(dir)}-ProjectX`)
+  fs.renameSync(dir, named)
   install({ dest: named, target: 'claude' })
   const catalog = JSON.parse(fs.readFileSync(path.join(named, '.devops/stories/catalog.json'), 'utf8'))
   assert.deepEqual(catalog.stories, [])
@@ -329,7 +329,7 @@ test('init installs and connects the MCP server, keeping other servers, and conn
 })
 
 test('connect never writes through a symlink out of the project', () => {
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-out-'))
+  const outside = tempDir('dmat-out-')
   const dir = fs.realpathSync(project({ 'a.py': '' }))
   fs.symlinkSync(outside, path.join(dir, '.cursor'))
   assert.throws(() => connectClients({ dest: dir, clients: 'cursor' }), /symbolic link|outside the project/)
@@ -421,7 +421,7 @@ test('research fixes the scope and cites online resources in the brief', () => {
 })
 
 test('every command still runs when npm links it as a symlink (global install, npx)', () => {
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-bin-'))
+  const bin = tempDir('dmat-bin-')
   const linked = path.join(bin, 'devops-setup')
   const here = path.dirname(fileURLToPath(import.meta.url))
   fs.symlinkSync(path.join(here, 'devops-setup.mjs'), linked)

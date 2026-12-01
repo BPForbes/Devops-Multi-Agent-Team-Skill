@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { hookKeyEnv } from '../scripts/devops-acceptance-fixture.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
@@ -13,7 +14,7 @@ import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixtu
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
 function tmp(files = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-mcp-')))
+  const dir = tempDir('dmat-mcp-', { real: true })
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)

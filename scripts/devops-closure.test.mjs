@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { acceptWork, assignWork, completeWork, emptyBoard, sendHandoff } from './devops-board.mjs'
 import {
   CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, policyCheck, setClosure,
@@ -31,7 +31,7 @@ function git(dir, ...args) {
 }
 
 function repo() {
-  const dir = mkdtempSync(join(tmpdir(), 'closure-'))
+  const dir = tempDir('closure-')
   git(dir, 'init', '-q')
   return dir
 }
@@ -385,7 +385,7 @@ test('the fix branch moving, or a detached fix, waits for the person', () => {
 
 test('only the repository config counts, not global config or a second value', () => {
   const dest = repo()
-  const file = join(mkdtempSync(join(tmpdir(), 'gitcfg-')), 'config')
+  const file = join(tempDir('gitcfg-'), 'config')
   const lines = ['[devops]', '\tclosure = all-but-risky', '\tpushScope = all']
   lines.push('\tpublication = evil')
   writeFileSync(file, `${lines.join('\n')}\n`)
