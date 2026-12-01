@@ -8,6 +8,7 @@ import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
+import { statusOf } from './devops-status.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
 
 export const DASHBOARD_FILE = path.join(path.dirname(BOARD_FILE), 'DASHBOARD.md')
@@ -32,11 +33,23 @@ function table(headers, rows) {
   return [head, rule, ...rows.map(row => `| ${row.map(cell).join(' | ')} |`)].join('\n') + '\n'
 }
 
+/** The derived status, or '-' for a goal whose state is not one the board knows. */
+function statusCell(board, id) {
+  try {
+    return statusOf(board, id)
+  } catch (err) {
+    if (!/unknown state/.test(err.message)) throw err
+    return '-'
+  }
+}
+
 function goalsSection(board) {
   const rows = activeGoals(board).map(([id, goal]) => [
-    id, goal.title, goal.state, goal.sprint || 'backlog', goal.owner ?? '-', goal.priority ?? '-',
+    id, goal.title, goal.state, statusCell(board, id), goal.sprint || 'backlog',
+    goal.owner ?? '-', goal.priority ?? '-',
   ])
-  return `## Goals\n\n${table(['Goal', 'Title', 'State', 'Sprint', 'Owner', 'Priority'], rows)}`
+  const headers = ['Goal', 'Title', 'State', 'Status', 'Sprint', 'Owner', 'Priority']
+  return `## Goals\n\n${table(headers, rows)}`
 }
 
 function visionSection(board) {
