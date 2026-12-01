@@ -279,17 +279,32 @@ export function openSendBacks(board, goal) {
     .map(([id]) => id)
 }
 
+/** Lists a seat and its team as authors of `goal` on the board `next`. */
+export function addAuthor(next, goal, { agent, team }) {
+  const row = next.goals[goal]
+  row.authors = [...new Set([...(row.authors ?? []), team])]
+  row.author_agents = [...new Set([...listedAuthors(next, goal), agent])]
+}
+
+/** The seats the goal lists as its authors (`author_agents`), [] when none. */
+export function listedAuthors(board, goal) {
+  const named = board.goals?.[goal]?.author_agents
+  return Array.isArray(named) ? named : []
+}
+
 /**
- * The seats that wrote a goal's work: each authoring sender, a researcher's
- * coder, and every seat given a coder row on the goal, in any state.
+ * The seats that wrote a goal's work: each listed author, each authoring
+ * sender, a researcher's coder, and every seat given a coder row on the goal,
+ * in any state.
  */
 export function goalAuthors(board, goal) {
   const ever = Object.values(board.handoffs ?? {}).filter(h => h.payload.goal === goal)
   const coders = Object.values(board.assignments ?? {})
     .filter(w => w.goal === goal && w.job === 'coder').map(w => w.agent)
-  return new Set([...coders, ...ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
+  const sent = ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
     h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
-  ])])
+  ])
+  return new Set([...listedAuthors(board, goal), ...coders, ...sent])
 }
 
 /** Records a send-back's blame on the board and `sent_back` in the goal's history. */
@@ -396,11 +411,7 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host })
   checkReviewDecided(board, payload)
   checkSentBack(board, payload, waivers)
   const next = normalizeBoard(structuredClone(board))
-  if (AUTHORING.has(payload.kind)) {
-    const goal = next.goals[payload.goal]
-    goal.authors = [...new Set([...(goal.authors ?? []), payload.from.team])]
-    goal.author_agents = [...new Set([...(goal.author_agents ?? []), payload.from.agent])]
-  }
+  if (AUTHORING.has(payload.kind)) addAuthor(next, payload.goal, payload.from)
   const id = mintId('handoff', next.handoffs, mint)
   need(HANDOFF_RE.test(id), 'bad handoff id')
   useException(next, payload.goal, judge, { at, by: id })
@@ -494,20 +505,21 @@ function checkLatestRequest(board, id) {
 }
 
 /**
- * The authors the decision rule reads: the goal's authors, without the lead
- * when every seat of the team wrote the goal, so the lead decides.
+ * The authors a lead-or-member rule reads on `goal` for `team`: the goal's
+ * authors, without the lead when fewer than `needed` other seats of the team
+ * are free of it, so the lead acts instead of a member none can be.
  */
-function deciderAuthors(board, payload, lead) {
-  const authors = goalAuthors(board, payload.goal)
-  const seats = teamSeats(board, payload.from.team)
-  if ([...seats].every(seat => authors.has(seat))) authors.delete(lead)
+export function deciderAuthors(board, { goal, team, lead, needed = 1 }) {
+  const authors = goalAuthors(board, goal)
+  const free = [...teamSeats(board, team)].filter(seat => seat !== lead && !authors.has(seat))
+  if (free.length < needed) authors.delete(lead)
   return authors
 }
 
 /** The seats that decide a review request for its team: the lead, else non-author members. */
 function leadDeciders(board, payload) {
   const lead = teamLead(board, payload.from.team)
-  const authors = deciderAuthors(board, payload, lead)
+  const authors = deciderAuthors(board, { goal: payload.goal, team: payload.from.team, lead })
   if (lead !== undefined && !authors.has(lead)) return [lead]
   return [...teamSeats(board, payload.from.team)].filter(seat => !authors.has(seat))
 }
@@ -552,8 +564,9 @@ export function leadReviewDecision(board, { id, by, team, members, decision, rea
   const lead = teamLead(board, payload.from.team)
   need(lead !== undefined, `${payload.from.team} has no lead on the board's allocation`)
   const next = normalizeBoard(structuredClone(board))
+  const owner = { goal: payload.goal, team: payload.from.team, lead }
   checkLeadOrMember(next, { team: payload.from.team, lead }, {
-    by, team, members, authors: deciderAuthors(next, payload, lead), what: payload.goal,
+    by, team, members, authors: deciderAuthors(next, owner), what: payload.goal,
     verb: 'decides on',
   })
   const said = cleanText(reason, { max: MAX_LEAD_REASON, what: 'the reason' })
@@ -654,7 +667,7 @@ export function openThread(board, { goal, item, topic, agent, team, body, at, mi
   need(pinned, `work ${more.work} is not work on ${goal}`)
   const next = normalizeBoard(structuredClone(board))
   const id = mintId('thread', next.threads, mint)
-  const participants = [...new Set([agent, ...(next.goals[goal].author_agents ?? [])])]
+  const participants = [...new Set([agent, ...listedAuthors(next, goal)])]
     .filter(isAgentId)
   next.threads[id] = {
     goal,
