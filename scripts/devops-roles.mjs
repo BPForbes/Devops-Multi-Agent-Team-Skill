@@ -115,11 +115,13 @@ function namedHost(name) {
 /**
  * The host a client runs on: a registry host named as a word of the MCP
  * clientInfo name (a host id followed by `-code` still counts), else of the
- * seat setup's `fallback`, else the fallback as typed, else undefined.
+ * seat setup's `fallback`, else the client name as given, else the fallback
+ * as given, else undefined. A host the registry lacks has no review command.
  */
 export function hostOfClient(name, fallback) {
-  const set = String(fallback ?? '').trim().toLowerCase()
-  return namedHost(name) ?? namedHost(set) ?? (set === '' ? undefined : set)
+  const given = value => String(value ?? '').trim().toLowerCase()
+  const plain = [given(name), given(fallback)].find(value => value !== '')
+  return namedHost(name) ?? namedHost(fallback) ?? plain
 }
 
 /** The registry entry for a role id, or undefined. */

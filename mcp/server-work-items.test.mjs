@@ -464,14 +464,13 @@ test('the security method is bound to the host the MCP client names', async () =
   assert.match((await onTypo('no host command')).text, /exactly \/security-review/)
   assert.equal((await onTypo('/security-review')).isError, false)
   const other = await qaHandedToSecurity(item)
-  const onOther = method => signOff(other, {
-    name: 'test', setup: { DEVOPS_HOST: 'zed' }, item, method,
-  })
+  const onOther = method => signOff(other, { name: 'windsurf', item, method })
+  assert.match((await onOther('manual')).text, /exactly no host command/)
   const named = await onOther('/security-review')
   assert.match(named.text, /method on this host is exactly no host command/, named.text)
   const none = await onOther('no host command')
   assert.equal(none.isError, false, none.text)
-  assert.equal(signedRow(other).host, 'zed')
+  assert.equal(signedRow(other).host, 'windsurf')
 })
 
 test('an unbound server does not lend its host to the seat it signs for', async () => {

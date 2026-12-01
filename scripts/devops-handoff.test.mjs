@@ -146,20 +146,24 @@ test('on claude the review method is /security-review; a host without one says s
   assert.match(methodCheck('/security-review', cursor), /exactly no host command/)
 })
 
-test('an unknown host keeps the free-text method', () => {
+test('with no host at all (an unbound server) the method is free text', () => {
   assert.equal(methodCheck('manual read-through', undefined), '')
   assert.match(methodCheck(' ', undefined), /names the host command/)
 })
 
-test('the host is the MCP client name, else the seat setup, else unknown', () => {
+test('the host is the MCP client name, else the seat setup, as named or as given', () => {
   assert.equal(hostOfClient('claude-code', 'cursor'), 'claude')
   assert.equal(hostOfClient('cursor-vscode'), 'cursor')
   assert.equal(hostOfClient('codex-mcp-client'), 'codex')
   assert.equal(hostOfClient('test', ' Cursor '), 'cursor')
-  assert.equal(hostOfClient('test', ''), undefined)
+  assert.equal(hostOfClient('test', ''), 'test')
+  assert.equal(hostOfClient(' Windsurf ', undefined), 'windsurf')
+  assert.equal(hostReviewCommand(hostOfClient('windsurf')), '')
+  assert.equal(hostOfClient('', ' '), undefined)
   assert.equal(hostOfClient('test', 'claude-code'), 'claude')
   assert.equal(hostOfClient(undefined, ' Claude-Code '), 'claude')
-  assert.equal(hostOfClient('test', 'zed'), 'zed')
+  assert.equal(hostOfClient('test', 'zed'), 'test')
+  assert.equal(hostOfClient(undefined, 'zed'), 'zed')
   assert.equal(hostReviewCommand(hostOfClient(undefined, 'claude-code')), '/security-review')
   assert.equal(hostOfClient(undefined, undefined), undefined)
 })

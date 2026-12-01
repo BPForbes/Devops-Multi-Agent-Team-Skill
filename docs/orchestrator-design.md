@@ -1361,8 +1361,9 @@ inside one `boardChange`:
 
 **Review request.** A `coder-to-review` names its receiving team and carries
 `review`: `description` (up to 500 characters), `pr_description` (up to 4000),
-`files` (1 to 200 changed paths) and `commits` (up to 20 `{sha, subject}` on the
-item's side branch), all bounded in `validateHandoff`. The seat's team and hash
+`files` (1 to 200 changed paths) and `commits` (1 to 20 `{sha, subject}` on the
+item's side branch), all bounded in `validateHandoff`; the PR description and
+the history may not be empty. The seat's team and hash
 are the payload's `from.team` and `from.agent`, and the work item is `item`; the
 payload does not repeat them. `sendHandoff` leaves the request unrouted until
 Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
@@ -1504,7 +1505,11 @@ Only the goal's latest request (`sinceResend`) can be decided or routed; an
 older one a newer request replaced is refused (`checkLatestRequest`).
 The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records the decision.
 The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
-another member of the team decides. When every seat of the team wrote the goal
+another member of the team decides. A seat wrote the goal when it sent an
+authoring hand-off, received the researcher's hand-off, or was given a coder
+row on the goal in any state (`goalAuthors`, shared with the done step's
+`checkSigner` and the scrum independence check), so a lead who coded the
+goal hands the decision on even when the coder sent the request. When every seat of the team wrote the goal
 (researchers count, `goalAuthors`), the lead decides (`deciderAuthors`), so the
 request is never stuck; Orchestration can still lend the team a seat or give the
 busy allowance instead. This is the done step's rule, shared as
@@ -1538,7 +1543,10 @@ verdict.
 `clientInfo.name` (`hostOfClient`: a registry host named as a word of it, so
 `claude-code` is `claude`), else from `DEVOPS_HOST`, which the `seat.setup`
 payload recommends; `DEVOPS_HOST` goes through the same word match, so
-`claude-code` there is Claude too, and an unmatched value is kept as typed.
+`claude-code` there is Claude too. When neither names a registry host, the
+client name as given is the host, else the `DEVOPS_HOST` value as given: an
+unregistered client such as `windsurf` is held to `no host command` exactly
+like `DEVOPS_HOST=windsurf`, and its row records `windsurf`.
 The host is the signer's: the server passes its client's host only when it is
 bound to the signing seat (`hostOf`). An unbound (Orchestration) server signing
 for a claimed seat passes none, since its host is not that seat's, and the
@@ -1548,11 +1556,12 @@ host a seat claimed beside its method. Both the client name and `DEVOPS_HOST`
 are the seat's own word, at the trust level of `DEVOPS_SEAT` (decision 15): a
 seat that names a host it is not on can still sign with that host's method,
 but the claim is recorded and can be checked. `sendHandoff` passes
-`hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host with a command the
-`security_review.method` must be exactly that command (`/security-review` on
+`hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host
+with a command the `security_review.method` must be exactly that command (`/security-review` on
 Claude). On a host with none it must be exactly `no host command`
-(`NO_HOST_COMMAND`); a `DEVOPS_HOST` the registry does not name has none. With
-no host at all the method stays free text.
+(`NO_HOST_COMMAND`); a host the registry does not name has none. Only with no
+host at all (an unbound server, or a client with no name and no `DEVOPS_HOST`)
+does the method stay free text.
 
 **QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
 `qa-to-security` for the same item, addressed to the signer or the signer's
