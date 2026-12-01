@@ -89,7 +89,8 @@ const close = (b, level, extra = {}) => closeGoal(b, {
 })
 
 test('a goal the client closes is archived; a policy close is not', () => {
-  const signed = board({ signoffs: [{ step: 'lead' }, { step: 'ba' }, { step: 'ba_final' }, { step: 'client' }] })
+  const signoffs = ['lead', 'ba', 'ba_final', 'client'].map(step => ({ step }))
+  const signed = board({ signoffs })
   const archived = closeGoal(signed, { goal: GOAL, level: 'all', at: 1 })
   assert.equal(archived.goals[GOAL].closed.by, 'client')
   assert.equal(archived.goals[GOAL].archived, true)

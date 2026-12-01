@@ -28,10 +28,14 @@ test('goal states map onto the client words', () => {
 test('a goal in QA is ready to test until QA passes it to Security', () => {
   assert.equal(statusOf(boardIn('qa'), GOAL), 'ready-to-test')
   const passed = boardIn('qa')
-  passed.handoffs['handoff-aaaaaa'] = { state: 'sent', payload: { goal: GOAL, kind: 'qa-to-security' } }
+  passed.handoffs['handoff-aaaaaa'] = {
+    state: 'sent', payload: { goal: GOAL, kind: 'qa-to-security' },
+  }
   assert.equal(statusOf(passed, GOAL), 'qa')
   const other = boardIn('qa')
-  other.handoffs['handoff-bbbbbb'] = { state: 'sent', payload: { goal: 'goal-222222', kind: 'qa-to-security' } }
+  other.handoffs['handoff-bbbbbb'] = {
+    state: 'sent', payload: { goal: 'goal-222222', kind: 'qa-to-security' },
+  }
   assert.equal(statusOf(other, GOAL), 'ready-to-test')
 })
 
@@ -44,7 +48,8 @@ test('only a bug goal in the backlog is triaged', () => {
 test('done is the lead step: BA review until the report reaches the person', () => {
   assert.equal(statusOf(boardIn('done'), GOAL), 'ba-review')
   assert.equal(statusOf(withReport(boardIn('done'), 'preparing'), GOAL), 'ba-review')
-  assert.equal(statusOf(withReport(boardIn('done'), 'to_person'), GOAL), 'closed-pending-on-human-check')
+  const pending = withReport(boardIn('done'), 'to_person')
+  assert.equal(statusOf(pending, GOAL), 'closed-pending-on-human-check')
   assert.equal(statusOf(withReport(boardIn('done'), 'denied'), GOAL), 'ba-review')
 })
 

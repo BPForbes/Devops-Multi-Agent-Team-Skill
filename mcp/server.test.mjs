@@ -884,7 +884,8 @@ function signTwice(root, goal) {
       kind: 'coder-to-review', item: 'item-3c9e41', goal, signed_by: CODER,
       from: { job: 'coder', agent: CODER, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: 'agent-0e0e0e', team: 'team-2b3c4d' },
-      reason: 'ready for review', blame: null, created: '2026-11-01T00:00:00Z', review: REVIEW_FIXTURE,
+      reason: 'ready for review', blame: null, created: '2026-11-01T00:00:00Z',
+      review: REVIEW_FIXTURE,
       artifacts: {
         branch: 'side/core', commit: 'c'.repeat(40), tree: 'd'.repeat(40), files: ['core/util.ts'],
       },

@@ -38,12 +38,24 @@ function ruleFor(kind) {
   return Object.hasOwn(HANDOFF_KINDS, kind) ? HANDOFF_KINDS[kind] : undefined
 }
 
-/** Bounds on a review request's text and lists (16.35). */
+const REVIEW_DESCRIPTION_MAX = 500
+const REVIEW_PR_MAX = 4000
+const REVIEW_FILES_MAX = 200
+const REVIEW_PATH_MAX = 300
+const REVIEW_COMMITS_MAX = 20
+const REVIEW_SUBJECT_MAX = 200
+
+/** Bounds on a review request's text and lists. */
 export const REVIEW_LIMITS = Object.freeze({
-  description: 500, pr: 4000, files: 200, path: 300, commits: 20, subject: 200,
+  description: REVIEW_DESCRIPTION_MAX,
+  pr: REVIEW_PR_MAX,
+  files: REVIEW_FILES_MAX,
+  path: REVIEW_PATH_MAX,
+  commits: REVIEW_COMMITS_MAX,
+  subject: REVIEW_SUBJECT_MAX,
 })
 
-/** Bounds on a security sign-off's review record (16.35). */
+/** Bounds on a security sign-off's review record. */
 export const SECURITY_REVIEW_LIMITS = Object.freeze({ method: 80, summary: 1000 })
 
 /** Shared fields every payload carries, in the order the spec lists them. */
@@ -108,14 +120,15 @@ const isText = (value, max) => typeof value === 'string' && value.trim() !== ''
   && value.length <= max
 const SHA_ID = /^[0-9a-f]{40}$/
 
-/** The review request's fields: what the reviewer needs to judge the item without rescanning. */
+/** The review request's fields: what the judge needs to decide on the item without rescanning. */
 function reviewErrors(review) {
   const { files, commits } = review ?? {}
   const errors = []
   if (!isText(review?.description, REVIEW_LIMITS.description)) {
     errors.push(`review.description is text up to ${REVIEW_LIMITS.description} characters`)
   }
-  if (typeof review?.pr_description !== 'string' || review.pr_description.length > REVIEW_LIMITS.pr) {
+  const prText = review?.pr_description
+  if (typeof prText !== 'string' || prText.length > REVIEW_LIMITS.pr) {
     errors.push(`review.pr_description is text up to ${REVIEW_LIMITS.pr} characters`)
   }
   const pathsOk = Array.isArray(files) && files.length > 0 && files.length <= REVIEW_LIMITS.files
@@ -142,7 +155,8 @@ function securityReviewErrors(payload) {
   if (!isTimestamp(record.date)) errors.push('security_review.date is a UTC timestamp')
   if (record.item !== payload.item) errors.push('security_review.item is the reviewed item hash')
   if (!isText(record.summary, SECURITY_REVIEW_LIMITS.summary)) {
-    errors.push(`security_review.summary is text up to ${SECURITY_REVIEW_LIMITS.summary} characters`)
+    const max = SECURITY_REVIEW_LIMITS.summary
+    errors.push(`security_review.summary is text up to ${max} characters`)
   }
   return errors
 }

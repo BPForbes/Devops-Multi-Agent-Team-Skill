@@ -674,7 +674,9 @@ function unroutedReview(board, { review = REVIEW_FIXTURE } = {}) {
 test('a review request keeps its fields on the payload once routed', () => {
   const sent = unroutedReview(withGoal().board)
   assert.equal(sent.board.handoffs[sent.id].state, 'unrouted')
-  const routed = routeHandoff(sent.board, { id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT })
+  const routed = routeHandoff(sent.board, {
+    id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT,
+  })
   assert.deepEqual(routed.handoffs[sent.id].payload.review, REVIEW_FIXTURE)
 })
 
@@ -701,7 +703,9 @@ test('a seat with open work on the goal cannot be routed a review, its own judgi
     goal: GOAL, job: 'coder', agent: REVIEWER_SEAT, team: T_REVIEW, description: 'fix',
     by: 'orchestration', at: AT, mint: () => '555555',
   }).board
-  const route = board => () => routeHandoff(board, { id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT })
+  const route = board => () => routeHandoff(board, {
+    id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT,
+  })
   assert.throws(route(busy), /holds open work on goal-3c9e41/)
   const judging = assignWork(sent.board, {
     goal: GOAL, job: 'reviewer', agent: REVIEWER_SEAT, team: T_REVIEW, description: 'review',
@@ -710,7 +714,7 @@ test('a seat with open work on the goal cannot be routed a review, its own judgi
   assert.equal(route(judging)().handoffs[sent.id].state, 'sent')
 })
 
-test('only Orchestration may declare a team busy, and the allowance never covers a seat with work', () => {
+test('only Orchestration may declare a team busy, never covering a seat with work', () => {
   const reviewed = coderToReview(withGoal().board).board
   const seat = { reason: BUSY_REASON, by: REVIEWER_SEAT, at: AT, goal: GOAL, team: T_CODER }
   assert.throws(() => allowSameTeam(reviewed, seat), /only Orchestration may declare a team busy/)
@@ -721,7 +725,9 @@ test('only Orchestration may declare a team busy, and the allowance never covers
     goal: GOAL, job: 'researcher', agent: RESEARCHER, team: T_CODER, description: 'look',
     by: 'orchestration', at: AT, mint: () => '777777',
   }).board
-  const judged = (board, seatHash) => reviewToSeat(board, { qaTeam: T_CODER, qaSeat: seatHash, mint: 'ddd111' })
+  const judged = (board, seatHash) => reviewToSeat(board, {
+    qaTeam: T_CODER, qaSeat: seatHash, mint: 'ddd111',
+  })
   assert.throws(() => judged(researching, RESEARCHER), /holds open work on goal-3c9e41/)
   assert.equal(judged(allowed, RESEARCHER).board.handoffs['handoff-ddd111'].state, 'sent')
 })

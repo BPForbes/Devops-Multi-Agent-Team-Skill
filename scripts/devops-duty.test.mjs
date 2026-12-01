@@ -311,7 +311,7 @@ test('a seat on no board and no rows is lent to code but never to judge', () => 
   assert.equal(made.board.assignments[made.id].team, TEAM)
 })
 
-test('a seat holding build work on a goal may not judge it; its own judging row does not block it', () => {
+test('a seat holding build work on a goal may not judge it; its judging row does not block', () => {
   const board = inReview(boardWith(G1), G1)
   const authored = seatDid(board, { agent: B, job: 'coder', goal: G1, team: TEAM })
   authored.goals[G1].authors = [TEAM]

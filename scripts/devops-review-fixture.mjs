@@ -1,9 +1,11 @@
-// A valid review request's fields for tests (16.35).
+// A valid review request's fields for tests.
+const SHA_LENGTH = 40
+const SHA = 'a'.repeat(SHA_LENGTH)
 export const REVIEW_FIXTURE = Object.freeze({
   description: 'Adds the slug helper and its test.',
   pr_description: 'Adds slugify to core/util.ts with a test.',
   files: ['core/util.ts', 'core/util.test.ts'],
-  commits: [{ sha: 'a'.repeat(40), subject: 'Add slugify' }],
+  commits: [{ sha: SHA, subject: 'Add slugify' }],
 })
 
 /** A security review record for `item`, as the Security seat attaches it to its sign-off. */
