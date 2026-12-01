@@ -824,7 +824,7 @@ test('a lead holding a coder row on the goal hands the decision to another membe
   assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
 })
 
-test('when every seat of the team wrote the goal, its lead decides the request', () => {
+test('when every seat of the team wrote the goal, a lent seat decides, never the lead', () => {
   const byLead = makeHandoff('coder-to-review', {
     review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
     fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
@@ -832,11 +832,19 @@ test('when every seat of the team wrote the goal, its lead decides the request',
   const sent = sendHandoff(led(withGoal().board), {
     payload: byLead, caller: LEAD_SEAT, at: AT, mint: () => '464646',
   })
-  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT).map(h => h.id), [sent.id])
-  const ok = leadReviewDecision(sent.board, {
-    id: sent.id, by: LEAD_SEAT, decision: 'approve', at: AT,
+  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT), [])
+  const decide = (board, by) => () => leadReviewDecision(board, {
+    id: sent.id, by, decision: 'approve', at: AT,
   })
-  assert.equal(ok.handoffs[sent.id].lead_ok.by, LEAD_SEAT)
+  const lend = /no seat of team-1a2b3c is free of goal-3c9e41: Orchestration lends the team/
+  assert.throws(decide(sent.board, LEAD_SEAT), lend)
+  const loan = assignWork(sent.board, {
+    goal: GOAL, job: 'researcher', agent: MEMBER_SEAT, team: T_CODER, description: 'lent',
+    by: 'orchestration', at: AT, mint: () => '575757',
+  }).board
+  assert.deepEqual(inboxFor(loan, MEMBER_SEAT).map(h => h.id), [sent.id])
+  assert.throws(decide(loan, LEAD_SEAT), /wrote goal-3c9e41; another member looks at it/)
+  assert.equal(decide(loan, MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
 })
 
 test('the same-team skip of the lead reads the seat\'s team from the board', () => {

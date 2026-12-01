@@ -313,12 +313,27 @@ export function recordBlame(next, { at, goal, item, kind, blamed, by, reason, ha
   next.goals[goal].history.push({ at, event: 'sent_back', by, blamed: blamed.agent, handoff })
 }
 
-/** Refuses `by` as a member of `row.team` looking at work that `authors` wrote. */
-export function checkMember(board, row, { by, team, members, authors, what }) {
+/** The way out when no seat of a team is free of its own goal. */
+export const LEND_HINT = 'Orchestration lends the team a seat (temporaryWork, lendIdle)'
+
+/** The seats of `row.team` that did not write the work, `except` left out. */
+export function freeMembers(board, row, { authors, except = [] }) {
+  return [...teamSeats(board, row.team)]
+    .filter(seat => !authors.has(seat) && !except.includes(seat))
+}
+
+/**
+ * Refuses `by` as a member of `row.team` looking at work that `authors`
+ * wrote; `except` are seats that may not take this step. With no free seat
+ * the refusal names the lend path, since no author signs its own work.
+ */
+export function checkMember(board, row, { by, team, members, authors, what, except }) {
   need(isAgentId(by) && (team === undefined || team === row.team),
     `${by} acts here as a seat of ${row.team}`)
   need(teamSeats(board, row.team).has(by), `${by} holds no assignment on ${row.team}`)
   need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
+  need(freeMembers(board, row, { authors, except }).length > 0,
+    `no seat of ${row.team} is free of ${what}: ${LEND_HINT}`)
   need(!authors.has(by), `${by} wrote ${what}; another member looks at it`)
 }
 
@@ -326,9 +341,9 @@ export function checkMember(board, row, { by, team, members, authors, what }) {
  * Refuses `by` acting for `row.team`'s lead on `what`: the lead, or another
  * member (checkMember) when the lead wrote it. True when the lead acts.
  */
-export function checkLeadOrMember(board, row, { by, team, members, authors, what, verb }) {
+export function checkLeadOrMember(board, row, { by, team, members, authors, what, verb, except }) {
   if (authors.has(row.lead)) {
-    checkMember(board, row, { by, team, members, authors, what })
+    checkMember(board, row, { by, team, members, authors, what, except })
     return false
   }
   need(by === row.lead, `only ${row.team}'s lead (${row.lead}) ${verb} ${what}`)
@@ -504,24 +519,12 @@ function checkLatestRequest(board, id) {
     `handoff ${id} was replaced by a newer review request for ${row.payload.goal}`)
 }
 
-/**
- * The authors a lead-or-member rule reads on `goal` for `team`: the goal's
- * authors, without the lead when fewer than `needed` other seats of the team
- * are free of it, so the lead acts instead of a member none can be.
- */
-export function deciderAuthors(board, { goal, team, lead, needed = 1 }) {
-  const authors = goalAuthors(board, goal)
-  const free = [...teamSeats(board, team)].filter(seat => seat !== lead && !authors.has(seat))
-  if (free.length < needed) authors.delete(lead)
-  return authors
-}
-
 /** The seats that decide a review request for its team: the lead, else non-author members. */
 function leadDeciders(board, payload) {
   const lead = teamLead(board, payload.from.team)
-  const authors = deciderAuthors(board, { goal: payload.goal, team: payload.from.team, lead })
+  const authors = goalAuthors(board, payload.goal)
   if (lead !== undefined && !authors.has(lead)) return [lead]
-  return [...teamSeats(board, payload.from.team)].filter(seat => !authors.has(seat))
+  return freeMembers(board, { team: payload.from.team }, { authors })
 }
 
 /**
@@ -551,7 +554,8 @@ export function inboxFor(board, agent) {
  * The owning team's decision on the goal's latest review request, unrouted
  * or sent to a seat, before any other team reviews it (16.37): its lead, or
  * another member when the lead wrote the goal, approves it or sends it back
- * to the coder with a reason. When every seat wrote the goal, the lead decides.
+ * to the coder with a reason. When every seat wrote the goal, a seat
+ * Orchestration lends the team decides; no author decides its own work.
  */
 export function leadReviewDecision(board, { id, by, team, members, decision, reason, at }) {
   const row = board.handoffs?.[id]
@@ -564,9 +568,8 @@ export function leadReviewDecision(board, { id, by, team, members, decision, rea
   const lead = teamLead(board, payload.from.team)
   need(lead !== undefined, `${payload.from.team} has no lead on the board's allocation`)
   const next = normalizeBoard(structuredClone(board))
-  const owner = { goal: payload.goal, team: payload.from.team, lead }
   checkLeadOrMember(next, { team: payload.from.team, lead }, {
-    by, team, members, authors: deciderAuthors(next, owner), what: payload.goal,
+    by, team, members, authors: goalAuthors(next, payload.goal), what: payload.goal,
     verb: 'decides on',
   })
   const said = cleanText(reason, { max: MAX_LEAD_REASON, what: 'the reason' })

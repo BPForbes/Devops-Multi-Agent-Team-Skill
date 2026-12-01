@@ -1,7 +1,7 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  checkLeadOrMember, checkMember, cleanText, clientSigned, deciderAuthors, goalAuthors,
+  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors,
   handoffsSince, isSendBack, mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork,
   replyThread, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
@@ -851,9 +851,6 @@ function sprintAnalyst(next, sprint, team) {
   return analystFor(next, team, { sprint })
 }
 
-/** The member seats the done step needs when the lead wrote the goal: peer and lead. */
-const DONE_SIGNERS = 2
-
 /** Refuses `by` as the signer of `step` on the goal. */
 function checkSigner(next, goal, step, { by, team, members }) {
   const target = next.goals[goal]
@@ -862,12 +859,12 @@ function checkSigner(next, goal, step, { by, team, members }) {
   if (step === 'peer' || step === 'lead') {
     const row = buildingTeam(next, target.sprint, goal)
     need(target.state === 'security', `${goal} must pass security first (it is ${target.state})`)
-    const owner = { goal, team: row.team, lead: row.lead, needed: DONE_SIGNERS }
-    const acting = { by, team, members, authors: deciderAuthors(next, owner), what: goal }
-    let leadSigns = false
-    if (step === 'lead') leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs' })
-    else checkMember(next, row, acting)
+    const acting = { by, team, members, authors: goalAuthors(next, goal), what: goal }
     const peer = target.signoffs?.find(s => s.step === 'peer')?.by
+    let leadSigns = false
+    if (step === 'lead') {
+      leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs', except: [peer] })
+    } else checkMember(next, row, { ...acting, except: [row.lead] })
     need(step === 'lead' || by !== row.lead, 'the lead signs next; a peer is another member')
     need(leadSigns || step === 'peer' || by !== peer, 'the peer cannot also sign for the lead')
     return { row }
