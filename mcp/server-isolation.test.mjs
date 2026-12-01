@@ -138,8 +138,20 @@ test('an extra payload key on a hand-off reaches the reviewer fenced', async () 
     const sent = await c.rpc('tools/call', { name: 'handoff_send', arguments: arguments_ })
     assert.notEqual(sent.result.isError, true, sent.result.content[0].text)
   })
+  const inbox = c => c.rpc('resources/read', { uri: `devops://inbox/${SEAT.reviewer}` })
   await asSeat(dest, SEAT.reviewer, async c => {
-    const read = await c.rpc('resources/read', { uri: `devops://inbox/${SEAT.reviewer}` })
+    const waiting = JSON.parse((await inbox(c)).result.contents[0].text).handoffs
+    assert.deepEqual(waiting, [])
+  })
+  await asSeat(dest, SEAT.lead, async c => {
+    const [row] = JSON.parse((await read(c, `devops://inbox/${SEAT.lead}`)).result.contents[0].text)
+      .handoffs
+    const decide = { caller: SEAT.lead, id: row.id, decision: 'approve' }
+    const done = await c.rpc('tools/call', { name: 'handoff_lead_decide', arguments: decide })
+    assert.notEqual(done.result.isError, true, done.result.content[0].text)
+  })
+  await asSeat(dest, SEAT.reviewer, async c => {
+    const read = await inbox(c)
     const shown = read.result.contents[0].text
     const [row] = JSON.parse(shown).handoffs
     const body = row.payload ?? row

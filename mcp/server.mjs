@@ -1206,9 +1206,10 @@ const TOOLS = [
   {
     name: 'handoff_lead_decide',
     description: [
-      'The sending team\'s lead approves an unrouted review request, or sends it back to the',
-      'coder with feedback (`reason`), before Orchestration routes it to another team. When',
-      'the lead wrote the goal, another member of the team decides.',
+      'The sending team\'s lead approves a review request, or sends it back to the coder',
+      'with feedback (`reason`), before another team routes, reads or reviews it, whether',
+      'it is unrouted or sent to a named seat. When the lead wrote the goal, another',
+      'member of the team decides.',
     ].join(' '),
     inputSchema: {
       type: 'object',

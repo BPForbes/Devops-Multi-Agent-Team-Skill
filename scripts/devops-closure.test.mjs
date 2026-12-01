@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { acceptWork, assignWork, completeWork, emptyBoard, sendHandoff } from './devops-board.mjs'
+import {
+  acceptWork, assignWork, completeWork, emptyBoard, leadReviewDecision, sendHandoff,
+} from './devops-board.mjs'
 import {
   CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, policyCheck, setClosure,
 } from './devops-closure.mjs'
@@ -459,14 +461,15 @@ test('a forged hand-off chain does not close: the sender must hold the job on th
 })
 
 test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, not at all', () => {
-  const [coder, reviewer, qa, sec] = ['d1', 'd2', 'd3', 'd4'].map(n => `agent-0000${n}`)
+  const [coder, reviewer, qa, sec, lead] = ['d1', 'd2', 'd3', 'd4', 'd5']
+    .map(n => `agent-0000${n}`)
   const [build, rev, qat, sect] = ['team-d1d1d1', 'team-d2d2d2', 'team-d3d3d3', 'team-d4d4d4']
   const tree = 'd'.repeat(40)
   let b = emptyBoard()
   b.sprints[SPRINT] = { status: 'active', goals: [GOAL], name: 's', opened: 't', weeks: 1 }
   const team = (name, id, lead, more) => ({ name, team: id, lead, goals: [], judges: [], ...more })
   b.allocations[SPRINT] = { task: 't', teams: [
-    team('B', build, coder, { goals: [GOAL] }), team('R', rev, reviewer, { review_goals: [GOAL] }),
+    team('B', build, lead, { goals: [GOAL] }), team('R', rev, reviewer, { review_goals: [GOAL] }),
     team('Q', qat, qa, { qa_goals: [GOAL] }), team('S', sect, sec, { security_goals: [GOAL] }),
   ] }
   b.goals[GOAL] = {
@@ -490,9 +493,12 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
       ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
       ...(kind === 'security-signoff' ? { securityReview: securityReviewOf('item-aaaaaa') } : {}),
     })
-    b = sendHandoff(b, { payload: made, caller: agent, at: 't' }).board
+    const sent = sendHandoff(b, { payload: made, caller: agent, at: 't' })
+    b = sent.board
+    return sent.id
   }
-  send('coder-to-review', ['coder', coder, build], ['reviewer', rev])
+  const review = send('coder-to-review', ['coder', coder, build], ['reviewer', rev])
+  b = leadReviewDecision(b, { id: review, by: lead, decision: 'approve', at: 't' })
   send('review-to-qa', ['reviewer', reviewer, rev], ['qa', qat])
   send('qa-to-security', ['qa', qa, qat], ['security', sect])
   send('security-signoff', ['security', sec, sect], ['orchestrator', ''], { result: 'clear' })
