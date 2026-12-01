@@ -429,6 +429,10 @@ test('a server bound as orchestration routes a handoff to another seat', async (
   })
 })
 
+/** The project's security sign-off row. */
+const signedRow = dest => Object.values(readBoard(dest).handoffs)
+  .find(h => h.payload.kind === 'security-signoff')
+
 /** A project where QA handed `item` to the Security seat, ready for its sign-off. */
 async function qaHandedToSecurity(item) {
   const { dest } = makeProject()
@@ -443,9 +447,13 @@ async function qaHandedToSecurity(item) {
   return dest
 }
 
-/** Security's sign-off of `item` with `method`, from client `name` on seat `host`. */
-async function signOff(dest, { name, host, item, method }) {
-  const env = { DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.security, ...host }
+/**
+ * Security's sign-off of `item` with `method`, from client `name` with the
+ * seat setup `setup` (DEVOPS_SEAT is the Security seat unless it says so).
+ */
+async function signOff(dest, { name, setup, item, method }) {
+  const env = { DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.security, ...setup }
+  Object.keys(env).filter(key => env[key] === undefined).forEach(key => delete env[key])
   const c = await client(env, name)
   try {
     const payload = makeHandoff('security-signoff', {
@@ -467,14 +475,31 @@ test('the security method is bound to the host the MCP client names', async () =
   assert.match(manual.text, /method on this host is exactly \/security-review/, manual.text)
   const command = await onClaude('/security-review')
   assert.equal(command.isError, false, command.text)
+  assert.equal(signedRow(claude).host, 'claude')
+  const typo = await qaHandedToSecurity(item)
+  const onTypo = method => signOff(typo, {
+    name: 'test', setup: { DEVOPS_HOST: 'claude-code' }, item, method,
+  })
+  assert.match((await onTypo('no host command')).text, /exactly \/security-review/)
+  assert.equal((await onTypo('/security-review')).isError, false)
   const other = await qaHandedToSecurity(item)
   const onOther = method => signOff(other, {
-    name: 'test', host: { DEVOPS_HOST: 'zed' }, item, method,
+    name: 'test', setup: { DEVOPS_HOST: 'zed' }, item, method,
   })
   const named = await onOther('/security-review')
   assert.match(named.text, /method on this host is exactly no host command/, named.text)
   const none = await onOther('no host command')
   assert.equal(none.isError, false, none.text)
+  assert.equal(signedRow(other).host, 'zed')
+})
+
+test('an unbound server does not lend its host to the seat it signs for', async () => {
+  const item = 'item-3c9e41'
+  const dest = await qaHandedToSecurity(item)
+  const setup = { DEVOPS_SEAT: undefined }
+  const out = await signOff(dest, { name: 'claude-code', setup, item, method: 'manual' })
+  assert.equal(out.isError, false, out.text)
+  assert.equal(signedRow(dest).host, 'unknown')
 })
 
 test('an outside seat may not decide a review request for the sending team', async () => {

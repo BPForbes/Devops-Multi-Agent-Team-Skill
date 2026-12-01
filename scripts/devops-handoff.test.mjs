@@ -157,6 +157,10 @@ test('the host is the MCP client name, else the seat setup, else unknown', () =>
   assert.equal(hostOfClient('codex-mcp-client'), 'codex')
   assert.equal(hostOfClient('test', ' Cursor '), 'cursor')
   assert.equal(hostOfClient('test', ''), undefined)
+  assert.equal(hostOfClient('test', 'claude-code'), 'claude')
+  assert.equal(hostOfClient(undefined, ' Claude-Code '), 'claude')
+  assert.equal(hostOfClient('test', 'zed'), 'zed')
+  assert.equal(hostReviewCommand(hostOfClient(undefined, 'claude-code')), '/security-review')
   assert.equal(hostOfClient(undefined, undefined), undefined)
 })
 

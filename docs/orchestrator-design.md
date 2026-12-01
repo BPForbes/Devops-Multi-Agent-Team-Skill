@@ -1482,9 +1482,20 @@ sent straight to a named seat. One check, `checkLeadOk`, refuses the action
 until `lead_ok` is set: `routeHandoff` runs it, `ackHandoff` runs it for an
 addressee on another team, and `sendHandoff` runs it on the goal's latest
 review request before a `review-to-qa` or `review-send-back` from another team.
-`inboxFor` hides a waiting or sent-back request from such an addressee. The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records it.
+`inboxFor` hides a waiting or sent-back request from such an addressee. A seat
+is on the sending team when the board says so (`teamSeats` of `from.team`), not
+by the typed `to.team`. A same-team review under Orchestration's busy allowance
+therefore skips the decision at ack, inbox and the reviewer's sends, while an
+unrouted request still needs it at routing: the allowance already names that
+team's own seat as judge, and the lead looks at the work when it is routed.
+Only the goal's latest request (`sinceResend`) can be decided or routed; an
+older one a newer request replaced is refused (`checkLatestRequest`).
+The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records the decision.
 The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
-another member of the team decides. This is the done step's rule, shared as
+another member of the team decides. When every seat of the team wrote the goal
+(researchers count, `goalAuthors`), the lead decides (`deciderAuthors`), so the
+request is never stuck; Orchestration can still lend the team a seat or give the
+busy allowance instead. This is the done step's rule, shared as
 `checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
 helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
 `send-back` needs a reason (the coder's feedback): the request's state becomes
@@ -1514,8 +1525,18 @@ verdict.
 **Host review method.** The server reads the host from the MCP `initialize`
 `clientInfo.name` (`hostOfClient`: a registry host named as a word of it, so
 `claude-code` is `claude`), else from `DEVOPS_HOST`, which the `seat.setup`
-payload recommends. `sendHandoff` passes `hostReviewCommand(host)` to
-`validateHandoff` as `reviewCommand`. On a host with a command the
+payload recommends; `DEVOPS_HOST` goes through the same word match, so
+`claude-code` there is Claude too, and an unmatched value is kept as typed.
+The host is the signer's: the server passes its client's host only when it is
+bound to the signing seat (`hostOf`). An unbound (Orchestration) server signing
+for a claimed seat passes none, since its host is not that seat's, and the
+method stays free text. `sendHandoff` records the resolved host on the
+sign-off row as `host` (`unknown` when none), so QA and the client see which
+host a seat claimed beside its method. Both the client name and `DEVOPS_HOST`
+are the seat's own word, at the trust level of `DEVOPS_SEAT` (decision 15): a
+seat that names a host it is not on can still sign with that host's method,
+but the claim is recorded and can be checked. `sendHandoff` passes
+`hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host with a command the
 `security_review.method` must be exactly that command (`/security-review` on
 Claude). On a host with none it must be exactly `no host command`
 (`NO_HOST_COMMAND`); a `DEVOPS_HOST` the registry does not name has none. With
@@ -1524,7 +1545,10 @@ no host at all the method stays free text.
 **QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
 `qa-to-security` for the same item, addressed to the signer or the signer's
 team, was sent since the goal's latest review request. `sinceResend` gives that
-window, and `openSendBacks` uses the same window.
+window, and `openSendBacks` uses the same window. It is built on
+`goalHandoffEntries` (which `goalHandoffs` maps), so it honours `judged_from`:
+after a reopening or a return to the backlog, a QA hand-off from before does
+not satisfy the check.
 
 ## 16.38 Meeting minutes
 

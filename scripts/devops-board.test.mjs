@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   BUSY_REASON,
+  UNKNOWN_HOST,
   acceptWork,
   activeGoals,
   isClosed,
@@ -31,6 +32,7 @@ import {
   roleView,
   routeHandoff,
   sendHandoff,
+  sinceResend,
   sprintView,
   threadsFor,
 } from './devops-board.mjs'
@@ -672,7 +674,8 @@ function qaHandoff(board, to) {
     item: 'item-3c9e41', goal: GOAL, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
     ...to, created: AT,
   })
-  return sendHandoff(board, { payload, caller: QA, at: AT, mint: () => 'abc000' }).board
+  const mint = () => `abc${String(Object.keys(board.handoffs).length).padStart(3, '0')}`
+  return sendHandoff(board, { payload, caller: QA, at: AT, mint }).board
 }
 
 /** `board` (a fresh goal when absent) with QA's hand-off to the Security seat. */
@@ -813,6 +816,56 @@ test('an author-lead cannot decide its own item; another member of the team may'
   assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
 })
 
+test('when every seat of the team wrote the goal, its lead decides the request', () => {
+  const byLead = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
+    fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
+  })
+  const sent = sendHandoff(led(withGoal().board), {
+    payload: byLead, caller: LEAD_SEAT, at: AT, mint: () => '464646',
+  })
+  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT).map(h => h.id), [sent.id])
+  const ok = leadReviewDecision(sent.board, {
+    id: sent.id, by: LEAD_SEAT, decision: 'approve', at: AT,
+  })
+  assert.equal(ok.handoffs[sent.id].lead_ok.by, LEAD_SEAT)
+})
+
+test('the same-team skip of the lead reads the seat\'s team from the board', () => {
+  const board = allowSameTeam(led(withGoal().board), {
+    goal: GOAL, team: T_CODER, reason: 'Only one seat is free', at: AT,
+  })
+  const sent = directReview(board, { reviewerTeam: T_CODER })
+  const ack = b => () => ackHandoff(b, { id: sent.id, agent: REVIEWER_SEAT, at: AT })
+  assert.throws(ack(sent.board), /waits for its team lead's decision/)
+  assert.deepEqual(inboxFor(sent.board, REVIEWER_SEAT), [])
+  const onTeam = assignWork(sent.board, {
+    goal: GOAL, job: 'reviewer', agent: REVIEWER_SEAT, team: T_CODER, description: 'Review',
+    by: 'orchestration', at: AT, mint: () => '484848',
+  }).board
+  assert.equal(ack(onTeam)().handoffs[sent.id].state, 'acked')
+})
+
+test('a review request a newer one replaced cannot be decided or routed', () => {
+  const old = unroutedReview(led(withGoal().board))
+  const oldOk = approved(old)
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: CODER,
+    fromAgent: CODER, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
+  })
+  const send = board => sendHandoff(board, { payload, caller: CODER, at: AT, mint: () => '474747' })
+  const newer = send(old.board)
+  const decide = () => leadReviewDecision(newer.board, {
+    id: old.id, by: LEAD_SEAT, decision: 'approve', at: AT,
+  })
+  assert.throws(decide, /replaced by a newer review request/)
+  assert.deepEqual(inboxFor(newer.board, LEAD_SEAT).map(h => h.id), [newer.id])
+  const route = () => routeHandoff(send(oldOk).board, {
+    id: old.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT,
+  })
+  assert.throws(route, /replaced by a newer review request/)
+})
+
 test('a seat that coded the goal cannot be routed its review, even once its work is done', () => {
   const sent = unroutedReview(withGoal().board)
   const made = assignWork(sent.board, {
@@ -841,11 +894,22 @@ test('Security signs an item off only after QA handed it to Security', () => {
     fromTeam: T_SECURITY, created: AT, result: 'clear',
     securityReview: securityReviewOf('item-3c9e41'),
   })
-  const onHost = reviewCommand => () => sendHandoff(qaPassed(), {
-    payload, caller: SECURITY_SEAT, at: AT, reviewCommand,
+  const onHost = host => () => sendHandoff(qaPassed(), {
+    payload, caller: SECURITY_SEAT, at: AT, host,
   })
-  assert.throws(onHost(''), /method on this host is exactly no host command/)
-  assert.doesNotThrow(onHost('/security-review'))
+  assert.throws(onHost('cursor'), /method on this host is exactly no host command/)
+  const rowOf = sent => Object.values(sent.board.handoffs).at(-1)
+  assert.equal(rowOf(onHost('claude')()).host, 'claude')
+  assert.equal(rowOf(onHost(undefined)()).host, UNKNOWN_HOST)
+})
+
+test('a QA hand-off from before a reopening does not let Security sign off', () => {
+  const signOff = board => () => fromSecurity(board, 'security-signoff', { result: 'clear' })
+  const reopened = qaPassed()
+  reopened.goals[GOAL].judged_from = Object.keys(reopened.handoffs).length
+  assert.throws(signOff(reopened), /only after QA hands it to Security/)
+  assert.deepEqual(sinceResend(reopened, GOAL), [])
+  assert.doesNotThrow(signOff(qaPassed(reopened)))
 })
 
 test('a review request keeps its fields on the payload once routed', () => {
