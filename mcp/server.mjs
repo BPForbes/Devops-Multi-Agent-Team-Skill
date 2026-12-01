@@ -2163,8 +2163,11 @@ const TOOLS = [
   {
     name: 'autopilot_status',
     description: 'The autopilot draft: its state, the questions for the BA, the plan, and once '
-      + 'allocated the launch list.',
-    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+      + 'allocated the launch list. For the BA it also lists the Sprint Review candidates: the '
+      + 'sprint\'s goals at closed-pending-on-human-check (default: the current sprint).',
+    inputSchema: {
+      type: 'object', properties: { dest, sprint: { type: 'string' } }, additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
       return orch.runWord(projectDir(args), 'status', claimed(args))
