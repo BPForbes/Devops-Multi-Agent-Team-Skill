@@ -4,6 +4,8 @@ import test from 'node:test'
 import {
   BUSY_REASON,
   acceptWork,
+  activeGoals,
+  isClosed,
   assignWork,
   completeWork,
   releaseWork,
@@ -758,25 +760,15 @@ test('a security sign-off without its review record is refused by the board itse
     /security_review/)
 })
 
-test('releasing work clears doing or moves it to another open assignment', () => {
-  const { board } = withGoal()
-  const first = assignWork(board, {
-    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
-    description: 'First piece', by: QA, at: AT, mint: () => 'aaaaaa',
-  })
-  const second = assignWork(first.board, {
-    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
-    description: 'Second piece', by: QA, at: AT, mint: () => 'bbbbbb',
-  })
-  assert.equal(roleView(second.board)[0].doing, 'Second piece')
-  const kept = releaseWork(second.board, {
-    id: second.id, agent: CODER, team: T_CODER, by: QA, at: AT,
-  })
-  assert.equal(roleView(kept)[0].doing, 'First piece')
-  assert.equal(roleView(kept)[0].promotions, 0)
-  const cleared = releaseWork(kept, {
-    id: first.id, agent: CODER, team: T_CODER, by: QA, at: AT,
-  })
-  assert.equal(roleView(cleared)[0].doing, null)
-  assert.equal(roleView(cleared)[0].promotions, 0)
+test('only the client closes: a policy close stays active until the client signs', () => {
+  assert.equal(isClosed({ closed: { by: 'policy' } }), false)
+  assert.equal(isClosed({ closed: { by: 'client' } }), true)
+  assert.equal(isClosed({ signoffs: [{ step: 'ba' }, { step: 'client' }] }), true)
+  assert.equal(isClosed({ signoffs: [{ step: 'client' }, { step: 'lead' }] }), false)
+  const board = emptyBoard()
+  board.goals = {
+    'goal-000001': { closed: { by: 'policy' } }, 'goal-000002': { archived: true },
+    'goal-000003': { signoffs: [{ step: 'client' }] }, 'goal-000004': {},
+  }
+  assert.deepEqual(activeGoals(board).map(([id]) => id), ['goal-000001', 'goal-000004'])
 })

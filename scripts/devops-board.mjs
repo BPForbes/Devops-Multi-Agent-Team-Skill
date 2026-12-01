@@ -42,9 +42,17 @@ export function emptyBoard() {
   }
 }
 
-/** The goals a board view lists: archived goals stay on the board but are hidden. */
+/** True when the client's sign-off is the goal's last signature. */
+export const clientSigned = row => row.signoffs?.at(-1)?.step === 'client'
+
+/** Closed only by the client: a policy close still waits on the client's push-ok. */
+export const isClosed = row => clientSigned(row)
+  || (row.closed !== undefined && row.closed.by !== 'policy')
+
+/** The goals a board view lists: archived and closed goals stay on the board but are hidden. */
 export function activeGoals(board) {
-  return Object.entries(normalizeBoard(board).goals).filter(([, goal]) => goal.archived !== true)
+  return Object.entries(normalizeBoard(board).goals)
+    .filter(([, goal]) => goal.archived !== true && !isClosed(goal))
 }
 
 /** A board saved before blame and threads existed still loads with empty ones. */

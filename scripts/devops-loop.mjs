@@ -1,6 +1,7 @@
 // The sprint loop rules: pure functions, persisted by the words.
 import path from 'node:path'
 
+import { clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
@@ -40,7 +41,7 @@ export function sprintReport(board, { sprint, at }) {
   need(row?.status === 'closed', `sprint ${sprint} is not closed`)
   const goals = Object.entries(board.goals)
   const done = row.goals
-  const approved = done.filter(goal => board.goals[goal]?.signoffs?.at(-1)?.step === 'client')
+  const approved = done.filter(goal => clientSigned(board.goals[goal] ?? {}))
   const reviews = meetingsOf(board, sprint, 'review').map(m => m.record ?? {})
   return {
     sprint, name: row.name, closed: row.closed, made_by: 'orchestration', made_at: at,
