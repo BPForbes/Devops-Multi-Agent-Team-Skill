@@ -3,13 +3,13 @@ import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
-import { goalsOfRole, isLead, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
+import { goalsOfRole, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
 import { agentNameOf, leadBriefLine, roleEntry, standardRoles } from './devops-roles.mjs'
 import {
   NEXT_SPRINT, REQUIRED_ROLES, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'
 import { clientFields } from './devops-scrum.mjs'
-import { openBoard } from './devops-teams.mjs'
+import { isLead, openBoard } from './devops-teams.mjs'
 
 /** The draft file, relative to the project folder. */
 export const AUTOPILOT_FILE = '.devops/autopilot.json'
@@ -316,8 +316,8 @@ function jobsOf(team) {
  */
 function seatsOf(team, mintAgent, carried) {
   const left = [...(carried?.seats ?? [])]
-  const isLead = seat => Number(seat.agent === carried?.lead)
-  const leadFirst = left.sort((a, b) => isLead(b) - isLead(a))
+  const leadRank = seat => Number(seat.agent === carried?.lead)
+  const leadFirst = left.sort((a, b) => leadRank(b) - leadRank(a))
   const kept = jobsOf(team).map(job => {
     const at = leadFirst.findIndex(seat => seat.job === job)
     if (at === -1) return { agent: mintAgent(), job, carried: false }

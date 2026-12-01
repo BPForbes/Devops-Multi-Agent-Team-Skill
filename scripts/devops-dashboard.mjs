@@ -7,7 +7,7 @@ import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
-import { table } from './devops-markdown.mjs'
+import { cell, table } from './devops-markdown.mjs'
 import { meetingsSection, writeMinutes } from './devops-minutes.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
 import { knownStatusOf } from './devops-status.mjs'
@@ -44,12 +44,13 @@ function visionSection(board) {
     const notes = (goal.vision ?? []).slice(-NOTES_SHOWN)
       .map(note => {
         const who = note.by ? `, ${note.by}` : ''
-        return `  - [${note.source}${who}, ${note.at ?? '-'}] ${note.text}`
+        return `  - ${cell(`[${note.source}${who}, ${note.at ?? '-'}]`)} ${cell(note.text)}`
       })
     const lines = [
-      `### ${id}: ${goal.title}`,
-      `- Objective: ${goal.objective ?? '_not stated_'}`,
-      `- Acceptance: ${(goal.acceptance ?? []).join('; ') || '_not stated_'}`,
+      `### ${cell(id)}: ${cell(goal.title)}`,
+      `- Objective: ${goal.objective ? cell(goal.objective) : '_not stated_'}`,
+      `- Acceptance: ${(goal.acceptance ?? []).length > 0
+        ? cell(goal.acceptance.join('; ')) : '_not stated_'}`,
       notes.length > 0 ? '- Vision notes:' : '- Vision notes: _none yet_',
       ...notes,
     ]
@@ -65,9 +66,9 @@ function workSection(board, ledger) {
     const rows = shown.map(file => [file.path, short(file.hash)])
     const more = files.length > shown.length ? `\n_+${files.length - shown.length} more files_` : ''
     return [
-      `### ${id}: ${row.job} for ${row.goal}`,
-      `- Seat: ${row.agent} (team ${row.team}), state ${row.state}`,
-      `- Description: ${row.description}`,
+      `### ${cell(`${id}: ${row.job} for ${row.goal}`)}`,
+      `- Seat: ${cell(`${row.agent} (team ${row.team}), state ${row.state}`)}`,
+      `- Description: ${cell(row.description)}`,
       table(['File', 'Hash'], rows) + more,
     ].join('\n')
   })
@@ -81,10 +82,10 @@ function deadlockSection(board) {
     .map(d => [d.id, d.goal, d.team ?? '-', 'forwarded', (d.forwarded_to ?? []).join(', ')])
   const asked = Object.entries(board.threads ?? {})
     .filter(([, t]) => t.ask_client === true && t.state === 'open')
-    .map(([id, t]) => `- ${id} (${t.goal}): ${t.topic}; answer on the thread`)
+    .map(([id, t]) => `- ${cell(`${id} (${t.goal}): ${t.topic}`)}; answer on the thread`)
   const questions = [...open.filter(d => d.state === 'with_client')
-    .map(d => `- ${d.id} (${d.goal}): ${d.question ?? ''}`), ...asked]
-  const stalled = stalledGoals(board).map(s => `- ${s.goal}: ${s.reasons.join('; ')}`)
+    .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked]
+  const stalled = stalledGoals(board).map(s => `- ${cell(`${s.goal}: ${s.reasons.join('; ')}`)}`)
   return [
     '## Deadlocks and questions\n',
     '### Open\n', table(['Deadlock', 'Goal', 'Team', 'State', 'Reason'], rows),
@@ -144,7 +145,7 @@ function sprintSection(board, loop) {
   const rows = Object.entries(board.sprints ?? {}).map(([id, sprint]) => [
     id, sprint.name, sprint.status, sprint.weeks ?? '-', (sprint.goals ?? []).length,
   ])
-  const next = loop?.pause ? `\nThe sprint loop is paused: ${loop.pause.reason}.\n` : ''
+  const next = loop?.pause ? `\nThe sprint loop is paused: ${cell(loop.pause.reason)}.\n` : ''
   return `## Sprints\n\n${table(['Sprint', 'Name', 'Status', 'Weeks', 'Goals'], rows)}${next}\n`
 }
 
@@ -160,7 +161,7 @@ export function renderDashboard({
 }) {
   const note = registryNote(skipped)
   return [
-    `# Dashboard: ${project}\n`,
+    `# Dashboard: ${cell(project)}\n`,
     'Generated from the board on each change. Do not edit: the board and the client\'s',
     'notes are the source of truth.\n',
     deadlockSection(board),
