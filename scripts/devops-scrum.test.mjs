@@ -761,6 +761,22 @@ test('merge-ok comes before done; a member verifies the goal before its lead sig
   assert.throws(() => lead(judgedAgain), /peer verification since its last send-back/)
 })
 
+test('a peer verification made before a lead send-back no longer counts', () => {
+  const { sprint, board } = unverified()
+  const lead = b => leadSignOff(b, { sprint, goal: GOAL, lead: LEAD, at: AT })
+  const resent = kind => {
+    const next = structuredClone(step(board, DEV).board)
+    const request = state => ({ payload: { goal: GOAL, kind: 'coder-to-review' }, state })
+    next.handoffs['handoff-f0f0f1'] = request(kind)
+    next.handoffs['handoff-f0f0f2'] = request('done')
+    const judged = passedSecurity(next)
+    judged.goals[GOAL].signoffs.pop()
+    return judged
+  }
+  assert.throws(() => lead(resent('sent_back')), /peer verification since its last send-back/)
+  assert.equal(lead(resent('done')).board.goals[GOAL].state, 'done')
+})
+
 test('merge-ok pings the BA and goes ahead; only a BA hold or deny blocks it', () => {
   const { board } = unverified()
   const pinged = ok(board, DEV)
