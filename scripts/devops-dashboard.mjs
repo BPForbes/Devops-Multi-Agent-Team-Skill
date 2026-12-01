@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
+import { BOARD_FILE, activeGoals, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
@@ -33,14 +33,14 @@ function table(headers, rows) {
 }
 
 function goalsSection(board) {
-  const rows = Object.entries(board.goals).map(([id, goal]) => [
+  const rows = activeGoals(board).map(([id, goal]) => [
     id, goal.title, goal.state, goal.sprint || 'backlog', goal.owner ?? '-', goal.priority ?? '-',
   ])
   return `## Goals\n\n${table(['Goal', 'Title', 'State', 'Sprint', 'Owner', 'Priority'], rows)}`
 }
 
 function visionSection(board) {
-  const blocks = Object.entries(board.goals).map(([id, goal]) => {
+  const blocks = activeGoals(board).map(([id, goal]) => {
     const notes = (goal.vision ?? []).slice(-NOTES_SHOWN)
       .map(note => {
         const who = note.by ? `, ${note.by}` : ''

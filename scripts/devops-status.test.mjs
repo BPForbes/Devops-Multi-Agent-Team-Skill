@@ -54,6 +54,11 @@ test('closed is the stored record or the client signature, never done alone', ()
   assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), 'ba-review')
 })
 
+test('an archived goal still answers its status by id', () => {
+  const archived = boardIn('done', { closed: { by: 'client' }, archived: true })
+  assert.equal(statusOf(archived, GOAL), 'closed')
+})
+
 test('a blocked goal shows the status it left; an unknown goal is refused', () => {
   const blocked = boardIn('blocked', { blocked_from: 'review' })
   assert.equal(statusOf(blocked, GOAL), 'testing')

@@ -87,6 +87,17 @@ const close = (b, level, extra = {}) => closeGoal(b, {
   goal: GOAL, level, evidence: [CHECK], paths: CODE, current: TREE, at: 1, ...extra,
 })
 
+test('a goal the client closes is archived; a policy close is not', () => {
+  const signed = board({ signoffs: [{ step: 'lead' }, { step: 'ba' }, { step: 'ba_final' }, { step: 'client' }] })
+  const archived = closeGoal(signed, { goal: GOAL, level: 'all', at: 1 })
+  assert.equal(archived.goals[GOAL].closed.by, 'client')
+  assert.equal(archived.goals[GOAL].archived, true)
+  assert.equal(signed.goals[GOAL].archived, undefined, 'the input board is not changed')
+  const policy = close(board(), 'bugs-evidenced')
+  assert.equal(policy.goals[GOAL].closed.by, 'policy')
+  assert.equal(policy.goals[GOAL].archived, undefined)
+})
+
 test('the level is stored in git config; missing or unknown reads as all', () => {
   const dest = repo()
   assert.equal(closureOf(dest), 'all')
