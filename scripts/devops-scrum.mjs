@@ -6,9 +6,10 @@ import {
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
+import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
-import { checkCheckIn } from './devops-meetings.mjs'
+import { boardWorkDone, checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { statusOf } from './devops-status.mjs'
 
@@ -263,16 +264,35 @@ function parseBugs(bugs, attendees) {
   }))
 }
 
-/** Daily Scrum: updates, blockers, stress/strain, raised bugs and lead reallocations. */
+/**
+ * Refuses a daily that leaves out a seat now on the team whose work finished
+ * since the team's last daily or planning, or an update not naming it.
+ */
+function workDone(next, meeting, notes) {
+  const since = heldMeetings(next, {
+    sprint: meeting.sprint, team: meeting.team, kinds: ['planning', 'daily'],
+  }).at(-1)?.held_at
+  const onTeam = agent => seatTeam(next, agent) === meeting.team
+  return boardWorkDone(next.assignments, { since, onTeam }).map(({ seat, item }) => {
+    need(meeting.attendees.includes(seat), `${seat} finished ${item}; it attends this daily`)
+    const said = notes.find(n => n.agent === seat)?.done ?? ''
+    need(said.includes(item), `${seat}'s update names ${item} as work done`)
+    return { agent: seat, work: item, goal: next.assignments[item].goal }
+  })
+}
+
+/** Daily Scrum: updates, work done, blockers, stress/strain, bugs and reallocations. */
 function daily(next, meeting, record) {
   requireBa(meeting, record, 'Daily Scrum', { required: false })
   const { notes, blockers } = dailyUpdates(record.updates, meeting.attendees)
+  const finished = workDone(next, meeting, notes)
   const moves = parseReallocations(record.reallocations, meeting.attendees)
   const { board, reallocations } = applyReallocations(next, meeting, moves)
   return {
     board,
     record: {
       updates: notes,
+      work_done: finished,
       blockers,
       stress: parseStress(record.stress),
       strain: parseStrain(record.strain),

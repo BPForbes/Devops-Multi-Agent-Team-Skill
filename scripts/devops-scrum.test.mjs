@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  OPEN_WORK_LIMIT, addGoal, assignWork, createSprint, emptyBoard, moveGoal, openThread,
-  unreadThreads, workInbox,
+  OPEN_WORK_LIMIT, acceptWork, addGoal, assignWork, completeWork, createSprint, emptyBoard,
+  moveGoal, openThread, unreadThreads, workInbox,
 } from './devops-board.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { addWaiver } from './devops-gates.mjs'
@@ -138,6 +138,66 @@ test('a Daily Scrum records each developer and collects the blockers', () => {
   assert.deepEqual(blockers, [{ agent: DEV, blocker: 'needs the CI token' }])
   const stranger = { minutes: 5, record: { updates: [{ ...UPDATE, agent: 'agent-0f0f0f' }] } }
   assert.throws(() => meet(planned, 'daily', stranger), /not in this Daily Scrum/)
+})
+
+const DONE_AT = '2026-11-24T11:00:00Z'
+const HOLD_AT = '2026-11-24T12:00:00Z'
+
+/** DEV's coder work on `goal` for `team`, finished at `at`. */
+function finishWork(board, { goal = GOAL, team = TEAM, at = DONE_AT } = {}) {
+  const given = assignWork(board, {
+    goal, job: 'coder', agent: DEV, team, description: 'parser', by: LEAD, at: AT,
+  })
+  const accepted = acceptWork(given.board, { id: given.id, agent: DEV, at: AT })
+  return { id: given.id, board: completeWork(accepted, { id: given.id, agent: DEV, at }) }
+}
+
+test('a Daily Scrum refuses to leave out work finished since the last daily', () => {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  const work = finishWork(planned.board)
+  const state = { ...planned, board: work.board }
+  const lead = { agent: LEAD, done: 'triage', today: 'review' }
+  const absent = { at: HOLD_AT, attendees: [LEAD, BA], record: { updates: [lead] } }
+  assert.throws(() => meet(state, 'daily', absent), /finished work-\w+; it attends/)
+  const vague = { at: HOLD_AT, record: { updates: [UPDATE] } }
+  assert.throws(() => meet(state, 'daily', vague), /names work-\w+ as work done/)
+  const told = { ...UPDATE, done: `${work.id}: parser fixed` }
+  const daily = meet(state, 'daily', { at: HOLD_AT, record: { updates: [told] } })
+  const record = daily.board.meetings[daily.id].record
+  assert.deepEqual(record.work_done, [{ agent: DEV, work: work.id, goal: GOAL }])
+  const next = meet(daily, 'daily', { ...absent, at: HOLD_AT })
+  assert.deepEqual(next.board.meetings[next.id].record.work_done, [])
+})
+
+test('work finished at the same time as the last daily was already raised', () => {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  const state = { ...planned, board: finishWork(planned.board, { at: AT }).board }
+  const daily = meet(state, 'daily', { at: HOLD_AT, record: { updates: [UPDATE] } })
+  assert.deepEqual(daily.board.meetings[daily.id].record.work_done, [])
+})
+
+test('a seat moved to another team reports its finished work at the new team\'s daily', () => {
+  const two = sprintBoard(2, { two: true })
+  const planned = meet(two, 'planning', { record: PLAN })
+  const plan = { ...PLAN, goals: [NEXT], tasks: [{ goal: NEXT, job: 'coder', title: 'Next' }] }
+  const other = { team: OTHER_TEAM, lead: OTHER_LEAD, by: OTHER_LEAD, record: plan }
+  const both = meet(planned, 'planning', { ...other, attendees: [OTHER_LEAD, BA] })
+  const work = finishWork(both.board)
+  work.board.seatRoles[DEV] = { ...work.board.seatRoles[DEV], team: OTHER_TEAM, team_at: DONE_AT }
+  const state = { ...both, board: work.board }
+  const lead = { agent: LEAD, done: 'triage', today: 'review' }
+  const old = meet(state, 'daily', { at: HOLD_AT, attendees: [LEAD, BA], record: {
+    updates: [lead],
+  } })
+  assert.deepEqual(old.board.meetings[old.id].record.work_done, [])
+  const quiet = { ...other, at: HOLD_AT, attendees: [OTHER_LEAD, BA] }
+  const updates = [{ agent: OTHER_LEAD, done: 'triage', today: 'review' }]
+  assert.throws(() => meet(state, 'daily', { ...quiet, record: { updates } }), /it attends/)
+  const told = { ...UPDATE, done: `${work.id} done` }
+  const daily = meet(state, 'daily', {
+    ...quiet, attendees: [OTHER_LEAD, DEV, BA], record: { updates: [told] },
+  })
+  assert.deepEqual(daily.board.meetings[daily.id].record.work_done.map(w => w.agent), [DEV])
 })
 
 /** Minimal joint Sprint Review record (BA present; no demos required). */
