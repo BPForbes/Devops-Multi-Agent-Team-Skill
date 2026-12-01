@@ -43,6 +43,7 @@ const FREE_TEXT_FIELDS = new Set([
   'objective', 'acceptance', 'expected', 'title', 'message', 'design', 'implementation', 'risk',
   'risks', 'client_feedback', 'decision_reason', 'fix', 'override', 'subject',
   'status_note', 'concern', 'demo', 'sprintGoal', 'feedback', 'detail', 'extra', 'comment',
+  'pr_description',
 ])
 const AUTHOR_FIELDS = ['agent', 'by', 'author', 'caller']
 const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/

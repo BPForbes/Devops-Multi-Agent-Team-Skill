@@ -27,7 +27,7 @@ import {
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
-  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, isExempt,
+  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
@@ -1716,7 +1716,10 @@ const TOOLS = [
   },
   {
     name: 'board_allow_same_team',
-    description: 'Orchestration only: let one team judge a goal it authored, if resources are low.',
+    description: [
+      'Orchestration only: let one team judge a goal it authored, if resources are low.',
+      `The reason "${BUSY_REASON}" says the other teams are busy; only Orchestration gives it.`,
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
@@ -1733,7 +1736,7 @@ const TOOLS = [
       onlyOrchestration('may allow a same-team review')
       return boardChange(args, board => ({
         board: allowSameTeam(board, {
-          goal: args.goal, team: args.team, reason: args.reason, at: now(),
+          goal: args.goal, team: args.team, reason: args.reason, by: 'orchestration', at: now(),
         }),
       }))
     },

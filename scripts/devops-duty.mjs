@@ -3,8 +3,8 @@ import { independenceOk, teamsOf } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import {
-  JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, isExempt,
-  movedTeam, need, normalizeBoard, releaseWork, roleView, workInbox,
+  JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, holdsBuildWork,
+  isExempt, movedTeam, need, normalizeBoard, releaseWork, roleView, workInbox,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -98,6 +98,7 @@ const judgedBefore = (board, seat, goal) => didAs(stakesOn(board, goal), seat, '
 
 /** Judging is allowed only to a seat that never coded the goal, in any state or handoff. */
 export function mayJudge(board, agent, goal, known = []) {
+  if (holdsBuildWork(board, agent, goal)) return false
   const stakes = stakesOn(board, goal)
   const teams = teamsSeen(board, agent, known)
   const authors = [...new Set(stakes.filter(entry => entry.coded).map(entry => entry.agent))]
@@ -111,6 +112,7 @@ export function mayJudge(board, agent, goal, known = []) {
 
 /** Judging under an allowSameTeam allowance for `team`. */
 export function mayJudgeAllowed(board, agent, goal, { known = [], team } = {}) {
+  if (holdsBuildWork(board, agent, goal)) return false
   const stakes = stakesOn(board, goal)
   const seen = teamsSeen(board, agent, known)
   if (didAs(stakes, agent, 'coded') || seen.length === 0) return false

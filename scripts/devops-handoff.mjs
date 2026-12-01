@@ -38,6 +38,11 @@ function ruleFor(kind) {
   return Object.hasOwn(HANDOFF_KINDS, kind) ? HANDOFF_KINDS[kind] : undefined
 }
 
+/** Bounds on a review request's text and lists (16.35). */
+export const REVIEW_LIMITS = Object.freeze({
+  description: 500, pr: 4000, files: 200, path: 300, commits: 20, subject: 200,
+})
+
 /** Shared fields every payload carries, in the order the spec lists them. */
 export function makeHandoff(kind, fields) {
   const rule = ruleFor(kind)
@@ -59,6 +64,7 @@ export function makeHandoff(kind, fields) {
   }
   if (kind === 'security-signoff') payload.result = fields.result
   if (fields.tree !== undefined) payload.tree = fields.tree
+  if (fields.review !== undefined) payload.review = fields.review
   return payload
 }
 
@@ -93,6 +99,31 @@ function isEmptyOr(value, check) {
 }
 
 const TREE_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+
+const isText = (value, max) => typeof value === 'string' && value.trim() !== ''
+  && value.length <= max
+const SHA_ID = /^[0-9a-f]{40}$/
+
+/** The review request's fields: what the reviewer needs to judge the item without rescanning. */
+function reviewErrors(review) {
+  const { files, commits } = review ?? {}
+  const errors = []
+  if (!isText(review?.description, REVIEW_LIMITS.description)) {
+    errors.push(`review.description is text up to ${REVIEW_LIMITS.description} characters`)
+  }
+  if (typeof review?.pr_description !== 'string' || review.pr_description.length > REVIEW_LIMITS.pr) {
+    errors.push(`review.pr_description is text up to ${REVIEW_LIMITS.pr} characters`)
+  }
+  const pathsOk = Array.isArray(files) && files.length > 0 && files.length <= REVIEW_LIMITS.files
+    && files.every(path => isText(path, REVIEW_LIMITS.path))
+  if (!pathsOk) errors.push(`review.files lists 1 to ${REVIEW_LIMITS.files} changed paths`)
+  const commitsOk = Array.isArray(commits) && commits.length <= REVIEW_LIMITS.commits
+    && commits.every(c => SHA_ID.test(c?.sha) && isText(c.subject, REVIEW_LIMITS.subject))
+  if (!commitsOk) {
+    errors.push(`review.commits lists up to ${REVIEW_LIMITS.commits} {sha, subject} commits`)
+  }
+  return errors
+}
 
 function extraErrors(payload, rule) {
   const present = payload.blame !== null && payload.blame !== undefined
@@ -137,6 +168,7 @@ export function validateHandoff(payload, { allowSameTeam = false } = {}) {
   errors.push(...judgeTeamErrors(payload, rule, allowSameTeam))
   errors.push(...timestampErrors(payload))
   errors.push(...extraErrors(payload, rule))
+  if (payload.kind === 'coder-to-review') errors.push(...reviewErrors(payload.review))
   if (!isJob(payload.from?.job)) errors.push('from.job is not a known job')
   return { ok: errors.length === 0, errors }
 }
