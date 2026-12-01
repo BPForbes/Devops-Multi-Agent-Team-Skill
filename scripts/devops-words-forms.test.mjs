@@ -63,7 +63,7 @@ test('close, status and closure take what the help says', () => {
 test('comment: text, a kind, a reply on a thread and a structured check-in', () => {
   assert.deepEqual(wordInput('comment', [GOAL, 'where', 'are', 'we?', '--kind', 'discussion']),
     { goal: GOAL, thread: undefined, kind: 'discussion', text: 'where are we?',
-      checkin: undefined })
+      checkin: undefined, resolve: undefined })
   const reply = wordInput('comment', ['--thread', 'thread-000001', 'on', 'it'])
   assert.deepEqual([reply.goal, reply.thread, reply.text], [undefined, 'thread-000001', 'on it'])
   const replyOnGoal = wordInput('comment', [GOAL, 'on', 'it', '--thread', 'thread-000001'])
@@ -73,6 +73,8 @@ test('comment: text, a kind, a reply on a thread and a structured check-in', () 
     '--needs', 'none', '--summary', 'parser', 'done'])
   assert.deepEqual(checkin.checkin, { status: 'ok', needs: 'none', summary: 'parser done' })
   assert.equal(checkin.text, undefined)
+  const closing = wordInput('comment', ['--thread', 'thread-000001', 'yes', '--resolve'])
+  assert.deepEqual([closing.text, closing.resolve], ['yes', true])
 })
 
 test('a word that looks like a flag is text unless the word lists it', () => {

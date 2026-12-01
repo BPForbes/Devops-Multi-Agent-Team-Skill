@@ -12,3 +12,10 @@ export function analystFor(board, team, { loopBa, sprint } = {}) {
     .at(-1)?.record?.businessAnalyst
   return named ?? loopBa
 }
+
+/** The team of the meeting that asked on `thread`, or undefined (16.36). */
+export function askingTeam(board, thread) {
+  const meeting = thread?.meeting
+  if (meeting === undefined || !Object.hasOwn(board.meetings ?? {}, meeting)) return undefined
+  return board.meetings[meeting].team
+}

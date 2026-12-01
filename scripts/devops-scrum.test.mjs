@@ -11,12 +11,14 @@ import { statusOf } from './devops-status.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import { addVisionNote } from './devops-vision.mjs'
 import { temporaryWork } from './devops-duty.mjs'
+import { renderDashboard } from './devops-dashboard.mjs'
+import { guard } from './devops-permissions.mjs'
 import {
   baScan, bugIssue, candidatesFor, clientSignOff, decideBug, decideHeldWork, decideLoad,
   demoCandidates, fileBugReport,
   forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
   newApproach, pingsFor, prepareMerge, raiseToAnalyst, recordIssue, recordMerged, recordPush,
-  reportsFor, scheduleMeeting, teamSchedule, timebox,
+  commentOn, reportsFor, resolveOn, scheduleMeeting, teamSchedule, timebox,
 } from './devops-scrum.mjs'
 
 const AT = '2026-11-24T10:00:00Z'
@@ -167,7 +169,7 @@ test('a Daily Scrum refuses to leave out work finished since the last daily', ()
   const absent = { at: HOLD_AT, attendees: [LEAD, BA], record: { updates: [lead] } }
   assert.throws(() => meet(state, 'daily', absent), /finished work-\w+; it attends/)
   const vague = { at: HOLD_AT, record: { updates: [UPDATE] } }
-  assert.throws(() => meet(state, 'daily', vague), /names work-\w+ as work done/)
+  assert.throws(() => meet(state, 'daily', vague), /must name work-\w+ as work done/)
   const told = { ...UPDATE, done: `${work.id}: parser fixed` }
   const daily = meet(state, 'daily', { at: HOLD_AT, record: { updates: [told] } })
   const record = daily.board.meetings[daily.id].record
@@ -412,6 +414,74 @@ test('with the BA busy, the lead asks the client too (16.36)', () => {
     /askClient asks the client the openQuestions; list them/)
 })
 
+/** `caller` replies on `thread` through the permission gate and commentOn. */
+function speak(board, thread, caller, { text, resolve, person = false }) {
+  const trusted = { person, loopBa: BA }
+  const role = guard(board, 'comment', { caller, thread }, trusted)
+  return commentOn(board, { thread, role, caller, text, at: LATER, resolve }).board
+}
+
+/** `caller` resolves `thread` through the permission gate, as thread_resolve does. */
+function close(board, thread, caller) {
+  const role = guard(board, 'thread_resolve', { caller, thread }, { loopBa: BA })
+  return resolveOn(board, { thread, agent: caller, role, at: LATER })
+}
+
+const waiting = board => renderDashboard({ board, project: 'p' })
+  .split('### Waiting for the client')[1].split('###')[0]
+
+/** A meeting held without the BA that asks the BA and the client `QUESTION`. */
+function askedAt(kind) {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  const { businessAnalyst, ...noBa } = PLAN
+  const asked = { openQuestions: [QUESTION], askClient: true }
+  const record = kind === 'planning' ? { ...noBa, ...asked }
+    : { items: [{ goal: NEXT, points: 3, priority: 1 }], ...asked }
+  const state = kind === 'planning' ? sprintBoard() : planned
+  const held = meet(state, kind, { attendees: [LEAD, DEV], record, loopBa: BA })
+  return { board: held.board, thread: held.board.meetings[held.id].record.ba_ping.thread }
+}
+
+for (const kind of ['planning', 'refinement']) {
+  test(`a ${kind} question is answered and closed by the BA, client, lead and Orchestration`,
+    () => {
+      const { board, thread } = askedAt(kind)
+      assert.match(waiting(board), new RegExp(thread))
+      let next = speak(board, thread, BA, { text: 'Yes, it is valid.' })
+      next = speak(next, thread, LEAD, { text: 'Thanks.' })
+      next = speak(next, thread, 'orchestration', { text: 'Noted.' })
+      assert.match(waiting(next), new RegExp(thread), 'no client answer yet')
+      next = speak(next, thread, 'client', { text: 'Valid, keep it.', person: true })
+      next = speak(next, thread, BA, { text: 'Noted.' })
+      assert.doesNotMatch(waiting(next), new RegExp(thread), 'answered stays answered')
+      const roles = next.threads[thread].messages.map(m => m.role)
+      assert.deepEqual(roles.slice(1), ['ba', 'lead', 'orchestration', 'client', 'ba'])
+      for (const caller of [LEAD, BA, 'orchestration']) {
+        assert.equal(close(next, thread, caller).threads[thread].state, 'resolved')
+      }
+      assert.throws(() => close(next, thread, 'agent-0e0e0e'), /needs lead or ba/)
+      const closed = speak(board, thread, 'client', { text: 'Valid.', person: true, resolve: true })
+      assert.equal(closed.threads[thread].state, 'resolved')
+    })
+}
+
+test('another team\'s lead may not answer a meeting question; a coder answers, not closes', () => {
+  const { businessAnalyst, ...noBa } = PLAN
+  const record = { ...noBa, openQuestions: [QUESTION], askClient: true }
+  const two = sprintBoard(2, { two: true })
+  const held = meet(two, 'planning', { attendees: [LEAD, DEV], record, loopBa: BA })
+  const thread = held.board.meetings[held.id].record.ba_ping.thread
+  assert.throws(() => speak(held.board, thread, OTHER_LEAD, { text: 'Mine?' }), /needs lead or ba/)
+  assert.throws(() => close(held.board, thread, OTHER_LEAD), /needs lead or ba/)
+  const given = assignWork(held.board, {
+    goal: GOAL, job: 'coder', agent: DEV, team: TEAM, description: 'parser', by: LEAD, at: AT,
+  })
+  const coding = acceptWork(given.board, { id: given.id, agent: DEV, at: AT })
+  const said = speak(coding, thread, DEV, { text: 'It parses today.' })
+  assert.equal(said.threads[thread].messages.at(-1).role, 'assignee')
+  assert.throws(() => close(coding, thread, DEV), /only the seat that opened a thread/)
+})
+
 test('meetings show the client\'s desires for the goals they discuss (16.36)', () => {
   const fresh = sprintBoard()
   const desired = addVisionNote(fresh.board, {
@@ -634,9 +704,9 @@ test('the joint review waits for every team\'s goals; each retro for every team 
     const planned = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
     assert.throws(() => holdReview(planned),
       /Review waits: every goal of the sprint is done first, every team's; goal-222222/)
-    assert.throws(() => holdReview(planned), new RegExp('never plans, each retro closes the '
-      + 'sprint early; or the client waives it: /devops sprint-waive team-a1a1a1 sprint-\\w+ '
-      + 'meetings REASON'))
+    assert.throws(() => holdReview(planned), new RegExp('never plans, the client\'s meetings '
+      + 'waiver lets each retro close the sprint early; or the client waives it: '
+      + '/devops sprint-waive team-a1a1a1 sprint-\\w+ meetings REASON'))
     const both = meet(planned, 'planning', { ...OTHER, record: OTHER_PLAN })
     const absent = holdReview(both)
     assert.throws(() => meet(absent, 'retro', RETRO),
