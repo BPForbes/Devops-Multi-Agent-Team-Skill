@@ -101,6 +101,23 @@ export function hostReviewCommand(host) {
   return roleEntry('security')?.hostReview?.[host] ?? ''
 }
 
+/** The hosts the registry names a security-review command for, '' included. */
+export function reviewHosts() {
+  return Object.keys(roleEntry('security')?.hostReview ?? {})
+}
+
+/**
+ * The host a client runs on: a registry host named as a word of the MCP
+ * clientInfo name (claude-code is claude), else the seat setup's `fallback`,
+ * else undefined.
+ */
+export function hostOfClient(name, fallback) {
+  const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/)
+  const named = reviewHosts().find(host => words.includes(host))
+  const set = String(fallback ?? '').trim().toLowerCase()
+  return named ?? (set === '' ? undefined : set)
+}
+
 /** The registry entry for a role id, or undefined. */
 export function roleEntry(id) {
   return REGISTRY.roles.find(role => role.id === id)
@@ -109,7 +126,7 @@ export function roleEntry(id) {
 /** Words the permission table and the publication chain use as roles. A file may not take one. */
 const RESERVED_ROLES = new Set([
   'idle', 'orchestration', 'client', 'ba', 'orch', 'lead', 'seat', 'manager',
-  'assignee', 'sender', 'party', 'anyone', 'unbound',
+  'assignee', 'sender', 'party', 'anyone', 'unbound', 'member',
 ])
 
 /** The lines between the opening and closing fence, or undefined when there are none. */

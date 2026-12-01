@@ -19,6 +19,7 @@ import {
   createSprint,
   emptyBoard,
   inboxFor,
+  leadReviewDecision,
   moveGoal,
   openSendBacks,
   backlogView,
@@ -34,6 +35,7 @@ import {
   threadsFor,
 } from './devops-board.mjs'
 import { addWaiver } from './devops-gates.mjs'
+import { mayJudge } from './devops-duty.mjs'
 import { makeHandoff, validateHandoff } from './devops-handoff.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
 
@@ -640,13 +642,22 @@ function fromSecurity(board, kind, extra, waivers) {
   return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint, waivers })
 }
 
+/** The goal on the board with QA's hand-off of the item to `toTeam`'s Security seat. */
+function qaPassed(board = withGoal().board, { toTeam = T_SECURITY, mint = 'abc000' } = {}) {
+  const payload = makeHandoff('qa-to-security', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
+    toAgent: toTeam === T_SECURITY ? SECURITY_SEAT : '', toTeam, created: AT,
+  })
+  return sendHandoff(board, { payload, caller: QA, at: AT, mint: () => mint }).board
+}
+
 const BLOCKED = { result: 'blocked' }
 const SEND_BACK = {
   toAgent: CODER, toTeam: T_CODER, reason: 'Token leaks', blame: { agent: CODER, team: T_CODER },
 }
 
 test('a blocked Security sign-off needs a send-back to the coder first', () => {
-  const { board } = withGoal()
+  const board = qaPassed()
   assert.throws(() => fromSecurity(board, 'security-signoff', BLOCKED),
     /needs a security-send-back to the coder first/)
   assert.doesNotThrow(() => fromSecurity(board, 'security-signoff', { result: 'clear' }))
@@ -666,7 +677,8 @@ test('a send-back stays open until the coder resubmits or the addressee closes i
 })
 
 test('the client\'s send-back waiver admits a blocked verdict, for that team and sprint', () => {
-  const { sprint, board } = withGoal()
+  const { sprint } = withGoal()
+  const board = qaPassed()
   board.allocations[sprint] = { teams: [{ team: T_CODER, goals: [GOAL] }] }
   const waived = (team, inSprint) => addWaiver({ sprints: [sprint, 'sprint-0000ff'] }, {
     by: 'client', team, sprint: inSprint, gate: 'sendback', reason: 'known issue', at: AT,
@@ -687,10 +699,118 @@ function unroutedReview(board, { review = REVIEW_FIXTURE } = {}) {
   return sendHandoff(board, { payload, caller: CODER, at: AT, mint: () => '444444' })
 }
 
+const LEAD_SEAT = 'agent-0e1f2a'
+const MEMBER_SEAT = 'agent-0e1f2b'
+
+/** The board with T_CODER led by `lead` in the goal's sprint. */
+function led(board, lead = LEAD_SEAT) {
+  const next = structuredClone(board)
+  next.allocations = { 'sprint-111111': { teams: [{ team: T_CODER, lead, goals: [GOAL] }] } }
+  return next
+}
+
+/** The sent review request's board once T_CODER's lead approved it. */
+function approved({ id, board }) {
+  return leadReviewDecision(led(board), { id, by: LEAD_SEAT, decision: 'approve', at: AT })
+}
+
+test('a review request is routed only once its team lead approved it', () => {
+  const sent = unroutedReview(led(withGoal().board))
+  const route = board => () => routeHandoff(board, {
+    id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT,
+  })
+  assert.throws(route(sent.board), /waits for its team lead's decision/)
+  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT).map(h => h.id), [sent.id])
+  const decide = { id: sent.id, decision: 'approve', at: AT }
+  assert.throws(() => leadReviewDecision(sent.board, { ...decide, by: CODER }), /only team-1a2b3c's lead/)
+  const ok = leadReviewDecision(sent.board, { ...decide, by: LEAD_SEAT })
+  assert.deepEqual(ok.handoffs[sent.id].lead_ok, { by: LEAD_SEAT, at: AT })
+  assert.equal(ok.goals[GOAL].history.at(-1).event, 'lead_approved')
+  assert.deepEqual(inboxFor(ok, LEAD_SEAT), [])
+  assert.throws(() => leadReviewDecision(ok, { ...decide, by: LEAD_SEAT }), /not waiting/)
+  assert.equal(route(ok)().handoffs[sent.id].state, 'sent')
+})
+
+test('a lead send-back needs feedback, blames the author and opens a send-back', () => {
+  const sent = unroutedReview(led(withGoal().board))
+  const back = { id: sent.id, by: LEAD_SEAT, decision: 'send-back', at: AT }
+  assert.throws(() => leadReviewDecision(sent.board, { ...back, reason: ' ' }), /says why/)
+  const done = leadReviewDecision(sent.board, { ...back, reason: 'Tests are missing' })
+  assert.equal(done.handoffs[sent.id].state, 'sent_back')
+  assert.deepEqual(done.blame.at(-1).blamed, { agent: CODER, team: T_CODER })
+  assert.equal(done.blame.at(-1).kind, 'lead-send-back')
+  assert.equal(done.goals[GOAL].history.at(-1).event, 'sent_back')
+  assert.deepEqual(openSendBacks(done, GOAL), [sent.id])
+  assert.equal(inboxFor(done, CODER)[0].id, sent.id)
+  const route = () => routeHandoff(done, {
+    id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT,
+  })
+  assert.throws(route, /sent back by its team lead/)
+  const resent = coderToReview(done).board
+  assert.deepEqual(openSendBacks(resent, GOAL), [])
+  assert.deepEqual(inboxFor(resent, CODER), [])
+})
+
+test('an author-lead cannot decide its own item; another member of the team may', () => {
+  const byLead = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
+    fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
+  })
+  const sent = sendHandoff(led(withGoal().board), {
+    payload: byLead, caller: LEAD_SEAT, at: AT, mint: () => '454545',
+  })
+  const member = assignWork(sent.board, {
+    goal: GOAL, job: 'researcher', agent: MEMBER_SEAT, team: T_CODER, description: 'look',
+    by: 'orchestration', at: AT, mint: () => '565656',
+  }).board
+  const decide = by => () => leadReviewDecision(member, {
+    id: sent.id, by, decision: 'approve', at: AT,
+  })
+  assert.throws(decide(LEAD_SEAT), /wrote goal-3c9e41; another member looks at it/)
+  assert.throws(decide(REVIEWER_SEAT), /holds no assignment on team-1a2b3c/)
+  assert.deepEqual(inboxFor(member, MEMBER_SEAT).map(h => h.id), [sent.id])
+  assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
+})
+
+test('a seat that coded the goal cannot be routed its review, even once its work is done', () => {
+  const sent = unroutedReview(withGoal().board)
+  const made = assignWork(sent.board, {
+    goal: GOAL, job: 'coder', agent: REVIEWER_SEAT, team: T_REVIEW, description: 'fix',
+    by: 'orchestration', at: AT, mint: () => '787878',
+  })
+  const accepted = acceptWork(made.board, { id: made.id, agent: REVIEWER_SEAT, at: AT })
+  const finished = completeWork(accepted, { id: made.id, agent: REVIEWER_SEAT, at: AT })
+  const ready = approved({ id: sent.id, board: finished })
+  const route = judge => () => routeHandoff(ready, {
+    id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT, mayJudge: judge,
+  })
+  assert.throws(route((b, seat, goal) => mayJudge(b, seat, goal)), /may not judge goal-3c9e41/)
+  assert.equal(route(() => true)().handoffs[sent.id].state, 'sent')
+})
+
+test('Security signs an item off only after QA handed it to Security', () => {
+  const signOff = board => () => fromSecurity(board, 'security-signoff', { result: 'clear' })
+  assert.throws(signOff(withGoal().board), /only after QA hands it to Security/)
+  assert.throws(signOff(qaPassed(undefined, { toTeam: T_REVIEW })), /only after QA hands it/)
+  assert.doesNotThrow(signOff(qaPassed()))
+  const resent = coderToReview(qaPassed()).board
+  assert.throws(signOff(resent), /only after QA hands it to Security/)
+  const payload = makeHandoff('security-signoff', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
+    fromTeam: T_SECURITY, created: AT, result: 'clear',
+    securityReview: securityReviewOf('item-3c9e41'),
+  })
+  const onHost = reviewCommand => () => sendHandoff(qaPassed(), {
+    payload, caller: SECURITY_SEAT, at: AT, reviewCommand,
+  })
+  assert.throws(onHost(''), /method on this host is exactly no host command/)
+  assert.doesNotThrow(onHost('/security-review'))
+})
+
 test('a review request keeps its fields on the payload once routed', () => {
   const sent = unroutedReview(withGoal().board)
   assert.equal(sent.board.handoffs[sent.id].state, 'unrouted')
-  const routed = routeHandoff(sent.board, {
+  const routed = routeHandoff(approved(sent), {
     id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT,
   })
   assert.deepEqual(routed.handoffs[sent.id].payload.review, REVIEW_FIXTURE)
@@ -714,7 +834,8 @@ test('a review request without its fields, or past their bounds, is refused', ()
 })
 
 test('a seat with open work on the goal cannot be routed a review, its own judging row can', () => {
-  const sent = unroutedReview(withGoal().board)
+  const unapproved = unroutedReview(withGoal().board)
+  const sent = { ...unapproved, board: approved(unapproved) }
   const busy = assignWork(sent.board, {
     goal: GOAL, job: 'coder', agent: REVIEWER_SEAT, team: T_REVIEW, description: 'fix',
     by: 'orchestration', at: AT, mint: () => '555555',

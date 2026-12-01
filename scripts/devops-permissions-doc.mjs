@@ -13,7 +13,7 @@ const ROLE_TEXT = Object.freeze({
   lead: 'the team lead', ba: 'the Business Analyst', assignee: 'the assignee',
   qa: 'QA', reviewer: 'a reviewer', security: 'security', researcher: 'a researcher',
   sender: 'the seat holding the hand-off\'s job in the sending team',
-  party: 'its sender or addressee',
+  party: 'its sender or addressee', member: 'a seat of the team',
   anyone: 'anyone',
 })
 const SCOPE_TEXT = Object.freeze({

@@ -1414,35 +1414,46 @@ lead. The overrun check-in stays at 1x; the 2x check is sprint 2 work.
 **Sprint Planning.** It gates the team's Retrospective and the sprint, not a
 goal's done (16.31 table).
 
-## 16.36 No team waits on another
+## 16.36 Lead decision before review, judge check at routing, host review method
 
-A team works until every goal is signed off by the client. Its own meetings
-and progress never wait for another team to be idle or finished.
+**Lead decision.** An unrouted `coder-to-review` waits for its sending team's
+decision before Orchestration may route it (`routeHandoff` refuses it without
+`lead_ok`). The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records it.
+The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
+another member of the team decides. This is the done step's rule, shared as
+`checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
+helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
+`send-back` needs a reason (the coder's feedback): the request's state becomes
+`sent_back`, `lead_sent_back` keeps the reason, and `recordBlame` (the helper
+`sendHandoff` uses for send-backs) blames the coder with kind `lead-send-back`.
+`openSendBacks` counts that request until the coder sends a new review request,
+so the goal cannot be done meanwhile. `inboxFor` shows a waiting request to its
+deciders and a sent-back one to its coder.
 
-**Meeting order is per team.** `checkOrder` in `devops-scrum.mjs` reads only
-the team's own meetings. A team attends one Sprint Review per sprint
-(`teamReviewed`: a held review whose `record.teams` names it). Its Daily
-Scrum, Refinement and a second Planning stop only once it has demoed; another
-team's review does not stop them.
+The decision is its own tool, not `approve`: `approve` is the client's
+publication approval, which a lead (`manager`) may never use (`ROLE_DENIED`). The
+permission row is `handoff_lead_decide: lead or member`, both read for the
+hand-off's sending team (`contextOf` takes `from.team`; `member` is a seat
+`teamSeats` puts on that team). The board check then narrows it to the lead, or
+a non-author member.
 
-**Joint review, late joiners.** The first review is the joint one; the
-teams that are ready attend, others are excused or simply absent. A team not
-at it holds its own later review (any team not yet recorded as attending may).
-The demo roster must list the Done goals of the attending teams only, less
-those demoed at an earlier review (`demosLater`). `checkClosing` needs a
-review that records this team (`reviewOf`: attending first, else excused)
-after its Planning; it no longer needs every team accounted for. The sprint
-still closes when the last team holds its retro (`allRetrosHeld`).
+**Judge check at routing.** `routeHandoff` takes the duty predicate as
+`mayJudge` (the server passes `judgeFor`, as the permission guard does; the
+board does not import duty). For a forward judging kind it refuses a seat that
+may not judge the goal, under a same-team allowance by `mayJudgeAllowed`. A
+seat whose coder row is done is now refused when routed, not later at its
+verdict.
 
-**Finished teams take more work.** Two existing paths, no new one:
+**Host review method.** The server reads the host from the MCP `initialize`
+`clientInfo.name` (`hostOfClient`: a registry host named as a word of it, so
+`claude-code` is `claude`), else from `DEVOPS_HOST`, which the `seat.setup`
+payload recommends. `sendHandoff` passes `hostReviewCommand(host)` to
+`validateHandoff` as `reviewCommand`. On a host with a command the
+`security_review.method` must be exactly that command (`/security-review` on
+Claude). On a host with none it must be exactly `no host command`
+(`NO_HOST_COMMAND`). With no known host the method stays free text.
 
-| Path | What happens |
-|------|--------------|
-| Plan again | When every goal a team builds in the sprint is done (`teamFinished`), it may hold Sprint Planning again before its review. It may choose backlog goals no other allocated team builds or judges and whose `owner`, if set, is the team (`pullable`); they join its allocation row and the sprint. `teamSchedule` lists the tasks of every planning. |
-| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) lends idle seats Review, QA or Security work on other goals. The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
-
-**Shared BA.** The BA is shared by every team, so it may be at another
-team's meeting. Planning, Refinement and Review still need it; the refusal
-says to hold the meeting later, or names the client's `meetings` waiver
-(16.31) for that team and sprint, which lifts the BA requirement too.
-
+**QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
+`qa-to-security` for the same item, addressed to the signer or the signer's
+team, was sent since the goal's latest review request. `sinceResend` gives that
+window, and `openSendBacks` uses the same window.

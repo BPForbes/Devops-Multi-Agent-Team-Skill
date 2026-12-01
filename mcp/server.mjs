@@ -28,7 +28,7 @@ import {
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
-  need, blameFor, closeHandoff,
+  need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
@@ -44,6 +44,7 @@ import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
+import { hostOfClient, hostReviewCommand } from '../scripts/devops-roles.mjs'
 import { knownSeats } from '../scripts/devops-seats.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
@@ -107,6 +108,12 @@ let clientRoots = []
 
 const BOUND_SEAT = process.env.DEVOPS_SEAT
 const BOUND_TEAM = process.env.DEVOPS_TEAM
+
+/** The calling host: the MCP clientInfo name, else DEVOPS_HOST from seat setup. */
+let clientHost = hostOfClient(undefined, process.env.DEVOPS_HOST)
+
+/** The calling host's security-review command, or undefined when the host is unknown. */
+const reviewCommand = () => (clientHost === undefined ? undefined : hostReviewCommand(clientHost))
 
 /** Who a new tool acts as: its bound seat, else Orchestration. A typed caller is never read. */
 const seatCaller = () => BOUND_SEAT ?? 'orchestration'
@@ -1178,6 +1185,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => sendHandoff(board, {
       payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
+      reviewCommand: reviewCommand(),
     })),
   },
   {
@@ -1193,8 +1201,39 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
-      board: routeHandoff(board, { id: args.id, agent: args.agent, team: args.team, at: now() }),
+      board: routeHandoff(board, {
+        id: args.id, agent: args.agent, team: args.team, at: now(),
+        mayJudge: orch.judgeFor(dirOf(args)),
+      }),
     })),
+  },
+  {
+    name: 'handoff_lead_decide',
+    description: [
+      'The sending team\'s lead approves an unrouted review request, or sends it back to the',
+      'coder with feedback (`reason`), before Orchestration routes it to another team. When',
+      'the lead wrote the goal, another member of the team decides.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, caller: { type: 'string' }, id: { type: 'string' },
+        decision: { enum: [...LEAD_DECISIONS] },
+        reason: { type: 'string', maxLength: MAX_TASK_TEXT },
+      },
+      required: ['caller', 'id', 'decision'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => boardChange(args, board => {
+      const team = board.handoffs?.[args.id]?.payload?.from?.team
+      return {
+        board: leadReviewDecision(board, {
+          id: args.id, by: args.caller, members: teamMembers({ ...args, team }),
+          decision: args.decision, reason: args.reason, at: now(),
+        }),
+      }
+    }),
   },
   {
     name: 'handoff_ack',
@@ -2896,6 +2935,7 @@ function initializeMethod(id, params) {
     instructions: INSTRUCTIONS,
   })
   handle.clientHasRoots = params.capabilities?.roots !== undefined
+  clientHost = hostOfClient(params.clientInfo?.name, process.env.DEVOPS_HOST)
 }
 
 // The plugin copy has no node_modules, so ajv is optional: argument checks run

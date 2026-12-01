@@ -148,6 +148,7 @@ and a person word typed through a script.
 | `goal_signoff` | the team lead | the goal | - |
 | `handoff_ack` | its sender or addressee | the hand-off | - |
 | `handoff_close` | its sender or addressee | the hand-off | - |
+| `handoff_lead_decide` | the team lead, a seat of the team | the hand-off | - |
 | `handoff_route` | Orchestration | - | - |
 | `handoff_send` | a bound seat | - | - |
 | `handoff_send.judge` | the seat holding the hand-off's job in the sending team | the goal | - |

@@ -1,5 +1,5 @@
 // The one permission table. Every write path is checked against it.
-import { isExempt, normalizeBoard } from './devops-board.mjs'
+import { isExempt, normalizeBoard, teamSeats } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
@@ -55,6 +55,7 @@ export const VERBS = Object.freeze({
   board_move_goal: row('none', 'orch'),
   handoff_send: row('none', 'seat'), 'handoff_send.judge': row('goal', 'sender'),
   handoff_route: row('none', 'orch'), handoff_ack: row('handoff', 'party'),
+  handoff_lead_decide: row('handoff', 'lead', 'member'),
   handoff_close: row('handoff', 'party'),
   thread_open: row('goal', ...COMMENTERS), thread_reply: row('goal', ...COMMENTERS),
   thread_resolve: row('goal', ...COMMENTERS), thread_mark_read: row('goal', ...COMMENTERS),
@@ -221,6 +222,7 @@ export function rolesFor(board, actor, ctx = {}) {
     jobRoles(board, id, goal ?? work.goal, ctx.mayJudge).forEach(role => roles.add(role))
   }
   if (team !== undefined && leadOf(board, team) === id) roles.add('lead')
+  if (team !== undefined && teamSeats(board, team).has(id)) roles.add('member')
   const analyst = team === undefined ? ctx.loopBa : analystFor(board, team, { loopBa: ctx.loopBa })
   if (id === analyst || id === ctx.loopBa) roles.add('ba')
   if (sends(board, id, ctx)) roles.add('sender')
@@ -261,6 +263,8 @@ export function assertAllowed(verb, caller, board, ctx) {
 }
 
 const WORK_ID_TOOLS = new Set(['work_accept', 'work_complete', 'work_decide'])
+/** Tools whose team is the sending team of the hand-off `id` names. */
+const FROM_TEAM_TOOLS = new Set(['handoff_lead_decide'])
 
 /** The goal a call acts on: a thread's own goal wins, and a conflicting `goal` is refused. */
 function goalOf(input, named) {
@@ -277,8 +281,9 @@ export function contextOf(board, name, input = {}) {
   const goal = goalOf(input, named)
   const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'
+  const sender = FROM_TEAM_TOOLS.has(name) ? board.handoffs?.[input.id]?.payload?.from?.team : undefined
   const team = board.deadlocks?.[input.id]?.team ?? board.reports?.[input.report]?.team
-    ?? board.meetings?.[input.id]?.team ?? (scoped ? input.team : undefined)
+    ?? board.meetings?.[input.id]?.team ?? sender ?? (scoped ? input.team : undefined)
   const sent = verbOf(name, input) === 'handoff_send.judge' ? sentContext(board, input.payload) : {}
   return { goal, work, team, handoff: input.id, ...sent }
 }
