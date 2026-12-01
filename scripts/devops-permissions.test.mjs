@@ -123,14 +123,48 @@ const CALLERS = {
   client: { caller: undefined, person: true, roles: ['client'] },
   orch: { caller: 'orchestration', roles: ['orch'] },
   stranger: { caller: STRANGER, roles: ['seat'] },
-  assignee: { caller: CODER, roles: ['seat', 'assignee', 'party', 'member'] },
-  lead: { caller: LEAD, roles: ['seat', 'lead', 'party', 'member'] },
+  assignee: { caller: CODER, roles: ['seat', 'assignee', 'party'] },
+  lead: { caller: LEAD, roles: ['seat', 'lead', 'party'] },
   ba: { caller: BA, roles: ['seat', 'ba'] },
   researcher: { caller: RES, roles: ['seat', 'researcher'] },
-  qa: { caller: QA, roles: ['seat', 'qa', 'sender', 'member'] },
-  reviewer: { caller: REV, roles: ['seat', 'reviewer', 'member'] },
-  security: { caller: SEC, roles: ['seat', 'security', 'member'] },
+  qa: { caller: QA, roles: ['seat', 'qa', 'sender'] },
+  reviewer: { caller: REV, roles: ['seat', 'reviewer'] },
+  security: { caller: SEC, roles: ['seat', 'security'] },
 }
+
+const MEMBER_VERB = 'handoff_lead_decide'
+
+test('member opens only the lead decision: no other verb lists it or changes with it', () => {
+  const rows = Object.keys(VERBS).filter(verb => VERBS[verb].who.includes('member'))
+  assert.deepEqual(rows, [MEMBER_VERB])
+  for (const verb of Object.keys(VERBS).filter(v => v !== MEMBER_VERB)) {
+    const anyone = VERBS[verb].who.includes('anyone')
+    assert.equal(checkRow(verb, new Set(['seat', 'member'])).ok,
+      anyone || VERBS[verb].who.includes('seat'), verb)
+    for (const [name, who] of Object.entries(CALLERS)) {
+      const base = { ...ctx, person: who.person }
+      const plain = authorize(verb, who.caller, board(), base).ok
+      const sending = authorize(verb, who.caller, board(), { ...base, sendingTeam: TEAM }).ok
+      assert.equal(sending, plain, `${verb} as ${name}`)
+    }
+  }
+})
+
+test('member is read only for the lead decision, from the hand-off on the board', () => {
+  const b = board()
+  b.handoffs['handoff-aaaaaa'].payload.from.team = TEAM
+  const id = 'handoff-aaaaaa'
+  assert.equal(contextOf(b, MEMBER_VERB, { id }).sendingTeam, TEAM)
+  for (const tool of ['handoff_ack', 'handoff_close', 'handoff_route', 'handoff_send']) {
+    assert.equal(contextOf(b, tool, { id }).sendingTeam, undefined, tool)
+  }
+  const forged = contextOf(b, 'handoff_ack', { id, sendingTeam: TEAM, team: TEAM })
+  assert.equal(forged.sendingTeam, undefined)
+  const coder = actorOf(CODER)
+  assert.equal(rolesFor(b, coder, { team: TEAM }).has('member'), false)
+  assert.equal(rolesFor(b, coder, { sendingTeam: TEAM }).has('member'), true)
+  assert.equal(rolesFor(b, actorOf(STRANGER), { sendingTeam: TEAM }).has('member'), false)
+})
 
 test('every row: a caller holding a listed role passes, any other is refused', () => {
   for (const verb of Object.keys(VERBS)) {

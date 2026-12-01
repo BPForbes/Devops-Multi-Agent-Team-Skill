@@ -222,7 +222,8 @@ export function rolesFor(board, actor, ctx = {}) {
     jobRoles(board, id, goal ?? work.goal, ctx.mayJudge).forEach(role => roles.add(role))
   }
   if (team !== undefined && leadOf(board, team) === id) roles.add('lead')
-  if (team !== undefined && teamSeats(board, team).has(id)) roles.add('member')
+  const sending = ctx.sendingTeam
+  if (sending !== undefined && teamSeats(board, sending).has(id)) roles.add('member')
   const analyst = team === undefined ? ctx.loopBa : analystFor(board, team, { loopBa: ctx.loopBa })
   if (id === analyst || id === ctx.loopBa) roles.add('ba')
   if (sends(board, id, ctx)) roles.add('sender')
@@ -266,6 +267,9 @@ const WORK_ID_TOOLS = new Set(['work_accept', 'work_complete', 'work_decide'])
 /** Tools whose team is the sending team of the hand-off `id` names. */
 const FROM_TEAM_TOOLS = new Set(['handoff_lead_decide'])
 
+/** The team that sent hand-off `id`, read from the board. */
+const sendingTeam = (board, id) => board.handoffs?.[id]?.payload?.from?.team
+
 /** The goal a call acts on: a thread's own goal wins, and a conflicting `goal` is refused. */
 function goalOf(input, named) {
   const threadGoal = input.thread === undefined ? undefined : named
@@ -281,11 +285,11 @@ export function contextOf(board, name, input = {}) {
   const goal = goalOf(input, named)
   const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'
-  const sender = FROM_TEAM_TOOLS.has(name) ? board.handoffs?.[input.id]?.payload?.from?.team : undefined
+  const sending = FROM_TEAM_TOOLS.has(name) ? sendingTeam(board, input.id) : undefined
   const team = board.deadlocks?.[input.id]?.team ?? board.reports?.[input.report]?.team
-    ?? board.meetings?.[input.id]?.team ?? sender ?? (scoped ? input.team : undefined)
+    ?? board.meetings?.[input.id]?.team ?? sending ?? (scoped ? input.team : undefined)
   const sent = verbOf(name, input) === 'handoff_send.judge' ? sentContext(board, input.payload) : {}
-  return { goal, work, team, handoff: input.id, ...sent }
+  return { goal, work, team, handoff: input.id, sendingTeam: sending, ...sent }
 }
 
 /** The goal, job and team a judging hand-off claims. */

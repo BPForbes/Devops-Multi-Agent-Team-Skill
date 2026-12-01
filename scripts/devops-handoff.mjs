@@ -218,7 +218,9 @@ export function validateHandoff(payload, { allowSameTeam = false, reviewCommand 
   errors.push(...timestampErrors(payload))
   errors.push(...extraErrors(payload, rule))
   if (payload.kind === 'coder-to-review') errors.push(...reviewErrors(payload.review))
-  if (payload.kind === 'security-signoff') errors.push(...securityReviewErrors(payload, reviewCommand))
+  if (payload.kind === 'security-signoff') {
+    errors.push(...securityReviewErrors(payload, reviewCommand))
+  }
   if (!isJob(payload.from?.job)) errors.push('from.job is not a known job')
   return { ok: errors.length === 0, errors }
 }

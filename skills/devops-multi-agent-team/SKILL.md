@@ -282,7 +282,8 @@ The coder sends `coder-to-review` unrouted with its review fields (`review`:
 description, `pr_description`, changed `files`, bounded `commits`). The sending
 team's lead approves it or sends it back with feedback (`handoff_lead_decide`);
 when the lead wrote the goal, another member decides. Only then does the
-Orchestrator route it to a seat (`handoff_route`). A seat that may not judge the
+Orchestrator route it to a seat (`handoff_route`); a request sent straight to a
+seat waits the same way before that seat may read or act on it. A seat that may not judge the
 goal, or holds open work on it in another job, cannot be routed its review; a
 same-team review needs Orchestration's allowance, and only Orchestration may give
 the `busy` reason. Security signs off only after QA's `qa-to-security`. The

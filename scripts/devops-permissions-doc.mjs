@@ -13,7 +13,7 @@ const ROLE_TEXT = Object.freeze({
   lead: 'the team lead', ba: 'the Business Analyst', assignee: 'the assignee',
   qa: 'QA', reviewer: 'a reviewer', security: 'security', researcher: 'a researcher',
   sender: 'the seat holding the hand-off\'s job in the sending team',
-  party: 'its sender or addressee', member: 'a seat of the team',
+  party: 'its sender or addressee', member: 'a seat of the sending team',
   anyone: 'anyone',
 })
 const SCOPE_TEXT = Object.freeze({
@@ -62,6 +62,13 @@ const UNTRUSTED_NOTE = Object.freeze([
   'a plain delete and register, not those. The boundary is the OS user; the real fix is',
   'a file or socket the seat\'s OS user cannot reach. Not verified on a live host:',
   'that the engine\'s `process.run` honours `env`, and which parent pid `register` sees.',
+  '',
+  '## The member role',
+  '',
+  '`member` is a seat on the team that sent the hand-off a call names. Only',
+  '`handoff_lead_decide` lists it, and only that tool looks it up, so it opens no',
+  'other verb. The board then narrows it: the lead decides, or a member that did not',
+  'write the goal when the lead did.',
   '',
   '## What a signature needs',
   '',

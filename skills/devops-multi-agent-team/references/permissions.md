@@ -43,6 +43,13 @@ a plain delete and register, not those. The boundary is the OS user; the real fi
 a file or socket the seat's OS user cannot reach. Not verified on a live host:
 that the engine's `process.run` honours `env`, and which parent pid `register` sees.
 
+## The member role
+
+`member` is a seat on the team that sent the hand-off a call names. Only
+`handoff_lead_decide` lists it, and only that tool looks it up, so it opens no
+other verb. The board then narrows it: the lead decides, or a member that did not
+write the goal when the lead did.
+
 ## What a signature needs
 
 A role signs only while it holds work in that role that was taken up (`accepted`
@@ -148,7 +155,7 @@ and a person word typed through a script.
 | `goal_signoff` | the team lead | the goal | - |
 | `handoff_ack` | its sender or addressee | the hand-off | - |
 | `handoff_close` | its sender or addressee | the hand-off | - |
-| `handoff_lead_decide` | the team lead, a seat of the team | the hand-off | - |
+| `handoff_lead_decide` | the team lead, a seat of the sending team | the hand-off | - |
 | `handoff_route` | Orchestration | - | - |
 | `handoff_send` | a bound seat | - | - |
 | `handoff_send.judge` | the seat holding the hand-off's job in the sending team | the goal | - |

@@ -108,8 +108,8 @@ export function reviewHosts() {
 
 /**
  * The host a client runs on: a registry host named as a word of the MCP
- * clientInfo name (claude-code is claude), else the seat setup's `fallback`,
- * else undefined.
+ * clientInfo name (a host id followed by `-code` still counts), else the
+ * seat setup's `fallback`, else undefined.
  */
 export function hostOfClient(name, fallback) {
   const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/)
