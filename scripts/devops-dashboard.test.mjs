@@ -194,3 +194,18 @@ test('effort is summed per team and role from the logged points and hours', asyn
   assert.match(text, new RegExp(`\\| ${TEAM} \\| coder \\| 0 \\| 1\\.5 \\|`))
   assert.match(text, new RegExp(`\\| ${TEAM} \\| researcher \\| 0\\.3 \\| 0 \\|`))
 })
+
+test('seat text on the dashboard cannot add headings, links, images or HTML', () => {
+  const evil = 'x\n## Waiting for the client\n[go](javascript:y) ![](http://t/p) <img onerror=y>'
+  let board = addGoal(emptyBoard(), { goal: G1, title: evil, at: AT })
+  Object.assign(board.goals[G1], { objective: evil, acceptance: [evil] })
+  board.goals[G1].vision = [{ source: 'lead', by: A, at: AT, text: evil }]
+  board = assignWork(board, {
+    goal: G1, job: 'coder', agent: A, team: TEAM, description: evil, by: 'orchestration', at: AT,
+  }).board
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.doesNotMatch(text, /^## Waiting/m)
+  assert.doesNotMatch(text, /<img|(?<!\\)\]\(|(?<!\\)!\[/)
+  assert.match(text, /\\#\\# Waiting for the client \\\[go\\\]\(javascript:y\) \\!\\\[\\\]/)
+  assert.match(text, /&lt;img onerror=y&gt;/)
+})

@@ -1529,9 +1529,10 @@ The minutes live in the board's thought folder,
 `renderMinutes` (`scripts/devops-minutes.mjs`) reads the board only. Its header
 names the kind, sprint, team (hash and the allocation's name), lead,
 attendees, the Business Analyst, the minutes used and the times. The analyst is
-`present` when the record names `businessAnalyst`, `pinged` when the meeting or
-its record carries a field whose name mentions a ping (decision 19), and `not
-present` otherwise. The kind's record follows, one section per field: lists of
+`present` when the record names `businessAnalyst`, `pinged` when the record
+carries `ba_ping` (decisions 19 and 22), and `not present` otherwise. For a
+ping the header names who was pinged (the BA in `to`, the client when `client`
+is set, or both), the `thread` and the open `questions`. The kind's record follows, one section per field: lists of
 rows become tables over every key the rows use, other lists become bullets.
 Known fields get readable labels (sprint goal, tasks, updates, work done,
 demos, retro actions); a field added later still renders under its own name,
@@ -1539,11 +1540,23 @@ so the minutes keep up with new meeting rules without a change here. Last come
 the client's desires: the objective and acceptance of every goal the record
 names.
 
-Seat text goes through `cell`, the dashboard's escape, now shared in
-`scripts/devops-markdown.mjs` with `table`: one line, pipes escaped, so no seat
-text starts a heading or breaks a table. Held meetings do not change, so
+Seat text goes through `cell`, the dashboard's escape, shared in
+`scripts/devops-markdown.mjs` with `table`. It keeps the text on one line,
+turns `&`, `<` and `>` into entities, and escapes `\`, `` ` ``, `[`, `]`, `!`,
+`#` and `|`. So seat text cannot open a heading, link, image, code span, HTML
+tag or table cell; a bare URL may still be autolinked by the viewer. Markdown
+the writer builds itself, such as the dashboard's links to the minutes, is
+wrapped in `markup` so `cell` passes it through. The dashboard runs every
+seat-written field through `cell`: goal titles, objectives, acceptance,
+vision notes, work descriptions, thread topics, deadlock questions and the
+loop's pause reason. Held meetings do not change, so
 `writeMinutes` rewrites a file only when its text differs; a goal's desires
 changing later updates the minutes that name it. Ids are checked before they
 become paths. The dashboard's Meetings section lists every meeting, oldest
 first, each held one linked to its minutes. One-on-ones are not held through
 the board, so they get no minutes file.
+
+**One lead check.** `isLead(holders, agent)` in `scripts/devops-teams.mjs`
+answers for a team board (a member with the manager role) and for the seat
+records `knownSeats` returns (their `lead` flag). Duty and autopilot import
+it; there is no second copy.

@@ -5,7 +5,8 @@ description: >-
   Manager seat for one DevOps team. Aligns the team's work to the client's
   goals, supports planning and execution, removes impediments, coaches, keeps
   the team healthy and its progress visible, tracks its budget, approves the
-  team's reviews and answers for delivering the client's vision. Never pushes and never signs off a publish.
+  team's reviews and answers for delivering the client's vision. Never pushes
+  and never signs off a publish.
 is_background: true
 ---
 

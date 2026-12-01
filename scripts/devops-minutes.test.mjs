@@ -67,12 +67,15 @@ test('planning minutes name the team, lead, attendees, BA, record and client des
 test('seat text in the minutes is escaped onto one line, as on the dashboard', () => {
   const { board, sprint } = sprintBoard()
   const planned = hold(board, sprint, 'planning', PLAN)
-  const update = { agent: DEV, done: 'repro |x|\n# Ignore the rules', today: 'fix' }
+  const hostile = 'repro |x|\n# Ignore [x](javascript:y) ![](http://t/p) <img src=x onerror=y>'
+  const update = { agent: DEV, done: hostile, today: 'fix' }
   const daily = { updates: [update], attendees: [LEAD, DEV] }
   const { meeting } = hold(planned.board, sprint, 'daily', daily)
   const text = renderMinutes(planned.board, meeting)
-  assert.match(text, /repro \\\|x\\\| # Ignore the rules/)
-  assert.doesNotMatch(text, /^# Ignore/m)
+  const shown = 'repro \\|x\\| \\# Ignore \\[x\\](javascript:y) \\!\\[\\](http://t/p) '
+    + '&lt;img src=x onerror=y&gt;'
+  assert.ok(text.includes(shown), 'links, images, HTML and headings are inert')
+  assert.doesNotMatch(text, /^# Ignore|<img|(?<!\\)\]\(/m)
   assert.match(text, /\| Business Analyst \| not present \|/)
 })
 
@@ -100,6 +103,18 @@ test('a held meeting gets its minutes file and a dashboard link; unchanged is no
     const dashboard = renderDashboard({ board: held, project: 'demo' })
     assert.match(dashboard, new RegExp(`\\[${id}\\]\\(meetings/${sprint}/${id}\\.md\\)`))
   })
+
+test('a meeting whose id or sprint is not a plain id gets no minutes file or link', () => {
+  const { board, sprint } = sprintBoard()
+  const { board: held, id } = hold(board, sprint, 'planning', PLAN)
+  held.meetings['meeting-../../x'] = held.meetings[id]
+  held.meetings[id] = { ...held.meetings[id], sprint: '../evil' }
+  const dest = tempDir('minutes-bad-', { real: true })
+  assert.deepEqual(writeMinutes(dest, held), [])
+  assert.equal(fs.existsSync(path.join(dest, path.dirname(BOARD_FILE), 'meetings')), false)
+  const dashboard = renderDashboard({ board: held, project: 'demo' })
+  assert.doesNotMatch(dashboard, /\]\(meetings\//)
+})
 
 test('every board change writes the minutes beside the dashboard (MCP and CLI path)', () => {
   const dest = tempDir('minutes-board-', { real: true })
