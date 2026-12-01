@@ -7,11 +7,12 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, readBoard,
+  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, patchGoal, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
+import { STATUSES } from '../scripts/devops-status.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
@@ -319,6 +320,31 @@ test('goal_status answers any seat; an unknown or odd goal is refused', async ()
     assert.equal(JSON.parse(out.text).goal, GOAL)
     for (const goal of ['goal-ffffff', '__proto__']) {
       assert.equal((await c.call(TOOL.status, { dest, goal })).isError, true, goal)
+    }
+  })
+})
+
+/** A goal patch for each status word, read back through goal_status. */
+const STATUS_PATCH = Object.freeze({
+  'triaged': { state: 'backlog', kind: 'bug' },
+  'open': { state: 'backlog', kind: 'feature' },
+  'in-development': { state: 'in_progress' },
+  'testing': { state: 'review' },
+  'ready-to-test': { state: 'qa' },
+  'qa': { state: 'security' },
+  'closed-pending-on-human-check': { state: 'done' },
+  'closed': { state: 'done', closed: { by: 'client' } },
+})
+
+test('goal_status returns every status word as plain text, never fenced', async () => {
+  assert.deepEqual(Object.keys(STATUS_PATCH).toSorted(), [...STATUSES].toSorted())
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.outsider }, async ({ c }) => {
+    for (const [word, patch] of Object.entries(STATUS_PATCH)) {
+      patchGoal(dest, GOAL, patch)
+      const out = await c.call(TOOL.status, { dest, goal: GOAL })
+      assert.equal(out.isError, false, out.text)
+      assert.equal(JSON.parse(out.text).status, word, out.text)
     }
   })
 })
