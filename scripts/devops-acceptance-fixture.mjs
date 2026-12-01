@@ -214,6 +214,7 @@ export function reachBaFinal(dest, goal, kind = 'feature') {
 export function clientSigns(dest, goal) {
   boardChange(dest, board => {
     board.goals[goal].signoffs.push({ step: 'client' })
+    board.goals[goal].archived = true
     return { board }
   })
 }

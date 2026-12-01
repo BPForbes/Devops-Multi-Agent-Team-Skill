@@ -308,7 +308,7 @@ test('the status word offers the BA the closed-pending goals for Sprint Review',
   const sprint = readBoard(dest).goals[GOAL].sprint
   const before = JSON.stringify(readBoard(dest))
   const out = call(dest, 'status', SEAT.ba, { sprint })
-  assert.deepEqual(out.candidates, [GOAL], 'a goal in ba-review is not a candidate')
+  assert.deepEqual(out.candidates, [GOAL], 'a done goal without a report with the person')
   assert.equal(JSON.stringify(readBoard(dest)), before, 'reading candidates changes nothing')
   assert.equal(call(dest, 'status', SEAT.lead, { sprint }).candidates, undefined)
   assert.equal(call(dest, 'status', ORCHESTRATION, { sprint }).candidates, undefined)
@@ -322,12 +322,15 @@ test('the mind map holds no goal nodes, so a closed goal never shows there', () 
   for (const goal of Object.keys(readBoard(dest).goals)) assert.ok(!text.includes(goal), goal)
 })
 
-test('the BA cannot close a goal; the client signature closes it and archives it', () => {
+test('the BA cannot close a goal; the client signature archives it, close records it', () => {
   const { dest } = makeProject()
   closableGoal(dest, GOAL, { kind: 'bug', files: CODE })
-  clientSigns(dest, GOAL)
   refuses(() => call(dest, 'close', SEAT.ba, { goal: GOAL }), PERMISSION)
   assert.equal(readBoard(dest).goals[GOAL].archived, undefined, 'a refused close archives nothing')
+  clientSigns(dest, GOAL)
+  assert.equal(readBoard(dest).goals[GOAL].archived, true, 'the push-ok archives at once')
+  refuses(() => call(dest, 'close', SEAT.ba, { goal: GOAL }), PERMISSION)
+  assert.equal(readBoard(dest).goals[GOAL].closed, undefined, 'a refused close records nothing')
   const out = close(dest)
   assert.equal(out.by, 'client')
   assert.equal(readBoard(dest).goals[GOAL].archived, true)

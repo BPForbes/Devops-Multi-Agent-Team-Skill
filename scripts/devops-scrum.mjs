@@ -472,6 +472,19 @@ export function demoCandidates(board, sprint) {
     .filter(goal => board.goals[goal].sprint === sprint && isDemoCandidate(board, goal))
 }
 
+/**
+ * The candidates `by` sees: every one for the loop's BA, its teams' goals for a
+ * BA a team named at Planning, and undefined for anyone else.
+ */
+export function candidatesFor(board, { sprint, by, loopBa }) {
+  if (by !== undefined && by === loopBa) return demoCandidates(board, sprint)
+  const teams = (normalizeBoard(board).allocations[sprint]?.teams ?? [])
+    .filter(row => sprintAnalyst(board, sprint, row.team) === by)
+  if (by === undefined || teams.length === 0) return undefined
+  const goals = new Set(teams.flatMap(row => row.goals ?? []))
+  return demoCandidates(board, sprint).filter(goal => goals.has(goal))
+}
+
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */
 function parseRoster(next, meeting, roster) {
   need(Array.isArray(roster), 'the Business Analyst prepares a demo roster')
@@ -983,7 +996,9 @@ function reopenGoal(next, goal, { by, step, reason, at }) {
   })
   delete target.blocked_from
   delete target.raised
-  target.history.push({ at, event: 'reopened', by, step, reason, was })
+  const dropped = target.closed?.by === 'policy' ? { policy_close: target.closed } : {}
+  if (dropped.policy_close !== undefined) delete target.closed
+  target.history.push({ at, event: 'reopened', by, step, reason, was, ...dropped })
   const [, report] = liveReport(next, goal) ?? []
   if (report !== undefined) {
     Object.assign(report, {

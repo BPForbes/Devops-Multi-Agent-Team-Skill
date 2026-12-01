@@ -36,7 +36,7 @@ import { isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
-import { commentOn, demoCandidates, logHours } from './devops-scrum.mjs'
+import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
@@ -447,9 +447,11 @@ const WORDS = {
     const draft = readDraft(dest)
     const view = draft === undefined ? { state: 'none' } : draftView(draft)
     const loop = readLoop(dest)
-    if (loop === undefined || loop.ba !== input.caller) return view
-    const sprint = input.sprint ?? loop.sprints.at(-1)
-    return { ...view, sprint: sprint ?? null, candidates: demoCandidates(readBoard(dest), sprint) }
+    const sprint = input.sprint ?? loop?.sprints.at(-1)
+    const candidates = candidatesFor(readBoard(dest), {
+      sprint, by: input.caller, loopBa: loop?.ba,
+    })
+    return candidates === undefined ? view : { ...view, sprint: sprint ?? null, candidates }
   },
   // Marking the publication branch is the person's; reading it is open.
   publication({ dest, input }) {
