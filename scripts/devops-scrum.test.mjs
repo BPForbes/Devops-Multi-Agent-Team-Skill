@@ -8,7 +8,8 @@ import {
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
-  baScan, bugIssue, clientSignOff, decideBug, demoCandidates, decideHeldWork, decideLoad, fileBugReport,
+  baScan, bugIssue, clientSignOff, decideBug, decideHeldWork, decideLoad, demoCandidates,
+  fileBugReport,
   forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
   newApproach, pingsFor, prepareMerge, raiseToAnalyst, recordIssue, recordMerged, recordPush,
   reportsFor, scheduleMeeting, teamSchedule, timebox,

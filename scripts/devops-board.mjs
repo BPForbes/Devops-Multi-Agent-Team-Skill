@@ -269,7 +269,8 @@ function assertNoWorkOn(board, payload) {
   const seat = payload.to?.agent ?? ''
   if (!FORWARD_JUDGING.has(payload.kind) || seat === '') return
   const busy = holdsOpenWork(board, seat, payload.goal, JUDGE_JOB[payload.kind])
-  need(!busy, `${seat} holds open work on ${payload.goal}: a seat with work on a goal cannot review it`)
+  need(!busy, `${seat} holds open work on ${payload.goal}: `
+    + 'a seat with work on a goal cannot review it')
 }
 
 /** Accepts a handoff from the seat that signed it. */
@@ -574,12 +575,12 @@ export function workInbox(board, agent) {
     .map(([id, w]) => ({ id, ...w }))
 }
 
-/** True when `agent` holds open or accepted work on `goal` in any job but `job` (any job when omitted). */
+/** True when the seat holds open or accepted work on `goal` in any job but `job`. */
 export function holdsOpenWork(board, agent, goal, job) {
   return workInbox(board, agent).some(w => w.goal === goal && w.job !== job)
 }
 
-/** True when `agent` holds open work on `goal` that is not a judging job: coding or research on it. */
+/** True when the seat holds open build work on `goal`: coding or research, not judging. */
 export function holdsBuildWork(board, agent, goal) {
   return workInbox(board, agent).some(w => w.goal === goal && !JUDGING_JOBS.has(w.job))
 }

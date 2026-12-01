@@ -8,7 +8,8 @@ import {
 } from './devops-acceptance-fixture.mjs'
 
 const WALK = [
-  ['ready', 'open'], ['in_progress', 'in-development'], ['review', 'testing'], ['qa', 'ready-to-test'],
+  ['ready', 'open'], ['in_progress', 'in-development'], ['review', 'testing'],
+  ['qa', 'ready-to-test'],
   ['security', 'qa'], ['done', 'ba-review'],
 ]
 

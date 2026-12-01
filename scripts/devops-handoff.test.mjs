@@ -119,7 +119,8 @@ test('a security sign-off needs its review record, clear or blocked', () => {
   const undated = { ...securityReviewOf(item), date: 'yesterday' }
   assert.match(validateHandoff(signoffOf('clear', undated)).errors.join(' '), /UTC timestamp/)
   const none = { ...securityReviewOf(item), method: 'no host command' }
-  assert.equal(validateHandoff(signoffOf('clear', none)).ok, true, 'a manual review names its method')
+  const manual = validateHandoff(signoffOf('clear', none)).ok
+  assert.equal(manual, true, 'a manual review names its method')
 })
 
 test('the host security-review command: /security-review on claude, none elsewhere yet', () => {

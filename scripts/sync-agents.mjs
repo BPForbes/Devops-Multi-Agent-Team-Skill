@@ -140,7 +140,8 @@ export function unmatchedAgents(root = ROOT) {
   const dir = path.join(root, 'agents')
   const listed = new Set(registryRoles().map(role => `${agentNameOf(role.id)}.md`))
   const briefs = discoverRoles(dir).briefs.map(brief => path.basename(brief.file))
-  const present = fs.readdirSync(dir).filter(name => AGENT_FILE.test(name) && !briefs.includes(name))
+  const present = fs.readdirSync(dir)
+    .filter(name => AGENT_FILE.test(name) && !briefs.includes(name))
   return [
     ...present.filter(name => !listed.has(name))
       .map(name => `agents/${name}: not in roles/roles.json`),

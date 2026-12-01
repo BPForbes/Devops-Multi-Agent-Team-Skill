@@ -8,7 +8,7 @@ export const AGENTS_DIR = path.join(ROOT, 'agents')
 const REGISTRY_REL = path.join('roles', 'roles.json')
 const SCHEMA_REL = path.join('roles', 'roles.schema.json')
 
-/** Roles whose agent file is only a brief: no seat holds the job, so it is not a job (16.35). */
+/** Roles that have a brief only: no seat holds the job, so it is not a job. */
 export const BRIEF_ONLY_ROLES = Object.freeze(['team-lead'])
 
 const FENCE = '---'
@@ -89,7 +89,7 @@ export function registryError() {
   return REGISTRY.error
 }
 
-/** The host's security-review command for `host` (claude, cursor, codex), or '' when it has none. */
+/** The security-review command for `host`, or '' when the host has none. */
 export function hostReviewCommand(host) {
   return roleEntry('security')?.hostReview?.[host] ?? ''
 }
@@ -194,7 +194,7 @@ export function discoverRoles(dir = AGENTS_DIR) {
   return { roles, briefs, skipped }
 }
 
-/** The instructions below an agent file's frontmatter. */
+/** The text below the frontmatter of a role file. */
 export function bodyOf(text) {
   return text.replace(FRONTMATTER, '')
 }
