@@ -6,13 +6,16 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { emptyBoard, normalizeBoard } from './devops-board.mjs'
+import {
+  addGoal, assignWork, emptyBoard, normalizeBoard,
+} from './devops-board.mjs'
+import { JOBS } from './devops-ids.mjs'
 import { VERBS, authorize, rolesFor } from './devops-permissions.mjs'
 import { denyChain, holdsRole, signChain } from './devops-signatures.mjs'
 import { JUDGING_JOBS } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import {
-  AGENTS_DIR, BUILT_IN_ROLES, discoverRoles, frontmatterField, isRole, loadRegistry,
+  AGENTS_DIR, BUILT_IN_ROLES, discoverRoles, frontmatterField, isRole, loadRegistry, roleBrief,
   registryError, registryRoles, standardRoles,
 } from './devops-roles.mjs'
 
@@ -246,4 +249,34 @@ test('each agent file carries its registry feedback routes', () => {
     assert.deepEqual(idsIn(match[1]), role.feedbackTo, role.id)
     assert.deepEqual(idsIn(match[2]), role.feedbackFrom, role.id)
   }
+})
+
+const BRIEF = 'devops-team-lead'
+const LEAD_TEXT = 'You lead the team; the manager seat holds the authority.'
+
+test('a brief-only file gives its instructions and is never a job or a seat role', () => {
+  const dir = agentsDir([[`${BRIEF}.md`, `---\nname: ${BRIEF}\nrole: team-lead\n---\n\n${LEAD_TEXT}\n`]])
+  const found = discoverRoles(dir)
+  fs.rmSync(dir, { recursive: true })
+  assert.deepEqual(found.roles, [], 'the brief is not a role')
+  assert.deepEqual(found.briefs.map(b => b.role), ['team-lead'])
+  assert.equal(JOBS.includes('team-lead'), false)
+  assert.equal(isRole('team-lead'), false)
+})
+
+test('roleBrief returns a brief body without its frontmatter, and undefined for a seat', () => {
+  const dir = agentsDir([[`${BRIEF}.md`, `---\nname: ${BRIEF}\nrole: team-lead\n---\n\n${LEAD_TEXT}\n`]])
+  const brief = roleBrief('team-lead', dir)
+  const seat = roleBrief('coder', dir)
+  fs.rmSync(dir, { recursive: true })
+  assert.equal(brief, `${LEAD_TEXT}\n`)
+  assert.equal(seat, undefined)
+})
+
+test('no seat can be assigned the team-lead job', () => {
+  const board = addGoal(emptyBoard(), { goal: 'goal-000011', title: 'T', at: '2026-11-30T00:00:00Z' })
+  assert.throws(() => assignWork(board, {
+    goal: 'goal-000011', job: 'team-lead', agent: 'agent-0000aa', team: 'team-0000aa',
+    description: 'lead', by: 'orchestration', at: '2026-11-30T00:00:00Z', mint: () => '000001',
+  }), /not a job: team-lead/)
 })

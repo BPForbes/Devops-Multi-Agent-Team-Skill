@@ -8,7 +8,11 @@ export const AGENTS_DIR = path.join(ROOT, 'agents')
 const REGISTRY_REL = path.join('roles', 'roles.json')
 const SCHEMA_REL = path.join('roles', 'roles.schema.json')
 
+/** Roles whose agent file is only a brief: no seat holds the job, so it is not a job (16.37). */
+export const BRIEF_ONLY_ROLES = Object.freeze(['team-lead'])
+
 const FENCE = '---'
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n\n?/
 const NAME_PREFIX = 'devops-'
 const FRONTMATTER_LIMIT = 8192
 const ROLE_RE = /^[a-z][a-z-]*$/
@@ -148,7 +152,7 @@ function roleOfFile(file) {
   const role = roleOfName(name)
   if (!ROLE_RE.test(role)) return { reason: `not a role id: ${role}` }
   if (RESERVED_ROLES.has(role)) return { reason: `reserved word: ${role}` }
-  return { role }
+  return { role, brief: BRIEF_ONLY_ROLES.includes(role) }
 }
 
 /** The file names in a directory, or an error when it cannot be listed. */
@@ -160,13 +164,17 @@ function agentFiles(dir) {
   }
 }
 
-/** The roles declared in `dir` (default: the package's agents/), and the files skipped. */
+/**
+ * The roles declared in `dir` (default: the package's agents/), the briefs
+ * (files that are instructions only, never a seat's job) and the files skipped.
+ */
 export function discoverRoles(dir = AGENTS_DIR) {
   const listed = agentFiles(dir)
   if (listed.error !== undefined) {
-    return { roles: [], skipped: [{ file: dir, reason: listed.error }] }
+    return { roles: [], briefs: [], skipped: [{ file: dir, reason: listed.error }] }
   }
   const roles = []
+  const briefs = []
   const skipped = []
   const seen = new Set()
   for (const name of listed.files) {
@@ -178,10 +186,22 @@ export function discoverRoles(dir = AGENTS_DIR) {
       skipped.push({ file, reason: `duplicate role: ${found.role}` })
     } else {
       seen.add(found.role)
-      roles.push({ role: found.role, file, standard: STANDARD_ROLES.includes(found.role) })
+      if (found.brief) briefs.push({ role: found.role, file })
+      else roles.push({ role: found.role, file, standard: STANDARD_ROLES.includes(found.role) })
     }
   }
-  return { roles, skipped }
+  return { roles, briefs, skipped }
+}
+
+/** The instructions below an agent file's frontmatter. */
+export function bodyOf(text) {
+  return text.replace(FRONTMATTER, '')
+}
+
+/** A brief-only role's instructions, or undefined when `id` has no brief in `dir`. */
+export function roleBrief(id, dir = AGENTS_DIR) {
+  const brief = discoverRoles(dir).briefs.find(entry => entry.role === id)
+  return brief === undefined ? undefined : bodyOf(fs.readFileSync(brief.file, 'utf8'))
 }
 
 /** `roleOfFile` that reports a read or parse failure as a skip, never a throw. */

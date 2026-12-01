@@ -3,7 +3,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMain } from './devops-main.mjs'
-import { agentNameOf, registryError, registryRoles } from './devops-roles.mjs'
+import {
+  agentNameOf, bodyOf, discoverRoles, registryError, registryRoles,
+} from './devops-roles.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const WRAP = 76
@@ -14,7 +16,6 @@ const TABLE_END = '<!-- roles:end -->'
 const TOML_LITERAL = "'''"
 const TOML_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 const HAS_TOML_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/
-const FRONTMATTER = /^---\n[\s\S]*?\n---\n\n?/
 const FEEDBACK_LINE = /^\*\*Feedback to:\*\*.*$/m
 const AGENT_FILE = /^devops-[a-z-]+\.md$/
 
@@ -39,7 +40,7 @@ const agentRel = role => path.join('agents', `${agentNameOf(role.id)}.md`)
  * paragraph when the file has none yet).
  */
 export function agentBody(role, root = ROOT) {
-  const body = fs.readFileSync(path.join(root, agentRel(role)), 'utf8').replace(FRONTMATTER, '')
+  const body = bodyOf(fs.readFileSync(path.join(root, agentRel(role)), 'utf8'))
   const line = feedbackLine(role)
   if (FEEDBACK_LINE.test(body)) return body.replace(FEEDBACK_LINE, line)
   const cut = body.indexOf('\n\n') + 2
@@ -138,7 +139,8 @@ export function generatedFiles(root = ROOT) {
 export function unmatchedAgents(root = ROOT) {
   const dir = path.join(root, 'agents')
   const listed = new Set(registryRoles().map(role => `${agentNameOf(role.id)}.md`))
-  const present = fs.readdirSync(dir).filter(name => AGENT_FILE.test(name))
+  const briefs = discoverRoles(dir).briefs.map(brief => path.basename(brief.file))
+  const present = fs.readdirSync(dir).filter(name => AGENT_FILE.test(name) && !briefs.includes(name))
   return [
     ...present.filter(name => !listed.has(name))
       .map(name => `agents/${name}: not in roles/roles.json`),
