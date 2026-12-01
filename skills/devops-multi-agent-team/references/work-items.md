@@ -98,6 +98,11 @@ Over budget is derived and judged only in the budget's unit: hours logged
 against a points budget do not count. No budget means never over budget.
 The first time a row goes over, one check-in thread to the lead is opened.
 
+Budget rule: the lead gives even budgets (2, 4 or 6 points). Up to about 2x
+the budget is expected; past 2x is a delay recorded against the lead, who
+answers for the team's overruns. The check-in stays at 1x for now; the 2x
+check comes in sprint 2.
+
 `reassign` needs the row to be over budget or its goal stalled; without a
 `reason` the recorded reason is that condition (`over budget` or `stalled`).
 `released` is the list of released work ids (empty when the seat keeps the

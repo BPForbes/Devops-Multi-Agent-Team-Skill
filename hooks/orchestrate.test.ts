@@ -16,6 +16,8 @@ const DOCS: Record<string, string> = {
   'agents/devops-coder.md': '---\nname: devops-coder\n---\n\nWrite code.\n',
   'agents/devops-quality-engineer.md':
     '---\nname: devops-quality-engineer\nrole: qa\n---\n\nRecord the publish gate.\n',
+  'agents/devops-team-lead.md':
+    '---\nname: devops-team-lead\nrole: team-lead\n---\n\nKeep the team within budget.\n',
 }
 
 test('a file is cut at its headings, and the index names every section', () => {
@@ -49,7 +51,8 @@ test('a role returns that seat\'s brief, and an unknown one lists the roles', ()
   expect(roleBrief(docs, 'reviewer')).toContain('Run lint_check first.')
   expect(roleBrief(docs, 'qa')).toContain('Record the publish gate.')
   expect(roleBrief(docs, 'quality-engineer')).toContain('Record the publish gate.')
-  expect(roleBrief(docs, 'pilot')).toBe('No role "pilot". Roles: reviewer, coder, qa.')
+  expect(roleBrief(docs, 'team-lead')).toContain('Keep the team within budget.')
+  expect(roleBrief(docs, 'pilot')).toBe('No role "pilot". Roles: reviewer, coder, qa, team-lead.')
 })
 
 test('the card is short and names the tool, the gate, the profile and the standards', () => {
@@ -126,6 +129,15 @@ test('the model gets one section through devops_brief, and the card is composed'
   })
   const section = composed.sections.find(s => s.id === 'devops-multi-agent-team:context')
   expect(section?.text).toContain('devops_brief')
+})
+
+test('devops_brief with role team-lead returns the team lead brief', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const tool = 'mcp__devops-multi-agent-team__devops_brief'
+  const brief = JSON.stringify((await $.tool.call({ tool, role: 'team-lead' })).result)
+  expect(brief).toContain('Role brief from agents/devops-team-lead.md')
+  expect(brief).toContain('Keep the team within budget.')
 })
 
 test('/devops brief runs from any origin; push aliases need the person', async ($, on) => {

@@ -3,8 +3,8 @@ import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
-import { goalsOfRole, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
-import { agentNameOf, registryError, roleEntry, standardRoles } from './devops-roles.mjs'
+import { goalsOfRole, isLead, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
+import { agentNameOf, leadBriefLine, roleEntry, standardRoles } from './devops-roles.mjs'
 import {
   NEXT_SPRINT, REQUIRED_ROLES, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'
@@ -510,7 +510,8 @@ function finishAllocation(spun, { draft, teams, goals, at, mint, carry = {} }) {
 /**
  * Who to start and how: every seat with its team, roles, the subagent type
  * that plays its job, the settings that bind it, and the work it was given;
- * each lead with the client's specification for its goals; the BA.
+ * each lead with the client's specification for its goals and the line pointing
+ * it at the team lead brief; the BA.
  */
 export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
   const seats = Object.entries(teams).flatMap(([name, t]) => t.seats.map(seat => ({
@@ -521,7 +522,7 @@ export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
     work: given.filter(g => g.agent === seat.agent).map(g => g.work),
   })))
   const briefs = Object.entries(teams).filter(([, t]) => t.module !== null).map(([name, t]) => ({
-    lead: t.lead, team: t.team, teamName: name, module: t.module,
+    lead: t.lead, team: t.team, teamName: name, module: t.module, read: leadBriefLine(t.team),
     goals: draft.tasks.filter(task => task.owner === t.module && goals[task.id])
       .map(task => ({ goal: goals[task.id], spec: specLine(task) })),
   }))
@@ -579,7 +580,7 @@ const goalLines = (board, row, role) => goalsOfRole(row, role)
 const listOf = items => (items.length === 0 ? 'none' : items.join(', '))
 
 /** The teammate's spawn brief, read from the role registry and the sprint's allocation. */
-function teammateBrief(board, { role, team, seat, sprint, row }) {
+function teammateBrief(board, { role, team, seat, sprint, row, lead }) {
   const entry = roleEntry(role)
   const { meetings, handoffs } = entry.sprint
   return [
@@ -594,6 +595,7 @@ function teammateBrief(board, { role, team, seat, sprint, row }) {
       + 'would refuse it: an open send-back, or a missing Review, QA or Security verdict, '
       + 'unless the client waived that gate.',
     `Pass caller ${seat ?? 'your seat hash'} on every devops tool call.`,
+    ...(lead ? [leadBriefLine(team)] : []),
   ].join('\n')
 }
 
@@ -616,7 +618,7 @@ function teammateOf(board, { team, role }, { known, sprint, rows }) {
   return {
     name: teammateName(role, team), role, team, seat: seat ?? null,
     type: subagentTypeOf(role),
-    prompt: teammateBrief(board, { role, team, seat, sprint, row }),
+    prompt: teammateBrief(board, { role, team, seat, sprint, row, lead: isLead(known, seat) }),
     env: seatEnv(seat, team),
   }
 }

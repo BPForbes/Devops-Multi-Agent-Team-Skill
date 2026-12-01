@@ -75,15 +75,17 @@ Reviewer, QA, Security, Business Analyst, and every other role).
 ## Team lead brief
 
 The team lead is the team's manager seat (`manager` on the board); the brief in
-`agents/devops-team-lead.md` adds no permission. It covers: aligning the team's
-work to the goals; organizing work and surfacing dependencies; removing blockers;
-coaching; team health and communication; tracking progress and visibility; budgets
-so the team is not overworked (`budgetOf`, `setBudget`, `reassign`,
-`overrunCheckIn`); catching items that take too long (the help ladder and
-`stalledGoals`); approving the team's reviews and routing the review request to
-other teams (the review handoff, then the lead sign-off); and being held
-responsible for delivering the client's vision. No seat can be assigned the
-`team-lead` job; it is a brief, not a role.
+`agents/devops-team-lead.md` adds no permission. A seat reads it with
+`devops_brief` role `team-lead`; the lead's spawn brief points there. It names
+six core responsibilities: aligning the team's work to the goals; supporting
+planning and execution (organizing work, surfacing dependencies); removing
+impediments (the help ladder and `stalledGoals`); coaching; team health; and
+keeping progress visible. The lead also tracks the budget so the team is not
+overworked and not behind (`budgetOf`, `setBudget`, `reassign`,
+`overrunCheckIn`; the budget rule is in `work-items.md`), approves the team's
+reviews and routes the review request to other teams (the review handoff, then
+the lead sign-off), and is held responsible for delivering the client's vision.
+No seat can be assigned the `team-lead` job; it is a brief, not a role.
 
 ## Lifecycle (one table)
 

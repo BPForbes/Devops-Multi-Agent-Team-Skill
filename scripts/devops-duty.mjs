@@ -183,7 +183,8 @@ function checkKnown(known) {
   need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
 }
 
-const isLead = (known, seat) => knownOf(known, seat)?.lead === true
+/** True when `seat` is a team lead in `known`. */
+export const isLead = (known, seat) => knownOf(known, seat)?.lead === true
 
 /** Seats with no open work, no held work and no live temporary assignment. */
 export function idleSeats(board, known = []) {
