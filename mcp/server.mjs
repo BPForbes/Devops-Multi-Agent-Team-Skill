@@ -65,7 +65,7 @@ import {
   MEETING_KINDS, baScan, bugIssue, commentOn, decideHeldWork, fileBugReport, forwardReports,
   goalDone,
   goalVerdict, holdMeeting, leadSignOff, meetingsFor, newApproach, pingsFor, prepareMerge,
-  raiseToAnalyst, recordIssue, reportsFor, scheduleMeeting, teamSchedule,
+  raiseToAnalyst, recordIssue, reportsFor, resolveOn, scheduleMeeting, teamSchedule,
 } from '../scripts/devops-scrum.mjs'
 import {
   TEAM_DIR, isLead, needsAttention, openBoard, readMembers, recordRefusal, teamIntake, teamMove,

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
-import { hookKeyEnv } from '../scripts/devops-acceptance-fixture.mjs'
+import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
@@ -1108,3 +1108,63 @@ test('dashboard: files and hashes, vision, and a deadlock raised and forwarded',
   }
 })
 
+
+test('thread_resolve and thread_reply through the server: meeting questions and own threads',
+  async () => {
+    const root = tmp()
+    const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+    try {
+      const { meetings } = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
+      const lead = 'agent-a1a1a1'
+      const ask = { openQuestions: ['Is an empty config valid?'], askClient: true }
+      const held = await c.call('meeting_hold', {
+        dest: root, caller: lead, id: meetings[0].id, minutes: 60, attendees: [lead],
+        record: { sprintGoal: 'Empty config parses', goals: ['goal-111111'], ...ask,
+          tasks: [{ goal: 'goal-111111', job: 'coder', title: 'Fix it' }] },
+      })
+      assert.notEqual(held.isError, true, held.text)
+      await c.call('board_add_goal', { dest: root, goal: 'goal-222222', title: 'Next' })
+      const board = () => JSON.parse(fs.readFileSync(path.join(root, BOARD), 'utf8'))
+      const sprint = board().meetings[meetings[0].id].sprint
+      const refinement = (await c.call('meeting_schedule', {
+        dest: root, caller: lead, sprint, team: 'team-a1a1a1', kind: 'refinement',
+      })).json().id
+      const refined = await c.call('meeting_hold', {
+        dest: root, caller: lead, id: refinement, minutes: 30, attendees: [lead],
+        record: { items: [{ goal: 'goal-222222', points: 2, priority: 1 }], ...ask },
+      })
+      assert.notEqual(refined.isError, true, refined.text)
+      const pingOf = id => board().meetings[id].record.ba_ping.thread
+      const [planned, groomed] = [pingOf(meetings[0].id), pingOf(refinement)]
+      const replied = await c.call('thread_reply', {
+        dest: root, thread: groomed, agent: lead, body: 'The BA is busy; client, please.',
+      })
+      assert.notEqual(replied.isError, true, replied.text)
+      const coder = 'agent-0a0a0a'
+      await c.call('work_assign', {
+        dest: root, goal: 'goal-111111', job: 'coder', agent: coder, team: 'team-a1a1a1',
+        description: 'Fix it',
+      })
+      await c.call('work_accept', { dest: root, id: Object.keys(board().assignments)[0],
+        agent: coder })
+      const resolve = (thread, agent) => c.call('thread_resolve', { dest: root, thread, agent })
+      const refused = await resolve(planned, coder)
+      assert.equal(refused.isError, true, 'a coder does not close a meeting question')
+      assert.match(refused.text, /only the seat that opened a thread/)
+      const closed = await resolve(planned, lead)
+      assert.notEqual(closed.isError, true, closed.text)
+      assert.equal(board().threads[planned].state, 'resolved')
+      personCall(root, 'comment', { thread: groomed, text: 'Valid, keep it.', resolve: true })
+      assert.equal(board().threads[groomed].state, 'resolved', 'the client answered and closed')
+      const own = await c.call('thread_open', {
+        dest: root, goal: 'goal-111111', topic: 'Parser', agent: coder, team: 'team-a1a1a1',
+        body: 'Which config file?',
+      })
+      assert.notEqual(own.isError, true, own.text)
+      const mine = own.json().thread
+      assert.notEqual((await resolve(mine, coder)).isError, true, 'the opener resolves its own')
+      assert.equal(board().threads[mine].state, 'resolved')
+    } finally {
+      c.close()
+    }
+  })
