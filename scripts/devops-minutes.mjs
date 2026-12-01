@@ -4,7 +4,7 @@ import path from 'node:path'
 import { BOARD_FILE, normalizeBoard } from './devops-board.mjs'
 import { isGoalId } from './devops-ids.mjs'
 import { cell, markup, table } from './devops-markdown.mjs'
-import { heldMeetings } from './devops-scrum.mjs'
+import { clientDesires, heldMeetings } from './devops-scrum.mjs'
 import { projectPath, writeAtomic } from './devops-store.mjs'
 
 const FILE_ID = /^[a-z]+-[0-9a-f]{6}$/
@@ -55,7 +55,8 @@ function blockBody(value) {
 
 /** The kind's record, one section per field; the analyst is in the header. */
 function recordSection(record = {}) {
-  const blocks = Object.entries(record).filter(([key]) => key !== 'businessAnalyst')
+  const shown = key => !['businessAnalyst', 'desires', 'ba_ping', 'ba_absent'].includes(key)
+  const blocks = Object.entries(record).filter(([key]) => shown(key))
     .map(([key, value]) => `### ${cell(LABELS[key] ?? key)}\n\n${blockBody(value)}`)
   return `## Record\n\n${blocks.length > 0 ? blocks.join('\n') : '_none_\n'}`
 }
@@ -69,12 +70,16 @@ function goalsNamed(value, found = new Set()) {
   return found
 }
 
-/** The client's desires (objective and acceptance) for each goal the record names. */
+/**
+ * The client's desires for the goals the record names: those it stored at
+ * the meeting, else read now from the board (`clientDesires`).
+ */
 function desiresSection(board, record) {
-  const rows = [...goalsNamed(record)].map(goal => [goal, board.goals[goal]])
-    .filter(([, row]) => row?.objective || (row?.acceptance ?? []).length > 0)
-    .map(([goal, row]) => [goal, row.title, row.objective ?? '-', flat(row.acceptance ?? [])])
-  return `## Client desires\n\n${table(['Goal', 'Title', 'Objective', 'Acceptance'], rows)}`
+  const desires = record.desires ?? clientDesires(board, [...goalsNamed(record)])
+  const rows = Object.entries(desires).map(([goal, d]) => [goal, board.goals[goal]?.title,
+    d.objective ?? '-', flat(d.acceptance ?? []), flat(d.vision ?? [])])
+  const head = ['Goal', 'Title', 'Objective', 'Acceptance', "Client's words"]
+  return `## Client desires\n\n${table(head, rows)}`
 }
 
 /** Whether the Business Analyst attended, was pinged instead, or neither. */
@@ -86,6 +91,8 @@ function analystLine(meeting) {
     const who = [ping.to ?? 'no BA named', ...(ping.client ? ['the client'] : [])].join(' and ')
     return `pinged ${who}; thread: ${ping.thread ?? '-'}; questions: ${flat(ping.questions)}`
   }
+  const absent = meeting.record?.ba_absent
+  if (absent) return `absent (${absent.ba ?? 'no BA named'}); no open questions, not pinged`
   return 'not present'
 }
 
