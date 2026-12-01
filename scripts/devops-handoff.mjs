@@ -43,6 +43,9 @@ export const REVIEW_LIMITS = Object.freeze({
   description: 500, pr: 4000, files: 200, path: 300, commits: 20, subject: 200,
 })
 
+/** Bounds on a security sign-off's review record (16.36). */
+export const SECURITY_REVIEW_LIMITS = Object.freeze({ method: 80, summary: 1000 })
+
 /** Shared fields every payload carries, in the order the spec lists them. */
 export function makeHandoff(kind, fields) {
   const rule = ruleFor(kind)
@@ -65,6 +68,7 @@ export function makeHandoff(kind, fields) {
   if (kind === 'security-signoff') payload.result = fields.result
   if (fields.tree !== undefined) payload.tree = fields.tree
   if (fields.review !== undefined) payload.review = fields.review
+  if (fields.securityReview !== undefined) payload.security_review = fields.securityReview
   return payload
 }
 
@@ -125,6 +129,24 @@ function reviewErrors(review) {
   return errors
 }
 
+/** A sign-off, clear or blocked, names the review that produced it: the command, date, item and findings. */
+function securityReviewErrors(payload) {
+  const record = payload.security_review
+  if (record === null || typeof record !== 'object') {
+    return ['a security sign-off carries security_review: {method, date, item, summary}']
+  }
+  const errors = []
+  if (!isText(record.method, SECURITY_REVIEW_LIMITS.method)) {
+    errors.push('security_review.method names the host command or the method used')
+  }
+  if (!isTimestamp(record.date)) errors.push('security_review.date is a UTC timestamp')
+  if (record.item !== payload.item) errors.push('security_review.item is the reviewed item hash')
+  if (!isText(record.summary, SECURITY_REVIEW_LIMITS.summary)) {
+    errors.push(`security_review.summary is text up to ${SECURITY_REVIEW_LIMITS.summary} characters`)
+  }
+  return errors
+}
+
 function extraErrors(payload, rule) {
   const present = payload.blame !== null && payload.blame !== undefined
   if (rule.sendBack && !isBlame(payload.blame)) {
@@ -169,6 +191,7 @@ export function validateHandoff(payload, { allowSameTeam = false } = {}) {
   errors.push(...timestampErrors(payload))
   errors.push(...extraErrors(payload, rule))
   if (payload.kind === 'coder-to-review') errors.push(...reviewErrors(payload.review))
+  if (payload.kind === 'security-signoff') errors.push(...securityReviewErrors(payload))
   if (!isJob(payload.from?.job)) errors.push('from.job is not a known job')
   return { ok: errors.length === 0, errors }
 }

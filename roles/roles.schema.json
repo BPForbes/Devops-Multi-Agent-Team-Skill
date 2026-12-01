@@ -56,6 +56,15 @@
             "description": "blocking when a gate holds the role's output, else advisory.",
             "type": "string", "enum": ["advisory", "blocking"]
           },
+          "hostReview": {
+            "description": "The host's own security-review command per host; empty when the host has none, and the seat then reviews by hand and records \"no host command\".",
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "claude": { "type": "string", "maxLength": 80 },
+              "cursor": { "type": "string", "maxLength": 80 },
+              "codex": { "type": "string", "maxLength": 80 }
+            }
+          },
           "feedbackTo": {
             "description": "Role ids this role sends feedback to; each must list this role in feedbackFrom.",
             "type": "array", "maxItems": 64, "items": { "type": "string" }

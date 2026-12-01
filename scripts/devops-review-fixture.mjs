@@ -5,3 +5,8 @@ export const REVIEW_FIXTURE = Object.freeze({
   files: ['core/util.ts', 'core/util.test.ts'],
   commits: [{ sha: 'a'.repeat(40), subject: 'Add slugify' }],
 })
+
+/** A security review record for `item`, as the Security seat attaches it to its sign-off. */
+export const securityReviewOf = item => ({
+  method: '/security-review', date: '2026-11-23T09:00:00Z', item, summary: 'No findings.',
+});

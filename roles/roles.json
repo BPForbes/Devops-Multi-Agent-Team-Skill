@@ -74,6 +74,7 @@
       "judging": true,
       "flow": { "stage": "security", "order": 4 },
       "gate": "blocking",
+      "hostReview": { "claude": "/security-review", "cursor": "", "codex": "" },
       "feedbackTo": ["coder", "qa"],
       "feedbackFrom": ["reviewer"],
       "sprint": {
