@@ -8,8 +8,15 @@ export const AGENTS_DIR = path.join(ROOT, 'agents')
 const REGISTRY_REL = path.join('roles', 'roles.json')
 const SCHEMA_REL = path.join('roles', 'roles.schema.json')
 
+/** The brief the manager seat reads; devops_brief serves it by this role. */
+export const LEAD_BRIEF_ROLE = 'team-lead'
+
 /** Roles that have a brief only: no seat holds the job, so it is not a job. */
-export const BRIEF_ONLY_ROLES = Object.freeze(['team-lead'])
+export const BRIEF_ONLY_ROLES = Object.freeze([LEAD_BRIEF_ROLE])
+
+/** The spawn brief line pointing a team's lead at the team lead brief. */
+export const leadBriefLine = team => `You lead team ${team}: read the team lead brief `
+  + `with devops_brief role ${LEAD_BRIEF_ROLE} (budgets, the client's vision, duties).`
 
 const FENCE = '---'
 const FRONTMATTER = /^---\n[\s\S]*?\n---\n\n?/
@@ -196,12 +203,6 @@ export function discoverRoles(dir = AGENTS_DIR) {
 /** The text below the frontmatter of a role file. */
 export function bodyOf(text) {
   return text.replace(FRONTMATTER, '')
-}
-
-/** A brief-only role's instructions, or undefined when `id` has no brief in `dir`. */
-export function roleBrief(id, dir = AGENTS_DIR) {
-  const brief = discoverRoles(dir).briefs.find(entry => entry.role === id)
-  return brief === undefined ? undefined : bodyOf(fs.readFileSync(brief.file, 'utf8'))
 }
 
 /** `roleOfFile` that reports a read or parse failure as a skip, never a throw. */
