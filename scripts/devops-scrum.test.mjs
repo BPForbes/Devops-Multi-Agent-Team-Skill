@@ -8,7 +8,7 @@ import {
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
-  baScan, bugIssue, clientSignOff, decideBug, decideHeldWork, decideLoad, fileBugReport,
+  baScan, bugIssue, clientSignOff, decideBug, demoCandidates, decideHeldWork, decideLoad, fileBugReport,
   forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
   newApproach, pingsFor, prepareMerge, raiseToAnalyst, recordIssue, recordMerged, recordPush,
   reportsFor, scheduleMeeting, teamSchedule, timebox,
@@ -1292,4 +1292,15 @@ test('a filed bug issue is titled #<number> <text>, names its work item and is l
   assert.throws(() => record(filed), /already has issue #42/)
   assert.equal(issueTitle(7, '#3 Old text'), '#7 Old text')
   assert.throws(() => issueTitle(7, '#3 '), /description after its number/)
+})
+
+test('a goal the person holds for sign-off is a demo candidate; a goal in BA review is not', () => {
+  let board = addGoal(addGoal(emptyBoard(), { goal: 'goal-000a01', title: 'A', at: AT }),
+    { goal: 'goal-000a02', title: 'B', at: AT })
+  for (const goal of ['goal-000a01', 'goal-000a02']) {
+    Object.assign(board.goals[goal], { sprint: 'sprint-000001', state: 'done' })
+  }
+  board.reports['report-000a01'] = { goal: 'goal-000a01', state: 'to_person' }
+  assert.deepEqual(demoCandidates(board, 'sprint-000001'), ['goal-000a01'])
+  assert.deepEqual(demoCandidates(board, 'sprint-000002'), [])
 })

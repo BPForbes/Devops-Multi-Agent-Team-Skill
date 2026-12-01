@@ -10,6 +10,7 @@ import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
+import { statusOf } from './devops-status.mjs'
 
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
 const DAILY_MINUTES = 15
@@ -360,6 +361,17 @@ function checkDemoer(goal, meeting, row) {
   const scheduled = goal.signoffs?.find(sig => sig.step === 'ba')?.demo?.agent
   need(scheduled === undefined || scheduled === row.agent,
     `the BA scheduled ${scheduled} to demo ${row.goal}`)
+}
+
+/**
+ * The goals the BA schedules on a sprint's demo roster: Done goals the person
+ * holds for sign-off (closed-pending-on-human-check). The BA schedules them and
+ * reports; only the client's sign-off closes them (closeGoal, 16.36).
+ */
+export function demoCandidates(board, sprint) {
+  return Object.keys(normalizeBoard(board).goals)
+    .filter(goal => board.goals[goal].sprint === sprint
+      && statusOf(board, goal) === 'closed-pending-on-human-check')
 }
 
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */

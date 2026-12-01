@@ -299,3 +299,14 @@ test('the level in force at the close is recorded, and a later change is not ret
   assert.equal(readBoard(dest).goals[GOAL].closed.level, 'bugs-evidenced')
   assert.equal(readBoard(dest).goals[GOAL].closed.by, 'policy')
 })
+
+test('the BA cannot close a goal; the client signature closes it and archives it', () => {
+  const { dest } = makeProject()
+  closableGoal(dest, GOAL, { kind: 'bug', files: CODE })
+  clientSigns(dest, GOAL)
+  refuses(() => call(dest, 'close', SEAT.ba, { goal: GOAL }), PERMISSION)
+  assert.equal(readBoard(dest).goals[GOAL].archived, undefined, 'a refused close archives nothing')
+  const out = close(dest)
+  assert.equal(out.by, 'client')
+  assert.equal(readBoard(dest).goals[GOAL].archived, true)
+})
