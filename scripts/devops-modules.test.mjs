@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connectClients, hostFolders, initProject, install } from './devops-setup.mjs'
 import { ghasPlan } from './devops-ghas.mjs'
-import { moduleMap, moduleOf, reuseSearch } from './devops-research.mjs'
+import { SCRIPT_AREA, moduleMap, moduleOf, reuseSearch } from './devops-research.mjs'
 import { parseSemver, tagCreate, tagHistory, tagPlan } from './devops-tags.mjs'
 
 function project(files) {
@@ -40,6 +40,16 @@ test('module map finds modules, languages and imports between them', () => {
   assert.ok(edge('core', 'server'), 'C include')
   assert.match(map.mermaid, /^graph TD/)
   assert.equal(moduleOf('crates/net/src/lib.rs'), 'crates/net')
+})
+
+test('every devops script has one feature area and every area has scripts', () => {
+  const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
+  const devops = fs.readdirSync(scriptsDir).filter(f => /^devops-.*\.mjs$/.test(f))
+  assert.deepEqual(devops.filter(f => !SCRIPT_AREA.has(f)), [], 'scripts with no area')
+  assert.deepEqual([...SCRIPT_AREA.keys()].filter(f => !devops.includes(f)), [], 'rows for missing scripts')
+  assert.equal(new Set(SCRIPT_AREA.values()).size, 10, 'every area is used')
+  assert.equal(moduleOf('scripts/devops-autopilot.mjs'), 'scripts/planning')
+  assert.equal(moduleOf('scripts/check-languages.mjs'), 'scripts', 'non-devops scripts keep the bare module')
 })
 
 test('reuse search finds definitions, docs and variants, skips secrets and redacts values', () => {
