@@ -1234,16 +1234,16 @@ shows the balance; the dashboard shows logged effort by team and role.
 
 ## 16.31 Sprint gates and the client's waiver
 
-Each team runs its own sprint in this order: its Sprint Planning; a Sprint
-Review that records it attending or excused (the joint one, or a later one it
-joins, 16.36); its Retrospective; then its sprint closes. The sprint as a whole closes when every
-allocated team has closed. Four gates enforce the order and what a sprint needs
+Each team runs its own sprint in this order: its Sprint Planning; the joint
+Sprint Review, held once every goal of the sprint is done (16.36), which every
+allocated team attends or is excused from; its Retrospective; then its sprint
+closes. The sprint as a whole closes when every allocated team has closed. Four gates enforce the order and what a sprint needs
 before it runs (`scripts/devops-gates.mjs` holds the shared rules):
 
 | Gate | Where | Refuses |
 |------|-------|---------|
 | `seats` | `allocateAutopilot` (the seats it mints), `nextStep` in `devops-loop.mjs` (`knownSeats`; waits with `seats-missing` and `missing`) | a team that builds goals without a business-analyst, researcher, coder, reviewer, QA and security seat. Its own seats, the seats of the teams that judge its goals, and the loop's BA count; Orchestration and the client are implicit. The planner gives every building team one researcher at least, for its research brief. |
-| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning and a later Review records that team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`); other teams are not waited on (16.36). The same waiver also lifts the Business Analyst's attendance at that team's meetings. The retro stores `team_closed[team]` on the sprint. |
+| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning, every goal of the sprint is done (every team's, 16.36), the joint Review came after that Planning, and the Review records every allocated team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`). The retro stores `team_closed[team]` on the sprint; a waived retro may close it with goals still open, which `closeSprint` returns to the backlog. |
 | `sendback` | `leadSignOff` (so `goal_done`, `goal_signoff`); `sendHandoff` | done while a send-back on the goal is open (not closed, and no `coder-to-review` after it: `openSendBacks` in `devops-board.mjs`); a blocked Security sign-off while no send-back on the goal is open. |
 | `mindmap` | `draftAutopilot`, `allocateAutopilot` | drafting or allocating while `mindMapStatus` says the saved map is stale or missing; the refusal names `mindmap_build` with `save=true`. `currentMap` and the slice tools are not gated. |
 
@@ -1420,37 +1420,50 @@ lead. The overrun check-in stays at 1x; the 2x check is sprint 2 work.
 **Sprint Planning.** It gates the team's Retrospective and the sprint, not a
 goal's done (16.31 table).
 
-## 16.36 No team waits on another
+## 16.36 One collective sprint
 
-A team works until every goal is signed off by the client. Its own meetings
-and progress never wait for another team to be idle or finished.
+Every team shares one sprint in time. A team works until every goal of the
+sprint is done; its own meetings never wait for another team.
 
-**Meeting order is per team.** `checkOrder` in `devops-scrum.mjs` reads only
-the team's own meetings. A team attends one Sprint Review per sprint
-(`teamReviewed`: a held review whose `record.teams` names it). Its Daily
-Scrum, Refinement and a second Planning stop only once it has demoed; another
-team's review does not stop them.
+**Dailies and refinement all sprint.** `checkOrder` in `devops-scrum.mjs`
+needs only the team's own Planning before a Daily Scrum or Refinement; no
+review, held or not, stops them. Each team plans once a sprint.
 
-**Joint review, late joiners.** The first review is the joint one; the
-teams that are ready attend, others are excused or simply absent. A team not
-at it holds its own later review (any team not yet recorded as attending may).
-The demo roster must list the Done goals of the attending teams only, less
-those demoed at an earlier review (`demosLater`). `checkClosing` needs a
-review that records this team (`reviewOf`: attending first, else excused)
-after its Planning; it no longer needs every team accounted for. The sprint
-still closes when the last team holds its retro (`allRetrosHeld`).
+**Review and retro once all is done.** The joint Sprint Review (one a sprint)
+is refused while `openSprintGoals` names a goal: one in the sprint not
+`done`, or a goal of an allocated team that has not held its Planning yet.
+`checkClosing` refuses a retro the same way (`checkSprintDone`), then needs
+the joint review after the team's Planning, recording every allocated team
+as attending or excused. The roster lists every Done goal. The client's
+`meetings` waiver (16.31) still closes one team's sprint early.
 
-**Finished teams take more work.** Two existing paths, no new one:
+**A finished team helps.** It does not plan again or pull backlog goals; it
+takes work off other teams' plates through the existing offers, each one
+accepted by the seat (`acceptWork`, `work_accept`) before it starts:
 
 | Path | What happens |
 |------|--------------|
-| Plan again | When every goal a team builds in the sprint is done (`teamFinished`), it may hold Sprint Planning again before its review. It may choose backlog goals no other allocated team builds or judges and whose `owner`, if set, is the team (`pullable`); they join its allocation row and the sprint. `teamSchedule` lists the tasks of every planning. |
-| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) lends idle seats Review, QA or Security work on other goals. The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
+| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) offers idle seats, any team's, open work on other teams' goals (`temporaryWork`). The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
+| Reassign | A lead hands over-budget or stalled work to a seat of a finished team (`reassignWork`, `work_reassign`). |
+| Daily | A lead reallocates its own seats onto a goal and job at the Daily Scrum (`applyReallocations`). |
 
-**Shared BA.** The BA is shared by every team, so it may be at another
-team's meeting. Planning, Refinement and Review still need it; the refusal
-says to hold the meeting later, or names the client's `meetings` waiver
-(16.31) for that team and sprint, which lifts the BA requirement too.
+**Without the BA.** The BA is shared, so it may be at another team's meeting
+or busy. A lead may hold Planning, Refinement or Review without it
+(`businessAnalyst` left out). `askAnalyst` then opens a thread on the first
+goal discussed (else the team's first goal), from the lead, to the BA the
+team named at its Planning, else the loop's BA (`analystFor` with `loopBa`,
+which `meeting_hold` passes). Its message lists the goals discussed and
+`record.openQuestions`. With `record.askClient: true` (the BA is busy) the
+thread also asks the client (`ask_client`): the dashboard lists it under
+"Waiting for the client", and the client answers on the thread (`comment`,
+role `client`). The record keeps `ba_ping: { to, client, questions, thread }`.
+A BA who is named must attend.
+
+**Client desires.** Goals carry the client's desires: `objective`,
+`acceptance` and the client's own vision notes (`goal-vision`, source
+`client`). Planning, Refinement and Review records keep `desires` for the
+goals they discuss (`clientDesires`): the chosen goals, the refined items, and
+the roster and new goals.
 
 ## 16.37 Lead decision before review, judge check at routing, host review method
 

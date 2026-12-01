@@ -1398,10 +1398,14 @@ const TOOLS = [
     description: [
       'The team lead (`caller`) holds a scheduled meeting: attendees, minutes (within its',
       'timebox) and the record its kind needs (scrum-meetings.md, client-and-agile.md).',
-      'Daily: stress/strain + reallocations (no repro by default). Review: joint demos',
-      'of features/improvements; the roster lists every Done goal. AI↔AI on a',
-      'feature/bug: reproduce live. record.businessAnalyst (an attendee) is required at',
-      'planning, refinement and review, and optional at daily. Daily record.bugs: each bug',
+      'Daily: stress/strain + reallocations (no repro by default). Review: one joint',
+      'review, refused until every goal of the sprint (every team\'s) is done; demos of',
+      'features/improvements; the roster lists every Done goal. The retro follows it.',
+      'AI↔AI on a feature/bug: reproduce live. record.businessAnalyst names the BA when it',
+      'attends. Planning, refinement or review held without it opens a thread to the BA',
+      'with record.openQuestions (text list); record.askClient true (the BA is busy) also',
+      'asks the client there. Planning, refinement and review records keep `desires`: the',
+      'client\'s objective, acceptance and vision words per goal. Daily record.bugs: each bug',
       'its finder raised { agent, title, behavior, expected, solutions, snippets, goal? }.',
       'Daily work done: each seat now on the team whose assignment finished since the',
       'last daily (or planning) attends, and its update\'s `done` names the work id;',
@@ -1424,6 +1428,7 @@ const TOOLS = [
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
+          loopBa: orch.analystOf(dirOf(args)),
         }),
       }))
       const report = orch.reportClosed(dirOf(args), args.id)

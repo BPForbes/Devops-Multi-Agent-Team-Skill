@@ -63,6 +63,15 @@ test('a client-signed goal is hidden; a policy close stays until the client sign
   assert.equal(statusOf(board, G1), 'closed', 'the hidden goal still answers by id')
 })
 
+test('a meeting\'s question to the client is listed as waiting for the client', () => {
+  const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
+  const thread = { goal: G1, topic: 'Sprint Planning held without the BA', state: 'open' }
+  board.threads = { 'thread-00000a': { ...thread, ask_client: true }, 'thread-00000b': thread }
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.match(text, /### Waiting for the client\n\n- thread-00000a \(goal-000001\): Sprint/)
+  assert.doesNotMatch(text, /thread-00000b/)
+})
+
 test('the goal table shows each goal\'s derived status beside its state', () => {
   const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
   board.goals[G1].state = 'in_progress'
