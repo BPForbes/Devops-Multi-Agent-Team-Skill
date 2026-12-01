@@ -1330,3 +1330,48 @@ inside one `boardChange`:
 - **Brief.** The registry entry, the checkpoint (inside an `untrusted` fence
   in `prompt`), the last 10 history steps, the held work, `env` and `type`
   from the same helpers as `teamPlan`.
+
+## 16.35 Review routing, judging, statuses and the team lead brief
+
+**Review request.** A `coder-to-review` names its receiving team and carries
+`review`: `description` (up to 500 characters), `pr_description` (up to 4000),
+`files` (1 to 200 changed paths) and `commits` (up to 20 `{sha, subject}` on the
+item's side branch), all bounded in `validateHandoff`. The seat's team and hash
+are the payload's `from.team` and `from.agent`, and the work item is `item`; the
+payload does not repeat them. `sendHandoff` leaves the request unrouted until
+Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
+(`fenceFields`).
+
+**Judging.** `mayJudge` refuses a seat holding open build work (coding or
+research) on the goal. The seat's own judging row is the assignment the hand-off
+delivers. A routed hand-off refuses a receiving seat that holds open work on the
+goal in any job but the one it is handed (`assertNoWorkOn`). A same-team
+allowance (`allowSameTeam`) never covers a seat with work on the goal.
+
+**Same-team review.** The reason `busy` (`BUSY_REASON`) is accepted only with
+`by: 'orchestration'`; the MCP tool `board_allow_same_team` is Orchestration only.
+
+**Security sign-off record.** A `security-signoff` (clear or blocked) carries
+`security_review`: `method` (the host command, or `no host command`), `date` (UTC),
+`item` (the reviewed item hash) and `summary` (up to 1000 characters). The host
+command comes from the registry (`hostReview` on the `security` role: `claude`
+is `/security-review`; `cursor` and `codex` are empty until verified).
+
+**Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
+before QA passes it to Security) and `closed-pending-on-human-check` (a done goal
+whose merge report is with the person; it replaces `human-signoff`). The client's
+sign-off in `closeGoal` sets `archived: true`; `activeGoals` hides archived goals
+from the dashboard, and nothing is deleted. The mind map holds no goal nodes.
+
+**Demo candidates.** `demoCandidates` lists the sprint's goals in
+`closed-pending-on-human-check`; the BA schedules them on the Sprint Review
+roster. The BA seat is refused the `close` word; only the client's sign-off closes
+a goal.
+
+**Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
+(`BRIEF_ONLY_ROLES`). `discoverRoles` lists it under `briefs`, never as a role,
+so `team-lead` is not in `JOBS` and no seat can be assigned it. `roleBrief`
+returns its instructions; the lead is the existing `manager` seat.
+
+**Sprint Planning.** It gates the team's Retrospective and the sprint, not a
+goal's done (16.31 table).

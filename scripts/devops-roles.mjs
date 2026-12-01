@@ -8,7 +8,7 @@ export const AGENTS_DIR = path.join(ROOT, 'agents')
 const REGISTRY_REL = path.join('roles', 'roles.json')
 const SCHEMA_REL = path.join('roles', 'roles.schema.json')
 
-/** Roles whose agent file is only a brief: no seat holds the job, so it is not a job (16.37). */
+/** Roles whose agent file is only a brief: no seat holds the job, so it is not a job (16.35). */
 export const BRIEF_ONLY_ROLES = Object.freeze(['team-lead'])
 
 const FENCE = '---'
