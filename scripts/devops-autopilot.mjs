@@ -50,14 +50,25 @@ const words = text => uniq(String(text ?? '').toLowerCase().match(/[a-z_][a-z0-9
   .filter(word => word.length >= MIN_WORD)
 const baseName = rel => rel.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase()
 
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * A nested module (`scripts/planning`) is named only by its full id, so a bare
+ * word such as `board` does not scope it; a top-level module is named by its name.
+ */
+const namesModule = (lower, named, id) => (id.includes('/')
+  ? new RegExp(`(^|[^a-z0-9_/-])${escapeRegExp(id.toLowerCase())}($|[^a-z0-9_/-])`).test(lower)
+  : named.has(id))
+
 /**
  * What a task's wording names in the map: files by their base name, modules
- * by their name, and exported symbols by their name.
+ * by their name (or full id when nested), and exported symbols by their name.
  */
 function scopeFromText(map, text) {
   const named = new Set(words(text))
+  const lower = String(text ?? '').toLowerCase()
   const files = Object.keys(map.files).filter(rel => named.has(baseName(rel)))
-  const modules = Object.keys(map.modules).filter(name => named.has(name.split('/').pop()))
+  const modules = Object.keys(map.modules).filter(id => namesModule(lower, named, id))
   const symbols = uniq(Object.values(map.files).flatMap(file => file.symbols)
     .filter(symbol => symbol.exported && named.has(symbol.name.toLowerCase()))
     .map(symbol => symbol.name))

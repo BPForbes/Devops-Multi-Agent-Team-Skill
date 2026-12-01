@@ -59,6 +59,19 @@ test('a task is measured from its wording, or from the scope it names', () => {
   assert.ok(risky.risks.includes('auth'))
 })
 
+test('a nested module is scoped by its full id, not by a bare area word', () => {
+  const map = mapOf({
+    ...FILES,
+    'scripts/devops-board.mjs': 'export function boardRows() {\n  return 1\n}\n',
+    'scripts/devops-store.mjs': 'export function storeRows() {\n  return 1\n}\n',
+  })
+  assert.ok(map.modules['scripts/board-state'], 'board and store share one area')
+  assert.deepEqual(measureTask(map, { title: 'store the board' }).modules, [])
+  assert.deepEqual(measureTask(map, { title: 'Fix the board' }).modules, [])
+  assert.deepEqual(measureTask(map, { title: 'Repair scripts/board-state rows' }).modules, ['scripts/board-state'])
+  assert.deepEqual(measureTask(map, { title: 'Store rows', scope: { modules: ['scripts/board-state'] } }).modules, ['scripts/board-state'])
+})
+
 test('a task the map cannot place, or that spans modules, waits for the BA', () => {
   const draft = draftOf([
     { title: 'Something unrelated entirely' },
