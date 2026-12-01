@@ -82,8 +82,8 @@ function deadlockSection(board) {
     .map(d => [d.id, d.goal, d.team ?? '-', 'forwarded', (d.forwarded_to ?? []).join(', ')])
   const asked = Object.entries(board.threads ?? {})
     .filter(([, t]) => t.ask_client === true && t.state === 'open'
-      && t.messages?.at(-1)?.role !== 'client')
-    .map(([id, t]) => `- ${id} (${t.goal}): ${t.topic}; answer on the thread`)
+      && !(t.messages ?? []).some(m => m.role === 'client'))
+    .map(([id, t]) => `- ${cell(`${id} (${t.goal}): ${t.topic}`)}; answer on the thread`)
   const questions = [...open.filter(d => d.state === 'with_client')
     .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked]
   const stalled = stalledGoals(board).map(s => `- ${cell(`${s.goal}: ${s.reasons.join('; ')}`)}`)
