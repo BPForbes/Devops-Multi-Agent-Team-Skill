@@ -8,7 +8,7 @@ import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
-import { statusOf } from './devops-status.mjs'
+import { knownStatusOf } from './devops-status.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
 
 export const DASHBOARD_FILE = path.join(path.dirname(BOARD_FILE), 'DASHBOARD.md')
@@ -35,12 +35,7 @@ function table(headers, rows) {
 
 /** The derived status, or '-' for a goal whose state is not one the board knows. */
 function statusCell(board, id) {
-  try {
-    return statusOf(board, id)
-  } catch (err) {
-    if (!/unknown state/.test(err.message)) throw err
-    return '-'
-  }
+  return knownStatusOf(board, id) ?? '-'
 }
 
 function goalsSection(board) {
