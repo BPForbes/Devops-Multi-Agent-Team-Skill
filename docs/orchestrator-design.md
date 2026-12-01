@@ -1608,7 +1608,9 @@ team (`lead_ok`, or sent straight to a seat of that team) and have a
 `review-to-qa` after it, in the `sinceResend` window. A newer request that is
 undecided, sent back or not yet reviewed blocks `qa-to-security` and
 `security-signoff` (`sendHandoff` refuses them, naming the request), keeps
-`statusOf` from showing `closed-pending-on-human-check` (it shows `testing`),
+`statusOf` from showing `closed-pending-on-human-check` in `qa`, `security` or
+`done` (`heldByRequest`: `testing`, or `in-development` when the lead sent it
+back, by `isSendBack`, as decision 2 asks),
 and is a `review` gap at the done step (`verdictGaps`). A goal with no request
 is not held by it.
 
