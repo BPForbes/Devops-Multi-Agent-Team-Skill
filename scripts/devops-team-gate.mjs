@@ -6,7 +6,7 @@ import fs from 'node:fs'
 
 import { teamPlan } from './devops-autopilot.mjs'
 import { normalizeBoard } from './devops-board.mjs'
-import { seatFor } from './devops-duty.mjs'
+import { dutyPlan, seatFor } from './devops-duty.mjs'
 import { isMain } from './devops-main.mjs'
 import { readBoard, readLoop } from './devops-orchestrate.mjs'
 import { doneRefusal } from './devops-scrum.mjs'
@@ -71,9 +71,21 @@ function onTeammateIdle(state, input) {
   const open = Object.entries(normalizeBoard(state.board).assignments)
     .filter(([, row]) => seat !== undefined && row.agent === seat && row.state === 'accepted')
     .map(([id]) => id)
-  if (open.length === 0) return undefined
-  return `${input.teammate_name} (${seat}) still holds accepted work: ${open.join(', ')}; `
-    + 'finish it, or hand it back on the board'
+  if (open.length > 0) {
+    return `${input.teammate_name} (${seat}) still holds accepted work: ${open.join(', ')}; `
+      + 'finish it, or hand it back on the board'
+  }
+  return dutyRefusal(state, input.teammate_name, seat)
+}
+
+/** Keeps an idle seat working while the duty plan has work for it (16.36). */
+function dutyRefusal(state, name, seat) {
+  if (seat === undefined || state.loop.state === 'satisfied') return undefined
+  const duty = dutyPlan(state.board, undefined, { known: state.known })
+    .find(row => row.seat === seat)
+  if (duty === undefined) return undefined
+  return `${name} (${seat}) is idle while ${duty.goal} needs ${duty.job} work: `
+    + 'Orchestration lends it (duty_run with assign); take it until the client signs off'
 }
 
 const HANDLERS = Object.freeze({

@@ -1363,6 +1363,9 @@ const TOOLS = [
       'feature/bug: reproduce live. record.businessAnalyst (an attendee) is required at',
       'planning, refinement and review, and optional at daily. Daily record.bugs: each bug',
       'its finder raised { agent, title, behavior, expected, solutions, snippets, goal? }.',
+      'Daily work done: each seat now on the team whose assignment finished since the',
+      'last daily (or planning) attends, and its update\'s `done` names the work id;',
+      'otherwise the hold is refused. The record keeps work_done { agent, work, goal }.',
     ].join(' '),
     inputSchema: {
       type: 'object',

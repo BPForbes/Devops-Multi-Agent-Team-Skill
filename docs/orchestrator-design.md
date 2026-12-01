@@ -272,9 +272,28 @@ optional `question`. `needs` decides routing (section 7).
 ### 5.2 Standup (every tick)
 
 Each seat with an open item sends a `MeetingUpdate` (did, will do,
-blocked). The manager reads them, updates the board, and reassigns
-blocked work. A standup is skipped when no seat's state changed since
-the last standup. Skipped standups are logged as skipped, with the reason.
+blocked). A seat whose assignment finished since the last standup is
+invited too, even when it has no open item, and its `did` must name
+the finished item. The meeting and its summary list that work as
+`work_done`. The manager reads the updates, updates the board, and
+reassigns blocked work. A standup is skipped when no seat's state
+changed since the last standup. Skipped standups are logged as skipped,
+with the reason.
+
+Both standup paths share one rule, `finishedSince` in
+`devops-meetings.mjs`: work done now that was not done at the baseline.
+The tick path takes its baseline from the last standup's state
+signature. The board Daily Scrum (`meeting_hold`, kind `daily`) takes
+the `held_at` of the team's last held daily, or of its Sprint Planning
+when it held no daily yet. An assignment counts when its `done_at` is
+strictly later; one finished at the same moment was already raised.
+The board path refuses a daily that leaves out a seat with such work,
+or whose update's `done` does not name the work id. The held record
+stores `work_done` as `{ agent, work, goal }` rows. "Work done" means a
+seat's assignment finished, in any job. A seat moved to another team
+reports at its new team's daily: the team is the seat's current one.
+Old records without `work_done` still work, since the baseline is
+`held_at`.
 
 ### 5.3 One-on-one
 
@@ -1215,16 +1234,16 @@ shows the balance; the dashboard shows logged effort by team and role.
 
 ## 16.31 Sprint gates and the client's waiver
 
-Each team runs its own sprint in this order: its Sprint Planning; the joint
-Sprint Review, which every allocated team attends or is excused from; its
-Retrospective; then its sprint closes. The sprint as a whole closes when every
+Each team runs its own sprint in this order: its Sprint Planning; a Sprint
+Review that records it attending or excused (the joint one, or a later one it
+joins, 16.36); its Retrospective; then its sprint closes. The sprint as a whole closes when every
 allocated team has closed. Four gates enforce the order and what a sprint needs
 before it runs (`scripts/devops-gates.mjs` holds the shared rules):
 
 | Gate | Where | Refuses |
 |------|-------|---------|
 | `seats` | `allocateAutopilot` (the seats it mints), `nextStep` in `devops-loop.mjs` (`knownSeats`; waits with `seats-missing` and `missing`) | a team that builds goals without a business-analyst, researcher, coder, reviewer, QA and security seat. Its own seats, the seats of the teams that judge its goals, and the loop's BA count; Orchestration and the client are implicit. The planner gives every building team one researcher at least, for its research brief. |
-| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning, the joint Review came after that Planning, and the Review records every allocated team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`). The retro stores `team_closed[team]` on the sprint. |
+| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning and a later Review records that team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`); other teams are not waited on (16.36). The same waiver also lifts the Business Analyst's attendance at that team's meetings. The retro stores `team_closed[team]` on the sprint. |
 | `sendback` | `leadSignOff` (so `goal_done`, `goal_signoff`); `sendHandoff` | done while a send-back on the goal is open (not closed, and no `coder-to-review` after it: `openSendBacks` in `devops-board.mjs`); a blocked Security sign-off while no send-back on the goal is open. |
 | `mindmap` | `draftAutopilot`, `allocateAutopilot` | drafting or allocating while `mindMapStatus` says the saved map is stale or missing; the refusal names `mindmap_build` with `save=true`. `currentMap` and the slice tools are not gated. |
 
@@ -1400,3 +1419,36 @@ lead. The overrun check-in stays at 1x; the 2x check is sprint 2 work.
 
 **Sprint Planning.** It gates the team's Retrospective and the sprint, not a
 goal's done (16.31 table).
+
+## 16.36 No team waits on another
+
+A team works until every goal is signed off by the client. Its own meetings
+and progress never wait for another team to be idle or finished.
+
+**Meeting order is per team.** `checkOrder` in `devops-scrum.mjs` reads only
+the team's own meetings. A team attends one Sprint Review per sprint
+(`teamReviewed`: a held review whose `record.teams` names it). Its Daily
+Scrum, Refinement and a second Planning stop only once it has demoed; another
+team's review does not stop them.
+
+**Joint review, late joiners.** The first review is the joint one; the
+teams that are ready attend, others are excused or simply absent. A team not
+at it holds its own later review (any team not yet recorded as attending may).
+The demo roster must list the Done goals of the attending teams only, less
+those demoed at an earlier review (`demosLater`). `checkClosing` needs a
+review that records this team (`reviewOf`: attending first, else excused)
+after its Planning; it no longer needs every team accounted for. The sprint
+still closes when the last team holds its retro (`allRetrosHeld`).
+
+**Finished teams take more work.** Two existing paths, no new one:
+
+| Path | What happens |
+|------|--------------|
+| Plan again | When every goal a team builds in the sprint is done (`teamFinished`), it may hold Sprint Planning again before its review. It may choose backlog goals no other allocated team builds or judges and whose `owner`, if set, is the team (`pullable`); they join its allocation row and the sprint. `teamSchedule` lists the tasks of every planning. |
+| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) lends idle seats Review, QA or Security work on other goals. The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
+
+**Shared BA.** The BA is shared by every team, so it may be at another
+team's meeting. Planning, Refinement and Review still need it; the refusal
+says to hold the meeting later, or names the client's `meetings` waiver
+(16.31) for that team and sprint, which lifts the BA requirement too.
+

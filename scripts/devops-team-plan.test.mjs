@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import {
-  MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan,
+  MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan, teammateName,
 } from './devops-autopilot.mjs'
 import { assignWork, emptyBoard } from './devops-board.mjs'
-import { roleBalance } from './devops-duty.mjs'
+import { dutyPlan, roleBalance } from './devops-duty.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { leadBriefLine, roleEntry } from './devops-roles.mjs'
 import { decide, idsOf, parseInput } from './devops-team-gate.mjs'
@@ -222,4 +222,15 @@ test('the team gate keeps a teammate working while it holds accepted work', () =
   fixture.board.assignments[row[0]].state = 'accepted'
   const kept = gate(fixture, 'TeammateIdle', { teammate_name: coder.name })
   assert.match(kept, new RegExp(`still holds accepted work: ${row[0]}`))
+})
+
+test('the team gate keeps an idle teammate working while the duty plan has work for it', () => {
+  const fixture = planned()
+  const [duty] = dutyPlan(fixture.board, undefined, { known: fixture.known })
+  const seat = fixture.known.find(each => each.agent === duty.seat)
+  const name = teammateName(seat.roles[0], seat.team)
+  const kept = gate(fixture, 'TeammateIdle', { teammate_name: name })
+  assert.match(kept, new RegExp(`is idle while ${duty.goal} needs ${duty.job} work`))
+  const done = { ...fixture, loop: { ...fixture.loop, state: 'satisfied' } }
+  assert.equal(gate(done, 'TeammateIdle', { teammate_name: name }), undefined)
 })
