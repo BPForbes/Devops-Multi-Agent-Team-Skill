@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { hasWord, runWord, WORD_NAMES, wordOf } from './devops-orchestrate.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -27,7 +27,7 @@ test('the short words resolve to their loop and deadlock words', () => {
   assert.equal(wordOf('advance'), 'loop-advance')
   assert.equal(wordOf('scan'), 'deadlock-scan')
   assert.equal(wordOf('publish-sign'), 'publish-sign')
-  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'words-'))
+  const dest = tempDir('words-')
   assert.deepEqual(runWord(dest, 'scan', {}), { stalled: [] })
 })
 

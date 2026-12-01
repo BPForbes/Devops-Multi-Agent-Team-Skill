@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './devops-test-tmp.mjs'
 import { lintCheck, lintCommands } from './devops-lint.mjs'
 import { PATTERNS, RULES } from './devops-lint-rules.mjs'
 import { loadStandards } from './devops-standards.mjs'
@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const gitArgs = ['-c', 'user.name=t', '-c', 'user.email=t@t']
 
 function repo(files, { commit = {} } = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-lint-')))
+  const dir = tempDir('dmat-lint-', { real: true })
   const write = set => {
     for (const [rel, text] of Object.entries(set)) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })

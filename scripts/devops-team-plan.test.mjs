@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import { assignWork, emptyBoard } from './devops-board.mjs'
 import { roleBalance } from './devops-duty.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
-import { roleEntry } from './devops-roles.mjs'
+import { leadBriefLine, roleEntry } from './devops-roles.mjs'
 import { decide, idsOf, parseInput } from './devops-team-gate.mjs'
 
 const BA = 'agent-0b0b0b'
@@ -31,7 +31,7 @@ const counter = () => {
 }
 
 function mapOf() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-team-plan-')))
+  const dir = tempDir('dmat-team-plan-', { real: true })
   for (const [rel, text] of Object.entries(FILES)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)
@@ -116,6 +116,27 @@ test('each teammate is named, typed and briefed from the role registry', () => {
     assert.ok(coder.prompt.includes(kind), `the brief names the ${kind} handoff`)
   }
   assert.match(coder.prompt, /Goals: goal-[0-9a-f]{6} \(/)
+})
+
+test('only a lead teammate is pointed at the team lead brief', () => {
+  const fixture = allocated()
+  const team = teamOf(fixture, 'coder')
+  const members = fixture.known.filter(seat => seat.team !== team || seat.lead)
+  const out = plan({ ...fixture, known: members })
+  const lead = out.teammates.find(each => each.team === team && each.role === 'coder')
+  assert.ok(members.find(seat => seat.agent === lead.seat).lead, 'the lead holds the coder seat')
+  assert.ok(lead.prompt.endsWith(`\n${leadBriefLine(team)}`))
+  const others = plan(fixture).teammates.filter(each => !fixture.known
+    .find(seat => seat.agent === each.seat)?.lead)
+  assert.ok(others.length > 0)
+  for (const each of others) assert.equal(each.prompt.includes('devops_brief role'), false)
+  assert.ok(out.teammates.every(each => each.role !== 'team-lead'), 'the brief is not a role')
+})
+
+test('each lead in the launch list gets the same line pointing at its brief', () => {
+  const { launch } = allocated()
+  assert.ok(launch.briefs.length > 0)
+  for (const brief of launch.briefs) assert.equal(brief.read, leadBriefLine(brief.team))
 })
 
 test('with agent teams off the plan is the subagent launch list', () => {

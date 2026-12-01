@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   appendEvent, guardPath, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
 } from './devops-store.mjs'
@@ -13,7 +13,7 @@ import {
 const STORE = fileURLToPath(new URL('./devops-store.mjs', import.meta.url))
 
 function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-store-'))
+  return tempDir('dmat-store-')
 }
 
 test('a write replaces the file and leaves no temp file behind', () => {

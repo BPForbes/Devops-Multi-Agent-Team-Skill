@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { AGENT_TYPE } from './devops-autopilot.mjs'
 import { roleEntry, standardRoles } from './devops-roles.mjs'
 import {
@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** A copy of the package's agents and commands to sync in. */
 function packageCopy() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-agents-'))
+  const root = tempDir('sync-agents-')
   for (const dir of ['agents', 'commands']) {
     fs.cpSync(path.join(ROOT, dir), path.join(root, dir), { recursive: true })
   }

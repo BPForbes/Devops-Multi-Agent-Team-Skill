@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { readLog } from './devops-log.mjs'
 import { runWord } from './devops-orchestrate.mjs'
 
 function project() {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'recent-log-')))
+  return tempDir('recent-log-', { real: true })
 }
 
 test('a word run is recorded with how it ended, whether it succeeded or failed', () => {

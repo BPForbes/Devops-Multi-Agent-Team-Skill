@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { VERBS } from './devops-permissions.mjs'
 import { PERMISSIONS_DOC, renderTable, syncPermissionsDoc } from './devops-permissions-doc.mjs'
 
@@ -22,7 +22,7 @@ test('every verb of the table is on the page, with the roles the table lists', (
 })
 
 test('a page that differs is reported, and written when asked', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'perm-doc-'))
+  const root = tempDir('perm-doc-')
   const file = path.join(root, PERMISSIONS_DOC)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, renderTable().replace('Orchestration', 'anyone'))

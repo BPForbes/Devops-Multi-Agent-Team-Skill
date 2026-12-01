@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE, emptyBoard } from './devops-board.mjs'
 import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import { runWord } from './devops-orchestrate.mjs'
@@ -18,7 +18,7 @@ const SEATS = {
 }
 const WHO = ['-c', 'user.email=t@t', '-c', 'user.name=t']
 
-const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sec33-')))
+const tmp = () => tempDir('sec33-', { real: true })
 const gitIn = (dir, args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim()
 
 /** A repository at `dir` holding one commit that carries `file`. */

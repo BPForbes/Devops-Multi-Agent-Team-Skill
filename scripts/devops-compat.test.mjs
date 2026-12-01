@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import test, { after } from 'node:test'
+import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { readBoard, runWord } from './devops-orchestrate.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -22,16 +22,10 @@ const BA = 'agent-100005'
 const BOARD = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
 const LEVELS = ['all', 'bugs-evidenced', 'basic-evidenced', 'all-but-risky']
 const MISSING_FIELD = /cannot read propert|is not iterable|is not a function/i
-const FOLDERS = []
-
-after(() => {
-  for (const dir of FOLDERS) fs.rmSync(dir, { recursive: true, force: true })
-})
 
 /** A project folder holding the old board and the old loop file, nothing else. */
 function oldProject() {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'compat-')))
-  FOLDERS.push(dest)
+  const dest = tempDir('compat-', { real: true })
   execFileSync('git', ['-C', dest, 'init', '-q', '-b', 'main'])
   fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
   fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(OLD.loop))

@@ -1370,8 +1370,16 @@ a goal.
 
 **Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
 (`BRIEF_ONLY_ROLES`). `discoverRoles` lists it under `briefs`, never as a role,
-so `team-lead` is not in `JOBS` and no seat can be assigned it. `roleBrief`
-returns its instructions; the lead is the existing `manager` seat.
+so `team-lead` is not in `JOBS` and no seat can be assigned it. `devops_brief`
+role `team-lead` serves it through the hook's `roleBrief` (`hooks/brief.ts`, the
+one reader; the scripts copy was removed). The lead is the existing `manager`
+seat. Its spawn brief carries one line, `leadBriefLine`, that points at the brief
+instead of pasting it: `teammateBrief` adds it when the seat is a lead
+(`isLead`), and `launchList` gives it to each lead as `read`. The brief names
+six core responsibilities (align, support planning and execution, remove
+impediments, coach, team health, keep progress visible) and the budget rule:
+even budgets (2, 4, 6), up to about 2x expected, past 2x a delay against the
+lead. The overrun check-in stays at 1x; the 2x check is sprint 2 work.
 
 **Sprint Planning.** It gates the team's Retrospective and the sprint, not a
 goal's done (16.31 table).
