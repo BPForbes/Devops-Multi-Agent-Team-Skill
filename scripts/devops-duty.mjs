@@ -5,8 +5,8 @@ import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
-  holdsBuildWork, isExempt, listedAuthors, movedTeam, need, normalizeBoard, releaseWork, roleView,
-  workInbox,
+  goalAuthors, holdsBuildWork, isExempt, listedAuthors, movedTeam, need, normalizeBoard,
+  releaseWork, roleView, workInbox,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -242,6 +242,28 @@ export function temporaryWork(given, args) {
   role.history = [...role.history, { from, to: job, goal, at, temporary: true }]
   recordAuthor(made.board, { seat, goal, job, team })
   return { id: made.id, board: made.board }
+}
+
+/** The job a seat lent to sign or decide for a team takes: never coder, never judging. */
+const SIGNER_JOB = 'researcher'
+
+/**
+ * Lends an idle seat that did not write `goal` to the goal's building team, so
+ * it can take the lead decision or a done step no author may take (16.37).
+ * `seat` names the seat, else the first idle seat free of the goal is lent.
+ */
+export function lendSigner(given, { goal, seat, at, mint, known = [] }) {
+  const board = settleLoans(given).board
+  const team = buildingTeam(board, goal)
+  need(team !== undefined, `${goal} has no building team in its sprint's allocation`)
+  const authors = goalAuthors(board, goal)
+  const pick = seat ?? idleSeats(board, known).find(idle => !authors.has(idle))
+  need(pick !== undefined, `no idle seat is free of ${goal} to lend to ${team}`)
+  need(!authors.has(pick), `${pick} wrote ${goal}: an author cannot sign for its team`)
+  const description = `Lent to ${team} to decide or sign ${goal}`
+  const request = { seat: pick, goal, job: SIGNER_JOB, team, description, by: ORCHESTRATION }
+  const made = temporaryWork(board, { ...request, at, mint, known })
+  return { ...made, seat: pick, team }
 }
 
 /** The marker the finish or release call names, or a refusal. */

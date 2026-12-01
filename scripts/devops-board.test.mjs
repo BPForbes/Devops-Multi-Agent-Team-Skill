@@ -38,7 +38,7 @@ import {
   threadsFor,
 } from './devops-board.mjs'
 import { addWaiver } from './devops-gates.mjs'
-import { mayJudge } from './devops-duty.mjs'
+import { lendSigner, mayJudge } from './devops-duty.mjs'
 import { makeHandoff, validateHandoff } from './devops-handoff.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
 
@@ -852,10 +852,14 @@ test('when every seat of the team wrote the goal, a lent seat decides, never the
   })
   const lend = /no seat of team-1a2b3c is free of goal-3c9e41: Orchestration lends the team/
   assert.throws(decide(sent.board, LEAD_SEAT), lend)
-  const loan = assignWork(sent.board, {
-    goal: GOAL, job: 'researcher', agent: MEMBER_SEAT, team: T_CODER, description: 'lent',
-    by: 'orchestration', at: AT, mint: () => '575757',
-  }).board
+  const idle = structuredClone(sent.board)
+  idle.seatRoles[MEMBER_SEAT] = { primary: 'researcher', current: 'researcher', history: [] }
+  const loan = lendSigner(idle, { goal: GOAL, at: AT, mint: () => '575757' }).board
+  assert.equal(loan.seatRoles[MEMBER_SEAT].temporary.goal, GOAL)
+  const decideAs = by => leadReviewDecision(loan, {
+    id: sent.id, by, members: [LEAD_SEAT], decision: 'approve', at: AT,
+  })
+  assert.equal(decideAs(MEMBER_SEAT).handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
   assert.deepEqual(inboxFor(loan, MEMBER_SEAT).map(h => h.id), [sent.id])
   assert.throws(decide(loan, LEAD_SEAT), /wrote goal-3c9e41; another member looks at it/)
   assert.equal(decide(loan, MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)

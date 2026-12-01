@@ -316,8 +316,16 @@ export function recordBlame(next, { at, goal, item, kind, blamed, by, reason, ha
   next.goals[goal].history.push({ at, event: 'sent_back', by, blamed: blamed.agent, handoff })
 }
 
-/** The way out when no seat of a team is free of its own goal. */
-export const LEND_HINT = 'Orchestration lends the team a seat (temporaryWork, lendIdle)'
+/** The way out when no seat of a team is free of its own goal `goal`. */
+export const lendHint = goal => 'Orchestration lends the team a seat that did not write it: '
+  + `duty_run with signer ${goal} (/devops duty --signer ${goal})`
+
+/** True when the board lends `seat` to `team` right now (a live temporary row). */
+export function lentTo(board, seat, team) {
+  const work = board.seatRoles?.[seat]?.temporary?.work
+  const row = work === undefined ? undefined : board.assignments?.[work]
+  return row !== undefined && row.team === team && OPEN_WORK_STATES.has(row.state)
+}
 
 /** The seats of `row.team` that did not write the work, `except` left out. */
 export function freeMembers(board, row, { authors, except = [] }) {
@@ -334,9 +342,10 @@ export function checkMember(board, row, { by, team, members, authors, what, exce
   need(isAgentId(by) && (team === undefined || team === row.team),
     `${by} acts here as a seat of ${row.team}`)
   need(teamSeats(board, row.team).has(by), `${by} holds no assignment on ${row.team}`)
-  need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
+  need(members === undefined || members.includes(by) || lentTo(board, by, row.team),
+    `${by} is not a member of ${row.team}`)
   need(freeMembers(board, row, { authors, except }).length > 0,
-    `no seat of ${row.team} is free of ${what}: ${LEND_HINT}`)
+    `no seat of ${row.team} is free of ${what}: ${lendHint(what)}`)
   need(!authors.has(by), `${by} wrote ${what}; another member looks at it`)
 }
 

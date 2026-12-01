@@ -1533,9 +1533,17 @@ the plain `goalAuthors`. When the lead wrote the goal, the decision and the lead
 step go to a seat of the team free of the goal (`freeMembers`); the peer step
 also leaves out the lead, and the lead step leaves out the peer, so the done
 step needs two free seats. When none is free, `checkMember` refuses with the way
-out (`LEND_HINT`): Orchestration lends the team a seat (`temporaryWork`,
-`lendIdle`) in a job other than coder, so the lent seat is not an author, and
-that seat decides or signs. Until then the request or goal waits. Any exception,
+out (`lendHint`): Orchestration runs `duty_run` with `signer GOAL` (the word
+`duty --signer GOAL [--lend SEAT]`). That calls `duty.lendSigner`, which lends an
+idle seat that did not write the goal to its building team through
+`temporaryWork`, as a researcher (never coder, so it does not become an author;
+never a judging job). `lendIdle` cannot do this: it lends only a goal's stage job,
+and judging jobs go to a team that did not write the goal. The lent seat is on
+the team by the board (`teamSeats`), and `checkMember` lets it past a team
+board's member list, which is fixed when the board opens, through `lentTo`: a
+live temporary row on that team. The end-to-end MCP test runs it: the author-lead
+is refused, Orchestration lends, the lent seat decides and signs the lead step.
+Until then the request or goal waits. Any exception,
 an author signing its own work, needs a recorded BA or client ruling first. This
 is the done step's rule, shared as `checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
 helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.

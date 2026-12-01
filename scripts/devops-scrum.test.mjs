@@ -10,6 +10,7 @@ import { validateEnvelope } from './devops-envelopes.mjs'
 import { statusOf } from './devops-status.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import { addVisionNote } from './devops-vision.mjs'
+import { lendSigner } from './devops-duty.mjs'
 import { renderDashboard } from './devops-dashboard.mjs'
 import { guard } from './devops-permissions.mjs'
 import {
@@ -981,14 +982,13 @@ test('when the lead wrote the goal, another member signs for the lead', () => {
   assert.equal(signed.board.reports[signed.id].lead, LEAD)
 })
 
-/** `board` with `seat` lent to TEAM by Orchestration, as a researcher on GOAL. */
+/** `board` with `seat` lent to GOAL's building team by Orchestration (lendSigner). */
 function lent(board, seat) {
   const ready = structuredClone(board)
   ready.seatRoles[seat] = { primary: 'researcher', current: 'researcher', history: [] }
-  return temporaryWork(ready, {
-    seat, job: 'researcher', goal: GOAL, team: TEAM, description: 'Sign for the lead',
-    by: 'orchestration', at: AT, mint: () => 'fedfed',
-  }).board
+  const made = lendSigner(ready, { goal: GOAL, seat, at: AT, mint: () => 'fedfed' })
+  assert.equal(made.team, TEAM)
+  return made.board
 }
 
 test('an author-lead never signs its own step: with no free seat, a lent seat signs', () => {
@@ -1006,6 +1006,7 @@ test('an author-lead never signs its own step: with no free seat, a lent seat si
   const none = unverified().board
   none.goals[GOAL].author_agents = [LEAD, MATE, DEV]
   assert.throws(() => ok(none, DEV), lend)
+  assert.throws(() => lent(none, DEV), /agent-\w+ wrote goal-111111: an author cannot sign/)
 })
 
 /** GOAL signed by its peer and lead, the sprint's Sprint Review scheduled. */

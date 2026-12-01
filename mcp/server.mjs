@@ -2640,11 +2640,17 @@ const TOOLS = [
     name: 'duty_run',
     description: [
       'Orchestration only: list the idle seats, and with assign true give each temporary',
-      'work in another role.',
+      'work in another role. With signer GOAL, lend one idle seat that did not write the',
+      'goal (lend, else the first such idle seat) to its building team, to take the lead',
+      'decision or a done step no author may take.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, assign: { type: 'boolean' } },
+      properties: {
+        dest, assign: { type: 'boolean' },
+        signer: { type: 'string', pattern: '^goal-[0-9a-f]{6}$' },
+        lend: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
