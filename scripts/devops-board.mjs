@@ -39,6 +39,11 @@ export function emptyBoard() {
   }
 }
 
+/** The goals a board view lists: archived goals stay on the board but are hidden. */
+export function activeGoals(board) {
+  return Object.entries(normalizeBoard(board).goals).filter(([, goal]) => goal.archived !== true)
+}
+
 /** A board saved before blame and threads existed still loads with empty ones. */
 export function normalizeBoard(board) {
   return {

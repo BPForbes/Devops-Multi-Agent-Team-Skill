@@ -39,6 +39,17 @@ test('the dashboard lists seat roles, temporary loans and idle seats', () => {
   assert.match(text, new RegExp(`Idle: ${B}\\. duty: 1 idle, 1 on temporary work`))
 })
 
+test('an archived goal is hidden from the dashboard and still on the board', () => {
+  let board = [G1, G2].reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }),
+    emptyBoard())
+  board.goals[G1].archived = true
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.doesNotMatch(text, new RegExp(`\\| ${G1} \\|`))
+  assert.doesNotMatch(text, new RegExp(`### ${G1}:`))
+  assert.match(text, new RegExp(`\\| ${G2} \\|`))
+  assert.equal(board.goals[G1].title, G1, 'the goal is kept, readable by id')
+})
+
 test('the seat section renders with no seats', () => {
   const text = renderDashboard({ board: emptyBoard() })
   assert.match(text, /## Seats and duty\n\n_none_/)
