@@ -5,12 +5,14 @@ import {
   OPEN_WORK_LIMIT, acceptWork, addGoal, assignWork, completeWork, createSprint, emptyBoard,
   moveGoal, openThread, unreadThreads, workInbox,
 } from './devops-board.mjs'
+import { closeGoal } from './devops-closure.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
+import { statusOf } from './devops-status.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import { addVisionNote } from './devops-vision.mjs'
 import {
-  baScan, bugIssue, clientSignOff, decideBug, decideHeldWork, decideLoad, demoCandidates,
-  fileBugReport,
+  baScan, bugIssue, candidatesFor, clientSignOff, decideBug, decideHeldWork, decideLoad,
+  demoCandidates, fileBugReport,
   forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
   newApproach, pingsFor, prepareMerge, raiseToAnalyst, recordIssue, recordMerged, recordPush,
   reportsFor, scheduleMeeting, teamSchedule, timebox,
@@ -482,6 +484,18 @@ test('a closed-pending goal is offered to the BA, never forced onto the roster o
     missing)
 })
 
+test('a BA the team named at Planning sees its candidates; other seats see none', () => {
+  const state = signedOff(meet(judgedBoard(), 'planning', { record: PLAN }))
+  const board = structuredClone(state.board)
+  board.reports['report-000a01'] = { goal: GOAL, state: 'to_person' }
+  const see = (by, loopBa) => candidatesFor(board, { sprint: state.sprint, by, loopBa })
+  assert.deepEqual(see(BA, undefined), [GOAL], 'the team BA with no loop')
+  assert.deepEqual(see(BA, DEV), [GOAL], 'the team BA beside another loop BA')
+  assert.deepEqual(see(DEV, DEV), [GOAL], 'the loop BA')
+  assert.equal(see(LEAD, DEV), undefined)
+  assert.equal(see(undefined, undefined), undefined)
+})
+
 test('the retrospective agrees an improvement and closes the sprint after every team', () => {
   let state = meet(sprintBoard(), 'planning', { record: PLAN })
   state = holdReview(state)
@@ -883,6 +897,21 @@ function delivered() {
   })
   return { ...state, board: told }
 }
+
+test('a reopen after a policy close drops the record: worked and closable again', () => {
+  const { board, report } = delivered()
+  const policy = { at: AT, by: 'policy', level: 'bugs-evidenced', report, awaits_push_ok: true }
+  board.goals[GOAL].closed = policy
+  assert.equal(statusOf(board, GOAL), 'closed-pending-on-human-check')
+  const denied = deny(board, 'client', 'Warn, do not silently accept')
+  const reopened = deny(denied, BA, 'Rework: warn on an empty config')
+  const goal = reopened.goals[GOAL]
+  assert.equal(goal.closed, undefined)
+  assert.deepEqual(goal.history.at(-1).policy_close, policy, 'the history keeps the record')
+  assert.equal(statusOf(reopened, GOAL), 'in-development')
+  assert.throws(() => closeGoal(reopened, { goal: GOAL, level: 'all', at: AT }),
+    /needs the person/, 'close is no longer refused as already closed')
+})
 
 test('a client denial goes back to the BA, whose new approach keeps the client feedback', () => {
   const { board, report } = delivered()
