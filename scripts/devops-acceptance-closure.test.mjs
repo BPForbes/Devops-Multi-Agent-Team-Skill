@@ -301,14 +301,14 @@ test('the level in force at the close is recorded, and a later change is not ret
   assert.equal(readBoard(dest).goals[GOAL].closed.by, 'policy')
 })
 
-test('the status word offers the BA the closed-pending goals for Sprint Review', () => {
+test('the status word offers the BA the done goals held by the person for Sprint Review', () => {
   const { dest } = makeProject()
   closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
   reachBaFinal(dest, GOAL_B)
   const sprint = readBoard(dest).goals[GOAL].sprint
   const before = JSON.stringify(readBoard(dest))
   const out = call(dest, 'status', SEAT.ba, { sprint })
-  assert.deepEqual(out.candidates, [GOAL], 'a goal in ba-review is not a candidate')
+  assert.deepEqual(out.candidates, [GOAL], 'a goal whose report is not with the person is not one')
   assert.equal(JSON.stringify(readBoard(dest)), before, 'reading candidates changes nothing')
   assert.equal(call(dest, 'status', SEAT.lead, { sprint }).candidates, undefined)
   assert.equal(call(dest, 'status', ORCHESTRATION, { sprint }).candidates, undefined)

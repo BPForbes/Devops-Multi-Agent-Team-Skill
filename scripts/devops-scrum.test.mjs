@@ -474,11 +474,11 @@ test('a closed-pending goal is offered to the BA, never forced onto the roster o
   assert.deepEqual(listed.board.meetings[listed.id].record.roster.map(r => r.goal), [GOAL])
   assert.equal(listed.board.goals[GOAL].closed, undefined)
   assert.equal(listed.board.goals[GOAL].archived, undefined)
-  const BA_REVIEW = 'goal-999999'
-  const inBaReview = addGoal(board, { goal: BA_REVIEW, title: 'B', at: AT })
-  Object.assign(inBaReview.goals[BA_REVIEW], { sprint: state.sprint, state: 'done' })
-  const missing = err => err.message.includes(BA_REVIEW) && !err.message.includes(GOAL)
-  assert.throws(() => meet({ ...state, board: inBaReview }, 'review', { record: EMPTY_REVIEW }),
+  const NOT_HELD = 'goal-999999'
+  const notHeld = addGoal(board, { goal: NOT_HELD, title: 'B', at: AT })
+  Object.assign(notHeld.goals[NOT_HELD], { sprint: state.sprint, state: 'done' })
+  const missing = err => err.message.includes(NOT_HELD) && !err.message.includes(GOAL)
+  assert.throws(() => meet({ ...state, board: notHeld }, 'review', { record: EMPTY_REVIEW }),
     missing)
 })
 
@@ -1476,7 +1476,7 @@ test('a filed bug issue is titled #<number> <text>, names its work item and is l
   assert.throws(() => issueTitle(7, '#3 '), /description after its number/)
 })
 
-test('a goal the person holds for sign-off is a demo candidate; a goal in BA review is not', () => {
+test('a done goal is a demo candidate only while its report is with the person', () => {
   let board = addGoal(addGoal(emptyBoard(), { goal: 'goal-000a01', title: 'A', at: AT }),
     { goal: 'goal-000a02', title: 'B', at: AT })
   for (const goal of ['goal-000a01', 'goal-000a02']) {

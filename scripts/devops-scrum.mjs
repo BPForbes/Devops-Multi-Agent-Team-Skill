@@ -1,7 +1,7 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  SEND_BACKS, checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince,
+  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isSendBack,
   mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead,
   teamRowOf, teamSeats,
 } from './devops-board.mjs'
@@ -458,18 +458,13 @@ function checkDemoer(goal, meeting, row) {
 }
 
 /**
- * A Done goal the person holds for sign-off. The BA may schedule it on the
- * roster, but it is never required there: only the client's sign-off closes it
- * (closeGoal, 16.35).
+ * The goals the BA may add to a sprint's demo roster: Done goals the person
+ * holds for sign-off (heldByPerson). They are never required there: only the
+ * client's sign-off closes them (closeGoal, 16.35).
  */
-function isDemoCandidate(board, goal) {
-  return heldByPerson(board, goal)
-}
-
-/** The goals the BA may add to a sprint's demo roster (see isDemoCandidate). */
 export function demoCandidates(board, sprint) {
   return Object.keys(normalizeBoard(board).goals)
-    .filter(goal => board.goals[goal].sprint === sprint && isDemoCandidate(board, goal))
+    .filter(goal => board.goals[goal].sprint === sprint && heldByPerson(board, goal))
 }
 
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */
@@ -489,7 +484,7 @@ function parseRoster(next, meeting, roster) {
   const listed = new Set(roster.map(r => r.goal))
   const missing = Object.entries(next.goals)
     .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done'
-      && !listed.has(g) && !isDemoCandidate(next, g))
+      && !listed.has(g) && !heldByPerson(next, g))
     .map(([g]) => g)
   need(missing.length === 0,
     `the demo roster lists every Done goal of the sprint (kind bug skips the demo): ${missing}`)
@@ -1008,7 +1003,7 @@ function checkPeer(next, goal) {
   const peer = (target.signoffs ?? []).findLast(s => s.step === 'peer')
   const later = Object.values(next.handoffs).slice(peer?.seq ?? 0)
   const current = peer !== undefined && peer.seq >= (target.judged_from ?? 0)
-    && !later.some(h => h.payload.goal === goal && SEND_BACKS.has(h.payload.kind))
+    && !later.some(h => h.payload.goal === goal && isSendBack(h))
   need(current, `${goal} needs a team member's peer verification since its last send-back`)
 }
 
