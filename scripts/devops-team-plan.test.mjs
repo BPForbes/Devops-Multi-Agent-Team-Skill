@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
@@ -31,7 +31,7 @@ const counter = () => {
 }
 
 function mapOf() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-team-plan-')))
+  const dir = tempDir('dmat-team-plan-', { real: true })
   for (const [rel, text] of Object.entries(FILES)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   GITIGNORE_LINES, checkTool, connectClients, detectLanguages, detectServices, ensureGitignore,
   initProject, install, loadLanguages, loadServices, parseVerify, renderProfile, resolveDest,
@@ -11,7 +12,7 @@ import {
 } from './devops-setup.mjs'
 
 function project(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-'))
+  const dir = tempDir('dmat-')
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)
@@ -240,7 +241,7 @@ test('outside git the block goes into .gitignore, is repaired, and keeps the use
 })
 
 test('install never writes through a symlink or outside the project', () => {
-  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-out-'))
+  const outside = tempDir('dmat-out-')
   const dir = project({ 'a.py': '' })
   fs.symlinkSync(outside, path.join(dir, '.devops'))
   assert.throws(() => install({ dest: dir, target: 'claude' }), /symbolic link|outside the project/)

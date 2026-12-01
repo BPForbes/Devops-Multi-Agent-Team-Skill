@@ -2,14 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { tempDir } from './devops-test-tmp.mjs'
 import { changeSetting, getSetting, parsePath, parseValue } from './devops-config.mjs'
 import { loadStandards } from './devops-standards.mjs'
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-config.mjs')
-const project = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-cfg-')))
+const project = () => tempDir('dmat-cfg-', { real: true })
 const fileOf = dir => path.join(dir, '.devops', 'standards.json')
 const readFile = dir => JSON.parse(fs.readFileSync(fileOf(dir), 'utf8'))
 const apply = (dir, change) => changeSetting(dir, { ...change, apply: true })

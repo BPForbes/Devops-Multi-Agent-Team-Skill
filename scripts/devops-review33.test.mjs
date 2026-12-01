@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, roleView,
 } from './devops-board.mjs'
@@ -13,7 +14,7 @@ import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import { inputFor, runWord } from './devops-orchestrate.mjs'
 import { projectPath } from './devops-store.mjs'
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'review33-'))
+const tmp = () => tempDir('review33-')
 const AT = '2026-11-29T10:00:00Z'
 const A = 'agent-00000a'
 const TEAM = 'team-00000a'

@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   addGoal, assignWork, emptyBoard, normalizeBoard,
 } from './devops-board.mjs'
@@ -43,7 +44,7 @@ function scoutBoard() {
 
 /** Writes a temporary agents directory holding the given `[file, text]` pairs. */
 function agentsDir(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-agents-'))
+  const dir = tempDir('roles-agents-')
   for (const [name, text] of files) fs.writeFileSync(path.join(dir, name), text)
   return dir
 }
@@ -92,7 +93,7 @@ test('the registry is valid and lists the built-in roles in job order', () => {
 
 /** A package root holding a copy of the registry and schema, changed by `edit`. */
 function registryCopy(edit) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-registry-'))
+  const root = tempDir('roles-registry-')
   fs.cpSync(path.join(ROOT, 'roles'), path.join(root, 'roles'), { recursive: true })
   const file = path.join(root, 'roles', 'roles.json')
   const registry = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -167,7 +168,7 @@ test('a new agent file is refused for signing even though it is discovered', () 
 })
 
 test('a discovered role can be assigned work but holds and signs nothing', () => {
-  const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-pkg-'))
+  const pkg = tempDir('roles-pkg-')
   fs.cpSync(SCRIPTS, path.join(pkg, 'scripts'), {
     recursive: true, filter: src => !src.endsWith('.test.mjs'),
   })

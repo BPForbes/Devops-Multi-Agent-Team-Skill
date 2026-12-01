@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { connectClients, hostFolders, initProject, install, status } from './devops-setup.mjs'
 
 const SETTINGS = '.claude/settings.local.json'
@@ -14,7 +14,7 @@ const WHO = ['-c', 'user.name=t', '-c', 'user.email=t@t']
 
 /** A temporary project holding `files`, committed when `commit` is set. */
 function project(files = {}, { commit = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-hosts-'))
+  const dir = tempDir('dmat-hosts-')
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)

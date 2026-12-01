@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   buildMindMap, loadSaved, loadText, mindMapNote, mindMapOverview, mindMapQuery, mindMapStatus,
   mindMapTree, packMap, symbolsOf, unpackMap,
 } from './devops-mindmap.mjs'
 
 function project(files) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-mind-')))
+  const dir = tempDir('dmat-mind-', { real: true })
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)

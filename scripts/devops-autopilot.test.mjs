@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
 } from './devops-autopilot.mjs'
@@ -21,7 +21,7 @@ const FILES = {
 }
 
 function mapOf(files = FILES) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-autopilot-')))
+  const dir = tempDir('dmat-autopilot-', { real: true })
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)

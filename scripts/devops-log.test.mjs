@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
 import { LOG_FILE, readLog, recordLog } from './devops-log.mjs'
 import { inputFor, runWord } from './devops-orchestrate.mjs'
 import { projectPath } from './devops-store.mjs'
 
 function project() {
-  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'recent-log-')))
+  return tempDir('recent-log-', { real: true })
 }
 
 test('the recent log keeps the newest entries and stays the same size', () => {
