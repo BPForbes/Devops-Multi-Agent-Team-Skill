@@ -52,7 +52,7 @@ Orchestration may not. Design: `docs/orchestrator-design.md` 16.31.
 | `in_progress` | `in-development` |
 | `review` | `testing` |
 | `qa`, `security` | `qa` |
-| `done` | `ba-review`, then `human-signoff` once the merge report reaches the person |
+| `done` | `ba-review`, then `closed-pending-on-human-check` once the merge report reaches the person |
 | closed (a stored `closed` record, or the client's sign-off) | `closed` |
 
 A `blocked` goal shows the status of the state it left. `done` is the lead
