@@ -272,9 +272,28 @@ optional `question`. `needs` decides routing (section 7).
 ### 5.2 Standup (every tick)
 
 Each seat with an open item sends a `MeetingUpdate` (did, will do,
-blocked). The manager reads them, updates the board, and reassigns
-blocked work. A standup is skipped when no seat's state changed since
-the last standup. Skipped standups are logged as skipped, with the reason.
+blocked). A seat whose assignment finished since the last standup is
+invited too, even when it has no open item, and its `did` must name
+the finished item. The meeting and its summary list that work as
+`work_done`. The manager reads the updates, updates the board, and
+reassigns blocked work. A standup is skipped when no seat's state
+changed since the last standup. Skipped standups are logged as skipped,
+with the reason.
+
+Both standup paths share one rule, `finishedSince` in
+`devops-meetings.mjs`: work done now that was not done at the baseline.
+The tick path takes its baseline from the last standup's state
+signature. The board Daily Scrum (`meeting_hold`, kind `daily`) takes
+the `held_at` of the team's last held daily, or of its Sprint Planning
+when it held no daily yet. An assignment counts when its `done_at` is
+strictly later; one finished at the same moment was already raised.
+The board path refuses a daily that leaves out a seat with such work,
+or whose update's `done` does not name the work id. The held record
+stores `work_done` as `{ agent, work, goal }` rows. "Work done" means a
+seat's assignment finished, in any job. A seat moved to another team
+reports at its new team's daily: the team is the seat's current one.
+Old records without `work_done` still work, since the baseline is
+`held_at`.
 
 ### 5.3 One-on-one
 
