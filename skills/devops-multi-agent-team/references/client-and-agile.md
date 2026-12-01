@@ -186,14 +186,16 @@ See [scrum-meetings.md](scrum-meetings.md).
 
 | Meeting | Client | Team lead | Business Analyst | Developers / judges |
 |---------|--------|-----------|------------------|---------------------|
-| Sprint Planning | optional | hosts | present | team seats (no repro by default) |
+| Sprint Planning | optional | hosts | present, or asked on a thread | team seats (no repro by default) |
 | Daily Scrum | optional | hosts; reallocates under strain | expected (not enforced) | developers on the team (no repro by default) |
-| Backlog Refinement | optional | hosts | present; clarifies objectives and cost | sizing seats (no repro by default) |
-| Sprint Review (joint) | invited | one host lead for the sprint | prepares attendance and demo roster ahead; present | every team **demos** features / improvements |
+| Backlog Refinement | optional | hosts | present, or asked on a thread; clarifies objectives and cost | sizing seats (no repro by default) |
+| Sprint Review (joint) | invited | one host lead for the sprint | prepares attendance and demo roster ahead; present, or asked on a thread | every team **demos** features / improvements |
 | Sprint Retrospective | optional | hosts (per team, after the joint review) | optional | that team's seats; **reproduce** a bottleneck only when proof is needed |
 
-The board refuses Sprint Planning, Backlog Refinement and the Sprint
-Review without `businessAnalyst` among the attendees, and refuses a
+A lead may hold Sprint Planning, Backlog Refinement or the Sprint Review
+without the BA: the board asks the BA on a thread with the meeting's open
+questions, and the client too when the BA is busy (`askClient`). The board
+refuses the Sprint Review until every goal of the sprint is done, and a
 Sprint Review roster that leaves out any Done goal of the sprint. A goal
 the person holds for sign-off (closed-pending-on-human-check) is a candidate
 the BA may add, never a required entry (list a bug fix with kind `bug` to

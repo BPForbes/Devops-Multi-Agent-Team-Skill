@@ -61,8 +61,9 @@ and carry the client's feedback back as goals.
    Free-text reallocations are record-only and do not move board work.
    Only a reallocation that names both a goal and a job moves board work.
 5. **Meetings.** Attend Sprint Planning, Daily Scrum, Backlog
-   Refinement and the joint Sprint Review (the board refuses Planning,
-   Refinement and Review without you). Ahead of the Sprint Review,
+   Refinement and the joint Sprint Review. A lead may hold Planning,
+   Refinement or Review without you; the board then asks you on a thread
+   with its open questions, so answer there. Ahead of the Sprint Review,
    publish the **attendance and demo roster**: every Done goal of the
    sprint, who demos which feature or improvement, and on which **surface** (GUI, browser,
    terminal, other). A goal the person holds for sign-off may be added to the roster;

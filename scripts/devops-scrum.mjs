@@ -40,49 +40,51 @@ function held(board, sprint, team) {
     .map(m => m.kind)
 }
 
-/** The sprint's held Sprint Reviews, oldest first. */
-const sprintReviews = (board, sprint) => heldMeetings(board, { sprint, kinds: ['review'] })
-
-/** True when `team` attended a held Sprint Review of the sprint (a seat demoed there). */
-function teamReviewed(board, sprint, team) {
-  return sprintReviews(board, sprint).some(m => (m.record?.teams ?? []).includes(team))
-}
-
-/** True when every goal `team` builds in the sprint is done, and it builds one or more. */
-function teamFinished(board, sprint, team) {
-  const row = board.allocations?.[sprint]?.teams?.find(t => t.team === team)
-  const goals = (row?.goals ?? []).filter(g => board.goals[g]?.sprint === sprint)
-  return goals.length > 0 && goals.every(g => board.goals[g].state === 'done')
-}
-
 /**
- * Refuses a meeting out of order for its own team only: planning first, again
- * once its goals are done; one review it attends; the retro after it (16.36).
+ * The sprint's goals not yet done, every team's: those in the sprint, and the
+ * goals of an allocated team that has not held its Sprint Planning (16.36).
  */
-function checkOrder(kinds, kind, { board, sprint, team } = {}) {
-  const has = k => kinds.includes(k)
-  if (kind === 'planning') {
-    need(!has('planning') || teamFinished(board, sprint, team),
-      'this team already held its Sprint Planning; it plans again once its goals are done')
-  } else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
-  const working = kind === 'daily' || kind === 'refinement' || kind === 'planning'
-  if (working) need(!teamReviewed(board, sprint, team), 'this team is in review: it demoed')
-  if (kind === 'review') {
-    need(!teamReviewed(board, sprint, team),
-      'this team already held its joint Sprint Review: it demoed at one this sprint')
-  }
-  if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
+function openSprintGoals(next, sprint) {
+  const unplanned = allocatedTeams(next, sprint)
+    .filter(t => !held(next, sprint, t.team).includes('planning'))
+    .flatMap(t => t.goals ?? []).filter(g => next.goals[g]?.sprint === '')
+  const goals = new Set([...next.sprints[sprint].goals, ...unplanned])
+  return [...goals].filter(g => next.goals[g]?.state !== 'done')
+}
+
+/** Refuses the Sprint Review or a Retrospective while any goal of the sprint is open. */
+function checkSprintDone(next, sprint, refusal) {
+  const open = openSprintGoals(next, sprint)
+  need(open.length === 0, refusal('every goal of the sprint is done first, every '
+    + `team's; ${open.join(', ')} still open, and a finished team offers help on them`))
 }
 
 /** The first held meeting of `kind` in the sprint, of `team` when one is named. */
 const firstHeld = (next, sprint, kind, team) =>
   heldMeetings(next, { sprint, team, kinds: [kind] })[0]
 
-/** The first Sprint Review recording `team` as attending, else as excused. */
-function reviewOf(next, sprint, team) {
-  const reviews = sprintReviews(next, sprint)
-  return reviews.find(m => (m.record?.teams ?? []).includes(team))
-    ?? reviews.find(m => (m.record?.excused ?? []).some(e => e.team === team))
+/**
+ * Refuses a meeting out of order: planning first; one joint review per sprint,
+ * once every goal is done; the retro last. Dailies and refinement wait on no
+ * other team (16.36).
+ */
+function checkOrder(kinds, kind, { board, sprint } = {}) {
+  const has = k => kinds.includes(k)
+  if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
+  else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
+  if (kind === 'review') {
+    need(firstHeld(board, sprint, 'review') === undefined,
+      'this sprint already held its joint Sprint Review')
+    checkSprintDone(board, sprint, why => `the joint Sprint Review waits: ${why}`)
+  }
+  if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
+}
+
+/** The allocated teams the joint Sprint Review records as neither attending nor excused. */
+function unaccounted(next, sprint, review) {
+  const record = review.record ?? {}
+  const seen = new Set([...(record.teams ?? []), ...(record.excused ?? []).map(e => e.team)])
+  return allocatedTeams(next, sprint).map(t => t.team).filter(team => !seen.has(team))
 }
 
 /** Refuses a team's retrospective, which closes its sprint, out of order (16.31). */
@@ -92,11 +94,15 @@ function checkClosing(next, { sprint, team }, waivers) {
   const refusal = why => `${team} cannot close ${sprint}: ${why}${hint}`
   const planned = firstHeld(next, sprint, 'planning', team)
   need(planned !== undefined, refusal('hold its Sprint Planning first'))
-  const review = reviewOf(next, sprint, team)
-  need(review !== undefined, refusal('its retrospective comes after the joint Sprint Review '
-    + 'that records it attending or excused; hold that, or a later one it joins, first'))
+  checkSprintDone(next, sprint, refusal)
+  const review = firstHeld(next, sprint, 'review')
+  need(review !== undefined,
+    refusal('its retrospective comes after the joint Sprint Review; hold that first'))
   need(String(planned.held_at) <= String(review.held_at),
     refusal('its Sprint Planning must come before the joint Sprint Review'))
+  const absent = unaccounted(next, sprint, review)
+  need(absent.length === 0, refusal('the joint Sprint Review records neither attendance '
+    + `nor an excuse for ${absent.join(', ')}`))
 }
 
 /** Every team the sprint's allocation names, authoring and judging, with its lead. */
@@ -138,40 +144,20 @@ function checkTasks(tasks, chosen) {
 }
 
 /** Sprint Planning: the sprint goal, the backlog goals chosen, and each goal's tasks. */
-/**
- * True when a team planning again may pull backlog goal `g`: no other allocated
- * team builds or judges it, and its owner, when set, is this team (16.36).
- */
-function pullable(next, meeting, g) {
-  const owner = next.goals[g]?.owner
-  const taken = allocatedTeams(next, meeting.sprint).some(t => t.team !== meeting.team
-    && [...(t.goals ?? []), ...(t.judged_goals ?? [])].includes(g))
-  return !taken && (!filled(owner) || owner === meeting.team)
-}
-
-function planning(next, meeting, record, { baWaived } = {}) {
-  requireBa(meeting, record, 'Sprint Planning', { waived: baWaived })
+function planning(next, meeting, record, options) {
+  requireBa(meeting, record, 'Sprint Planning')
   need(filled(record.sprintGoal), 'Sprint Planning sets a sprint goal')
   const chosen = record.goals
   need(nonEmpty(chosen), 'Sprint Planning chooses one backlog goal or more')
   const seat = allocatedTeams(next, meeting.sprint).find(t => t.team === meeting.team)
   const own = [...(seat.goals ?? []), ...(seat.judged_goals ?? [])]
-  const again = held(next, meeting.sprint, meeting.team).includes('planning')
   for (const g of chosen) {
     const where = next.goals[g]?.sprint
     need(isGoalId(g) && (where === '' || where === meeting.sprint), `${g} is not a backlog goal`)
-    need(own.includes(g) || (again && pullable(next, meeting, g)),
-      `${g} is not this team's work; plan the goals it builds or judges`)
+    need(own.includes(g), `${g} is not this team's work; plan the goals it builds or judges`)
   }
-  const pulled = chosen.filter(g => !own.includes(g))
-  if (pulled.length > 0) seat.goals = [...(seat.goals ?? []), ...pulled]
   checkTasks(record.tasks, chosen)
-  const judging = new Set(['reviewer', 'qa', 'security'])
-  for (const t of record.tasks) {
-    const judged = !(seat.goals ?? []).includes(t.goal)
-    need(!judged || judging.has(t.job),
-      `${t.goal} is judged by this team: a ${t.job} task does not belong here`)
-  }
+  checkJudgedTasks(seat, record.tasks)
   let board = next
   const { sprint, held_at: at } = meeting
   for (const goal of chosen.filter(g => board.goals[g].sprint !== sprint)) {
@@ -181,21 +167,59 @@ function planning(next, meeting, record, { baWaived } = {}) {
   const row = board.sprints[meeting.sprint]
   row.team_goals = { ...(row.team_goals ?? {}), [meeting.team]: sprintGoal }
   const tasks = record.tasks.map(t => ({ goal: t.goal, job: t.job, title: t.title.trim() }))
-  return { board, record: { sprintGoal, goals: [...chosen], tasks, ...baField(record) } }
+  const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen) }
+  return askAnalyst(board, meeting, { record, out, goals: chosen, ...options })
 }
 
-/**
- * Asserts the Business Analyst attends: when `required` (Planning, Refinement,
- * Review) and the client has not waived the team's `meetings` gate (16.36).
- */
-function requireBa(meeting, record, what, { required = true, waived = false } = {}) {
+/** Refuses a build task on a goal the team only judges. */
+function checkJudgedTasks(seat, tasks) {
+  const judging = new Set(['reviewer', 'qa', 'security'])
+  for (const t of tasks) {
+    const judged = !(seat.goals ?? []).includes(t.goal)
+    need(!judged || judging.has(t.job),
+      `${t.goal} is judged by this team: a ${t.job} task does not belong here`)
+  }
+}
+
+/** Asserts a named Business Analyst is an attendee; a Daily may leave it out. */
+function requireBa(meeting, record, what) {
   const ba = record.businessAnalyst
-  const hint = waiverHint(meeting.team, meeting.sprint, 'meetings')
-  need(filled(ba) || !required || waived, `${what} needs the Business Analyst `
-    + `(businessAnalyst); if the shared BA is at another team's meeting, hold it later${hint}`)
   if (!filled(ba)) return
   need(isAgentId(ba), `${what} names a Business Analyst agent hash`)
   need(meeting.attendees.includes(ba), `Business Analyst ${ba} must attend ${what}`)
+}
+
+const MEETING_NAMES = Object.freeze({
+  planning: 'Sprint Planning', refinement: 'Backlog Refinement', review: 'Sprint Review',
+})
+
+/**
+ * Planning, Refinement or Review held without the BA: opens a thread to the
+ * team's BA on the first goal discussed, with the open questions. With
+ * `askClient` (the BA is busy) it asks the client too (16.36).
+ */
+function askAnalyst(board, meeting, { record, out, goals, loopBa, mint }) {
+  if (filled(record.businessAnalyst)) return { board, record: { ...out, ...baField(record) } }
+  const questions = texts(record.openQuestions ?? [], 'openQuestions')
+  need(record.askClient === undefined || typeof record.askClient === 'boolean',
+    'askClient is true or false')
+  const askClient = record.askClient === true
+  const row = allocatedTeams(board, meeting.sprint).find(t => t.team === meeting.team)
+  const goal = [...goals, ...(row.goals ?? []), ...(row.judged_goals ?? [])][0]
+  const ba = analystFor(board, meeting.team, { loopBa })
+  const ping = { to: ba ?? null, client: askClient, questions }
+  if (goal === undefined) return { board, record: { ...out, ba_ping: ping } }
+  const what = MEETING_NAMES[meeting.kind]
+  const asked = questions.length === 0 ? ['none listed; please check the goals discussed']
+    : questions
+  const body = [`${what} was held without the BA. Goals discussed: ${goals.join(', ') || goal}.`,
+    'Open questions:', ...asked.map(q => `- ${q}`)].join('\n')
+  const opened = openThread(board, { goal, topic: `${what} held without the BA`,
+    agent: meeting.lead, team: meeting.team, body, at: meeting.held_at, mint })
+  const thread = opened.board.threads[opened.id]
+  if (isAgentId(ba)) thread.participants = [...new Set([...thread.participants, ba])]
+  if (askClient) thread.ask_client = true
+  return { board: opened.board, record: { ...out, ba_ping: { ...ping, thread: opened.id } } }
 }
 
 /** Optional businessAnalyst field copied onto a held meeting record. */
@@ -314,7 +338,7 @@ function workDone(next, meeting, notes) {
 
 /** Daily Scrum: updates, work done, blockers, stress/strain, bugs and reallocations. */
 function daily(next, meeting, record) {
-  requireBa(meeting, record, 'Daily Scrum', { required: false })
+  requireBa(meeting, record, 'Daily Scrum')
   const { notes, blockers } = dailyUpdates(record.updates, meeting.attendees)
   const finished = workDone(next, meeting, notes)
   const moves = parseReallocations(record.reallocations, meeting.attendees)
@@ -382,9 +406,28 @@ export function clientFields(item, { required = false } = {}) {
   return out
 }
 
+/**
+ * The client's desires on each goal that has any: its objective, acceptance
+ * criteria and the client's own vision notes (16.36).
+ */
+function clientDesires(board, goals) {
+  const out = {}
+  for (const goal of goals) {
+    const row = board.goals[goal] ?? {}
+    const words = (row.vision ?? []).filter(n => n.source === 'client').map(n => n.text)
+    const desire = {
+      ...(filled(row.objective) ? { objective: row.objective } : {}),
+      ...(nonEmpty(row.acceptance) ? { acceptance: [...row.acceptance] } : {}),
+      ...(words.length > 0 ? { vision: words } : {}),
+    }
+    if (Object.keys(desire).length > 0) out[goal] = desire
+  }
+  return out
+}
+
 /** Backlog Refinement: upcoming goals clarified, sized and ordered for the next sprints. */
-function refinement(next, meeting, record, { baWaived } = {}) {
-  requireBa(meeting, record, 'Backlog Refinement', { waived: baWaived })
+function refinement(next, meeting, record, options) {
+  requireBa(meeting, record, 'Backlog Refinement')
   const items = record.items
   need(nonEmpty(items), 'Backlog Refinement works one upcoming goal or more')
   for (const item of items) {
@@ -393,14 +436,13 @@ function refinement(next, meeting, record, { baWaived } = {}) {
     if (filled(item.notes)) row.notes = String(item.notes).trim()
   }
   const refined = items.map(i => ({ goal: i.goal, points: i.points, priority: i.priority }))
-  return {
-    board: next,
-    record: {
-      items: refined,
-      ...baField(record),
-      ...(filled(record.costNotes) ? { costNotes: String(record.costNotes).trim() } : {}),
-    },
+  const goals = items.map(i => i.goal)
+  const out = {
+    items: refined,
+    desires: clientDesires(next, goals),
+    ...(filled(record.costNotes) ? { costNotes: String(record.costNotes).trim() } : {}),
   }
+  return askAnalyst(next, meeting, { record, out, goals, ...options })
 }
 
 const DEMO_SURFACES = Object.freeze(['gui', 'browser', 'terminal', 'other'])
@@ -429,16 +471,8 @@ export function demoCandidates(board, sprint) {
     .filter(goal => board.goals[goal].sprint === sprint && isDemoCandidate(board, goal))
 }
 
-/** True when `g` was demoed at an earlier review or its team is not at this one (16.36). */
-function demosLater(next, meeting, g, teams) {
-  const shown = sprintReviews(next, meeting.sprint)
-    .some(m => (m.record?.roster ?? []).some(r => r.goal === g))
-  const owner = teamRowOf(next, g)?.team
-  return shown || (owner !== undefined && !teams.includes(owner))
-}
-
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */
-function parseRoster(next, meeting, roster, teams) {
+function parseRoster(next, meeting, roster) {
   need(Array.isArray(roster), 'the Business Analyst prepares a demo roster')
   for (const row of roster) {
     need(isAgentId(row.agent) && isGoalId(row.goal), 'roster rows name an agent and a goal')
@@ -454,7 +488,7 @@ function parseRoster(next, meeting, roster, teams) {
   const listed = new Set(roster.map(r => r.goal))
   const missing = Object.entries(next.goals)
     .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done'
-      && !listed.has(g) && !isDemoCandidate(next, g) && !demosLater(next, meeting, g, teams))
+      && !listed.has(g) && !isDemoCandidate(next, g))
     .map(([g]) => g)
   need(missing.length === 0,
     `the demo roster lists every Done goal of the sprint (kind bug skips the demo): ${missing}`)
@@ -511,32 +545,30 @@ function parseExcused(next, sprint, excused = []) {
 }
 
 /** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
-function review(next, meeting, record, { baWaived } = {}) {
-  requireBa(meeting, record, 'Sprint Review', { waived: baWaived })
+function review(next, meeting, record, options) {
+  requireBa(meeting, record, 'Sprint Review')
   const attendance = record.attendance ?? meeting.attendees
   need(Array.isArray(attendance) && attendance.every(isAgentId),
     'Sprint Review attendance is a list of agent hashes')
   const excused = parseExcused(next, meeting.sprint, record.excused)
   need(record.demo === undefined, 'the demos come from the roster; drop record.demo')
-  const teams = attendingTeams(next, meeting.sprint, attendance)
-  const { roster, demo } = parseRoster(next, meeting, record.roster ?? [], teams)
+  const { roster, demo } = parseRoster(next, meeting, record.roster ?? [])
   const added = record.newGoals ?? []
   const board = addReviewGoals(next, added, meeting.held_at, { required: true })
-  return {
-    board,
-    record: {
-      attendance: [...attendance],
-      teams,
-      excused,
-      roster,
-      demo,
-      questions: parseQuestions(record.questions),
-      feedback: texts(record.feedback ?? [], 'feedback'),
-      newGoals: added.map(g => g.goal),
-      schedule: teamSchedule(board, meeting),
-      ...baField(record),
-    },
+  const goals = [...new Set([...roster.map(r => r.goal), ...added.map(g => g.goal)])]
+  const out = {
+    attendance: [...attendance],
+    teams: attendingTeams(next, meeting.sprint, attendance),
+    excused,
+    roster,
+    demo,
+    desires: clientDesires(board, goals),
+    questions: parseQuestions(record.questions),
+    feedback: texts(record.feedback ?? [], 'feedback'),
+    newGoals: added.map(g => g.goal),
+    schedule: teamSchedule(board, meeting),
   }
+  return askAnalyst(board, meeting, { record, out, goals, ...options })
 }
 
 /** True when every team in the allocation has held its retrospective (this one counts). */
@@ -594,18 +626,18 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
 }
 
 /** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
-export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at, waivers }) {
+export function holdMeeting(board, args) {
+  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint } = args
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
   openSprint(next, meeting.sprint)
   checkHolding(next, meeting, { by, minutes, attendees })
   const { sprint, team } = meeting
-  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team })
+  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
-  const baWaived = isWaived(waivers, { sprint, teams: team, gate: 'meetings' })
-  const done = HOLD[meeting.kind](next, meeting, record, { baWaived })
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint })
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
   return done.board
 }
