@@ -201,7 +201,9 @@ function migrateWork(work, report, id) {
 function migrateTask(task, report) {
   const modules = task.scope?.modules ?? []
   if (task.owner !== 'scripts' && !modules.includes('scripts')) return task
-  const scope = { ...task.scope, modules: uniqSorted([...modules.filter(m => m !== 'scripts'), ...(task.scope?.files ?? []).map(moduleOf)]) }
+  const fileAreas = (task.scope?.files ?? []).map(moduleOf)
+  const kept = fileAreas.length > 0 ? [...modules.filter(m => m !== 'scripts'), ...fileAreas] : modules
+  const scope = { ...task.scope, modules: uniqSorted(kept) }
   report.push({ kind: 'task', task: task.id, action: 'remeasured', scope: scope.modules })
   const remeasured = { ...task, owner: null, scope }
   delete remeasured.measure
