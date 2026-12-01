@@ -64,6 +64,19 @@ test('planning minutes name the team, lead, attendees, BA, record and client des
   assert.match(text, new RegExp(`\\| ${GOAL} \\| Parser \\| Configs never crash \\| empty file`))
 })
 
+test('the minutes show the desires the meeting stored, the client\'s words too', () => {
+  const { board, sprint } = sprintBoard()
+  const { meeting } = hold(board, sprint, 'planning', PLAN)
+  meeting.record.desires[GOAL].vision = ['Never | crash']
+  const text = renderMinutes(board, meeting)
+  assert.match(text, /\| Goal \| Title \| Objective \| Acceptance \| Client's words \|/)
+  assert.match(text, new RegExp(`\\| ${GOAL} \\| Parser \\| .* \\| Never \\\\\\| crash \\|`))
+  assert.doesNotMatch(text, /### desires/)
+  delete meeting.record.businessAnalyst
+  meeting.record.ba_absent = { ba: BA }
+  assert.match(renderMinutes(board, meeting), /absent \(agent-b1b1b1\); no open questions/)
+})
+
 test('seat text in the minutes is escaped onto one line, as on the dashboard', () => {
   const { board, sprint } = sprintBoard()
   const planned = hold(board, sprint, 'planning', PLAN)

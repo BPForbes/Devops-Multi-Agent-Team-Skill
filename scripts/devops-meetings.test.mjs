@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  boardWorkDone, checkCheckIn, closeStandup, finishedSince, oneOnOneDue, oneOnOneInvite,
+  boardWorkDone, checkCheckIn, namesId, closeStandup, finishedSince, oneOnOneDue, oneOnOneInvite,
   openStandup, recordUpdate, standupOver, stateSignature,
 } from './devops-meetings.mjs'
 
@@ -93,9 +93,25 @@ test('board work done counts rows finished strictly after the baseline, on the t
     'work-000004': { agent: 'agent-a', state: 'accepted', done_at: null },
   }
   const onTeam = agent => agent === 'agent-a'
-  assert.deepEqual(boardWorkDone(rows, { since, onTeam }),
+  assert.deepEqual(boardWorkDone(rows, { since: () => since, onTeam }),
     [{ seat: 'agent-a', item: 'work-000002' }])
-  assert.equal(boardWorkDone(rows, { since: undefined, onTeam }).length, 2)
+  assert.equal(boardWorkDone(rows, { since: () => undefined, onTeam }).length, 2)
+  const listed = new Set(['work-000002'])
+  assert.deepEqual(boardWorkDone(rows, { since: () => undefined, onTeam, listed }),
+    [{ seat: 'agent-a', item: 'work-000001' }])
+})
+
+test('an update names an item by its whole id: item-10 does not name item-1', () => {
+  assert.equal(namesId('item-10 merged', 'item-1'), false)
+  assert.equal(namesId('merged item-1, then item-10', 'item-1'), true)
+  assert.equal(namesId('work-a.b done', 'work-a.b'), true)
+  assert.equal(namesId('work-aXb done', 'work-a.b'), false)
+  const meeting = {
+    attendees: ['agent-a'], replies: {}, updates: [], max_turns: 3,
+    work_done: [{ seat: 'agent-a', item: 'item-1' }],
+  }
+  const wrong = recordUpdate(meeting, { seat: 'agent-a', did: ['item-10 merged'] })
+  assert.deepEqual(wrong, { ok: false, reason: 'agent-a must report item-1 done' })
 })
 
 test('a standup closes at the turn cap and lists blocked work for the manager', () => {

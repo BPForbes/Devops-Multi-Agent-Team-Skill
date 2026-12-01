@@ -10,7 +10,7 @@ import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
-import { boardWorkDone, checkCheckIn } from './devops-meetings.mjs'
+import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { heldByPerson } from './devops-status.mjs'
 
@@ -69,14 +69,16 @@ const firstHeld = (next, sprint, kind, team) =>
  * once every goal is done; the retro last. Dailies and refinement wait on no
  * other team (16.36).
  */
-function checkOrder(kinds, kind, { board, sprint } = {}) {
+function checkOrder(kinds, kind, { board, sprint, team } = {}) {
   const has = k => kinds.includes(k)
   if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
   else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
   if (kind === 'review') {
     need(firstHeld(board, sprint, 'review') === undefined,
       'this sprint already held its joint Sprint Review')
-    checkSprintDone(board, sprint, why => `the joint Sprint Review waits: ${why}`)
+    const way = 'if a goal stays blocked or a team never plans, each retro closes the sprint early'
+    checkSprintDone(board, sprint,
+      why => `the joint Sprint Review waits: ${why}; ${way}${waiverHint(team, sprint, 'meetings')}`)
   }
   if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
 }
@@ -208,13 +210,13 @@ function askAnalyst(board, meeting, { record, out, goals, loopBa, mint }) {
   const row = allocatedTeams(board, meeting.sprint).find(t => t.team === meeting.team)
   const goal = [...goals, ...(row.goals ?? []), ...(row.judged_goals ?? [])][0]
   const ba = analystFor(board, meeting.team, { loopBa })
+  need(!askClient || questions.length > 0, 'askClient asks the client the openQuestions; list them')
+  if (questions.length === 0) return { board, record: { ...out, ba_absent: { ba: ba ?? null } } }
   const ping = { to: ba ?? null, client: askClient, questions }
   if (goal === undefined) return { board, record: { ...out, ba_ping: ping } }
   const what = MEETING_NAMES[meeting.kind]
-  const asked = questions.length === 0 ? ['none listed; please check the goals discussed']
-    : questions
   const body = [`${what} was held without the BA. Goals discussed: ${goals.join(', ') || goal}.`,
-    'Open questions:', ...asked.map(q => `- ${q}`)].join('\n')
+    'Open questions:', ...questions.map(q => `- ${q}`)].join('\n')
   const opened = openThread(board, { goal, topic: `${what} held without the BA`,
     agent: meeting.lead, team: meeting.team, body, at: meeting.held_at, mint })
   const thread = opened.board.threads[opened.id]
@@ -321,18 +323,23 @@ function parseBugs(bugs, attendees) {
 }
 
 /**
- * Refuses a daily that leaves out a seat now on the team whose work finished
- * since the team's last daily or planning, or an update not naming it.
+ * Refuses a daily that leaves out a seat now on the team with work not yet
+ * raised, or an update not naming it. Raised work is listed at a held daily,
+ * or finished by the seat's last daily (any team) or the sprint's start.
  */
 function workDone(next, meeting, notes) {
-  const since = heldMeetings(next, {
-    sprint: meeting.sprint, team: meeting.team, kinds: ['planning', 'daily'],
-  }).at(-1)?.held_at
+  const dailies = heldMeetings(next, { kinds: ['daily'] })
+  const listed = new Set(dailies.flatMap(m => (m.record?.work_done ?? []).map(w => w.work)))
+  const start = heldMeetings(next, { sprint: meeting.sprint, kinds: ['planning'] })[0]?.held_at
+  const since = seat => {
+    const at = dailies.findLast(m => (m.attendees ?? []).includes(seat))?.held_at
+    return timeOf(at) > timeOf(start) ? at : start
+  }
   const onTeam = agent => seatTeam(next, agent) === meeting.team
-  return boardWorkDone(next.assignments, { since, onTeam }).map(({ seat, item }) => {
+  return boardWorkDone(next.assignments, { since, onTeam, listed }).map(({ seat, item }) => {
     need(meeting.attendees.includes(seat), `${seat} finished ${item}; it attends this daily`)
     const said = notes.find(n => n.agent === seat)?.done ?? ''
-    need(said.includes(item), `${seat}'s update names ${item} as work done`)
+    need(namesId(said, item), `${seat}'s update names ${item} as work done`)
     return { agent: seat, work: item, goal: next.assignments[item].goal }
   })
 }
@@ -411,7 +418,7 @@ export function clientFields(item, { required = false } = {}) {
  * The client's desires on each goal that has any: its objective, acceptance
  * criteria and the client's own vision notes (16.36).
  */
-function clientDesires(board, goals) {
+export function clientDesires(board, goals) {
   const out = {}
   for (const goal of goals) {
     const row = board.goals[goal] ?? {}
@@ -643,7 +650,7 @@ export function holdMeeting(board, args) {
   openSprint(next, meeting.sprint)
   checkHolding(next, meeting, { by, minutes, attendees })
   const { sprint, team } = meeting
-  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint })
+  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
   const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint })

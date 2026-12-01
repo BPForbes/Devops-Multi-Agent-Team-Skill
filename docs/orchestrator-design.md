@@ -283,16 +283,21 @@ with the reason.
 Both standup paths share one rule, `finishedSince` in
 `devops-meetings.mjs`: work done now that was not done at the baseline.
 The tick path takes its baseline from the last standup's state
-signature. The board Daily Scrum (`meeting_hold`, kind `daily`) takes
-the `held_at` of the team's last held daily, or of its Sprint Planning
-when it held no daily yet. An assignment counts when its `done_at` is
-strictly later; one finished at the same moment was already raised.
-The board path refuses a daily that leaves out a seat with such work,
-or whose update's `done` does not name the work id. The held record
-stores `work_done` as `{ agent, work, goal }` rows. "Work done" means a
-seat's assignment finished, in any job. A seat moved to another team
-reports at its new team's daily: the team is the seat's current one.
-Old records without `work_done` still work, since the baseline is
+signature. The board Daily Scrum (`meeting_hold`, kind `daily`) raises
+each piece of work once. Work is already raised when a held daily of
+any team lists it in `work_done`, or when its `done_at` is no later
+than the seat's baseline: the `held_at` of the newest daily the seat
+attended, any team's, or of the sprint's first Sprint Planning when
+that is later. One finished at the same moment was already raised.
+The board path refuses a daily that leaves out a seat now on the team
+with work not yet raised, or whose update's `done` does not name the
+work id. The held record stores `work_done` as `{ agent, work, goal }`
+rows. "Work done" means a seat's assignment finished, in any job. A
+seat moved to another team raises work it finished before the move at
+its new team's next daily, unless its old team's daily already did;
+the baseline is per seat, so no team's later daily hides the work.
+Both paths match a whole id (`namesId`): `item-1` is not named by
+`item-10`. Old records without `work_done` still work, through
 `held_at`.
 
 ### 5.3 One-on-one
@@ -1443,8 +1448,11 @@ is refused while `openSprintGoals` names a goal: one in the sprint not
 `done`, or a goal of an allocated team that has not held its Planning yet.
 `checkClosing` refuses a retro the same way (`checkSprintDone`), then needs
 the joint review after the team's Planning, recording every allocated team
-as attending or excused. The roster lists every Done goal. The client's
-`meetings` waiver (16.31) still closes one team's sprint early.
+as attending or excused. The roster lists every Done goal. A goal that stays
+blocked, or a team that never plans, holds the review; the refusal names the
+way out, the client's `meetings` waiver (16.31) for each team, whose retro
+then closes its sprint early. `closeSprint` returns the open goals to the
+backlog. A sprint closed that way records no joint review and no demos.
 
 **A finished team helps.** It does not plan again or pull backlog goals; it
 takes work off other teams' plates through the existing offers, each one
@@ -1462,11 +1470,16 @@ or busy. A lead may hold Planning, Refinement or Review without it
 goal discussed (else the team's first goal), from the lead, to the BA the
 team named at its Planning, else the loop's BA (`analystFor` with `loopBa`,
 which `meeting_hold` passes). Its message lists the goals discussed and
-`record.openQuestions`. With `record.askClient: true` (the BA is busy) the
-thread also asks the client (`ask_client`): the dashboard lists it under
-"Waiting for the client", and the client answers on the thread (`comment`,
+`record.openQuestions`. The BA is asked only as needed: with no open
+questions no thread opens, and the record keeps `ba_absent: { ba }`, the BA
+who was away. With `record.askClient: true` (the BA is busy) the thread also
+asks the client (`ask_client`); it is refused with no open questions. The
+dashboard lists the thread under "Waiting for the client" until the client's
+message is the latest on it; the client answers on the thread (`comment`,
 role `client`). The record keeps `ba_ping: { to, client, questions, thread }`.
-A BA who is named must attend.
+A BA who is named must attend. This is the lead's question, on the board; the
+BA's `askClient` text on a sprint report (`signReport`) is a separate channel
+that pauses the loop.
 
 **Client desires.** Goals carry the client's desires: `objective`,
 `acceptance` and the client's own vision notes (`goal-vision`, source
@@ -1562,16 +1575,17 @@ The minutes live in the board's thought folder,
 `renderMinutes` (`scripts/devops-minutes.mjs`) reads the board only. Its header
 names the kind, sprint, team (hash and the allocation's name), lead,
 attendees, the Business Analyst, the minutes used and the times. The analyst is
-`present` when the record names `businessAnalyst`, `pinged` when the record
-carries `ba_ping` (decisions 19 and 22), and `not present` otherwise. For a
-ping the header names who was pinged (the BA in `to`, the client when `client`
-is set, or both), the `thread` and the open `questions`. The kind's record follows, one section per field: lists of
+`present` when the record names `businessAnalyst`, `pinged` when the meeting or
+its record carries a field whose name mentions a ping (decision 19), and `not
+present` otherwise; `absent` when the record keeps `ba_absent` (no open
+questions, so no ping). The kind's record follows, one section per field: lists of
 rows become tables over every key the rows use, other lists become bullets.
 Known fields get readable labels (sprint goal, tasks, updates, work done,
 demos, retro actions); a field added later still renders under its own name,
 so the minutes keep up with new meeting rules without a change here. Last come
-the client's desires: the objective and acceptance of every goal the record
-names.
+the client's desires: the record's own `desires` (`clientDesires`, 16.36),
+else, for a kind that keeps none, `clientDesires` over every goal the record
+names: objective, acceptance and the client's own words.
 
 Seat text goes through `cell`, the dashboard's escape, shared in
 `scripts/devops-markdown.mjs` with `table`. It keeps the text on one line,

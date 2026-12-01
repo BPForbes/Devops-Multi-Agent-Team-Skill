@@ -70,6 +70,10 @@ test('a meeting\'s question to the client is listed as waiting for the client', 
   const text = renderDashboard({ board, project: 'demo' })
   assert.match(text, /### Waiting for the client\n\n- thread-00000a \(goal-000001\): Sprint/)
   assert.doesNotMatch(text, /thread-00000b/)
+  const said = role => ({ agent: role, body: 'x', role })
+  board.threads['thread-00000a'].messages = [said('lead'), said('client')]
+  const answered = renderDashboard({ board, project: 'demo' })
+  assert.match(answered, /### Waiting for the client\n\n_none_/, 'the client answered')
 })
 
 test('the goal table shows each goal\'s derived status beside its state', () => {
