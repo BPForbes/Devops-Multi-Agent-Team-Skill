@@ -41,7 +41,7 @@ const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
-  'identity',
+  'identity', 'seat-move',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'

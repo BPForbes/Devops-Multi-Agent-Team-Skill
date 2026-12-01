@@ -396,6 +396,8 @@ const COMMAND_HELP: string[] = [
   '/devops closure [LEVEL]   show the closure level; only you set it',
   '/devops close GOAL   orchestration proposes; closes as the level allows or you signed',
   '/devops duty [--assign]   orchestration only: idle seats and temporary work',
+  '/devops seat-move SEAT TEAM REASON --input FILE   orchestration (a BA seat: you) move a',
+  '                     seat to TEAM with its checkpoint; returns the new subagent brief',
   '/devops identity   caller, token file, devops.* config and gate files as the hook sees them',
   '/devops scan | raise GOAL REASON --as LEAD | resolve ID VISION',
   '                     | resolve ID --question TEXT --as BA',
