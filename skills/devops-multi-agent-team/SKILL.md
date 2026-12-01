@@ -110,7 +110,10 @@ Business Analyst answers its questions and steers it (`autopilot_steer`),
 and `autopilot_allocate` opens the sprint, the team boards and the work in
 one step and returns a launch list; spawn one subagent per seat from it,
 or, with Claude Code agent teams on, one teammate per entry of its `team`
-plan (at most 5; [autopilot.md](references/autopilot.md) section 6). Then the **sprint loop** runs
+plan (at most 5; [autopilot.md](references/autopilot.md) section 6). A
+teammate is never handed between teams: `seat_move` pauses the seat's work,
+stores its checkpoint and moves the seat, and the new team's lead spawns it
+again from the returned brief. Then the **sprint loop** runs
 sprints until the client is satisfied: each closed sprint gets the
 Orchestrator's report, the BA signs it (`loop_report_sign`, asking the client
 when the vision is unclear), the next sprint is drafted from the backlog and

@@ -127,3 +127,8 @@ above applies. Limits:
 - one team per session, no nested teams, and every teammate shares the
   lead's working directory, so coders still work in their own worktrees;
 - each teammate costs about a full session.
+
+To move a seat to another team, stop its teammate after it wrote its
+checkpoint, run `seat_move` (or `/devops seat-move`), and have the new team's
+lead spawn a teammate from the returned `brief` (`name`, `type`, `prompt`,
+`env`); [work-items.md](work-items.md), Moving a seat to another team.

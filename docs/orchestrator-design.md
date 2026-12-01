@@ -1298,3 +1298,35 @@ Anything it cannot read, or a project with no loop, is allowed. The board's
 words (`goal_done`, `goal_signoff`, the retrospective that closes a sprint,
 allocation) stay the authority; the hooks only keep the shared task list
 from running ahead of them.
+
+## 16.34 Moving a seat between teams
+
+Claude Code cannot hand a running subagent from one teammate to another, so a
+move is a board change plus a respawn. `seatMove` in
+`scripts/devops-seat-move.mjs` runs as the `seat-move` word (MCP `seat_move`)
+inside one `boardChange`:
+
+- **Checkpoint.** Required: `summary`, `doing`, `files`, `branch`, `commit`,
+  `next`, `questions`, written by the seat or by Orchestration for it. The
+  newest `CHECKPOINT_CAPACITY` (5) are kept on `seatRoles[seat].checkpoints`
+  through `RingBuffer`.
+- **Committed work.** `committedWork` checks with `git cat-file -e` that the
+  commit exists (`hasCommit`) and that a `side/` branch, local or on origin,
+  points at it, so the shared checkout holds nothing half-finished.
+- **Pause.** Open rows go to `held` with `held.reason: 'seat-move'`. Of the
+  board's closed-to-the-seat states, `held` is the one that can return: its
+  team's BA approves it back to `assigned` or declines it (`decideHeldWork`).
+  `released` and `carried` end the row.
+- **Move.** `seatRoles[seat].team` (with `team_at`) is the seat's team until a
+  later work row names one (`movedTeam`); `knownSeats`, `teamSeats` and the
+  duty code read it. The history step is `{ from, to, reason: 'seat-move', at,
+  work }`; `work` lists the held rows and is never a loan's id, so ending a
+  loan does not strip it. A judging seat is refused by `joinRefusal`: it coded
+  a goal the team builds or authored, or `mayJudge` (`mayJudgeAllowed` under a
+  same-team allowance) refuses a goal the team gives its role.
+- **Authority.** Orchestration or the person (`seat-move` row). A
+  business-analyst seat (the loop's, a team's, or by role) needs the person's
+  token; a seat is refused by the table. A seat on a loan is refused.
+- **Brief.** The registry entry, the checkpoint (inside an `untrusted` fence
+  in `prompt`), the last 10 history steps, the held work, `env` and `type`
+  from the same helpers as `teamPlan`.

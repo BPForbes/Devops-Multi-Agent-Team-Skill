@@ -26,6 +26,7 @@ unbound server).
 | `close` | `goal` | orchestration only |
 | `duty` | `assign?` | orchestration only |
 | `roles` | - | orchestration only |
+| `seat-move` | `seat`, `to`, `reason`, `checkpoint` | orchestration; a business-analyst seat only the person, through the hook |
 
 Anyone may read `status` and the closure level. Only the words above change
 anything. The full table, generated from the code: [permissions.md](permissions.md).
@@ -176,3 +177,27 @@ lends each one temporary work in another role.
 - A seat never judges a goal it coded or researched; a coder loan makes the
   seat an author of that goal for good. A seat with no role record is not lent.
 - The board records the primary, current and temporary role of each seat.
+
+## Moving a seat to another team
+
+A running subagent cannot be handed to another teammate, so `seat-move`
+(MCP `seat_move`) moves the seat on the board and team `to`'s lead starts a
+new subagent for it. In one board change it:
+
+1. takes the outgoing seat's `checkpoint` (`summary`, `doing`, `files`,
+   `branch`, `commit`, `next`, `questions`) and keeps the newest 5 on the seat;
+   it is refused without one;
+2. refuses work that is not committed: `commit` must be a full hash in the
+   repository, and a `side/` branch (local or on origin) must point at it; with
+   no side branch the result says only the commit was checked;
+3. holds the seat's open work (`held`, `held.reason: 'seat-move'`), which its
+   team's BA approves back to the seat or declines;
+4. puts the seat on `to` with a history step `{ from, to, reason, at, work }`;
+   a reviewer, QA or security seat cannot join a team whose goals it coded or
+   any goal of which it may not judge there (`joinRefusal`);
+5. returns `brief`: the role's registry data, the checkpoint (fenced as
+   untrusted in its `prompt`), recent history, the held work, `env`
+   (`DEVOPS_SEAT`, `DEVOPS_TEAM`) and the subagent `type`.
+
+A seat cannot move itself or another seat, and a seat on a loan is refused
+until the loan ends. Design: `docs/orchestrator-design.md` 16.34.
