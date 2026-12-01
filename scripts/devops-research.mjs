@@ -188,6 +188,69 @@ export function moduleOf(rel) {
   return parts[0]
 }
 
+const uniqSorted = list => [...new Set(list)].sort()
+
+function migrateWork(work, report, id) {
+  if (!(work.modules ?? []).includes('scripts') || !(work.files ?? []).length) return work
+  const files = work.files.map(file => (file.module === 'scripts' ? { ...file, module: moduleOf(file.path) } : file))
+  const modules = uniqSorted([...work.modules.filter(m => m !== 'scripts'), ...files.map(file => file.module)])
+  if (modules.join() !== uniqSorted(work.modules).join()) report.push({ kind: 'work', work: id, action: 'modules moved', to: modules })
+  return { ...work, modules, files }
+}
+
+function migrateTask(task, report) {
+  const modules = task.scope?.modules ?? []
+  if (task.owner !== 'scripts' && !modules.includes('scripts')) return task
+  const scope = { ...task.scope, modules: uniqSorted([...modules.filter(m => m !== 'scripts'), ...(task.scope?.files ?? []).map(moduleOf)]) }
+  report.push({ kind: 'task', task: task.id, action: 'remeasured', scope: scope.modules })
+  const remeasured = { ...task, owner: null, scope }
+  delete remeasured.measure
+  return remeasured
+}
+
+/**
+ * Moves state written under the bare `scripts` module to the area ids. A file
+ * that is not a devops script stays in `scripts`, so only entries that moved
+ * are rewritten. A holding, notice, carried team or cap cannot be split across
+ * areas: it is released or dropped and reported for the next allocation.
+ */
+export function migrateScriptsModule({ ledger, loop, draft }) {
+  const report = []
+  let nextLedger = ledger
+  if (ledger) {
+    const works = Object.fromEntries(Object.entries(ledger.works ?? {}).map(([id, work]) => [id, migrateWork(work, report, id)]))
+    const holdings = Object.fromEntries(Object.entries(ledger.holdings ?? {}).map(([agent, held]) => {
+      const { scripts, ...rest } = held
+      if (scripts) report.push({ kind: 'holding', agent, work: scripts.work, action: 'released' })
+      return [agent, rest]
+    }))
+    const notices = Object.fromEntries(Object.entries(ledger.notices ?? {}).map(([agent, list]) => {
+      const kept = list.filter(notice => notice.body?.module !== 'scripts')
+      if (kept.length !== list.length) report.push({ kind: 'notice', agent, action: 'dropped' })
+      return [agent, kept]
+    }))
+    nextLedger = { ...ledger, works, holdings, notices }
+  }
+  let nextLoop = loop
+  if (loop) {
+    const carry = Object.fromEntries(Object.entries(loop.carry ?? {}).filter(([key, team]) => {
+      const bare = key === 'scripts' || team.module === 'scripts'
+      if (bare) report.push({ kind: 'carry', team: key, action: 'dropped' })
+      return !bare
+    }))
+    nextLoop = { ...loop, carry }
+  }
+  let nextDraft = draft
+  if (draft) {
+    const tasks = (draft.tasks ?? []).map(task => migrateTask(task, report))
+    const caps = { ...draft.caps }
+    if (caps.scripts !== undefined) { delete caps.scripts; report.push({ kind: 'cap', module: 'scripts', action: 'dropped' }) }
+    for (const team of draft.plan?.teams ?? []) if (team.module === 'scripts') report.push({ kind: 'team', team: team.name, action: 'replan' })
+    nextDraft = { ...draft, tasks, caps }
+  }
+  return { ledger: nextLedger, loop: nextLoop, draft: nextDraft, report }
+}
+
 export const safeId = id => 'm_' + id.replace(/[^A-Za-z0-9]/g, '_')
 export const safeLabel = text => text.replace(/["\[\]()]/g, '')
 
