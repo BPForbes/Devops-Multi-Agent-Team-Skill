@@ -151,6 +151,19 @@ test('the team gate keeps a goal task open while a send-back on it is open', () 
   assert.match(refused, /open send-back \(handoff-0000aa\)/)
 })
 
+test('the team gate closes a goal before its team held Sprint Planning', () => {
+  const fixture = allocated()
+  for (const goal of Object.values(fixture.board.goals)) goal.sprint = fixture.sprint
+  const goal = Object.keys(fixture.board.goals)[0]
+  const clean = gate(fixture, 'TaskCompleted', { task_id: '1', task_subject: `Done ${goal}` })
+  assert.equal(clean, undefined, 'Sprint Planning gates the sprint, not each goal')
+  fixture.board.handoffs['handoff-0000bb'] = {
+    state: 'sent', payload: { goal, kind: 'review-send-back' },
+  }
+  const refused = gate(fixture, 'TaskCompleted', { task_id: '1', task_subject: `Done ${goal}` })
+  assert.match(refused, /open send-back \(handoff-0000bb\)/)
+})
+
 test('the team gate allows what it cannot read', () => {
   const fixture = planned()
   assert.equal(decide('TaskCompleted', 'not json', () => fixture), undefined)
