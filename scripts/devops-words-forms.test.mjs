@@ -28,6 +28,8 @@ test('duty: --assign and the bare word assign both assign, nothing else does', (
   assert.equal(wordInput('duty', ['--assign']).assign, true)
   assert.equal(wordInput('duty', ['assign']).assign, true)
   assert.equal(wordInput('duty', []).assign, false)
+  assert.deepEqual(wordInput('duty', ['--signer', 'goal-111111', '--lend', 'agent-0000a1']),
+    { assign: false, signer: 'goal-111111', lend: 'agent-0000a1' })
 })
 
 test('hours: WORK HOURS, --points, a note of several words, or a bare note', () => {
