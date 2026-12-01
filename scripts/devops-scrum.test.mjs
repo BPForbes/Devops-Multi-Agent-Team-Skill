@@ -474,11 +474,11 @@ test('a closed-pending goal is offered to the BA, never forced onto the roster o
   assert.deepEqual(listed.board.meetings[listed.id].record.roster.map(r => r.goal), [GOAL])
   assert.equal(listed.board.goals[GOAL].closed, undefined)
   assert.equal(listed.board.goals[GOAL].archived, undefined)
-  const BA_REVIEW = 'goal-999999'
-  const inBaReview = addGoal(board, { goal: BA_REVIEW, title: 'B', at: AT })
-  Object.assign(inBaReview.goals[BA_REVIEW], { sprint: state.sprint, state: 'done' })
-  const missing = err => err.message.includes(BA_REVIEW) && !err.message.includes(GOAL)
-  assert.throws(() => meet({ ...state, board: inBaReview }, 'review', { record: EMPTY_REVIEW }),
+  const NOT_HELD = 'goal-999999'
+  const notHeld = addGoal(board, { goal: NOT_HELD, title: 'B', at: AT })
+  Object.assign(notHeld.goals[NOT_HELD], { sprint: state.sprint, state: 'done' })
+  const missing = err => err.message.includes(NOT_HELD) && !err.message.includes(GOAL)
+  assert.throws(() => meet({ ...state, board: notHeld }, 'review', { record: EMPTY_REVIEW }),
     missing)
 })
 
@@ -759,6 +759,22 @@ test('merge-ok comes before done; a member verifies the goal before its lead sig
   const judgedAgain = passedSecurity(sentBack)
   judgedAgain.goals[GOAL].signoffs.pop()
   assert.throws(() => lead(judgedAgain), /peer verification since its last send-back/)
+})
+
+test('a peer verification made before a lead send-back no longer counts', () => {
+  const { sprint, board } = unverified()
+  const lead = b => leadSignOff(b, { sprint, goal: GOAL, lead: LEAD, at: AT })
+  const resent = kind => {
+    const next = structuredClone(step(board, DEV).board)
+    const request = state => ({ payload: { goal: GOAL, kind: 'coder-to-review' }, state })
+    next.handoffs['handoff-f0f0f1'] = request(kind)
+    next.handoffs['handoff-f0f0f2'] = request('done')
+    const judged = passedSecurity(next)
+    judged.goals[GOAL].signoffs.pop()
+    return judged
+  }
+  assert.throws(() => lead(resent('sent_back')), /peer verification since its last send-back/)
+  assert.equal(lead(resent('done')).board.goals[GOAL].state, 'done')
 })
 
 test('merge-ok pings the BA and goes ahead; only a BA hold or deny blocks it', () => {
@@ -1476,7 +1492,7 @@ test('a filed bug issue is titled #<number> <text>, names its work item and is l
   assert.throws(() => issueTitle(7, '#3 '), /description after its number/)
 })
 
-test('a goal the person holds for sign-off is a demo candidate; a goal in BA review is not', () => {
+test('a done goal is a demo candidate only while its report is with the person', () => {
   let board = addGoal(addGoal(emptyBoard(), { goal: 'goal-000a01', title: 'A', at: AT }),
     { goal: 'goal-000a02', title: 'B', at: AT })
   for (const goal of ['goal-000a01', 'goal-000a02']) {

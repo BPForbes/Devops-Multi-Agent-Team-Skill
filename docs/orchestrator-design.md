@@ -1385,8 +1385,9 @@ never moves back, so after a QA or Security send-back the goal shows
 `in-development`, then `testing` after `coder-to-review`, then `ready-to-test`
 after `review-to-qa`. A clear Security sign-off after the latest
 `qa-to-security` shows `closed-pending-on-human-check`. `handoffsSince` and
-`SEND_BACKS` (from the `sendBack` flag in `HANDOFF_KINDS`) live in
-`devops-board.mjs`; the scrum verdict gates and `statusOf` share them.
+`isSendBack` (a kind with the `sendBack` flag in `HANDOFF_KINDS`, or a review
+request its lead sent back) live in `devops-board.mjs`; the scrum verdict
+gates, the peer check and `statusOf` share them.
 `knownStatusOf` answers `undefined` for a state the board does not know, so the
 dashboard shows `-` without reading an error message.
 

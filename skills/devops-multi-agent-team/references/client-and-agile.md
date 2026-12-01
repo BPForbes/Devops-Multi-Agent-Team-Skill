@@ -96,7 +96,7 @@ No seat can be assigned the `team-lead` job; it is a brief, not a role.
 | `testing` | `review` | Under review by another team |
 | `in-development` | `qa`, `security` after a QA or Security send-back | The coder fixes it |
 | `ready-to-test` | `qa`, QA not yet PASS, or back with QA after a send-back | QA has the goal and has not passed it |
-| `qa` | `qa` after QA PASS, or `security` | QA passed; Security runs its review |
+| `qa` | `qa` after QA PASS, or `security`, until Security clears | QA passed; Security runs its review |
 | `closed-pending-on-human-check` | Security clear after QA PASS, or `done` | Waiting for the client's sign-off |
 | `closed` | client signature | Archived: hidden from the board views, still readable by id |
 
@@ -196,8 +196,8 @@ A lead may hold Sprint Planning, Backlog Refinement or the Sprint Review
 without the BA: the board asks the BA on a thread with the meeting's open
 questions, and the client too when the BA is busy (`askClient`). The board
 refuses the Sprint Review until every goal of the sprint is done, and a
-Sprint Review roster that leaves out any Done goal of the sprint. A goal
-the person holds for sign-off (closed-pending-on-human-check) is a candidate
-the BA may add, never a required entry (list a bug fix with kind `bug` to
+Sprint Review roster that leaves out any Done goal of the sprint. A Done goal
+whose merge report is with the person is a candidate the BA may add, never a
+required entry (list a bug fix with kind `bug` to
 skip its demo). See
 [scrum-meetings.md](scrum-meetings.md) for timeboxes and records.
