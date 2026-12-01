@@ -68,8 +68,10 @@ test('a nested module is scoped by its full id, not by a bare area word', () => 
   assert.ok(map.modules['scripts/board-state'], 'board and store share one area')
   assert.deepEqual(measureTask(map, { title: 'store the board' }).modules, [])
   assert.deepEqual(measureTask(map, { title: 'Fix the board' }).modules, [])
-  assert.deepEqual(measureTask(map, { title: 'Repair scripts/board-state rows' }).modules, ['scripts/board-state'])
-  assert.deepEqual(measureTask(map, { title: 'Store rows', scope: { modules: ['scripts/board-state'] } }).modules, ['scripts/board-state'])
+  const named = measureTask(map, { title: 'Repair scripts/board-state rows' })
+  assert.deepEqual(named.modules, ['scripts/board-state'])
+  const scoped = { title: 'Store rows', scope: { modules: ['scripts/board-state'] } }
+  assert.deepEqual(measureTask(map, scoped).modules, ['scripts/board-state'])
 })
 
 test('a bare scripts scope reaches every script area, so an older draft still works', () => {

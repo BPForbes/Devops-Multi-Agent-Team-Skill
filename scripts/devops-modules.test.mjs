@@ -7,7 +7,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connectClients, hostFolders, initProject, install } from './devops-setup.mjs'
 import { ghasPlan } from './devops-ghas.mjs'
-import { SCRIPT_AREA, migrateScriptsModule, moduleMap, moduleOf, reuseSearch } from './devops-research.mjs'
+import {
+  SCRIPT_AREA, migrateScriptsModule, moduleMap, moduleOf, reuseSearch,
+} from './devops-research.mjs'
 import { parseSemver, tagCreate, tagHistory, tagPlan } from './devops-tags.mjs'
 
 function project(files) {
@@ -46,10 +48,12 @@ test('every devops script has one feature area and every area has scripts', () =
   const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
   const devops = fs.readdirSync(scriptsDir).filter(f => /^devops-.*\.mjs$/.test(f))
   assert.deepEqual(devops.filter(f => !SCRIPT_AREA.has(f)), [], 'scripts with no area')
-  assert.deepEqual([...SCRIPT_AREA.keys()].filter(f => !devops.includes(f)), [], 'rows for missing scripts')
+  const stale = [...SCRIPT_AREA.keys()].filter(f => !devops.includes(f))
+  assert.deepEqual(stale, [], 'rows for missing scripts')
   assert.equal(new Set(SCRIPT_AREA.values()).size, 10, 'every area is used')
   assert.equal(moduleOf('scripts/devops-autopilot.mjs'), 'scripts/planning')
-  assert.equal(moduleOf('scripts/check-languages.mjs'), 'scripts', 'non-devops scripts keep the bare module')
+  assert.equal(moduleOf('scripts/check-languages.mjs'), 'scripts',
+    'non-devops scripts keep the bare module')
 })
 
 test('state written under the bare scripts module moves to the area ids once', () => {
@@ -61,35 +65,55 @@ test('state written under the bare scripts module moves to the area ids once', (
       { path: 'hooks/hooks.json', hash: 'h3', module: 'hooks' },
     ],
   }
+  const holdings = {
+    'agent-a': { scripts: { hash: 'x', work: 'work-1' }, hooks: { hash: 'y', work: 'work-1' } },
+  }
+  const draft = {
+    tasks: [
+      {
+        id: 'task-1', owner: 'scripts',
+        scope: { modules: ['scripts'], files: ['scripts/devops-board.mjs'] },
+        measure: { owner: 'scripts' },
+      },
+      { id: 'task-2', owner: 'hooks', scope: { modules: ['hooks'] } },
+    ],
+    caps: { scripts: 2, hooks: 1 },
+    plan: { teams: [{ name: 'A1', module: 'scripts' }] },
+  }
   const old = {
     ledger: {
       works: { 'work-1': work },
-      holdings: { 'agent-a': { scripts: { hash: 'x', work: 'work-1' }, hooks: { hash: 'y', work: 'work-1' } } },
+      holdings,
       notices: { 'agent-a': [{ body: { module: 'scripts' } }, { body: { module: 'hooks' } }] },
     },
-    loop: { carry: { scripts: { team: 'team-1', module: 'scripts' }, hooks: { team: 'team-2', module: 'hooks' } } },
-    draft: {
-      tasks: [
-        { id: 'task-1', owner: 'scripts', scope: { modules: ['scripts'], files: ['scripts/devops-board.mjs'] }, measure: { owner: 'scripts' } },
-        { id: 'task-2', owner: 'hooks', scope: { modules: ['hooks'] } },
-      ],
-      caps: { scripts: 2, hooks: 1 },
-      plan: { teams: [{ name: 'A1', module: 'scripts' }] },
+    loop: {
+      carry: {
+        scripts: { team: 'team-1', module: 'scripts' },
+        hooks: { team: 'team-2', module: 'hooks' },
+      },
     },
+    draft,
   }
   const first = migrateScriptsModule(old)
   assert.deepEqual(first.ledger.works['work-1'].modules, ['hooks', 'scripts', 'scripts/planning'])
-  assert.deepEqual(first.ledger.works['work-1'].files.map(f => f.module), ['scripts/planning', 'scripts', 'hooks'])
+  const fileModules = first.ledger.works['work-1'].files.map(f => f.module)
+  assert.deepEqual(fileModules, ['scripts/planning', 'scripts', 'hooks'])
   assert.deepEqual(Object.keys(first.ledger.holdings['agent-a']), ['hooks'])
   assert.deepEqual(first.ledger.notices['agent-a'], [{ body: { module: 'hooks' } }])
   assert.deepEqual(Object.keys(first.loop.carry), ['hooks'])
   assert.equal(first.draft.tasks[0].owner, null)
-  assert.deepEqual(first.draft.tasks[0].scope, { modules: ['scripts/board-state'], files: ['scripts/devops-board.mjs'] })
+  assert.deepEqual(first.draft.tasks[0].scope, {
+    modules: ['scripts/board-state'], files: ['scripts/devops-board.mjs'],
+  })
   assert.equal('measure' in first.draft.tasks[0], false)
   assert.deepEqual(first.draft.caps, { hooks: 1 })
-  assert.deepEqual(first.report.map(r => r.kind), ['work', 'holding', 'notice', 'carry', 'task', 'cap', 'team'])
-  const second = migrateScriptsModule({ ledger: first.ledger, loop: first.loop, draft: first.draft })
-  assert.deepEqual(second.report, [{ kind: 'team', team: 'A1', action: 'replan' }], 'only the plan waits for a new draft')
+  assert.deepEqual(first.report.map(r => r.kind),
+    ['work', 'holding', 'notice', 'carry', 'task', 'cap', 'team'])
+  const second = migrateScriptsModule({
+    ledger: first.ledger, loop: first.loop, draft: first.draft,
+  })
+  assert.deepEqual(second.report, [{ kind: 'team', team: 'A1', action: 'replan' }],
+    'only the plan waits for a new draft')
 })
 
 test('reuse search finds definitions, docs and variants, skips secrets and redacts values', () => {

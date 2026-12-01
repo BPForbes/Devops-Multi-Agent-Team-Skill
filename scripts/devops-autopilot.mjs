@@ -105,10 +105,8 @@ function mostTouched(map, files, modules) {
  */
 function scopeWithAreas(map, scope) {
   const areas = Object.keys(map.modules).filter(id => id.startsWith('scripts/'))
-  return {
-    ...scope,
-    modules: (scope.modules ?? []).flatMap(name => (name === 'scripts' && areas.length > 0 ? areas : [name])),
-  }
+  const expand = name => (name === 'scripts' && areas.length > 0 ? areas : [name])
+  return { ...scope, modules: (scope.modules ?? []).flatMap(expand) }
 }
 
 /**

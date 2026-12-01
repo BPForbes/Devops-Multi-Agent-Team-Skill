@@ -184,7 +184,9 @@ export function moduleOf(rel) {
   const parts = rel.split('/')
   if (parts.length === 1) return '(root)'
   if (CONTAINERS.has(parts[0]) && parts.length > 2) return `${parts[0]}/${parts[1]}`
-  if (parts[0] === 'scripts' && parts.length === 2 && SCRIPT_AREA.has(parts[1])) return `scripts/${SCRIPT_AREA.get(parts[1])}`
+  if (parts[0] === 'scripts' && parts.length === 2 && SCRIPT_AREA.has(parts[1])) {
+    return `scripts/${SCRIPT_AREA.get(parts[1])}`
+  }
   return parts[0]
 }
 
@@ -192,9 +194,14 @@ const uniqSorted = list => [...new Set(list)].sort()
 
 function migrateWork(work, report, id) {
   if (!(work.modules ?? []).includes('scripts') || !(work.files ?? []).length) return work
-  const files = work.files.map(file => (file.module === 'scripts' ? { ...file, module: moduleOf(file.path) } : file))
-  const modules = uniqSorted([...work.modules.filter(m => m !== 'scripts'), ...files.map(file => file.module)])
-  if (modules.join() !== uniqSorted(work.modules).join()) report.push({ kind: 'work', work: id, action: 'modules moved', to: modules })
+  const files = work.files.map(file => (
+    file.module === 'scripts' ? { ...file, module: moduleOf(file.path) } : file
+  ))
+  const kept = work.modules.filter(m => m !== 'scripts')
+  const modules = uniqSorted([...kept, ...files.map(file => file.module)])
+  if (modules.join() !== uniqSorted(work.modules).join()) {
+    report.push({ kind: 'work', work: id, action: 'modules moved', to: modules })
+  }
   return { ...work, modules, files }
 }
 
@@ -202,12 +209,57 @@ function migrateTask(task, report) {
   const modules = task.scope?.modules ?? []
   if (task.owner !== 'scripts' && !modules.includes('scripts')) return task
   const fileAreas = (task.scope?.files ?? []).map(moduleOf)
-  const kept = fileAreas.length > 0 ? [...modules.filter(m => m !== 'scripts'), ...fileAreas] : modules
+  const kept = fileAreas.length > 0
+    ? [...modules.filter(m => m !== 'scripts'), ...fileAreas]
+    : modules
   const scope = { ...task.scope, modules: uniqSorted(kept) }
   report.push({ kind: 'task', task: task.id, action: 'remeasured', scope: scope.modules })
   const remeasured = { ...task, owner: null, scope }
   delete remeasured.measure
   return remeasured
+}
+
+function migrateLedger(ledger, report) {
+  const works = Object.entries(ledger.works ?? {})
+    .map(([id, work]) => [id, migrateWork(work, report, id)])
+  const holdings = Object.entries(ledger.holdings ?? {}).map(([agent, held]) => {
+    const { scripts, ...rest } = held
+    if (scripts) report.push({ kind: 'holding', agent, work: scripts.work, action: 'released' })
+    return [agent, rest]
+  })
+  const notices = Object.entries(ledger.notices ?? {}).map(([agent, list]) => {
+    const kept = list.filter(notice => notice.body?.module !== 'scripts')
+    if (kept.length !== list.length) report.push({ kind: 'notice', agent, action: 'dropped' })
+    return [agent, kept]
+  })
+  return {
+    ...ledger,
+    works: Object.fromEntries(works),
+    holdings: Object.fromEntries(holdings),
+    notices: Object.fromEntries(notices),
+  }
+}
+
+function migrateLoop(loop, report) {
+  const carry = Object.entries(loop.carry ?? {}).filter(([key, team]) => {
+    const bare = key === 'scripts' || team.module === 'scripts'
+    if (bare) report.push({ kind: 'carry', team: key, action: 'dropped' })
+    return !bare
+  })
+  return { ...loop, carry: Object.fromEntries(carry) }
+}
+
+function migrateDraft(draft, report) {
+  const tasks = (draft.tasks ?? []).map(task => migrateTask(task, report))
+  const caps = { ...draft.caps }
+  if (caps.scripts !== undefined) {
+    delete caps.scripts
+    report.push({ kind: 'cap', module: 'scripts', action: 'dropped' })
+  }
+  for (const team of draft.plan?.teams ?? []) {
+    if (team.module === 'scripts') report.push({ kind: 'team', team: team.name, action: 'replan' })
+  }
+  return { ...draft, tasks, caps }
 }
 
 /**
@@ -218,38 +270,9 @@ function migrateTask(task, report) {
  */
 export function migrateScriptsModule({ ledger, loop, draft }) {
   const report = []
-  let nextLedger = ledger
-  if (ledger) {
-    const works = Object.fromEntries(Object.entries(ledger.works ?? {}).map(([id, work]) => [id, migrateWork(work, report, id)]))
-    const holdings = Object.fromEntries(Object.entries(ledger.holdings ?? {}).map(([agent, held]) => {
-      const { scripts, ...rest } = held
-      if (scripts) report.push({ kind: 'holding', agent, work: scripts.work, action: 'released' })
-      return [agent, rest]
-    }))
-    const notices = Object.fromEntries(Object.entries(ledger.notices ?? {}).map(([agent, list]) => {
-      const kept = list.filter(notice => notice.body?.module !== 'scripts')
-      if (kept.length !== list.length) report.push({ kind: 'notice', agent, action: 'dropped' })
-      return [agent, kept]
-    }))
-    nextLedger = { ...ledger, works, holdings, notices }
-  }
-  let nextLoop = loop
-  if (loop) {
-    const carry = Object.fromEntries(Object.entries(loop.carry ?? {}).filter(([key, team]) => {
-      const bare = key === 'scripts' || team.module === 'scripts'
-      if (bare) report.push({ kind: 'carry', team: key, action: 'dropped' })
-      return !bare
-    }))
-    nextLoop = { ...loop, carry }
-  }
-  let nextDraft = draft
-  if (draft) {
-    const tasks = (draft.tasks ?? []).map(task => migrateTask(task, report))
-    const caps = { ...draft.caps }
-    if (caps.scripts !== undefined) { delete caps.scripts; report.push({ kind: 'cap', module: 'scripts', action: 'dropped' }) }
-    for (const team of draft.plan?.teams ?? []) if (team.module === 'scripts') report.push({ kind: 'team', team: team.name, action: 'replan' })
-    nextDraft = { ...draft, tasks, caps }
-  }
+  const nextLedger = ledger && migrateLedger(ledger, report)
+  const nextLoop = loop && migrateLoop(loop, report)
+  const nextDraft = draft && migrateDraft(draft, report)
   return { ledger: nextLedger, loop: nextLoop, draft: nextDraft, report }
 }
 
