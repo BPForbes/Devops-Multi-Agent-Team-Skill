@@ -106,16 +106,20 @@ export function reviewHosts() {
   return Object.keys(roleEntry('security')?.hostReview ?? {})
 }
 
+/** The registry host named as a word of `name`, or undefined. */
+function namedHost(name) {
+  const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/)
+  return reviewHosts().find(host => words.includes(host))
+}
+
 /**
  * The host a client runs on: a registry host named as a word of the MCP
- * clientInfo name (a host id followed by `-code` still counts), else the
- * seat setup's `fallback`, else undefined.
+ * clientInfo name (a host id followed by `-code` still counts), else of the
+ * seat setup's `fallback`, else the fallback as typed, else undefined.
  */
 export function hostOfClient(name, fallback) {
-  const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/)
-  const named = reviewHosts().find(host => words.includes(host))
   const set = String(fallback ?? '').trim().toLowerCase()
-  return named ?? (set === '' ? undefined : set)
+  return namedHost(name) ?? namedHost(set) ?? (set === '' ? undefined : set)
 }
 
 /** The registry entry for a role id, or undefined. */
