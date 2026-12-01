@@ -192,6 +192,8 @@ See [scrum-meetings.md](scrum-meetings.md).
 
 The board refuses Sprint Planning, Backlog Refinement and the Sprint
 Review without `businessAnalyst` among the attendees, and refuses a
-Sprint Review roster that leaves out any Done goal of the sprint (list a
-bug fix with kind `bug` to skip its demo). See
+Sprint Review roster that leaves out any Done goal of the sprint. A goal
+the person holds for sign-off (closed-pending-on-human-check) is a candidate
+the BA may add, never a required entry (list a bug fix with kind `bug` to
+skip its demo). See
 [scrum-meetings.md](scrum-meetings.md) for timeboxes and records.
