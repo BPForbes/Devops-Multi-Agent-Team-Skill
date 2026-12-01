@@ -1,38 +1,64 @@
-// Stores nothing: the goal's state, sign-offs and done report say it.
-import { isClosed, need, normalizeBoard } from './devops-board.mjs'
+// Stores nothing: the goal's state, hand-offs and sign-offs say it.
+import { goalHandoffs, handoffsSince, isClosed, need, normalizeBoard } from './devops-board.mjs'
+
+const PENDING = 'closed-pending-on-human-check'
 
 export const STATUSES = Object.freeze([
-  'triaged', 'open', 'in-development', 'testing', 'ready-to-test', 'qa', 'ba-review',
-  'closed-pending-on-human-check', 'closed',
+  'triaged', 'open', 'in-development', 'testing', 'ready-to-test', 'qa', PENDING, 'closed',
 ])
 
 const BY_STATE = Object.freeze({
   backlog: 'open', ready: 'open', in_progress: 'in-development', review: 'testing',
-  qa: 'qa', security: 'qa',
+  qa: 'ready-to-test', security: 'qa', done: PENDING,
 })
 
 const reportOf = (board, goal) => Object.values(board.reports)
   .findLast(r => r.goal === goal && r.kind === undefined)
 
-/** A done goal waits for the person only while its merge report is with them. */
-const afterDone = (board, goal) => (reportOf(board, goal)?.state === 'to_person'
-  ? 'closed-pending-on-human-check' : 'ba-review')
+/** A done, unclosed goal whose merge report is with the person. */
+export function heldByPerson(board, goal) {
+  const normal = normalizeBoard(board)
+  const row = Object.hasOwn(normal.goals, goal) ? normal.goals[goal] : undefined
+  return row?.state === 'done' && !isClosed(row)
+    && reportOf(normal, goal)?.state === 'to_person'
+}
 
-/** True once QA has passed the goal on to Security (the QA PASS handoff). */
-const qaPassed = (board, goal) => Object.values(board.handoffs)
-  .some(h => h.payload?.goal === goal && h.payload?.kind === 'qa-to-security')
+const has = (list, kind) => list.some(h => h.payload.kind === kind)
 
-/** The client's word for `goal`. */
-export function statusOf(board, goal) {
+/** True when the latest Security sign-off in `list` is clear. */
+const cleared = list => list.findLast(h => h.payload.kind === 'security-signoff')
+  ?.payload.result === 'clear'
+
+/** The word for a goal QA or Security holds, from its hand-offs since the last send-back. */
+function judgedStatus(board, goal, state) {
+  const since = handoffsSince(board, goal)
+  const passed = since.findLastIndex(h => h.payload.kind === 'qa-to-security')
+  if (passed !== -1) return cleared(since.slice(passed + 1)) ? PENDING : 'qa'
+  if (has(since, 'review-to-qa')) return 'ready-to-test'
+  if (since.length < goalHandoffs(board, goal).length) {
+    return has(since, 'coder-to-review') ? 'testing' : 'in-development'
+  }
+  return BY_STATE[state]
+}
+
+/** The client's word for `goal`, or undefined when its state is not one the board knows. */
+export function knownStatusOf(board, goal) {
   const normal = normalizeBoard(board)
   const row = Object.hasOwn(normal.goals, goal) ? normal.goals[goal] : undefined
   need(row !== undefined, `goal is not on the board: ${goal}`)
   if (isClosed(row)) return 'closed'
-  if (row.closed !== undefined) return 'closed-pending-on-human-check'
+  if (row.closed !== undefined) return PENDING
   const state = row.state === 'blocked' ? row.blocked_from : row.state
-  if (state === 'done') return afterDone(normal, goal)
   if (state === 'backlog' && row.kind === 'bug') return 'triaged'
-  need(Object.hasOwn(BY_STATE, state), `${goal} is in an unknown state: ${state}`)
-  if (state === 'qa' && !qaPassed(normal, goal)) return 'ready-to-test'
+  if (!Object.hasOwn(BY_STATE, state)) return undefined
+  if (state === 'qa' || state === 'security') return judgedStatus(normal, goal, state)
   return BY_STATE[state]
+}
+
+/** The client's word for `goal`; refuses a state the board does not know. */
+export function statusOf(board, goal) {
+  const status = knownStatusOf(board, goal)
+  const state = board.goals[goal]?.state
+  need(status !== undefined, `${goal} is in an unknown state: ${state}`)
+  return status
 }

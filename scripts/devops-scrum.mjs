@@ -1,8 +1,8 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  cleanText, clientSigned, mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork,
-  replyThread, teamLead, teamRowOf, teamSeats,
+  SEND_BACKS, cleanText, clientSigned, handoffsSince, mintId, need, normalizeBoard, openSendBacks,
+  openThread, releaseWork, replyThread, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -10,7 +10,7 @@ import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
-import { statusOf } from './devops-status.mjs'
+import { heldByPerson } from './devops-status.mjs'
 
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
 const DAILY_MINUTES = 15
@@ -369,7 +369,7 @@ function checkDemoer(goal, meeting, row) {
  * (closeGoal, 16.35).
  */
 function isDemoCandidate(board, goal) {
-  return statusOf(board, goal) === 'closed-pending-on-human-check'
+  return heldByPerson(board, goal)
 }
 
 /** The goals the BA may add to a sprint's demo roster (see isDemoCandidate). */
@@ -590,10 +590,6 @@ function lastAt(list, kind, ok, after) {
   return index > after ? index : -1
 }
 
-const SEND_BACKS = new Set([
-  'triage', 'review-send-back', 'security-send-back', 'research-send-back',
-])
-
 const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
 
 /** The seats that wrote a goal's work, in any sprint: the sender of each authoring hand-off and. */
@@ -602,14 +598,6 @@ function goalAuthors(next, goal) {
   return new Set(ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
     h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
   ]))
-}
-
-/** Hand-offs for `goal` since its last send-back or return to the backlog. */
-function handoffsSince(next, goal) {
-  const mine = Object.values(next.handoffs ?? {})
-    .slice(next.goals[goal].judged_from ?? 0)
-    .filter(h => h.payload.goal === goal)
-  return mine.slice(mine.findLastIndex(h => SEND_BACKS.has(h.payload.kind)) + 1)
 }
 
 /** True for a hand-off whose sender never authored the goal and is not its lead. */

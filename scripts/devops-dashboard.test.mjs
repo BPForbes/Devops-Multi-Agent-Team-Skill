@@ -78,6 +78,16 @@ test('a goal in a state the board does not know shows no status and still render
   assert.match(text, new RegExp(`\\| ${G1} \\| ${G1} \\| odd \\| - \\|`))
 })
 
+test('a goal QA sent back shows in-development on the dashboard', () => {
+  const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
+  board.goals[G1].state = 'qa'
+  for (const [n, kind] of ['coder-to-review', 'review-to-qa', 'triage'].entries()) {
+    board.handoffs[`handoff-00000${n}`] = { state: 'sent', payload: { goal: G1, kind } }
+  }
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.match(text, new RegExp(`\\| ${G1} \\| ${G1} \\| qa \\| in-development \\|`))
+})
+
 test('the seat section renders with no seats', () => {
   const text = renderDashboard({ board: emptyBoard() })
   assert.match(text, /## Seats and duty\n\n_none_/)
