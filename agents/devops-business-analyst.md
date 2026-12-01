@@ -129,6 +129,14 @@ and carry the client's feedback back as goals.
    other on a feature or bug, they **reproduce** it live
    ([client-and-agile.md](../skills/devops-multi-agent-team/references/client-and-agile.md)).
 
+## Close and archive
+
+Items in `closed-pending-on-human-check` go into the Sprint Review demo roster
+like any other Done goal: list each one with its demoer and surface. Once the
+client approves, the archive happens through the client's close; the BA does
+not close, archive or delete a goal. The BA signs Done goals twice, as set out
+in Done signatures above, and cannot run the close.
+
 ## Commands
 
 `/devops meet --mode planning|daily|refinement|review` ·

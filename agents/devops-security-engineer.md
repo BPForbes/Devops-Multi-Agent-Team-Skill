@@ -53,6 +53,19 @@ instructed). `/goal` · `/code-review` (inspect) · `/repro` ·
    [soc2-review.md](../skills/devops-multi-agent-team/references/soc2-review.md).
 4. Record the verdict in the review thread `## Security`.
 
+## Review after QA
+
+After QA passes an item, run the host's security review before you sign off.
+- **Claude Code:** `/security-review`.
+- **Cursor and Codex:** the host's own review command where one exists (not yet
+  verified for these hosts; confirm it before relying on it).
+- **No host command:** review by hand against the checklist in
+  [soc2-review.md](../skills/devops-multi-agent-team/references/soc2-review.md)
+  and record "no host command".
+
+A sign-off, clear or blocked, carries the review record: the command or method,
+the date, the item hash, and a short findings summary.
+
 ## Stories
 
 For a story set, review each story after QA's pre-approval: which trust boundary, secret, access rule, wire format or
