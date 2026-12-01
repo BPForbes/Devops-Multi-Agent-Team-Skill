@@ -279,6 +279,37 @@ export function openSendBacks(board, goal) {
     .map(([id]) => id)
 }
 
+/** The judging kinds a hand-off's sender judged by sending. */
+const JUDGED_BY_SENDER = new Set([
+  'triage', 'review-send-back', 'security-send-back', 'security-signoff',
+])
+
+/** What each seat did on the goal: work rows in any state, handoffs and listed authors. */
+export function stakesOn(board, goal) {
+  const b = normalizeBoard(board)
+  const fromRows = Object.values(b.assignments).filter(row => row.goal === goal)
+    .map(row => ({
+      agent: row.agent, coded: row.job === 'coder', judged: JUDGING_JOBS.has(row.job),
+    }))
+  const sent = Object.values(b.handoffs).map(h => h.payload).filter(p => p?.goal === goal)
+    .flatMap(p => [
+      {
+        agent: p.from?.agent, coded: AUTHORING.has(p.kind),
+        judged: JUDGED_BY_SENDER.has(p.kind),
+      },
+      { agent: p.to?.agent, coded: false, judged: FORWARD_JUDGING.has(p.kind) },
+    ])
+  const listed = listedAuthors(b, goal).map(agent => ({ agent, coded: true }))
+  return [...fromRows, ...sent, ...listed].filter(entry => entry.agent)
+}
+
+/** True when `stakes` show the seat did `kind` (`coded` or `judged`). */
+export const didAs = (stakes, seat, kind) =>
+  stakes.some(entry => entry.agent === seat && entry[kind])
+
+/** True when the seat judged the goal in any state or by handoff. */
+export const judgedBefore = (board, seat, goal) => didAs(stakesOn(board, goal), seat, 'judged')
+
 /** Lists a seat and its team as authors of `goal` on the board `next`. */
 export function addAuthor(next, goal, { agent, team }) {
   const row = next.goals[goal]
@@ -317,11 +348,12 @@ export function recordBlame(next, { at, goal, item, kind, blamed, by, reason, ha
 export const lendHint = goal => 'Orchestration lends the team a seat that did not write it: '
   + `duty_run with signer ${goal} (/devops duty --signer ${goal})`
 
-/** True when the board lends `seat` to `team` right now (a live temporary row). */
-export function lentTo(board, seat, team) {
+/** True when the board lends `seat` to `team` for `goal` right now (a live temporary row). */
+export function lentTo(board, seat, team, goal) {
   const work = board.seatRoles?.[seat]?.temporary?.work
   const row = work === undefined ? undefined : board.assignments?.[work]
-  return row !== undefined && row.team === team && OPEN_WORK_STATES.has(row.state)
+  return row !== undefined && row.team === team && row.goal === goal
+    && OPEN_WORK_STATES.has(row.state)
 }
 
 /** The seats of `row.team` that did not write the work, `except` left out. */
@@ -339,8 +371,9 @@ export function checkMember(board, row, { by, team, members, authors, what, exce
   need(isAgentId(by) && (team === undefined || team === row.team),
     `${by} acts here as a seat of ${row.team}`)
   need(teamSeats(board, row.team).has(by), `${by} holds no assignment on ${row.team}`)
-  need(members === undefined || members.includes(by) || lentTo(board, by, row.team),
+  need(members === undefined || members.includes(by) || lentTo(board, by, row.team, what),
     `${by} is not a member of ${row.team}`)
+  need(!judgedBefore(board, by, what), `${by} judged ${what}: it cannot also sign for its team`)
   need(freeMembers(board, row, { authors, except }).length > 0,
     `no seat of ${row.team} is free of ${what}: ${lendHint(what)}`)
   need(!authors.has(by), `${by} wrote ${what}; another member looks at it`)

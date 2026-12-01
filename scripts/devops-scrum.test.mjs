@@ -1009,6 +1009,25 @@ test('an author-lead never signs its own step: with no free seat, a lent seat si
   assert.throws(() => lent(none, DEV), /agent-\w+ wrote goal-111111: an author cannot sign/)
 })
 
+test('a seat that judged the goal, or holds work, is not lent; a judge never signs', () => {
+  const { board } = unverified()
+  board.goals[GOAL].author_agents = [LEAD, MATE]
+  const verified = step(board, DEV).board
+  const judge = 'agent-e2e2e2'
+  const judged = structuredClone(verified)
+  judged.assignments['work-e2e2e2'] = {
+    goal: GOAL, job: 'qa', agent: judge, team: 'team-e2e2e2', state: 'done',
+  }
+  assert.throws(() => lent(judged, judge), /agent-e2e2e2 judged goal-111111: it cannot also sign/)
+  assert.throws(() => lent(verified, DEV), /not idle/)
+  const helper = 'agent-e1e1e1'
+  const withLoan = lent(verified, helper)
+  withLoan.assignments['work-e1e1e1'] = {
+    goal: GOAL, job: 'reviewer', agent: helper, team: 'team-e2e2e2', state: 'done',
+  }
+  assert.throws(() => ok(withLoan, helper), /agent-e1e1e1 judged goal-111111: it cannot also sign/)
+})
+
 /** GOAL signed by its peer and lead, the sprint's Sprint Review scheduled. */
 /** The client's expectations on GOAL, and the BA's first-signature details that meet them. */
 const EXPECTED = { objective: 'Empty config parses', acceptance: ['empty config loads'] }

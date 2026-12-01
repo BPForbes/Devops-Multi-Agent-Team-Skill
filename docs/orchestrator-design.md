@@ -1538,7 +1538,13 @@ never a judging job). `lendIdle` cannot do this: it lends only a goal's stage jo
 and judging jobs go to a team that did not write the goal. The lent seat is on
 the team by the board (`teamSeats`), and `checkMember` lets it past a team
 board's member list, which is fixed when the board opens, through `lentTo`: a
-live temporary row on that team. The end-to-end MCP test runs it: the author-lead
+live temporary row on that team for that same goal, so a seat lent for one goal
+cannot decide or sign another. A seat that judged the goal (`judgedBefore`,
+from `stakesOn`, both now in the board module and shared with duty) is refused
+both when it would be lent and when it would sign. `goal_merge`, `goal_done`
+and `goal_signoff` read the member list of the goal's building team from the
+board when the caller leaves out `team` (`signerMembers`), so leaving it out
+never skips the check. The end-to-end MCP test runs it: the author-lead
 is refused, Orchestration lends, the lent seat decides and signs the lead step.
 Until then the request or goal waits. Any exception,
 an author signing its own work, needs a recorded BA or client ruling first. This
