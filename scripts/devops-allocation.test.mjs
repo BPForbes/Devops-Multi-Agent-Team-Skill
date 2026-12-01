@@ -114,7 +114,10 @@ test('spin-up opens the sprint, backlogs each stream, and hands each lead its pl
   assert.equal(up.setup.length, 4, 'each team lead gets a setup payload')
   const [setup] = up.setup
   assert.deepEqual([setup.kind, setup.to, setup.body.settings],
-    ['seat.setup', 'agent-a1a1a1', { DEVOPS_SEAT: 'agent-a1a1a1', DEVOPS_TEAM: 'team-a1a1a1' }])
+    ['seat.setup', 'agent-a1a1a1', {
+      DEVOPS_SEAT: 'agent-a1a1a1', DEVOPS_TEAM: 'team-a1a1a1',
+      DEVOPS_HOST: '<your host: claude, cursor, codex>',
+    }])
   assert.equal(validateEnvelope(setup).ok, true)
   const versions = { node: '22.0.0', plugin: '0.1.0' }
   const pinned = spinUp(emptyBoard(), plan, {

@@ -1,8 +1,9 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  SEND_BACKS, cleanText, clientSigned, handoffsSince, mintId, need, normalizeBoard, openSendBacks,
-  openThread, releaseWork, replyThread, teamLead, teamRowOf, teamSeats,
+  SEND_BACKS, checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince,
+  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead,
+  teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -650,16 +651,6 @@ function lastAt(list, kind, ok, after) {
   return index > after ? index : -1
 }
 
-const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
-
-/** The seats that wrote a goal's work, in any sprint: the sender of each authoring hand-off and. */
-function goalAuthors(next, goal) {
-  const ever = Object.values(next.handoffs ?? {}).filter(h => h.payload.goal === goal)
-  return new Set(ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
-    h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
-  ]))
-}
-
 /** True for a hand-off whose sender never authored the goal and is not its lead. */
 function seatIndependent(next, sprint, goal) {
   const teams = allocatedTeams(next, sprint)
@@ -810,15 +801,6 @@ function sprintAnalyst(next, sprint, team) {
   return analystFor(next, team, { sprint })
 }
 
-/** A member of the building team acting at the peer or lead step. */
-function checkMember(next, row, goal, { by, team, members }) {
-  need(isAgentId(by) && (team === undefined || team === row.team),
-    `${by} acts here as a seat of ${row.team}`)
-  need(teamSeats(next, row.team).has(by), `${by} holds no assignment on ${row.team}`)
-  need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
-  need(!goalAuthors(next, goal).has(by), `${by} wrote ${goal}; another member looks at it`)
-}
-
 /** Refuses `by` as the signer of `step` on the goal. */
 function checkSigner(next, goal, step, { by, team, members }) {
   const target = next.goals[goal]
@@ -827,10 +809,10 @@ function checkSigner(next, goal, step, { by, team, members }) {
   if (step === 'peer' || step === 'lead') {
     const row = buildingTeam(next, target.sprint, goal)
     need(target.state === 'security', `${goal} must pass security first (it is ${target.state})`)
-    const leadWrote = goalAuthors(next, goal).has(row.lead)
-    const leadSigns = step === 'lead' && !leadWrote
-    if (leadSigns) need(by === row.lead, `only ${row.team}'s lead (${row.lead}) signs ${goal}`)
-    else checkMember(next, row, goal, { by, team, members })
+    const acting = { by, team, members, authors: goalAuthors(next, goal), what: goal }
+    let leadSigns = false
+    if (step === 'lead') leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs' })
+    else checkMember(next, row, acting)
     const peer = target.signoffs?.find(s => s.step === 'peer')?.by
     need(step === 'lead' || by !== row.lead, 'the lead signs next; a peer is another member')
     need(leadSigns || step === 'peer' || by !== peer, 'the peer cannot also sign for the lead')

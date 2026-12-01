@@ -14,6 +14,15 @@ const JUDGING = new Set([
   ...FORWARD_JUDGING, 'triage', 'review-send-back', 'security-send-back', 'security-signoff',
 ])
 const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
+const REVIEW_KIND = 'coder-to-review'
+/** The state of a review request its lead sent back before review. */
+const LEAD_SENT_BACK = 'sent_back'
+/** The states a review request waits for its lead in: not yet routed, or sent to a seat. */
+const LEAD_PENDING = new Set(['unrouted', 'sent'])
+/** The kinds the judging seat sends in answer to a review request. */
+const REVIEWER_KINDS = new Set(['review-to-qa', 'review-send-back'])
+export const LEAD_DECISIONS = Object.freeze(['approve', 'send-back'])
+const MAX_LEAD_REASON = 1000
 export const SEND_BACKS = new Set(
   Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
 
@@ -247,12 +256,57 @@ function assertIndependent(board, payload, judge) {
   )
 }
 
+/**
+ * The goal's hand-offs as [id, row] since its latest review request, that
+ * request first; every one when the goal has none.
+ */
+export function sinceResend(board, goal) {
+  const mine = Object.entries(board.handoffs ?? {}).filter(([, h]) => h.payload.goal === goal)
+  return mine.slice(Math.max(0, mine.findLastIndex(([, h]) => h.payload.kind === REVIEW_KIND)))
+}
+
 /** The ids of the goal's send-backs still open: not closed, no coder-to-review sent after. */
 export function openSendBacks(board, goal) {
-  const mine = Object.entries(board.handoffs ?? {}).filter(([, h]) => h.payload.goal === goal)
-  const resent = mine.findLastIndex(([, h]) => h.payload.kind === 'coder-to-review')
-  return mine.filter(([, h], i) => i > resent && SEND_BACKS.has(h.payload.kind)
-    && h.state !== 'done').map(([id]) => id)
+  return sinceResend(board, goal)
+    .filter(([, h]) => (SEND_BACKS.has(h.payload.kind) && h.state !== 'done')
+      || h.state === LEAD_SENT_BACK)
+    .map(([id]) => id)
+}
+
+/** The seats that wrote a goal's work: each authoring sender, and a researcher's coder. */
+export function goalAuthors(board, goal) {
+  const ever = Object.values(board.handoffs ?? {}).filter(h => h.payload.goal === goal)
+  return new Set(ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
+    h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
+  ]))
+}
+
+/** Records a send-back's blame on the board and `sent_back` in the goal's history. */
+export function recordBlame(next, { at, goal, item, kind, blamed, by, reason, handoff }) {
+  next.blame.push({ at, goal, item, kind, blamed, by, reason, handoff })
+  next.goals[goal].history.push({ at, event: 'sent_back', by, blamed: blamed.agent, handoff })
+}
+
+/** Refuses `by` as a member of `row.team` looking at work that `authors` wrote. */
+export function checkMember(board, row, { by, team, members, authors, what }) {
+  need(isAgentId(by) && (team === undefined || team === row.team),
+    `${by} acts here as a seat of ${row.team}`)
+  need(teamSeats(board, row.team).has(by), `${by} holds no assignment on ${row.team}`)
+  need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
+  need(!authors.has(by), `${by} wrote ${what}; another member looks at it`)
+}
+
+/**
+ * Refuses `by` acting for `row.team`'s lead on `what`: the lead, or another
+ * member (checkMember) when the lead wrote it. True when the lead acts.
+ */
+export function checkLeadOrMember(board, row, { by, team, members, authors, what, verb }) {
+  if (authors.has(row.lead)) {
+    checkMember(board, row, { by, team, members, authors, what })
+    return false
+  }
+  need(by === row.lead, `only ${row.team}'s lead (${row.lead}) ${verb} ${what}`)
+  return true
 }
 
 /** Hand-offs for `goal` since its last return to the backlog or reopening. */
@@ -292,8 +346,21 @@ function assertNoWorkOn(board, payload) {
     + 'a seat with work on a goal cannot review it')
 }
 
-/** Accepts a handoff from the seat that signed it. */
-export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
+/**
+ * Refuses a Security sign-off before QA passed the item to the signer: a
+ * qa-to-security for the same item, to the signer or its team, since the
+ * latest review request.
+ */
+function checkQaPassed(board, payload) {
+  if (payload.kind !== 'security-signoff') return
+  const passed = sinceResend(board, payload.goal).some(([, h]) =>
+    h.payload.kind === 'qa-to-security' && h.payload.item === payload.item
+    && (h.payload.to.agent === payload.from.agent || h.payload.to.team === payload.from.team))
+  need(passed, `Security signs ${payload.item} off only after QA hands it to Security`)
+}
+
+/** Accepts a handoff from the seat that signed it; `reviewCommand` is the host's (16.37). */
+export function sendHandoff(board, { payload, caller, at, mint, waivers, reviewCommand }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
   need(
     !JUDGING.has(payload.kind) || payload.to.agent !== payload.from.agent,
@@ -303,8 +370,11 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   const judge = judgeOf(payload)
   assertIndependent(board, payload, judge)
   assertNoWorkOn(board, payload)
-  const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
+  const allowSameTeam = isExempt(board, payload.goal, judge)
+  const check = validateHandoff(payload, { allowSameTeam, reviewCommand })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkQaPassed(board, payload)
+  checkReviewDecided(board, payload)
   checkSentBack(board, payload, waivers)
   const next = normalizeBoard(structuredClone(board))
   if (AUTHORING.has(payload.kind)) {
@@ -316,12 +386,9 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   need(HANDOFF_RE.test(id), 'bad handoff id')
   useException(next, payload.goal, judge, { at, by: id })
   if (payload.blame) {
-    next.blame.push({
+    recordBlame(next, {
       at, goal: payload.goal, item: payload.item, kind: payload.kind,
       blamed: payload.blame, by: caller, reason: payload.reason, handoff: id,
-    })
-    next.goals[payload.goal].history.push({
-      at, event: 'sent_back', by: caller, blamed: payload.blame.agent, handoff: id,
     })
   }
   next.handoffs[id] = {
@@ -334,9 +401,47 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   return { id, board: next }
 }
 
+/** Refuses acting on a review request its team lead has not approved (16.37). */
+function checkLeadOk(row, id) {
+  need(row.state !== LEAD_SENT_BACK,
+    `handoff ${id} was sent back by its team lead: the coder sends a new review request`)
+  need(row.payload.kind !== REVIEW_KIND || row.lead_ok !== undefined,
+    `handoff ${id} waits for its team lead's decision (handoff_lead_decide)`)
+}
+
+/** True when a review request still waits for its own team's decision. */
+const awaitsLead = h => h.payload.kind === REVIEW_KIND && h.lead_ok === undefined
+  && LEAD_PENDING.has(h.state)
+
+/** True when `team` is not the team that sent hand-off row `h`. */
+const otherTeam = (h, team) => team !== h.payload.from.team
+
+/**
+ * Refuses a judging seat on another team acting on the goal's latest review
+ * request, routed or sent straight to it, before its lead approved it.
+ */
+function checkReviewDecided(board, payload) {
+  if (!REVIEWER_KINDS.has(payload.kind)) return
+  const [latest] = sinceResend(board, payload.goal)
+  if (latest === undefined || latest[1].payload.kind !== REVIEW_KIND) return
+  if (otherTeam(latest[1], payload.from.team)) checkLeadOk(latest[1], latest[0])
+}
+
+/**
+ * Refuses a judging seat that may not judge the goal (16.37): `mayJudge` is
+ * the duty predicate the caller passes in, under a same-team allowance too.
+ */
+function assertMayJudge(board, payload, judge, mayJudge) {
+  if (typeof mayJudge !== 'function' || !FORWARD_JUDGING.has(payload.kind)) return
+  const exempt = isExempt(board, payload.goal, judge)
+  need(mayJudge(board, judge.agent, payload.goal, { exempt, team: judge.team }) === true,
+    `${judge.agent} may not judge ${payload.goal}: it worked on it or its team wrote it`)
+}
+
 /** The orchestrator picks the receiving seat for an unrouted handoff. */
-export function routeHandoff(board, { id, agent, team, at }) {
+export function routeHandoff(board, { id, agent, team, at, mayJudge }) {
   need(board.handoffs[id] !== undefined, `unknown handoff: ${id}`)
+  checkLeadOk(board.handoffs[id], id)
   need(board.handoffs[id].state === 'unrouted', `handoff ${id} is already routed`)
   need(isAgentId(agent), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
@@ -347,6 +452,7 @@ export function routeHandoff(board, { id, agent, team, at }) {
   const judge = judgeOf(payload)
   assertIndependent(board, payload, judge)
   assertNoWorkOn(board, payload)
+  assertMayJudge(board, payload, judge, mayJudge)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
   const next = normalizeBoard(structuredClone(board))
@@ -358,11 +464,70 @@ export function routeHandoff(board, { id, agent, team, at }) {
   return next
 }
 
-/** The handoffs a seat should read: addressed to it and not yet done. */
+/** The seats that decide a review request for its team: the lead, else non-author members. */
+function leadDeciders(board, payload) {
+  const lead = teamLead(board, payload.from.team)
+  const authors = goalAuthors(board, payload.goal)
+  if (lead !== undefined && !authors.has(lead)) return [lead]
+  return [...teamSeats(board, payload.from.team)].filter(seat => !authors.has(seat))
+}
+
+/**
+ * True when the seat should read hand-off `id`: it decides it, its sender was
+ * sent back, or it is the addressee and no lead decision holds it back.
+ */
+function readsHandoff(board, agent, [id, h]) {
+  if (h.state === 'done') return false
+  if (h.payload.kind === REVIEW_KIND && h.state === LEAD_SENT_BACK) {
+    return h.payload.from.agent === agent && openSendBacks(board, h.payload.goal).includes(id)
+  }
+  const waiting = awaitsLead(h)
+  if (waiting && leadDeciders(board, h.payload).includes(agent)) return true
+  if (h.payload.to.agent !== agent) return false
+  return !waiting || !otherTeam(h, h.payload.to.team)
+}
+
+/** The handoffs a seat should read: addressed to it and not done, or waiting on it as lead. */
 export function inboxFor(board, agent) {
   return Object.entries(board.handoffs)
-    .filter(([, h]) => h.payload.to.agent === agent && h.state !== 'done')
+    .filter(entry => readsHandoff(board, agent, entry))
     .map(([id, h]) => ({ id, state: h.state, payload: h.payload }))
+}
+
+/**
+ * The owning team's decision on a review request, unrouted or sent to a
+ * seat, before any other team reviews it (16.37): its lead, or another member when the lead
+ * wrote the goal, approves it or sends it back to the coder with a reason.
+ */
+export function leadReviewDecision(board, { id, by, team, members, decision, reason, at }) {
+  const row = board.handoffs?.[id]
+  need(row !== undefined, `unknown handoff: ${id}`)
+  need(row.payload.kind === REVIEW_KIND, `handoff ${id} is not a review request`)
+  need(awaitsLead(row), `handoff ${id} is not waiting for its team lead's decision`)
+  need(LEAD_DECISIONS.includes(decision), `the decision is ${LEAD_DECISIONS.join(' or ')}`)
+  const { payload } = row
+  const lead = teamLead(board, payload.from.team)
+  need(lead !== undefined, `${payload.from.team} has no lead on the board's allocation`)
+  const next = normalizeBoard(structuredClone(board))
+  checkLeadOrMember(next, { team: payload.from.team, lead }, {
+    by, team, members, authors: goalAuthors(next, payload.goal), what: payload.goal,
+    verb: 'decides on',
+  })
+  const said = cleanText(reason, { max: MAX_LEAD_REASON, what: 'the reason' })
+  const goal = next.goals[payload.goal]
+  if (decision === 'approve') {
+    next.handoffs[id].lead_ok = { by, at, ...(said === '' ? {} : { reason: said }) }
+    goal.history.push({ at, event: 'lead_approved', by, handoff: id })
+    return next
+  }
+  need(said !== '', 'a send-back says why: the feedback for the coder')
+  const sentBack = { by, at, reason: said }
+  Object.assign(next.handoffs[id], { state: LEAD_SENT_BACK, lead_sent_back: sentBack })
+  recordBlame(next, {
+    at, goal: payload.goal, item: payload.item, kind: 'lead-send-back',
+    blamed: { agent: payload.from.agent, team: payload.from.team }, by, reason: said, handoff: id,
+  })
+  return next
 }
 
 /** The addressee acknowledges a handoff it has read. */
@@ -370,6 +535,7 @@ export function ackHandoff(board, { id, agent, at }) {
   const row = board.handoffs[id]
   need(row !== undefined, `unknown handoff: ${id}`)
   need(row.payload.to.agent === agent, 'only the addressee can acknowledge a handoff')
+  if (otherTeam(row, row.payload.to.team)) checkLeadOk(row, id)
   need(row.state === 'sent', `handoff ${id} is ${row.state}, not sent`)
   const next = structuredClone(board)
   next.handoffs[id].state = 'acked'

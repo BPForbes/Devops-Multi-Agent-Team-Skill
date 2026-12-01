@@ -11,7 +11,7 @@ import {
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
-import { REVIEW_FIXTURE } from '../scripts/devops-review-fixture.mjs'
+import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
@@ -83,7 +83,7 @@ function reader(child, waiting) {
   })
 }
 
-function client(env) {
+function client(env, clientName = 'test') {
   const child = spawn('node', [SERVER], {
     cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
   })
@@ -106,7 +106,7 @@ function client(env) {
     const text = response.result?.content?.[0]?.text ?? response.error?.message ?? ''
     return { isError: response.result?.isError === true || response.error !== undefined, text }
   }
-  const info = { name: 'test', version: '0' }
+  const info = { name: clientName, version: '0' }
   const params = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: info }
   return rpc('initialize', params).then(() => {
     send({ jsonrpc: '2.0', method: 'notifications/initialized' })
@@ -387,11 +387,92 @@ test('a server bound as orchestration routes a handoff to another seat', async (
     assert.equal(sent.isError, false, sent.text)
   })
   const [id] = Object.keys(readBoard(dest).handoffs)
+  const route = { dest, id, agent: SEAT.idle, team: 'team-7a8b9c' }
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
-    const out = await c.call('handoff_route', { dest, id, agent: SEAT.idle, team: 'team-7a8b9c' })
+    const early = await c.call('handoff_route', route)
+    assert.match(early.text, /waits for its team lead's decision/, early.text)
+  })
+  const decide = { dest, id, decision: 'approve' }
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder2 }, async ({ c }) => {
+    const out = await c.call('handoff_lead_decide', { ...decide, caller: SEAT.coder2 })
+    assert.match(out.text, /only team-000001's lead/, out.text)
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const out = await c.call('handoff_lead_decide', { ...decide, caller: SEAT.lead })
+    assert.equal(out.isError, false, out.text)
+    assert.equal(readBoard(dest).handoffs[id].lead_ok.by, SEAT.lead)
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const out = await c.call('handoff_route', route)
     assert.doesNotMatch(out.text, /bound to|cannot act as/, out.text)
     const routed = readBoard(dest).handoffs[id]
     assert.equal(routed.payload.to.agent, SEAT.idle, out.text)
+  })
+})
+
+/** A project where QA handed `item` to the Security seat, ready for its sign-off. */
+async function qaHandedToSecurity(item) {
+  const { dest } = makeProject()
+  const payload = makeHandoff('qa-to-security', {
+    item, goal: GOAL, signedBy: SEAT.qa, fromAgent: SEAT.qa, fromTeam: 'team-b2b2b2',
+    toAgent: SEAT.security, toTeam: 'team-b3b3b3', created: '2026-11-23T10:00:00Z',
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.qa }, async ({ c }) => {
+    const out = await c.call('handoff_send', { dest, caller: SEAT.qa, payload })
+    assert.equal(out.isError, false, out.text)
+  })
+  return dest
+}
+
+/** Security's sign-off of `item` with `method`, from client `name` on seat `host`. */
+async function signOff(dest, { name, host, item, method }) {
+  const env = { DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.security, ...host }
+  const c = await client(env, name)
+  try {
+    const payload = makeHandoff('security-signoff', {
+      item, goal: GOAL, signedBy: SEAT.security, fromAgent: SEAT.security,
+      fromTeam: 'team-b3b3b3', created: '2026-11-23T10:00:00Z', result: 'clear',
+      securityReview: { ...securityReviewOf(item), method },
+    })
+    return await c.call('handoff_send', { dest, caller: SEAT.security, payload })
+  } finally {
+    c.close()
+  }
+}
+
+test('the security method is bound to the host the MCP client names', async () => {
+  const item = 'item-3c9e41'
+  const claude = await qaHandedToSecurity(item)
+  const onClaude = method => signOff(claude, { name: 'claude-code', item, method })
+  const manual = await onClaude('manual read-through')
+  assert.match(manual.text, /method on this host is exactly \/security-review/, manual.text)
+  const command = await onClaude('/security-review')
+  assert.equal(command.isError, false, command.text)
+  const other = await qaHandedToSecurity(item)
+  const onOther = method => signOff(other, {
+    name: 'test', host: { DEVOPS_HOST: 'zed' }, item, method,
+  })
+  const named = await onOther('/security-review')
+  assert.match(named.text, /method on this host is exactly no host command/, named.text)
+  const none = await onOther('no host command')
+  assert.equal(none.isError, false, none.text)
+})
+
+test('an outside seat may not decide a review request for the sending team', async () => {
+  const { dest } = makeProject()
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z',
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    await c.call('handoff_send', { dest, caller: SEAT.coder, payload })
+  })
+  const [id] = Object.keys(readBoard(dest).handoffs)
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.otherLead }, async ({ c }) => {
+    const args = { dest, id, decision: 'approve', caller: SEAT.otherLead }
+    const out = await c.call('handoff_lead_decide', args)
+    assert.match(out.text, /needs lead or member/, out.text)
   })
 })
 

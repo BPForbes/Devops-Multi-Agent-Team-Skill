@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { addGoal, createSprint, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
+import { reviewHosts } from './devops-roles.mjs'
 import { scheduleMeeting } from './devops-scrum.mjs'
 
 /** At most this many seats per job on one team (the department-pods ceiling). */
@@ -250,8 +251,13 @@ const SETUP_STEPS = Object.freeze([
   'Start the session or the MCP server with DEVOPS_SEAT=agent-<hex> DEVOPS_TEAM=team-<hex>.',
   'Confirm the binding: echo "$DEVOPS_SEAT $DEVOPS_TEAM" prints your hashes; '
     + 'your chain words (merge-ok, done) now act as you.',
+  'Set DEVOPS_HOST to your host when its MCP client name does not say it; '
+    + 'it picks the Security review command.',
   'Unset both when the seat retires; an unbound session acts for no seat.',
 ])
+
+/** The DEVOPS_HOST placeholder: the hosts the registry knows. */
+const hostHint = () => `<your host: ${reviewHosts().join(', ')}>`
 
 /**
  * One team's `seat.setup` payload, addressed to its lead: the recommended
@@ -267,8 +273,10 @@ export function setupPayload({ team, lead }, versions = {}) {
     body: {
       team,
       lead,
-      settings: { DEVOPS_SEAT: lead, DEVOPS_TEAM: team },
-      member_settings: { DEVOPS_SEAT: '<your agent hash>', DEVOPS_TEAM: team },
+      settings: { DEVOPS_SEAT: lead, DEVOPS_TEAM: team, DEVOPS_HOST: hostHint() },
+      member_settings: {
+        DEVOPS_SEAT: '<your agent hash>', DEVOPS_TEAM: team, DEVOPS_HOST: hostHint(),
+      },
       versions: { ...versions },
       instructions: [...SETUP_STEPS],
     },
