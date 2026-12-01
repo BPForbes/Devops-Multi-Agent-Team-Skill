@@ -1392,8 +1392,11 @@ gates, the peer check and `statusOf` share them.
 dashboard shows `-` without reading an error message.
 
 Only the client closes: `isClosed` (devops-board.mjs) is the client's signature
-or a client close record. A policy close reads `closed-pending-on-human-check`
-and stays listed until the client's push-ok. The push-ok (`clientSignOff`) sets
+or a close record with `by: 'client'`. A policy close reads
+`closed-pending-on-human-check` and stays listed until the client's push-ok. A
+reopen (`reopenGoal`) drops a policy close record into the `reopened` history
+event, so the reworked goal shows its working status and can close again. The
+push-ok (`clientSignOff`) sets
 `archived: true` at once, as does `closeGoal` on a client-signed goal;
 `activeGoals` hides archived and closed goals from the dashboard, and nothing is
 deleted. The mind map holds no goal nodes (a guard test checks it).
@@ -1401,9 +1404,11 @@ deleted. The mind map holds no goal nodes (a guard test checks it).
 **Demo candidates.** `demoCandidates` lists the sprint's done goals whose merge
 report is with the person (`heldByPerson`); the BA may schedule them on the
 Sprint Review roster, and every other done goal must be on it. The `status`
-word (MCP `autopilot_status`) returns them to the loop's BA as `candidates`, for
-`sprint` or the current sprint; it changes nothing. Every seat is refused the
-`close` word (Orchestration only); only the client's sign-off closes a goal.
+word (MCP `autopilot_status`) returns them as `candidates` (`candidatesFor`): all
+of them to the loop's BA, and its teams' goals to a BA a team named at Planning
+(`analystFor`), for `sprint` or the current sprint; it changes nothing. Every
+seat is refused the `close` word (Orchestration records it); only the client's
+sign-off closes a goal.
 
 **Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
 (`BRIEF_ONLY_ROLES`). `discoverRoles` lists it under `briefs`, never as a role,

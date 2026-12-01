@@ -59,8 +59,7 @@ export function emptyBoard() {
 export const clientSigned = row => row.signoffs?.at(-1)?.step === 'client'
 
 /** Closed only by the client: a policy close still waits on the client's push-ok. */
-export const isClosed = row => clientSigned(row)
-  || (row.closed !== undefined && row.closed.by !== 'policy')
+export const isClosed = row => clientSigned(row) || row.closed?.by === 'client'
 
 /** The goals a board view lists: archived and closed goals stay on the board but are hidden. */
 export function activeGoals(board) {
