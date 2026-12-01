@@ -325,14 +325,17 @@ function parseBugs(bugs, attendees) {
 /**
  * Refuses a daily that leaves out a seat now on the team with work not yet
  * raised, or an update not naming it. Raised work is listed at a held daily,
- * or finished by the seat's last daily (any team) or the sprint's start.
+ * finished by the previous sprint's last daily (else this sprint's start),
+ * or by a daily without `work_done` that the seat attended.
  */
 function workDone(next, meeting, notes) {
   const dailies = heldMeetings(next, { kinds: ['daily'] })
   const listed = new Set(dailies.flatMap(m => (m.record?.work_done ?? []).map(w => w.work)))
-  const start = heldMeetings(next, { sprint: meeting.sprint, kinds: ['planning'] })[0]?.held_at
+  const start = dailies.filter(m => m.sprint !== meeting.sprint).at(-1)?.held_at
+    ?? heldMeetings(next, { sprint: meeting.sprint, kinds: ['planning'] })[0]?.held_at
+  const legacy = dailies.filter(m => m.record?.work_done === undefined)
   const since = seat => {
-    const at = dailies.findLast(m => (m.attendees ?? []).includes(seat))?.held_at
+    const at = legacy.findLast(m => (m.attendees ?? []).includes(seat))?.held_at
     return timeOf(at) > timeOf(start) ? at : start
   }
   const onTeam = agent => seatTeam(next, agent) === meeting.team

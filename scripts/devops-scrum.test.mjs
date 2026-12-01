@@ -225,6 +225,34 @@ test('work a seat raised before moving is not raised again at the new team', () 
   assert.deepEqual(daily.board.meetings[daily.id].record.work_done, [])
 })
 
+test('a seat at another team\'s daily as a guest still raises its own work at home', () => {
+  const { state, work } = finishedBeforeMove()
+  const guest = meet(state, 'daily', { ...OTHER_SEATS, ...leadOnly(OTHER_LEAD, HOLD_AT),
+    attendees: [OTHER_LEAD, DEV, BA] })
+  assert.deepEqual(guest.board.meetings[guest.id].record.work_done, [])
+  const home = { attendees: [LEAD, BA], ...leadOnly(LEAD, T13) }
+  assert.throws(() => meet(guest, 'daily', home), /finished work-\w+; it attends/)
+  const told = { ...UPDATE, done: `${work} done` }
+  const raised = meet(guest, 'daily', { at: T13, record: { updates: [told] } })
+  assert.deepEqual(raised.board.meetings[raised.id].record.work_done.map(w => w.work), [work])
+})
+
+test('work finished between sprints is raised at the next sprint\'s first daily', () => {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  const first = meet(planned, 'daily', { at: HOLD_AT, record: { updates: [UPDATE] } })
+  const waivers = waiverFor(first.sprint, TEAM, 'meetings')
+  const closed = meet(first, 'retro', { ...RETRO, waivers, at: HOLD_AT })
+  const next = createSprint(closed.board, { name: 'Sprint 2', at: T13, mint: () => 'cccccc' })
+  next.board.allocations[next.id] = structuredClone(closed.board.allocations[closed.sprint])
+  const work = finishWork(next.board, { at: T13 })
+  const opened = { ...closed, sprint: next.id, board: work.board }
+  const replanned = meet(opened, 'planning', { record: PLAN, at: T14 })
+  const later = '2026-11-24T15:00:00Z'
+  const quiet = { attendees: [LEAD, BA], ...leadOnly(LEAD, later) }
+  assert.throws(() => meet(replanned, 'daily', quiet),
+    /finished work-\w+; it attends/)
+})
+
 test('a seat moved to another team reports its finished work at the new team\'s daily', () => {
   const two = sprintBoard(2, { two: true })
   const planned = meet(two, 'planning', { record: PLAN })

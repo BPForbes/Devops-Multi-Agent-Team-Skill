@@ -286,19 +286,21 @@ The tick path takes its baseline from the last standup's state
 signature. The board Daily Scrum (`meeting_hold`, kind `daily`) raises
 each piece of work once. Work is already raised when a held daily of
 any team lists it in `work_done`, or when its `done_at` is no later
-than the seat's baseline: the `held_at` of the newest daily the seat
-attended, any team's, or of the sprint's first Sprint Planning when
-that is later. One finished at the same moment was already raised.
+than the baseline: the previous sprint's last daily (else this
+sprint's first Sprint Planning), so work finished between sprints is
+raised at the next sprint's first daily. A seat attending another
+team's daily as a guest raises nothing there and keeps its own work
+for its team's daily. Old dailies without `work_done` count through
+`held_at`: the newest one the seat attended moves its baseline. One
+finished at the same moment was already raised.
 The board path refuses a daily that leaves out a seat now on the team
 with work not yet raised, or whose update's `done` does not name the
 work id. The held record stores `work_done` as `{ agent, work, goal }`
 rows. "Work done" means a seat's assignment finished, in any job. A
 seat moved to another team raises work it finished before the move at
 its new team's next daily, unless its old team's daily already did;
-the baseline is per seat, so no team's later daily hides the work.
-Both paths match a whole id (`namesId`): `item-1` is not named by
-`item-10`. Old records without `work_done` still work, through
-`held_at`.
+no team's later daily hides the work. Both paths match a whole id
+(`namesId`): `item-1` is not named by `item-10`.
 
 ### 5.3 One-on-one
 
