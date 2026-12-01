@@ -464,6 +464,23 @@ for (const kind of ['planning', 'refinement']) {
     })
 }
 
+test('another team\'s lead may not answer a meeting question; a coder answers, not closes', () => {
+  const { businessAnalyst, ...noBa } = PLAN
+  const record = { ...noBa, openQuestions: [QUESTION], askClient: true }
+  const two = sprintBoard(2, { two: true })
+  const held = meet(two, 'planning', { attendees: [LEAD, DEV], record, loopBa: BA })
+  const thread = held.board.meetings[held.id].record.ba_ping.thread
+  assert.throws(() => speak(held.board, thread, OTHER_LEAD, { text: 'Mine?' }), /needs lead or ba/)
+  assert.throws(() => close(held.board, thread, OTHER_LEAD), /needs lead or ba/)
+  const given = assignWork(held.board, {
+    goal: GOAL, job: 'coder', agent: DEV, team: TEAM, description: 'parser', by: LEAD, at: AT,
+  })
+  const coding = acceptWork(given.board, { id: given.id, agent: DEV, at: AT })
+  const said = speak(coding, thread, DEV, { text: 'It parses today.' })
+  assert.equal(said.threads[thread].messages.at(-1).role, 'assignee')
+  assert.throws(() => close(coding, thread, DEV), /only the seat that opened a thread/)
+})
+
 test('meetings show the client\'s desires for the goals they discuss (16.36)', () => {
   const fresh = sprintBoard()
   const desired = addVisionNote(fresh.board, {

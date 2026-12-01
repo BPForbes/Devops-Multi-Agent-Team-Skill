@@ -1293,7 +1293,6 @@ const TOOLS = [
         dest,
         thread: { type: 'string' },
         agent: { type: 'string' },
-        team: { type: 'string' },
         body: { type: 'string' },
         kind: { enum: COMMENT_KINDS },
       },
