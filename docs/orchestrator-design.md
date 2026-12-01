@@ -1476,12 +1476,17 @@ asks the client (`ask_client`); it is refused with no open questions. The
 thread keeps its `meeting`. Refinement asks on a backlog goal no team builds,
 so the meeting's team stands in: `askingTeam` (`devops-roster.mjs`) gives
 the permission context its team (`contextOf`, `placeOf`) and `commentOn` its
-speaker team. The meeting's lead, the BA (MCP `thread_reply` needs no
-`team`), Orchestration and the client reply on it (`comment --thread`); the
+speaker team. The asking team overrides the goal's team on that thread, so
+a review question on another team's roster goal belongs to the asking team:
+that goal's own lead is not its lead there. The meeting's lead, the BA (MCP
+`thread_reply` takes no `team`), Orchestration and the client reply on it (`comment --thread`); the
 opener, and for this thread also those four, resolve it (`resolveOn`, MCP
 `thread_resolve`, or `comment --thread T TEXT --resolve`). The dashboard
 lists the thread under "Waiting for the client" until the client has
-written on it; later team messages do not list it again. The record keeps `ba_ping: { to, client, questions, thread }`.
+written on it; it then stays off for good, even for a later question on
+it, since each meeting asks on a new thread. A seat with open work on the
+goal may reply as an assignee but not resolve; another team's lead may do
+neither. The record keeps `ba_ping: { to, client, questions, thread }`.
 A BA who is named must attend. This is the lead's question, on the board; the
 BA's `askClient` text on a sprint report (`signReport`) is a separate channel
 that pauses the loop.
