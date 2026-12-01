@@ -1516,14 +1516,17 @@ independence check). `listedAuthors` is the one reader of `author_agents`
 (`goalAuthors`, `duty.stakesOn`, closure, threads) and `addAuthor` the one
 writer, so the lead, done-step and judge rules read the same authors. A lead
 who coded the goal hands the decision on even when the coder sent the request.
-`deciderAuthors` keeps the rule from sticking: when fewer than `needed` other
-seats of the team are free of the goal, the lead acts instead. The lead
-decision needs one such seat; the done step needs two (`DONE_SIGNERS`: the peer
-and the member signing for the lead), so with one free member that member
-signs the peer step and the lead signs its own. With none free the peer step
-cannot be signed; Orchestration then lends the team a seat (`temporaryWork`,
-`lendIdle`), or gives the busy allowance for a review. This is the done step's rule, shared as
-`checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
+No author ever signs or decides on its own work without a client ruling, and
+there is no fallback to the lead. The lead decision and both done steps read
+the plain `goalAuthors`. When the lead wrote the goal, the decision and the lead
+step go to a seat of the team free of the goal (`freeMembers`); the peer step
+also leaves out the lead, and the lead step leaves out the peer, so the done
+step needs two free seats. When none is free, `checkMember` refuses with the way
+out (`LEND_HINT`): Orchestration lends the team a seat (`temporaryWork`,
+`lendIdle`) in a job other than coder, so the lent seat is not an author, and
+that seat decides or signs. Until then the request or goal waits. Any exception,
+an author signing its own work, needs a recorded BA or client ruling first. This
+is the done step's rule, shared as `checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
 helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
 `send-back` needs a reason (the coder's feedback): the request's state becomes
 `sent_back`, `lead_sent_back` keeps the reason, and `recordBlame` (the helper

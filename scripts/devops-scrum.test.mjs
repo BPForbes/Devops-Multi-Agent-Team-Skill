@@ -10,6 +10,7 @@ import { validateEnvelope } from './devops-envelopes.mjs'
 import { statusOf } from './devops-status.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import { addVisionNote } from './devops-vision.mjs'
+import { temporaryWork } from './devops-duty.mjs'
 import {
   baScan, bugIssue, candidatesFor, clientSignOff, decideBug, decideHeldWork, decideLoad,
   demoCandidates, fileBugReport,
@@ -911,17 +912,31 @@ test('when the lead wrote the goal, another member signs for the lead', () => {
   assert.equal(signed.board.reports[signed.id].lead, LEAD)
 })
 
-test('a lead who coded signs its own step when only the peer is left to sign', () => {
+/** `board` with `seat` lent to TEAM by Orchestration, as a researcher on GOAL. */
+function lent(board, seat) {
+  const ready = structuredClone(board)
+  ready.seatRoles[seat] = { primary: 'researcher', current: 'researcher', history: [] }
+  return temporaryWork(ready, {
+    seat, job: 'researcher', goal: GOAL, team: TEAM, description: 'Sign for the lead',
+    by: 'orchestration', at: AT, mint: () => 'fedfed',
+  }).board
+}
+
+test('an author-lead never signs its own step: with no free seat, a lent seat signs', () => {
   const { board } = unverified()
   board.goals[GOAL].author_agents = [LEAD, MATE]
   const verified = step(board, DEV).board
-  assert.throws(() => ok(verified, MATE), /only team-a1a1a1's lead \(agent-a1a1a1\) signs/)
-  const signed = step(verified, LEAD)
-  const lead = signed.board.goals[GOAL].signoffs.find(s => s.step === 'lead')
-  assert.equal(lead.by, LEAD)
+  const lend = /no seat of team-a1a1a1 is free of goal-111111: Orchestration lends/
+  assert.throws(() => ok(verified, LEAD), lend)
+  assert.throws(() => ok(verified, MATE), lend)
+  const helper = 'agent-e1e1e1'
+  const withLoan = lent(verified, helper)
+  assert.throws(() => ok(withLoan, LEAD), /wrote goal-111111; another member looks at it/)
+  const signed = step(withLoan, helper)
+  assert.equal(signed.board.reports[signed.id].signed_by, helper)
   const none = unverified().board
   none.goals[GOAL].author_agents = [LEAD, MATE, DEV]
-  assert.throws(() => ok(none, DEV), /wrote goal-111111; another member looks at it/)
+  assert.throws(() => ok(none, DEV), lend)
 })
 
 /** GOAL signed by its peer and lead, the sprint's Sprint Review scheduled. */
