@@ -1359,14 +1359,20 @@ is `/security-review`; `cursor` and `codex` are empty until verified).
 
 **Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
 before QA passes it to Security) and `closed-pending-on-human-check` (a done goal
-whose merge report is with the person; it replaces `human-signoff`). The client's
-sign-off in `closeGoal` sets `archived: true`; `activeGoals` hides archived goals
-from the dashboard, and nothing is deleted. The mind map holds no goal nodes.
+whose merge report is with the person; it replaces `human-signoff`). Only the
+client closes: `isClosed` (devops-board.mjs) is the client's signature or a
+client close record. A policy close reads `closed-pending-on-human-check` and
+stays listed until the client's push-ok. The push-ok (`clientSignOff`) sets
+`archived: true` at once, as does `closeGoal` on a client-signed goal;
+`activeGoals` hides archived and closed goals from the dashboard, and nothing is
+deleted. The mind map holds no goal nodes (a guard test checks it).
 
 **Demo candidates.** `demoCandidates` lists the sprint's goals in
 `closed-pending-on-human-check`; the BA schedules them on the Sprint Review
-roster. The BA seat is refused the `close` word; only the client's sign-off closes
-a goal.
+roster. The `status` word (MCP `autopilot_status`) returns them to the loop's BA
+as `candidates`, for `sprint` or the current sprint; it changes nothing. Every
+seat is refused the `close` word (Orchestration only); only the client's
+sign-off closes a goal.
 
 **Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
 (`BRIEF_ONLY_ROLES`). `discoverRoles` lists it under `briefs`, never as a role,
