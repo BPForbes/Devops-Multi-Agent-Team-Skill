@@ -1290,7 +1290,7 @@ on stderr) when:
 
 | Event | Refuses |
 |-------|---------|
-| `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, a lead step missing its Review, QA or Security verdicts, or no Sprint Planning held by its team, each unless the client waived that gate); a work row that is not accepted. |
+| `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, or a lead step missing its Review, QA or Security verdicts, each unless the client waived that gate); a work row that is not accepted. |
 | `TaskCreated` | a task for a work row whose role no teammate in the plan holds on that team. |
 | `TeammateIdle` | a teammate going idle while its seat holds accepted work. |
 

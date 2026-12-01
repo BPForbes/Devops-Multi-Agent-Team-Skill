@@ -568,8 +568,8 @@ function teammateBrief(board, { role, team, seat, sprint, row }) {
     `Handoffs: sends ${listOf(handoffs.sends)}; receives ${listOf(handoffs.receives)}.`,
     `Feedback: to ${listOf(entry.feedbackTo)}; from ${listOf(entry.feedbackFrom)}.`,
     `Gate: ${entry.gate} at the ${entry.flow.stage} stage. A task stays open while the board `
-      + 'would refuse it: an open send-back, a missing Review, QA or Security verdict, or no '
-      + 'Sprint Planning yet, unless the client waived that gate.',
+      + 'would refuse it: an open send-back, or a missing Review, QA or Security verdict, '
+      + 'unless the client waived that gate.',
     `Pass caller ${seat ?? 'your seat hash'} on every devops tool call.`,
   ].join('\n')
 }

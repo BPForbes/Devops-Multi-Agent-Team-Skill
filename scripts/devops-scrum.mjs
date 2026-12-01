@@ -955,16 +955,11 @@ function checkSendBacks(next, goal, hint) {
     + `resubmits with coder-to-review, or the addressee closes it${hint}`)
 }
 
-/** Refuses a goal's done before its team held Sprint Planning in its sprint. */
-function checkPlanned(next, { sprint, team }, hint) {
-  need(firstHeld(next, sprint, 'planning', team) !== undefined,
-    `${team} has not held its Sprint Planning for ${sprint}${hint}`)
-}
-
 /**
  * The board's reason to refuse closing `goal`, or undefined when it would
- * not or no sprint holds the goal: an open send-back, a lead step missing its
- * verdicts, or no Sprint Planning yet, each unless waived (16.33).
+ * not or no sprint holds the goal: an open send-back or a lead step missing
+ * its verdicts, the send-back unless waived (16.33). Sprint Planning gates the
+ * sprint's closing, not each goal (checkClosing).
  */
 export function doneRefusal(board, goal, { waivers } = {}) {
   const next = normalizeBoard(board)
@@ -976,9 +971,6 @@ export function doneRefusal(board, goal, { waivers } = {}) {
   try {
     if (unwaived('sendback')) checkSendBacks(next, goal, waiverHint(team, sprint, 'sendback'))
     if (nextStep(target) === 'lead') checkVerdicts(next, sprint, goal)
-    if (unwaived('meetings')) {
-      checkPlanned(next, { sprint, team }, waiverHint(team, sprint, 'meetings'))
-    }
     return undefined
   } catch (error) {
     return error.message
