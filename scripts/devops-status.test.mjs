@@ -53,10 +53,19 @@ test('done is the lead step: BA review until the report reaches the person', () 
   assert.equal(statusOf(withReport(boardIn('done'), 'denied'), GOAL), 'ba-review')
 })
 
-test('closed is the stored record or the client signature, never done alone', () => {
-  assert.equal(statusOf(boardIn('done', { closed: { by: 'policy' } }), GOAL), 'closed')
+test('closed is the client\'s record or signature, never done alone', () => {
+  assert.equal(statusOf(boardIn('done', { closed: { by: 'client' } }), GOAL), 'closed')
   assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'client' }] }), GOAL), 'closed')
   assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), 'ba-review')
+})
+
+test('a policy close waits on the client until the push-ok', () => {
+  const policy = { closed: { by: 'policy' } }
+  const pending = 'closed-pending-on-human-check'
+  assert.equal(statusOf(withReport(boardIn('done', policy), 'to_person'), GOAL), pending)
+  assert.equal(statusOf(boardIn('done', policy), GOAL), pending)
+  const signed = boardIn('done', { ...policy, signoffs: [{ step: 'client' }] })
+  assert.equal(statusOf(signed, GOAL), 'closed')
 })
 
 test('an archived goal still answers its status by id', () => {

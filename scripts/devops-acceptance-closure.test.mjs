@@ -4,10 +4,11 @@ import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 
 import {
-  CHECK_REF, GOAL, ORCHESTRATION, PERMISSION, PERSON, SEAT, call, clientSigns, closableGoal,
-  makeProject,
-  moveFixOn, patchGoal, personCall, readBoard, refuses,
+  CHECK_REF, GOAL, GOAL_B, ORCHESTRATION, PERMISSION, PERSON, SEAT, call, clientSigns,
+  closableGoal, makeProject,
+  moveFixOn, patchGoal, personCall, reachBaFinal, readBoard, refuses,
 } from './devops-acceptance-fixture.mjs'
+import { buildMindMap } from './devops-mindmap.mjs'
 
 const SHA_A = 'a'.repeat(40)
 const SHA_B = 'b'.repeat(40)
@@ -273,8 +274,8 @@ test('only orchestration proposes a close', () => {
   const { dest } = makeProject()
   closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
   clientSigns(dest, GOAL)
-  for (const who of ROLES) {
-    refuses(() => call(dest, 'close', SEAT[who], { goal: GOAL }), PERMISSION)
+  for (const seat of Object.values(SEAT)) {
+    refuses(() => call(dest, 'close', seat, { goal: GOAL }), PERMISSION)
   }
   refuses(() => call(dest, 'close', PERSON, { goal: GOAL }), PERMISSION)
   assert.equal(readBoard(dest).goals[GOAL].closed, undefined)
@@ -298,6 +299,27 @@ test('the level in force at the close is recorded, and a later change is not ret
   level(dest, 'all')
   assert.equal(readBoard(dest).goals[GOAL].closed.level, 'bugs-evidenced')
   assert.equal(readBoard(dest).goals[GOAL].closed.by, 'policy')
+})
+
+test('the status word offers the BA the closed-pending goals for Sprint Review', () => {
+  const { dest } = makeProject()
+  closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
+  reachBaFinal(dest, GOAL_B)
+  const sprint = readBoard(dest).goals[GOAL].sprint
+  const before = JSON.stringify(readBoard(dest))
+  const out = call(dest, 'status', SEAT.ba, { sprint })
+  assert.deepEqual(out.candidates, [GOAL], 'a goal in ba-review is not a candidate')
+  assert.equal(JSON.stringify(readBoard(dest)), before, 'reading candidates changes nothing')
+  assert.equal(call(dest, 'status', SEAT.lead, { sprint }).candidates, undefined)
+  assert.equal(call(dest, 'status', ORCHESTRATION, { sprint }).candidates, undefined)
+})
+
+test('the mind map holds no goal nodes, so a closed goal never shows there', () => {
+  const { dest } = makeProject()
+  closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
+  clientSigns(dest, GOAL)
+  const text = JSON.stringify(buildMindMap(dest).map)
+  for (const goal of Object.keys(readBoard(dest).goals)) assert.ok(!text.includes(goal), goal)
 })
 
 test('the BA cannot close a goal; the client signature closes it and archives it', () => {

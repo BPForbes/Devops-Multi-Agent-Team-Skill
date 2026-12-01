@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { need, normalizeBoard } from './devops-board.mjs'
+import { clientSigned, need, normalizeBoard } from './devops-board.mjs'
 import {
   changedPaths, choiceOf, commitOf, mergeBase, publicationOf, setChoice, treeOf,
 } from './devops-publication.mjs'
@@ -344,9 +344,6 @@ export function policyCheck(board, { goal, level, evidence, paths, current, sens
   if (!rule(row, normal)) reasons.push(`level ${level} does not cover this goal`)
   return { reasons, evidence: found }
 }
-
-/** True when the client's sign-off is the goal's last signature. */
-const clientSigned = row => (row.signoffs ?? []).at(-1)?.step === 'client'
 
 /** The merge report still waiting on the person for `goal`, if any: a policy close leaves it live. */
 function liveReportOf(board, goal) {

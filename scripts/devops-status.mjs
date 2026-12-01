@@ -1,5 +1,5 @@
 // Stores nothing: the goal's state, sign-offs and done report say it.
-import { need, normalizeBoard } from './devops-board.mjs'
+import { isClosed, need, normalizeBoard } from './devops-board.mjs'
 
 export const STATUSES = Object.freeze([
   'triaged', 'open', 'in-development', 'testing', 'ready-to-test', 'qa', 'ba-review',
@@ -13,9 +13,6 @@ const BY_STATE = Object.freeze({
 
 const reportOf = (board, goal) => Object.values(board.reports)
   .findLast(r => r.goal === goal && r.kind === undefined)
-
-/** Closed: the stored record, or the client's own sign-off when the record is not written yet. */
-const isClosed = row => row.closed !== undefined || row.signoffs?.at(-1)?.step === 'client'
 
 /** A done goal waits for the person only while its merge report is with them. */
 const afterDone = (board, goal) => (reportOf(board, goal)?.state === 'to_person'
@@ -31,6 +28,7 @@ export function statusOf(board, goal) {
   const row = Object.hasOwn(normal.goals, goal) ? normal.goals[goal] : undefined
   need(row !== undefined, `goal is not on the board: ${goal}`)
   if (isClosed(row)) return 'closed'
+  if (row.closed !== undefined) return 'closed-pending-on-human-check'
   const state = row.state === 'blocked' ? row.blocked_from : row.state
   if (state === 'done') return afterDone(normal, goal)
   if (state === 'backlog' && row.kind === 'bug') return 'triaged'

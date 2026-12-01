@@ -697,6 +697,8 @@ test('Done chain: BA signs on the demo list, again while Orchestration prepares'
   assert.deepEqual(approved.approved, [report])
   assert.equal(approved.board.reports[report].state, 'approved')
   assert.equal(approved.board.goals[GOAL].signoffs.at(-1).step, 'client')
+  assert.equal(approved.board.goals[GOAL].archived, true, 'the push-ok archives the goal')
+  assert.equal(told.goals[GOAL].archived, undefined)
   assert.throws(() => clientSignOff(approved.board, { ids: [report], at: AT }),
     /not waiting for the client/)
 })

@@ -8,6 +8,7 @@ import {
   BOARD_FILE, acceptWork, addGoal, assignWork, completeWork, emptyBoard,
 } from './devops-board.mjs'
 import { renderDashboard, writeDashboard } from './devops-dashboard.mjs'
+import { statusOf } from './devops-status.mjs'
 import { TEAM_DIR } from './devops-teams.mjs'
 import { temporaryWork } from './devops-duty.mjs'
 
@@ -48,6 +49,18 @@ test('an archived goal is hidden from the dashboard and still on the board', () 
   assert.doesNotMatch(text, new RegExp(`### ${G1}:`))
   assert.match(text, new RegExp(`\\| ${G2} \\|`))
   assert.equal(board.goals[G1].title, G1, 'the goal is kept, readable by id')
+})
+
+test('a client-signed goal is hidden; a policy close stays until the client signs', () => {
+  let board = [G1, G2].reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }),
+    emptyBoard())
+  board.goals[G1].signoffs = [{ step: 'client' }]
+  board.goals[G2].state = 'done'
+  board.goals[G2].closed = { by: 'policy' }
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.doesNotMatch(text, new RegExp(`\\| ${G1} \\|`))
+  assert.match(text, new RegExp(`\\| ${G2} \\| ${G2} \\| done \\| closed-pending-on-human-check`))
+  assert.equal(statusOf(board, G1), 'closed', 'the hidden goal still answers by id')
 })
 
 test('the goal table shows each goal\'s derived status beside its state', () => {
