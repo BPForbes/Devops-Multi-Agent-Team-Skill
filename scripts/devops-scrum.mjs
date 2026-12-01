@@ -862,10 +862,11 @@ function checkSigner(next, goal, step, { by, team, members }) {
     const row = buildingTeam(next, target.sprint, goal)
     need(target.state === 'security', `${goal} must pass security first (it is ${target.state})`)
     const acting = { by, team, members, authors: goalAuthors(next, goal), what: goal }
-    let leadSigns = false
-    if (step === 'lead') leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs' })
-    else checkMember(next, row, acting)
     const peer = target.signoffs?.find(s => s.step === 'peer')?.by
+    let leadSigns = false
+    if (step === 'lead') {
+      leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs', except: [peer] })
+    } else checkMember(next, row, { ...acting, except: [row.lead] })
     need(step === 'lead' || by !== row.lead, 'the lead signs next; a peer is another member')
     need(leadSigns || step === 'peer' || by !== peer, 'the peer cannot also sign for the lead')
     return { row }

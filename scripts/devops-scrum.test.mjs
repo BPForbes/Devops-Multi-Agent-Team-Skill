@@ -10,6 +10,7 @@ import { validateEnvelope } from './devops-envelopes.mjs'
 import { statusOf } from './devops-status.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import { addVisionNote } from './devops-vision.mjs'
+import { lendSigner } from './devops-duty.mjs'
 import { renderDashboard } from './devops-dashboard.mjs'
 import { guard } from './devops-permissions.mjs'
 import {
@@ -979,6 +980,52 @@ test('when the lead wrote the goal, another member signs for the lead', () => {
   const signed = step(verified, MATE)
   assert.equal(signed.board.reports[signed.id].signed_by, MATE)
   assert.equal(signed.board.reports[signed.id].lead, LEAD)
+})
+
+/** `board` with `seat` lent to GOAL's building team by Orchestration (lendSigner). */
+function lent(board, seat) {
+  const ready = structuredClone(board)
+  ready.seatRoles[seat] = { primary: 'researcher', current: 'researcher', history: [] }
+  const made = lendSigner(ready, { goal: GOAL, seat, at: AT, mint: () => 'fedfed' })
+  assert.equal(made.team, TEAM)
+  return made.board
+}
+
+test('an author-lead never signs its own step: with no free seat, a lent seat signs', () => {
+  const { board } = unverified()
+  board.goals[GOAL].author_agents = [LEAD, MATE]
+  const verified = step(board, DEV).board
+  const lend = /no seat of team-a1a1a1 is free of goal-111111: Orchestration lends/
+  assert.throws(() => ok(verified, LEAD), lend)
+  assert.throws(() => ok(verified, MATE), lend)
+  const helper = 'agent-e1e1e1'
+  const withLoan = lent(verified, helper)
+  assert.throws(() => ok(withLoan, LEAD), /wrote goal-111111; another member looks at it/)
+  const signed = step(withLoan, helper)
+  assert.equal(signed.board.reports[signed.id].signed_by, helper)
+  const none = unverified().board
+  none.goals[GOAL].author_agents = [LEAD, MATE, DEV]
+  assert.throws(() => ok(none, DEV), lend)
+  assert.throws(() => lent(none, DEV), /agent-\w+ wrote goal-111111: an author cannot sign/)
+})
+
+test('a seat that judged the goal, or holds work, is not lent; a judge never signs', () => {
+  const { board } = unverified()
+  board.goals[GOAL].author_agents = [LEAD, MATE]
+  const verified = step(board, DEV).board
+  const judge = 'agent-e2e2e2'
+  const judged = structuredClone(verified)
+  judged.assignments['work-e2e2e2'] = {
+    goal: GOAL, job: 'qa', agent: judge, team: 'team-e2e2e2', state: 'done',
+  }
+  assert.throws(() => lent(judged, judge), /agent-e2e2e2 judged goal-111111: it cannot also sign/)
+  assert.throws(() => lent(verified, DEV), /not idle/)
+  const helper = 'agent-e1e1e1'
+  const withLoan = lent(verified, helper)
+  withLoan.assignments['work-e1e1e1'] = {
+    goal: GOAL, job: 'reviewer', agent: helper, team: 'team-e2e2e2', state: 'done',
+  }
+  assert.throws(() => ok(withLoan, helper), /agent-e1e1e1 judged goal-111111: it cannot also sign/)
 })
 
 /** GOAL signed by its peer and lead, the sprint's Sprint Review scheduled. */
