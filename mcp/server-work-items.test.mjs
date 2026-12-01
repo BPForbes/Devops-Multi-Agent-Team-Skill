@@ -518,8 +518,8 @@ async function callAs(dest, seat, name, args) {
   return out
 }
 
-/** Review, QA and a clear Security sign-off of `item` on GOAL, by the judging teams. */
-async function judgedThrough(dest, item) {
+/** Names GOAL's QA and Security teams in its sprint's allocation. */
+function allocateJudges(dest) {
   boardChange(dest, board => {
     const sprint = board.goals[GOAL].sprint
     board.allocations[sprint].teams.push(
@@ -528,6 +528,11 @@ async function judgedThrough(dest, item) {
     )
     return { board }
   })
+}
+
+/** Review, QA and a clear Security sign-off of `item` on GOAL, by the judging teams. */
+async function judgedThrough(dest, item) {
+  allocateJudges(dest)
   const hops = [
     ['review-to-qa', SEAT.reviewer, 'team-b9b9b9', SEAT.qa, 'team-b2b2b2'],
     ['qa-to-security', SEAT.qa, 'team-b2b2b2', SEAT.security, 'team-b3b3b3'],
@@ -543,6 +548,63 @@ async function judgedThrough(dest, item) {
   const clear = await signOff(dest, { name: 'test', item, method: 'no host command' })
   assert.equal(clear.isError, false, clear.text)
 }
+
+test('a newer undecided review request stops QA, Security and the pending status', async () => {
+  const { dest } = makeProject()
+  allocateJudges(dest)
+  const item = 'item-3c9e41'
+  const created = '2026-11-23T10:00:00Z'
+  const request = () => callAs(dest, SEAT.coder, 'handoff_send', {
+    caller: SEAT.coder,
+    payload: makeHandoff('coder-to-review', {
+      review: REVIEW_FIXTURE, item, goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder,
+      fromTeam: TEAM, toAgent: '', toTeam: 'team-b9b9b9', created,
+    }),
+  })
+  const approve = id => callAs(dest, SEAT.lead, 'handoff_lead_decide', {
+    caller: SEAT.lead, id, decision: 'approve',
+  })
+  const hop = (kind, from, fromTeam, to, toTeam) => callAs(dest, from, 'handoff_send', {
+    caller: from,
+    payload: makeHandoff(kind, {
+      item, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam, created,
+    }),
+  })
+  const review = () => hop('review-to-qa', SEAT.reviewer, 'team-b9b9b9', SEAT.qa, 'team-b2b2b2')
+  const toSecurity = () => hop('qa-to-security', SEAT.qa, 'team-b2b2b2', SEAT.security,
+    'team-b3b3b3')
+  const clear = () => signOff(dest, { name: 'claude-code', item, method: '/security-review' })
+  const status = async () => JSON.parse((await callAs(dest, ORCHESTRATION, 'goal_status', {
+    goal: GOAL,
+  })).text).status
+  const idOf = out => JSON.parse(out.text).id
+  const first = idOf(await request())
+  assert.equal((await approve(first)).isError, false)
+  assert.equal((await review()).isError, false)
+  const again = idOf(await request())
+  patchGoal(dest, GOAL, { state: 'security' })
+  const qa = await toSecurity()
+  assert.match(qa.text, new RegExp(`review request ${again} waits for its team lead's decision`))
+  const sec = await clear()
+  assert.match(sec.text, /security-signoff on goal-a00001 is refused: review request/)
+  assert.notEqual(await status(), 'closed-pending-on-human-check')
+  assert.equal((await approve(again)).isError, false)
+  assert.match((await toSecurity()).text, /has no review-to-qa after it/)
+  assert.equal((await review()).isError, false)
+  assert.equal((await toSecurity()).isError, false)
+  assert.equal((await clear()).isError, false)
+  assert.equal(await status(), 'closed-pending-on-human-check')
+  const third = idOf(await request())
+  assert.equal(await status(), 'testing')
+  const sign = async seat => {
+    const args = { caller: seat, team: TEAM, goal: GOAL }
+    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    return merged.isError ? merged : callAs(dest, seat, 'goal_done', args)
+  }
+  assert.equal((await sign(SEAT.coder3)).isError, false, 'the peer step')
+  const done = await sign(SEAT.lead)
+  assert.match(done.text, new RegExp(`review request ${third} waits for its team lead`), done.text)
+})
 
 test('an author-lead is refused; Orchestration lends a seat that decides and signs', async () => {
   const { dest } = makeProject()

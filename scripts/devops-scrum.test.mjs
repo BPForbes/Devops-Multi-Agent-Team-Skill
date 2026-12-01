@@ -890,6 +890,8 @@ const MERGE = {
   risks: ['configs that relied on the crash'],
 }
 const MATE = 'agent-c1c1c1'
+/** A review request's lead approval, for fixtures that add a request by hand. */
+const APPROVED = Object.freeze({ by: 'agent-a1a1a1', at: AT })
 const ok = (b, by, team = TEAM, more = {}) => goalVerdict(b, {
   goal: GOAL, by, team, decision: 'ok', at: AT, ...more,
 })
@@ -933,7 +935,9 @@ test('a peer verification made before a lead send-back no longer counts', () => 
   const lead = b => leadSignOff(b, { sprint, goal: GOAL, lead: LEAD, at: AT })
   const resent = kind => {
     const next = structuredClone(step(board, DEV).board)
-    const request = state => ({ payload: { goal: GOAL, kind: 'coder-to-review' }, state })
+    const request = state => ({
+      payload: { goal: GOAL, kind: 'coder-to-review' }, state, lead_ok: APPROVED,
+    })
     next.handoffs['handoff-f0f0f1'] = request(kind)
     next.handoffs['handoff-f0f0f2'] = request('done')
     const judged = passedSecurity(next)
@@ -970,10 +974,11 @@ test('merge-ok pings the BA and goes ahead; only a BA hold or deny blocks it', (
 
 test('when the lead wrote the goal, another member signs for the lead', () => {
   const { board } = unverified()
-  board.handoffs['handoff-a0a0a0'] = {
+  const written = {
     payload: { goal: GOAL, kind: 'coder-to-review', from: { agent: LEAD, team: TEAM } },
-    state: 'done',
+    state: 'done', lead_ok: APPROVED,
   }
+  board.handoffs = { 'handoff-a0a0a0': written, ...board.handoffs }
   const verified = step(board, DEV).board
   assert.throws(() => ok(verified, LEAD), /wrote goal-111111; another member looks at it/)
   assert.throws(() => ok(verified, DEV), /the peer cannot also sign for the lead/)
@@ -1213,7 +1218,7 @@ test('no verdict counts from a seat that wrote the goal, or from its own lead', 
   const written = structuredClone(board)
   written.handoffs['handoff-c0c0c0'] = {
     payload: { goal: GOAL, kind: 'coder-to-review', from: { agent: DEV, team: TEAM } },
-    state: 'done',
+    state: 'done', lead_ok: APPROVED,
   }
   const sign = b => leadSignOff(b, { sprint, goal: GOAL, lead: LEAD, at: AT })
   assert.throws(() => sign(passedSecurity(written, { signer: DEV })), /must be clear/)
@@ -1318,7 +1323,7 @@ test('a goal is not done while a send-back on it is open', () => {
   assert.equal(sign(passedSecurity(closed)).board.goals[GOAL].state, 'done')
   board.handoffs['handoff-5c5c5c'] = {
     payload: { goal: GOAL, kind: 'coder-to-review', from: { agent: 'agent-c2c2c2', team: TEAM } },
-    state: 'done',
+    state: 'done', lead_ok: APPROVED,
   }
   assert.equal(sign(passedSecurity(board)).board.goals[GOAL].state, 'done')
 })
@@ -1341,7 +1346,7 @@ test('a goal returned from a closed sprint is judged again: old verdicts do not 
   let board = structuredClone(state.board)
   board.handoffs['handoff-c1c1c1'] = {
     payload: { goal: GOAL, kind: 'coder-to-review', from: { agent: DEV, team: TEAM } },
-    state: 'done',
+    state: 'done', lead_ok: APPROVED,
   }
   for (const step of ['ready', 'in_progress', 'review', 'qa', 'security']) {
     board = moveGoal(board, { goal: GOAL, state: step, at: AT })

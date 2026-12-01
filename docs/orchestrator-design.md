@@ -1602,6 +1602,18 @@ Claude). On a host with none it must be exactly `no host command`
 host at all (an unbound server, or a client with no name and no `DEVOPS_HOST`)
 does the method stay free text.
 
+**Latest request reviewed.** One rule, `reviewGap` (board), says whether the
+goal's latest review request lets the goal move on: it must be decided by its
+team (`lead_ok`, or sent straight to a seat of that team) and have a
+`review-to-qa` after it, in the `sinceResend` window. A newer request that is
+undecided, sent back or not yet reviewed blocks `qa-to-security` and
+`security-signoff` (`sendHandoff` refuses them, naming the request), keeps
+`statusOf` from showing `closed-pending-on-human-check` in `qa`, `security` or
+`done` (`heldByRequest`: `testing`, or `in-development` when the lead sent it
+back, by `isSendBack`, as decision 2 asks),
+and is a `review` gap at the done step (`verdictGaps`). A goal with no request
+is not held by it.
+
 **QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
 `qa-to-security` for the same item, addressed to the signer or the signer's
 team, was sent since the goal's latest review request. `sinceResend` gives that
