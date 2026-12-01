@@ -151,7 +151,7 @@ const runAsSeat = (args, word) => orch.runWord(
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
-  'closure_show', 'goal_close', 'duty_run', 'roles_balance',
+  'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -164,6 +164,26 @@ function titledThread({ board, thread }, { topic, item }) {
 }
 
 const MAX_TASK_TEXT = 4000
+const MAX_CHECKPOINT_ITEMS = 50
+const MAX_CHECKPOINT_TEXT = 2000
+const CHECKPOINT_TEXT = { type: 'string', minLength: 1, maxLength: MAX_CHECKPOINT_TEXT }
+const CHECKPOINT_LIST = {
+  type: 'array',
+  maxItems: MAX_CHECKPOINT_ITEMS,
+  items: { type: 'string', maxLength: MAX_PATH_TEXT },
+}
+const CHECKPOINT_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: CHECKPOINT_TEXT, doing: CHECKPOINT_TEXT, next: CHECKPOINT_TEXT,
+    files: CHECKPOINT_LIST, questions: CHECKPOINT_LIST,
+    branch: { type: 'string', maxLength: MAX_BRANCH_NAME },
+    commit: { type: 'string', pattern: FULL_HASH },
+    by: { type: 'string', maxLength: MAX_BRANCH_NAME },
+  },
+  required: ['summary', 'doing', 'files', 'branch', 'commit', 'next', 'questions'],
+  additionalProperties: false,
+}
 /** The longest tag message the tag tools take (the tag module refuses more). */
 const TAG_MESSAGE_MAX = 500
 const OVERRIDE = {
@@ -2565,6 +2585,30 @@ const TOOLS = [
     run: args => {
       onlyOrchestration('may run duty')
       return runAsSeat(args, 'duty')
+    },
+  },
+  {
+    name: 'seat_move',
+    description: [
+      'Orchestration only: move a seat to another team in one board change. Needs the',
+      'seat\'s checkpoint on a committed hash; holds its open work and returns the brief',
+      'for the new team\'s lead. A business-analyst seat is the person\'s to move.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, seat: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+        to: { type: 'string', pattern: '^team-[0-9a-f]{6}$' },
+        reason: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
+        checkpoint: CHECKPOINT_SCHEMA,
+      },
+      required: ['seat', 'to', 'reason', 'checkpoint'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('moves a seat')
+      return runAsSeat(args, 'seat-move')
     },
   },
   {
