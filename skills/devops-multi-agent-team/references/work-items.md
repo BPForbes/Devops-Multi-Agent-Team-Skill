@@ -44,19 +44,23 @@ Orchestration may not. Design: `docs/orchestrator-design.md` 16.31.
 
 ## Status
 
-`status` derives a goal's status from its state; nothing stores it.
+`status` derives a goal's status from its state and its hand-offs since the
+last send-back; nothing stores it.
 
 | Goal state | Status |
 |------------|--------|
 | `backlog`, `ready` | `open`; `triaged` for a bug goal in the backlog |
 | `in_progress` | `in-development` |
 | `review` | `testing` |
-| `qa`, `security` | `qa` |
-| `done` | `ba-review`, then `closed-pending-on-human-check` once the merge report reaches the person |
+| `qa`, before QA's `qa-to-security` | `ready-to-test` |
+| `security`, or `qa` after QA's `qa-to-security` | `qa` |
+| `qa`, `security`, after a send-back | `in-development`; `testing` once the coder sends it to review; `ready-to-test` once it is back with QA |
+| `qa`, `security`, Security's latest sign-off after QA's is `clear` | `closed-pending-on-human-check` |
+| `done` | `closed-pending-on-human-check` |
 | closed (a stored `closed` record, or the client's sign-off) | `closed` |
 
 A `blocked` goal shows the status of the state it left. `done` is the lead
-step; it is not closed.
+step; it is not closed. A send-back never moves the stored state back.
 
 ## Comments and check-ins
 
