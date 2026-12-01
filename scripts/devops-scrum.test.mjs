@@ -468,12 +468,12 @@ const OTHER_PLAN = {
 const RETRO = { record: { actions: ['Cache it'] } }
 const LATER = '2026-11-25T10:00:00Z'
 
-test('a team closes its sprint after its planning, a joint review naming every team, its retro',
+test('a team closes its sprint after its planning, a review naming it, then its retro',
   () => {
     const planned = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
     const absent = meet(planned, 'review', withBa())
-    assert.throws(() => meet(absent, 'retro', RETRO),
-      /team-a1a1a1 cannot close .*neither attendance nor an excuse for team-d4d4d4/)
+    const own = meet(absent, 'retro', RETRO)
+    assert.equal(own.board.sprints[own.sprint].team_closed[TEAM], AT, 'no wait for team-d4d4d4')
     const excused = [{ team: OTHER_TEAM, reason: 'on call' }]
     const outsider = [{ team: 'team-e5e5e5', reason: 'x' }]
     const stranger = { ...withBa(), record: { ...EMPTY_REVIEW, excused: outsider } }
@@ -486,6 +486,74 @@ test('a team closes its sprint after its planning, a joint review naming every t
     const late = meet(closed, 'planning', { ...OTHER, record: OTHER_PLAN, at: LATER })
     assert.throws(() => meet(late, 'retro', { ...OTHER, ...RETRO, at: LATER }),
       /Sprint Planning must come before the joint Sprint Review/)
+    const joined = meet(late, 'review', { ...OTHER, record: EMPTY_REVIEW, at: LATER })
+    const last = meet(joined, 'retro', { ...OTHER, ...RETRO, at: LATER })
+    assert.equal(last.board.sprints[last.sprint].status, 'closed')
+  })
+
+const OTHER_DAILY = {
+  ...OTHER, minutes: 5, record: { updates: [{ agent: OTHER_LEAD, done: 'plan', today: 'fix' }] },
+}
+
+test('a team\'s daily and refinement never wait on another team\'s review (16.36)', () => {
+  let state = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
+  state = meet(state, 'planning', { ...OTHER, record: OTHER_PLAN })
+  const reviewed = meet(state, 'review', withBa())
+  const daily = meet(reviewed, 'daily', OTHER_DAILY)
+  assert.equal(daily.board.meetings[daily.id].state, 'held')
+  const mine = { minutes: 5, attendees: [LEAD, DEV], record: { updates: [UPDATE] } }
+  assert.throws(() => meet(reviewed, 'daily', mine), /this team is in review/)
+  assert.throws(() => meet(reviewed, 'review', withBa()), /already held its joint/)
+})
+
+test('a joint review demos the ready teams\' goals; a later team demos its own (16.36)', () => {
+  let state = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
+  state = meet(state, 'planning', { ...OTHER, record: OTHER_PLAN })
+  const board = structuredClone(state.board)
+  for (const goal of [GOAL, NEXT]) Object.assign(board.goals[goal], { state: 'done' })
+  const roster = goal => ({ ...EMPTY_REVIEW, roster: [{ agent: LEAD, goal, kind: 'bug' }] })
+  const first = meet({ ...state, board }, 'review', { ...withBa(), record: roster(GOAL) })
+  assert.throws(() => meet(first, 'review', { ...OTHER, record: EMPTY_REVIEW }),
+    /lists every Done goal of the sprint.*goal-222222/)
+  const later = meet(first, 'review', { ...OTHER, record: roster(NEXT) })
+  assert.deepEqual(later.board.meetings[later.id].record.teams, [OTHER_TEAM])
+})
+
+test('a team whose goals are done plans again and pulls a backlog goal (16.36)', () => {
+  const PULL = 'goal-444444'
+  const planned = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
+  let board = addGoal(planned.board, { goal: PULL, title: 'Spare', at: AT })
+  const again = goals => ({
+    ...PLAN, goals, tasks: goals.map(goal => ({ goal, job: 'coder', title: 'More' })),
+  })
+  const replan = (b, goals) => meet({ ...planned, board: b }, 'planning', { record: again(goals) })
+  assert.throws(() => replan(board, [PULL]), /plans again once its goals are done/)
+  board.goals[GOAL].state = 'done'
+  assert.throws(() => replan(board, [NEXT]), /is not this team's work/)
+  const owned = structuredClone(board)
+  owned.goals[PULL].owner = OTHER_TEAM
+  assert.throws(() => replan(owned, [PULL]), /is not this team's work/)
+  const pulled = replan(board, [PULL])
+  assert.equal(pulled.board.goals[PULL].sprint, planned.sprint)
+  const row = pulled.board.allocations[planned.sprint].teams.find(t => t.team === TEAM)
+  assert.deepEqual(row.goals, [GOAL, PULL])
+  const tasks = teamSchedule(pulled.board, { sprint: planned.sprint })[0].tasks
+  assert.deepEqual(tasks.map(t => t.goal), [GOAL, PULL])
+})
+
+test('a shared BA at another team\'s meeting: hold it later, or the meetings waiver (16.36)',
+  () => {
+    const { businessAnalyst, ...noBa } = PLAN
+    assert.equal(businessAnalyst, BA)
+    const fresh = sprintBoard()
+    assert.throws(() => meet(fresh, 'planning', { record: noBa, attendees: [LEAD, DEV] }),
+      /at another team's meeting, hold it later; or the client waives it: .* meetings REASON/)
+    const waivers = waiverFor(fresh.sprint, TEAM, 'meetings')
+    const held = meet(fresh, 'planning', { record: noBa, attendees: [LEAD, DEV], waivers })
+    assert.equal(held.board.meetings[held.id].state, 'held')
+    const other = waiverFor(fresh.sprint, OTHER_TEAM, 'meetings')
+    assert.throws(() => meet(fresh, 'planning', { record: noBa, waivers: other }),
+      /needs the Business Analyst/)
   })
 
 test('a team\'s retrospective waits for the joint Sprint Review', () => {
