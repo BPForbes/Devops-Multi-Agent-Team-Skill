@@ -7,6 +7,8 @@ import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
+import { table } from './devops-markdown.mjs'
+import { meetingsSection, writeMinutes } from './devops-minutes.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
 import { knownStatusOf } from './devops-status.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
@@ -15,22 +17,12 @@ export const DASHBOARD_FILE = path.join(path.dirname(BOARD_FILE), 'DASHBOARD.md'
 const FILES_SHOWN = 20
 const NOTES_SHOWN = 3
 
-/** Escapes a value for a Markdown table cell. */
-const cell = value => String(value ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim() || '-'
-
 const HASH_SHOWN = 12
 const short = hash => (typeof hash === 'string' ? hash.slice(0, HASH_SHOWN) : '-')
 
 /** The files of a work item from the catalog ledger, with each file's hash. */
 function filesOf(ledger, work) {
   return ledger?.works?.[work]?.files ?? []
-}
-
-function table(headers, rows) {
-  if (rows.length === 0) return '_none_\n'
-  const head = `| ${headers.join(' | ')} |`
-  const rule = `| ${headers.map(() => '---').join(' | ')} |`
-  return [head, rule, ...rows.map(row => `| ${row.map(cell).join(' | ')} |`)].join('\n') + '\n'
 }
 
 /** The derived status, or '-' for a goal whose state is not one the board knows. */
@@ -174,6 +166,7 @@ export function renderDashboard({
     deadlockSection(board),
     '',
     sprintSection(board, loop),
+    meetingsSection(board),
     seatSection(board, known),
     effortSection(board),
     ...(note === '' ? [] : [note]),
@@ -196,5 +189,6 @@ export function writeDashboard(dest) {
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   writeAtomic(file, text)
+  writeMinutes(dest, board)
   return file
 }

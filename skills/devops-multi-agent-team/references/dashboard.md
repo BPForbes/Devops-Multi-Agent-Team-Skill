@@ -12,6 +12,9 @@ It has these sections, in order:
 1. **Deadlocks and questions:** open deadlocks, those waiting for the client,
    goals that have stalled but are not yet raised, and forwarded deadlocks.
 2. **Sprints:** each sprint's status, and whether the loop is paused.
+   **Meetings** follows: every meeting, each held one linked to its minutes,
+   `meetings/<sprint>/<meeting>.md` beside the dashboard, written on the same
+   change (orchestrator design 16.38).
 3. **Goals:** state, sprint, owner and priority of every goal.
 4. **Client vision:** each goal's objective, acceptance and its latest vision
    notes, with their source and time.

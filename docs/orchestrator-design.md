@@ -1510,3 +1510,34 @@ no host at all the method stays free text.
 `qa-to-security` for the same item, addressed to the signer or the signer's
 team, was sent since the goal's latest review request. `sinceResend` gives that
 window, and `openSendBacks` uses the same window.
+
+## 16.38 Meeting minutes
+
+Every held meeting gets a readable minutes document (decision 21), besides the
+record `holdMeeting` keeps on the board. `writeDashboard` writes them: it runs
+after every board change (`stateChange`, so the MCP `meeting_hold`, the CLI and
+autopilot all reach it), and it calls `writeMinutes` with the board it read.
+The minutes live in the board's thought folder,
+`devops-skill/thoughts/non-final/meetings/<sprint>/<meeting>.md`.
+
+`renderMinutes` (`scripts/devops-minutes.mjs`) reads the board only. Its header
+names the kind, sprint, team (hash and the allocation's name), lead,
+attendees, the Business Analyst, the minutes used and the times. The analyst is
+`present` when the record names `businessAnalyst`, `pinged` when the meeting or
+its record carries a field whose name mentions a ping (decision 19), and `not
+present` otherwise. The kind's record follows, one section per field: lists of
+rows become tables over every key the rows use, other lists become bullets.
+Known fields get readable labels (sprint goal, tasks, updates, work done,
+demos, retro actions); a field added later still renders under its own name,
+so the minutes keep up with new meeting rules without a change here. Last come
+the client's desires: the objective and acceptance of every goal the record
+names.
+
+Seat text goes through `cell`, the dashboard's escape, now shared in
+`scripts/devops-markdown.mjs` with `table`: one line, pipes escaped, so no seat
+text starts a heading or breaks a table. Held meetings do not change, so
+`writeMinutes` rewrites a file only when its text differs; a goal's desires
+changing later updates the minutes that name it. Ids are checked before they
+become paths. The dashboard's Meetings section lists every meeting, oldest
+first, each held one linked to its minutes. One-on-ones are not held through
+the board, so they get no minutes file.
