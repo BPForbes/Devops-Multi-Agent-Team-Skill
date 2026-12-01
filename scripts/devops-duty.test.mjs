@@ -311,13 +311,15 @@ test('a seat on no board and no rows is lent to code but never to judge', () => 
   assert.equal(made.board.assignments[made.id].team, TEAM)
 })
 
-test('a seat holding an open judging row on a goal it did not write may still judge it', () => {
+test('a seat holding build work on a goal may not judge it; its own judging row does not block it', () => {
   const board = inReview(boardWith(G1), G1)
   const authored = seatDid(board, { agent: B, job: 'coder', goal: G1, team: TEAM })
   authored.goals[G1].authors = [TEAM]
-  const holding = give(authored, { agent: A, job: 'qa', goal: G1, team: OTHER }).board
-  assert.equal(mayJudge(holding, A, G1), true)
-  assert.equal(mayJudge(holding, B, G1), false, 'the author still may not')
+  const judging = give(authored, { agent: A, job: 'qa', goal: G1, team: OTHER }).board
+  assert.equal(mayJudge(judging, A, G1), true, 'the open qa row is the judging it was given')
+  const building = give(authored, { agent: A, job: 'researcher', goal: G1, team: OTHER }).board
+  assert.equal(mayJudge(building, A, G1), false, 'open research work on G1 blocks judging it')
+  assert.equal(mayJudge(judging, B, G1), false, 'the author still may not')
 })
 
 test('a registered seat that is on the authors team too may not judge (known.teams counts)', () => {

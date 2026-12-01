@@ -10,6 +10,7 @@ import {
   CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, policyCheck, setClosure,
 } from './devops-closure.mjs'
 import { makeHandoff } from './devops-handoff.mjs'
+import { REVIEW_FIXTURE } from './devops-review-fixture.mjs'
 import { recordPush } from './devops-scrum.mjs'
 import {
   publicationOf, pushScopeOf, setPushScope, treeOf,
@@ -485,6 +486,7 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
     const made = makeHandoff(kind, {
       item: 'item-aaaaaa', goal: GOAL, signedBy: agent, fromAgent: agent, fromTeam: from,
       toTeam: to, created: '2026-11-29T10:00:00Z', tree, ...more,
+      ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
     })
     b = sendHandoff(b, { payload: made, caller: agent, at: 't' }).board
   }

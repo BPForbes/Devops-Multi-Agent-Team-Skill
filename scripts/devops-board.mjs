@@ -4,6 +4,9 @@ import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { HANDOFF_KINDS, validateHandoff } from './devops-handoff.mjs'
 
+/** The reason only Orchestration may give for a same-team review: the other teams are busy. */
+export const BUSY_REASON = 'busy'
+
 export const BOARD_FILE = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
 
 const FORWARD_JUDGING = new Set(['coder-to-review', 'review-to-qa', 'qa-to-security'])
@@ -258,6 +261,17 @@ function checkSentBack(board, payload, waivers) {
       + waiverHint(team ?? 'TEAM', sprint || 'SPRINT', 'sendback'))
 }
 
+/**
+ * Refuses a receiving seat that holds open work on the goal in any job but the
+ * one this hand-off gives it: its own judging row is what the hand-off delivers (16.35).
+ */
+function assertNoWorkOn(board, payload) {
+  const seat = payload.to?.agent ?? ''
+  if (!FORWARD_JUDGING.has(payload.kind) || seat === '') return
+  const busy = holdsOpenWork(board, seat, payload.goal, JUDGE_JOB[payload.kind])
+  need(!busy, `${seat} holds open work on ${payload.goal}: a seat with work on a goal cannot review it`)
+}
+
 /** Accepts a handoff from the seat that signed it. */
 export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
@@ -268,6 +282,7 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   need(board.goals[payload.goal] !== undefined, `goal is not on the board: ${payload.goal}`)
   const judge = judgeOf(payload)
   assertIndependent(board, payload, judge)
+  assertNoWorkOn(board, payload)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
   checkSentBack(board, payload, waivers)
@@ -311,6 +326,7 @@ export function routeHandoff(board, { id, agent, team, at }) {
   need(payload.to.agent !== payload.from.agent, 'a seat cannot hand judging work to itself')
   const judge = judgeOf(payload)
   assertIndependent(board, payload, judge)
+  assertNoWorkOn(board, payload)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
   const next = normalizeBoard(structuredClone(board))
@@ -491,11 +507,16 @@ export function threadsFor(board, { goal } = {}) {
     .map(([id, t]) => ({ id, ...t }))
 }
 
-/** Orchestration allows one same-team review: `team` may judge `goal` even though it authored it. */
-export function allowSameTeam(board, { goal, team, reason, at }) {
+/**
+ * Orchestration allows one same-team review: `team` may judge `goal` even though it authored it.
+ * Only `by: 'orchestration'` may give the BUSY_REASON.
+ */
+export function allowSameTeam(board, { goal, team, reason, by, at }) {
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(isTeamId(team), `not a team hash: ${team}`)
   need(String(reason ?? '').trim() !== '', 'a same-team review needs a reason')
+  need(reason !== BUSY_REASON || by === 'orchestration',
+    'only Orchestration may declare a team busy')
   const next = normalizeBoard(structuredClone(board))
   next.exceptions.push({ goal, team, reason: reason.trim(), at })
   return next
@@ -551,6 +572,16 @@ export function workInbox(board, agent) {
   return Object.entries(normalizeBoard(board).assignments)
     .filter(([, w]) => w.agent === agent && OPEN_WORK_STATES.has(w.state))
     .map(([id, w]) => ({ id, ...w }))
+}
+
+/** True when `agent` holds open or accepted work on `goal` in any job but `job` (any job when omitted). */
+export function holdsOpenWork(board, agent, goal, job) {
+  return workInbox(board, agent).some(w => w.goal === goal && w.job !== job)
+}
+
+/** True when `agent` holds open work on `goal` that is not a judging job: coding or research on it. */
+export function holdsBuildWork(board, agent, goal) {
+  return workInbox(board, agent).some(w => w.goal === goal && !JUDGING_JOBS.has(w.job))
 }
 
 export function ownWork(board, id, agent) {

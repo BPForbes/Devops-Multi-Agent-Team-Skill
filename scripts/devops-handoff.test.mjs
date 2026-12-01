@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { HANDOFF_KINDS, makeHandoff, validateHandoff } from './devops-handoff.mjs'
+import { REVIEW_FIXTURE } from './devops-review-fixture.mjs'
 
 const QA = 'agent-0c0c0c'
 const CODER = 'agent-0a0a0a'
@@ -58,11 +59,13 @@ test('the coder is empty until one is chosen, then must be an agent hash', () =>
 
 test('a judging handoff must go to another team', () => {
   const same = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_CODER,
   })
   assert.match(validateHandoff(same).errors.join(' '), /must differ/)
   const other = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_QA,
   })
@@ -112,6 +115,7 @@ test('a send-back must carry a blame tag, and no other kind may', () => {
   const noBlame = triage({ blame: null })
   assert.match(validateHandoff(noBlame).errors.join(' '), /needs a blame tag/)
   const notSendBack = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_QA, blame: { agent: CODER, team: T_CODER },
   })
@@ -135,11 +139,13 @@ test('a reviewer send-back goes to the coder and names the author', () => {
 
 test('a judging hand-off names the receiving team, and created is a UTC timestamp', () => {
   const unnamed = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: '',
   })
   assert.match(validateHandoff(unnamed).errors.join(' '), /must name the receiving team/)
   const local = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: T_QA,
   })

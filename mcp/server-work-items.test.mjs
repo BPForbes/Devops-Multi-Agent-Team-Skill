@@ -11,6 +11,7 @@ import {
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
+import { REVIEW_FIXTURE } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
@@ -20,7 +21,9 @@ const TOOL = Object.freeze({
 })
 const NAMES = Object.values(TOOL)
 const READ_ONLY = [TOOL.status, TOOL.closure, TOOL.roles]
-const ORCHESTRATION_ONLY = [TOOL.concern, TOOL.close, TOOL.duty, TOOL.roles]
+const ORCHESTRATION_ONLY = [
+  TOOL.concern, TOOL.close, TOOL.duty, TOOL.roles, 'board_allow_same_team',
+]
 const SPOOF_FIELDS = [
   'caller', 'role', 'as', 'personToken', 'token', 'seat', 'person', 'by', 'agent', 'level',
 ]
@@ -33,6 +36,7 @@ const REQUEST_MS = 8000
 const ARGS_OF = {
   goal_concern: { goal: GOAL, kind: 'found', branch: 'b', commit: SHA },
   goal_close: { goal: GOAL },
+  board_allow_same_team: { goal: GOAL, team: TEAM, reason: 'busy' },
   duty_run: {},
   roles_balance: {},
 }
@@ -344,6 +348,7 @@ test('a seat that is not on a goal cannot comment on it through thread_open', as
 test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
   const { dest } = makeProject()
   const review = tree => makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
     toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z', tree,
   })
@@ -387,6 +392,7 @@ test('a server bound as orchestration may assign work to another seat', async ()
 test('a server bound as orchestration routes a handoff to another seat', async () => {
   const { dest } = makeProject()
   const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
     toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z',
   })

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { hookKeyEnv } from '../scripts/devops-acceptance-fixture.mjs'
+import { REVIEW_FIXTURE } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
@@ -435,7 +436,7 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
       kind: 'coder-to-review', item: 'item-3c9e41', goal: 'goal-3c9e41', signed_by: coder,
       from: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: '', team: 'team-7a8b9c' },
-      reason: '', blame: null, created: '2026-11-23T10:00:00Z',
+      reason: '', blame: null, created: '2026-11-23T10:00:00Z', review: REVIEW_FIXTURE,
     },
   })
   assert.notEqual(sentReview.isError, true, sentReview.text)
@@ -883,7 +884,7 @@ function signTwice(root, goal) {
       kind: 'coder-to-review', item: 'item-3c9e41', goal, signed_by: CODER,
       from: { job: 'coder', agent: CODER, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: 'agent-0e0e0e', team: 'team-2b3c4d' },
-      reason: 'ready for review', blame: null, created: '2026-11-01T00:00:00Z',
+      reason: 'ready for review', blame: null, created: '2026-11-01T00:00:00Z', review: REVIEW_FIXTURE,
       artifacts: {
         branch: 'side/core', commit: 'c'.repeat(40), tree: 'd'.repeat(40), files: ['core/util.ts'],
       },

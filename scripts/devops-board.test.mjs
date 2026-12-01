@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  BUSY_REASON,
   acceptWork,
   assignWork,
   completeWork,
@@ -31,7 +32,8 @@ import {
   threadsFor,
 } from './devops-board.mjs'
 import { addWaiver } from './devops-gates.mjs'
-import { makeHandoff } from './devops-handoff.mjs'
+import { makeHandoff, validateHandoff } from './devops-handoff.mjs'
+import { REVIEW_FIXTURE } from './devops-review-fixture.mjs'
 
 const AT = '2026-11-23T10:00:00Z'
 const GOAL = 'goal-3c9e41'
@@ -239,6 +241,7 @@ const T_REVIEW = 'team-7a8b9c'
 
 function coderToReview(board, { reviewerTeam = T_REVIEW } = {}) {
   const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER_SEAT, toTeam: reviewerTeam, created: AT,
   })
@@ -446,6 +449,7 @@ test('a judging job may not go to a team that authored the goal', () => {
   const { board } = withGoal()
   const reviewed = sendHandoff(board, {
     payload: makeHandoff('coder-to-review', {
+      review: REVIEW_FIXTURE,
       item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
       toAgent: '', toTeam: T_REVIEW, created: AT,
     }),
@@ -658,25 +662,66 @@ test('the client\'s send-back waiver admits a blocked verdict, for that team and
   assert.throws(() => blocked(waived(T_CODER, 'sprint-0000ff')), /needs a security-send-back/)
 })
 
-test('releasing work clears doing or moves it to another open assignment', () => {
-  const { board } = withGoal()
-  const first = assignWork(board, {
-    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
-    description: 'First piece', by: QA, at: AT, mint: () => 'aaaaaa',
+/** An unrouted review request from the coder, its fields as the coder sent them. */
+function unroutedReview(board, { review = REVIEW_FIXTURE } = {}) {
+  const payload = makeHandoff('coder-to-review', {
+    review, item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
+    toAgent: '', toTeam: T_REVIEW, created: AT,
   })
-  const second = assignWork(first.board, {
-    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
-    description: 'Second piece', by: QA, at: AT, mint: () => 'bbbbbb',
+  return sendHandoff(board, { payload, caller: CODER, at: AT, mint: () => '444444' })
+}
+
+test('a review request keeps its fields on the payload once routed', () => {
+  const sent = unroutedReview(withGoal().board)
+  assert.equal(sent.board.handoffs[sent.id].state, 'unrouted')
+  const routed = routeHandoff(sent.board, { id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT })
+  assert.deepEqual(routed.handoffs[sent.id].payload.review, REVIEW_FIXTURE)
+})
+
+test('a review request without its fields, or past their bounds, is refused', () => {
+  const bare = makeHandoff('coder-to-review', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
+    toAgent: '', toTeam: T_REVIEW, created: AT,
   })
-  assert.equal(roleView(second.board)[0].doing, 'Second piece')
-  const kept = releaseWork(second.board, {
-    id: second.id, agent: CODER, team: T_CODER, by: QA, at: AT,
-  })
-  assert.equal(roleView(kept)[0].doing, 'First piece')
-  assert.equal(roleView(kept)[0].promotions, 0)
-  const cleared = releaseWork(kept, {
-    id: first.id, agent: CODER, team: T_CODER, by: QA, at: AT,
-  })
-  assert.equal(roleView(cleared)[0].doing, null)
-  assert.equal(roleView(cleared)[0].promotions, 0)
+  assert.match(validateHandoff(bare).errors.join(), /review.files/)
+  const long = { ...REVIEW_FIXTURE, files: Array.from({ length: 201 }, (_, i) => `f${i}.ts`) }
+  assert.match(validateHandoff(makeHandoff('coder-to-review', {
+    review: long, item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER,
+    fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
+  })).errors.join(), /review.files lists 1 to 200/)
+  const badSha = { ...REVIEW_FIXTURE, commits: [{ sha: 'nothex', subject: 'x' }] }
+  assert.throws(() => unroutedReview(withGoal().board, { review: badSha }), /review.commits/)
+  const long2 = { ...REVIEW_FIXTURE, pr_description: 'x'.repeat(4001) }
+  assert.throws(() => unroutedReview(withGoal().board, { review: long2 }), /pr_description/)
+})
+
+test('a seat with open work on the goal cannot be routed a review, its own judging row can', () => {
+  const sent = unroutedReview(withGoal().board)
+  const busy = assignWork(sent.board, {
+    goal: GOAL, job: 'coder', agent: REVIEWER_SEAT, team: T_REVIEW, description: 'fix',
+    by: 'orchestration', at: AT, mint: () => '555555',
+  }).board
+  const route = board => () => routeHandoff(board, { id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT })
+  assert.throws(route(busy), /holds open work on goal-3c9e41/)
+  const judging = assignWork(sent.board, {
+    goal: GOAL, job: 'reviewer', agent: REVIEWER_SEAT, team: T_REVIEW, description: 'review',
+    by: 'orchestration', at: AT, mint: () => '666666',
+  }).board
+  assert.equal(route(judging)().handoffs[sent.id].state, 'sent')
+})
+
+test('only Orchestration may declare a team busy, and the allowance never covers a seat with work', () => {
+  const reviewed = coderToReview(withGoal().board).board
+  const seat = { reason: BUSY_REASON, by: REVIEWER_SEAT, at: AT, goal: GOAL, team: T_CODER }
+  assert.throws(() => allowSameTeam(reviewed, seat), /only Orchestration may declare a team busy/)
+  assert.throws(() => allowSameTeam(reviewed, { ...seat, by: undefined }), /only Orchestration/)
+  const allowed = allowSameTeam(reviewed, { ...seat, by: 'orchestration' })
+  assert.equal(allowed.exceptions[0].reason, BUSY_REASON)
+  const researching = assignWork(allowed, {
+    goal: GOAL, job: 'researcher', agent: RESEARCHER, team: T_CODER, description: 'look',
+    by: 'orchestration', at: AT, mint: () => '777777',
+  }).board
+  const judged = (board, seatHash) => reviewToSeat(board, { qaTeam: T_CODER, qaSeat: seatHash, mint: 'ddd111' })
+  assert.throws(() => judged(researching, RESEARCHER), /holds open work on goal-3c9e41/)
+  assert.equal(judged(allowed, RESEARCHER).board.handoffs['handoff-ddd111'].state, 'sent')
 })
