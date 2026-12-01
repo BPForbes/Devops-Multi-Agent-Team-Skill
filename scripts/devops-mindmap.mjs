@@ -16,7 +16,8 @@ const GRAPH_FILE = 'graph.json'
 const NOTES_FILE = 'NOTES.md'
 const MAX_DOC = 280
 const ENTRY_FILE = /(^|\/)(main\.(go|rs|py|c|cc|cpp|java|kt|cs|swift|zig|dart|ts|js|mjs)|__main__\.py|manage\.py|Program\.cs|(index|app|server|cli)\.(ts|tsx|js|mjs|py|rb|php))$/
-// Bump when module ids change, so a saved map from an older id scheme is rebuilt.
+// Bump when module ids change, so a saved map from an older id scheme
+// is rebuilt.
 const FORMAT = 3
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_FILES = 4000
