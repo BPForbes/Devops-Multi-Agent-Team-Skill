@@ -37,6 +37,7 @@ import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
 import { commentOn, logHours } from './devops-scrum.mjs'
+import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
@@ -563,6 +564,17 @@ const WORDS = {
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
   },
+  // A BA seat is the person's to move; seatMove refuses Orchestration for one.
+  'seat-move'({ dest, input }) {
+    const checkpoint = checkCheckpoint(input.checkpoint, input.seat)
+    const committed = committedWork(repoOf(dest, input), checkpoint)
+    const by = input.granted === 'client' ? 'client' : input.caller
+    const out = boardChange(dest, board => seatMove(board, {
+      seat: input.seat, to: input.to, reason: input.reason, checkpoint, by, at: now(),
+      known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
+    }))
+    return { ...out, committed }
+  },
   roles({ dest }) {
     const board = readBoard(dest)
     const { seats: known, skipped: registry } = knownSeats(dest, board)
@@ -837,6 +849,13 @@ function dutyInput(words) {
   return { assign: given('--assign') || rest[0] === 'assign' }
 }
 
+/** `seat-move SEAT TEAM [REASON]`; the checkpoint comes with `--input FILE`. */
+function seatMoveInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const reason = flag('--reason') ?? (rest.slice(2).join(' ') || undefined)
+  return { seat: rest[0], to: rest[1], reason }
+}
+
 /** Inputs of the work-item words typed after /devops; undefined for any other word. */
 function workItemInput(word, words) {
   switch (word) {
@@ -849,6 +868,7 @@ function workItemInput(word, words) {
     case 'close': return { goal: words[0] }
     case 'closure': return { level: words[0] }
     case 'duty': return dutyInput(words)
+    case 'seat-move': return seatMoveInput(words)
     default: return undefined
   }
 }

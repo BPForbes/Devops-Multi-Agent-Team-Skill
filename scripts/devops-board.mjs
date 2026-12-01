@@ -606,15 +606,29 @@ export function teamLead(board, team) {
     .findLast(t => t.team === team)?.lead
 }
 
-/** The seats the board's own allocation puts on `team`. */
+/** The reason a seat-move records on the work it pauses and on the seat's history. */
+export const SEAT_MOVE = 'seat-move'
+
+/** The team a seat-move placed the seat on; a work row assigned later wins. */
+export function movedTeam(board, agent) {
+  const { seatRoles, assignments } = normalizeBoard(board ?? {})
+  const role = seatRoles[agent]
+  if (role?.team === undefined) return undefined
+  const later = Object.values(assignments)
+    .some(w => w.agent === agent && String(w.assigned_at) > String(role.team_at))
+  return later ? undefined : role.team
+}
+
+/** The seats the board puts on `team`: its leads, its work rows (not those a move paused) and moves. */
 export function teamSeats(board, team) {
   const stays = new Set(['assigned', 'accepted', 'held', 'done'])
   const leads = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
     .filter(t => t.team === team).map(t => t.lead)
   const given = Object.values(board.assignments ?? {})
-    .filter(w => w.team === team && stays.has(w.state))
+    .filter(w => w.team === team && stays.has(w.state) && w.held?.reason !== SEAT_MOVE)
     .map(w => w.agent)
-  return new Set([...leads, ...given].filter(Boolean))
+  const moved = Object.keys(board.seatRoles ?? {}).filter(agent => movedTeam(board, agent) === team)
+  return new Set([...leads, ...given, ...moved].filter(Boolean))
 }
 
 /** Printable characters, tab and newline stay; other control characters go. */
