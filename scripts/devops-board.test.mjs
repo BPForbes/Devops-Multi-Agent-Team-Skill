@@ -4,6 +4,8 @@ import test from 'node:test'
 import {
   BUSY_REASON,
   acceptWork,
+  activeGoals,
+  isClosed,
   assignWork,
   completeWork,
   workInbox,
@@ -740,4 +742,17 @@ test('a security sign-off without its review record is refused by the board itse
   })
   assert.throws(() => sendHandoff(board, { payload: bare, caller: SECURITY_SEAT, at: AT }),
     /security_review/)
+})
+
+test('only the client closes: a policy close stays active until the client signs', () => {
+  assert.equal(isClosed({ closed: { by: 'policy' } }), false)
+  assert.equal(isClosed({ closed: { by: 'client' } }), true)
+  assert.equal(isClosed({ signoffs: [{ step: 'ba' }, { step: 'client' }] }), true)
+  assert.equal(isClosed({ signoffs: [{ step: 'client' }, { step: 'lead' }] }), false)
+  const board = emptyBoard()
+  board.goals = {
+    'goal-000001': { closed: { by: 'policy' } }, 'goal-000002': { archived: true },
+    'goal-000003': { signoffs: [{ step: 'client' }] }, 'goal-000004': {},
+  }
+  assert.deepEqual(activeGoals(board).map(([id]) => id), ['goal-000001', 'goal-000004'])
 })

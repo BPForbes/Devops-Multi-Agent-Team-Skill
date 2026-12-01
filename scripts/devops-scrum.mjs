@@ -1,8 +1,8 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  cleanText, mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
-  teamLead, teamRowOf, teamSeats,
+  cleanText, clientSigned, mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork,
+  replyThread, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -1267,6 +1267,7 @@ function approveOne(next, id, at, client) {
     : dependencyRisk(next, row.goal, { at, client, blocker, report: id })
   recordVerdict(next, row.goal, { step: 'client', by: 'client', verdict: 'ok', at, ...carried })
   sign(next, row.goal, { step: 'client', by: 'client', at, report: id, ...carried })
+  next.goals[row.goal].archived = true
   const covered = next.goals[row.goal].concerns?.fixed?.tree
   const tree = covered ? { approved_tree: covered } : {}
   Object.assign(row, { state: 'approved', decided_at: at, ...tree })
@@ -1328,7 +1329,7 @@ function blockingDependency(next, goal) {
     if (row === undefined) return `${dep}, which is not on the board`
     const denied = Object.values(next.reports).some(r => r.goal === dep && r.state === 'denied')
     if (denied) return `${dep}, which the client denied`
-    if (row.signoffs?.at(-1)?.step !== 'client') return `${dep}, which is not signed off yet`
+    if (!clientSigned(row)) return `${dep}, which is not signed off yet`
   }
   return undefined
 }
