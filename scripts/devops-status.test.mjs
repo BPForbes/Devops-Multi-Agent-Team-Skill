@@ -110,9 +110,8 @@ test('closed is the client\'s record or signature, never done alone', () => {
 
 test('a policy close waits on the client until the push-ok', () => {
   const policy = { closed: { by: 'policy' } }
-  const pending = 'closed-pending-on-human-check'
-  assert.equal(statusOf(withReport(boardIn('done', policy), 'to_person'), GOAL), pending)
-  assert.equal(statusOf(boardIn('done', policy), GOAL), pending)
+  assert.equal(statusOf(withReport(boardIn('done', policy), 'to_person'), GOAL), PENDING)
+  assert.equal(statusOf(boardIn('done', policy), GOAL), PENDING)
   const signed = boardIn('done', { ...policy, signoffs: [{ step: 'client' }] })
   assert.equal(statusOf(signed, GOAL), 'closed')
 })
@@ -127,7 +126,27 @@ test('a blocked goal shows the status it left; an unknown goal is refused', () =
   assert.equal(statusOf(blocked, GOAL), 'testing')
   assert.throws(() => statusOf(blocked, 'goal-999999'), /not on the board/)
   assert.throws(() => statusOf(blocked, '__proto__'), /not on the board/)
-  assert.throws(() => statusOf(boardIn('odd'), GOAL), /unknown state/)
+  assert.throws(() => statusOf(boardIn('odd'), GOAL), /unknown state: odd/)
+  const left = boardIn('blocked', { blocked_from: 'odd' })
+  assert.throws(() => statusOf(left, GOAL), /unknown state: odd/)
+})
+
+test('a goal blocked after a send-back shows in-development', () => {
+  for (const from of ['qa', 'security']) {
+    const board = handOff(boardIn('blocked', { blocked_from: from }),
+      [...FORWARD, 'qa-to-security', 'security-send-back'])
+    assert.equal(statusOf(board, GOAL), 'in-development', from)
+  }
+})
+
+test('a review request the lead sends back counts as a send-back', () => {
+  const board = handOff(boardIn('security'), [...FORWARD, 'qa-to-security', 'triage'])
+  handOff(board, ['coder-to-review'])
+  assert.equal(statusOf(board, GOAL), 'testing')
+  Object.values(board.handoffs).at(-1).state = 'sent_back'
+  assert.equal(statusOf(board, GOAL), 'in-development')
+  handOff(board, FORWARD)
+  assert.equal(statusOf(board, GOAL), 'ready-to-test')
 })
 
 test('knownStatusOf answers undefined for an unknown state and refuses an unknown goal', () => {

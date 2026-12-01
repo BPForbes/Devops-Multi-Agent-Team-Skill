@@ -1,5 +1,5 @@
 // Stores nothing: the goal's state, hand-offs and sign-offs say it.
-import { goalHandoffs, handoffsSince, need, normalizeBoard } from './devops-board.mjs'
+import { afterSendBack, goalHandoffs, isClosed, need, normalizeBoard } from './devops-board.mjs'
 
 const PENDING = 'closed-pending-on-human-check'
 
@@ -34,15 +34,19 @@ const cleared = list => list.findLast(h => h.payload.kind === 'security-signoff'
 
 /** The word for a goal QA or Security holds, from its hand-offs since the last send-back. */
 function judgedStatus(board, goal, state) {
-  const since = handoffsSince(board, goal)
+  const mine = goalHandoffs(board, goal)
+  const since = afterSendBack(mine)
   const passed = since.findLastIndex(h => h.payload.kind === 'qa-to-security')
   if (passed !== -1) return cleared(since.slice(passed + 1)) ? PENDING : 'qa'
   if (has(since, 'review-to-qa')) return 'ready-to-test'
-  if (since.length < goalHandoffs(board, goal).length) {
+  if (since.length < mine.length) {
     return has(since, 'coder-to-review') ? 'testing' : 'in-development'
   }
   return BY_STATE[state]
 }
+
+/** The state a goal shows: a blocked goal shows the state it left. */
+const shownState = row => (row.state === 'blocked' ? row.blocked_from : row.state)
 
 /** The client's word for `goal`, or undefined when its state is not one the board knows. */
 export function knownStatusOf(board, goal) {
@@ -50,8 +54,8 @@ export function knownStatusOf(board, goal) {
   const row = Object.hasOwn(normal.goals, goal) ? normal.goals[goal] : undefined
   need(row !== undefined, `goal is not on the board: ${goal}`)
   if (isClosed(row)) return 'closed'
-  if (row.closed !== undefined) return 'closed-pending-on-human-check'
-  const state = row.state === 'blocked' ? row.blocked_from : row.state
+  if (row.closed !== undefined) return PENDING
+  const state = shownState(row)
   if (state === 'backlog' && row.kind === 'bug') return 'triaged'
   if (!Object.hasOwn(BY_STATE, state)) return undefined
   if (state === 'qa' || state === 'security') return judgedStatus(normal, goal, state)
@@ -61,7 +65,6 @@ export function knownStatusOf(board, goal) {
 /** The client's word for `goal`; refuses a state the board does not know. */
 export function statusOf(board, goal) {
   const status = knownStatusOf(board, goal)
-  const state = board.goals[goal]?.state
-  need(status !== undefined, `${goal} is in an unknown state: ${state}`)
+  need(status !== undefined, `${goal} is in an unknown state: ${shownState(board.goals[goal])}`)
   return status
 }

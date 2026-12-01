@@ -2212,7 +2212,8 @@ const TOOLS = [
     name: 'autopilot_status',
     description: 'The autopilot draft: its state, the questions for the BA, the plan, and once '
       + 'allocated the launch list. For the BA it also lists the Sprint Review candidates: the '
-      + 'sprint\'s goals at closed-pending-on-human-check (default: the current sprint).',
+      + 'sprint\'s done goals whose merge report is with the person (default: the current '
+      + 'sprint).',
     inputSchema: {
       type: 'object', properties: { dest, sprint: { type: 'string' } }, additionalProperties: false,
     },

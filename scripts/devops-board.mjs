@@ -23,7 +23,11 @@ const LEAD_PENDING = new Set(['unrouted', 'sent'])
 const REVIEWER_KINDS = new Set(['review-to-qa', 'review-send-back'])
 export const LEAD_DECISIONS = Object.freeze(['approve', 'send-back'])
 const MAX_LEAD_REASON = 1000
-const SEND_BACKS = new Set(Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
+const SEND_BACKS = new Set(
+  Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
+
+/** True for a send-back hand-off, or a review request its lead sent back. */
+export const isSendBack = h => SEND_BACKS.has(h.payload.kind) || h.state === LEAD_SENT_BACK
 
 export const GOAL_STATES = Object.freeze([
   'backlog', 'ready', 'in_progress', 'review', 'qa', 'security', 'done',
@@ -270,8 +274,7 @@ export function sinceResend(board, goal) {
 /** The ids of the goal's send-backs still open: not closed, no coder-to-review sent after. */
 export function openSendBacks(board, goal) {
   return sinceResend(board, goal)
-    .filter(([, h]) => (SEND_BACKS.has(h.payload.kind) && h.state !== 'done')
-      || h.state === LEAD_SENT_BACK)
+    .filter(([, h]) => isSendBack(h) && h.state !== 'done')
     .map(([id]) => id)
 }
 
@@ -318,10 +321,12 @@ export function goalHandoffs(board, goal) {
     .filter(h => h.payload.goal === goal)
 }
 
+/** The hand-offs in `list` after its last send-back. */
+export const afterSendBack = list => list.slice(list.findLastIndex(isSendBack) + 1)
+
 /** Hand-offs for `goal` since its last send-back or return to the backlog. */
 export function handoffsSince(board, goal) {
-  const mine = goalHandoffs(board, goal)
-  return mine.slice(mine.findLastIndex(h => SEND_BACKS.has(h.payload.kind)) + 1)
+  return afterSendBack(goalHandoffs(board, goal))
 }
 
 /** Refuses a judge's non-pass verdict that sent nothing back to the coder (16.31). */
