@@ -15,8 +15,8 @@ import { denyChain, holdsRole, signChain } from './devops-signatures.mjs'
 import { JUDGING_JOBS } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import {
-  AGENTS_DIR, BUILT_IN_ROLES, discoverRoles, frontmatterField, isRole, loadRegistry, roleBrief,
-  registryError, registryRoles, standardRoles,
+  AGENTS_DIR, BRIEF_ONLY_ROLES, BUILT_IN_ROLES, bodyOf, discoverRoles, frontmatterField, isRole, loadRegistry,
+  roleBrief, registryError, registryRoles, standardRoles,
 } from './devops-roles.mjs'
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
@@ -133,11 +133,17 @@ test('the registry agrees with the hand-off kinds and the judging jobs', () => {
 })
 
 test('every agent file declares the role the registry gives it', () => {
-  const files = fs.readdirSync(AGENTS_DIR).filter(name => name.endsWith('.md')).sort()
+  const briefs = discoverRoles().briefs.map(brief => path.basename(brief.file))
+  const files = fs.readdirSync(AGENTS_DIR)
+    .filter(name => name.endsWith('.md') && !briefs.includes(name)).sort()
   assert.deepEqual(files, Object.keys(EXPECTED_ROLE).sort())
   for (const name of files) {
     const text = fs.readFileSync(path.join(AGENTS_DIR, name), 'utf8')
     assert.equal(frontmatterField(text, 'role'), EXPECTED_ROLE[name], name)
+  }
+  for (const name of briefs) {
+    const text = fs.readFileSync(path.join(AGENTS_DIR, name), 'utf8')
+    assert.ok(BRIEF_ONLY_ROLES.includes(frontmatterField(text, 'role')), name)
   }
 })
 
@@ -271,6 +277,13 @@ test('roleBrief returns a brief body without its frontmatter, and undefined for 
   fs.rmSync(dir, { recursive: true })
   assert.equal(brief, `${LEAD_TEXT}\n`)
   assert.equal(seat, undefined)
+})
+
+test('the shipped team lead brief is read from agents/ and is not a job', () => {
+  const shipped = fs.readFileSync(path.join(AGENTS_DIR, 'devops-team-lead.md'), 'utf8')
+  assert.equal(roleBrief('team-lead'), bodyOf(shipped))
+  assert.notEqual(roleBrief('team-lead'), undefined)
+  assert.equal(JOBS.includes('team-lead'), false)
 })
 
 test('no seat can be assigned the team-lead job', () => {
