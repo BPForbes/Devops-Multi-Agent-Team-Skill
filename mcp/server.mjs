@@ -31,7 +31,7 @@ import {
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
-  normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
+  normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
   mintId,
 } from '../scripts/devops-board.mjs'
@@ -1289,11 +1289,10 @@ const TOOLS = [
         dest,
         thread: { type: 'string' },
         agent: { type: 'string' },
-        team: { type: 'string' },
         body: { type: 'string' },
         kind: { enum: COMMENT_KINDS },
       },
-      required: ['thread', 'agent', 'team', 'body'],
+      required: ['thread', 'agent', 'body'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1304,7 +1303,9 @@ const TOOLS = [
   },
   {
     name: 'thread_resolve',
-    description: 'Close a thread. Only the seat that opened it can resolve it.',
+    description: 'Close a thread. The seat that opened it resolves it; a meeting\'s question to '
+      + 'the BA or the client (16.36) may also be resolved by that meeting\'s lead, the BA or '
+      + 'Orchestration.',
     inputSchema: {
       type: 'object',
       properties: { dest, thread: { type: 'string' }, agent: { type: 'string' } },
@@ -1312,8 +1313,8 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: resolveThread(board, { ...args, at: now() }),
+    run: (args, { role }) => boardChange(args, board => ({
+      board: resolveOn(board, { thread: args.thread, agent: args.agent, role, at: now() }),
     })),
   },
   {
