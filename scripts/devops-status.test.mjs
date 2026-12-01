@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { statusOf } from './devops-status.mjs'
+import { heldByPerson, knownStatusOf, statusOf } from './devops-status.mjs'
 import { emptyBoard, addGoal } from './devops-board.mjs'
 
 const AT = '2026-11-24T10:00:00Z'
 const GOAL = 'goal-111111'
+const PENDING = 'closed-pending-on-human-check'
 
 const boardIn = (state, more = {}) => {
   const board = addGoal(emptyBoard(), { goal: GOAL, title: 'T', at: AT })
@@ -39,24 +40,72 @@ test('a goal in QA is ready to test until QA passes it to Security', () => {
   assert.equal(statusOf(other, GOAL), 'ready-to-test')
 })
 
+/** Adds hand-offs of `kinds` for GOAL, in order. */
+const handOff = (board, kinds, more = {}) => {
+  for (const kind of kinds) {
+    const id = `handoff-${String(Object.keys(board.handoffs).length).padStart(6, '0')}`
+    board.handoffs[id] = { state: 'sent', payload: { goal: GOAL, kind, ...more } }
+  }
+  return board
+}
+const FORWARD = ['coder-to-review', 'review-to-qa']
+
+test('a QA or Security send-back shows in-development until the goal is back in QA', () => {
+  for (const back of ['triage', 'security-send-back']) {
+    const board = handOff(boardIn('security'), [...FORWARD, 'qa-to-security', back])
+    assert.equal(statusOf(board, GOAL), 'in-development', back)
+    handOff(board, ['coder-to-review'])
+    assert.equal(statusOf(board, GOAL), 'testing', back)
+    handOff(board, ['review-to-qa'])
+    assert.equal(statusOf(board, GOAL), 'ready-to-test', back)
+    handOff(board, ['qa-to-security'])
+    assert.equal(statusOf(board, GOAL), 'qa', back)
+  }
+})
+
+test('a goal shows pending the person once QA and Security both approve', () => {
+  const board = handOff(boardIn('security'), [...FORWARD, 'qa-to-security'])
+  handOff(board, ['security-signoff'], { result: 'blocked' })
+  assert.equal(statusOf(board, GOAL), 'qa')
+  handOff(board, ['security-signoff'], { result: 'clear' })
+  assert.equal(statusOf(board, GOAL), PENDING)
+  handOff(board, ['security-send-back'])
+  assert.equal(statusOf(board, GOAL), 'in-development')
+  const early = handOff(boardIn('qa'), [...FORWARD, 'security-signoff'], { result: 'clear' })
+  assert.equal(statusOf(early, GOAL), 'ready-to-test')
+})
+
+test('hand-offs before the goal was reopened do not count', () => {
+  const board = handOff(boardIn('qa'), [...FORWARD, 'qa-to-security', 'triage'])
+  board.goals[GOAL].judged_from = Object.keys(board.handoffs).length
+  assert.equal(statusOf(board, GOAL), 'ready-to-test')
+  handOff(board, ['review-to-qa', 'qa-to-security'])
+  assert.equal(statusOf(board, GOAL), 'qa')
+})
+
 test('only a bug goal in the backlog is triaged', () => {
   assert.equal(statusOf(boardIn('backlog', { kind: 'bug' }), GOAL), 'triaged')
   assert.equal(statusOf(boardIn('backlog', { kind: 'feature' }), GOAL), 'open')
   assert.equal(statusOf(boardIn('in_progress', { kind: 'bug' }), GOAL), 'in-development')
 })
 
-test('done is the lead step: BA review until the report reaches the person', () => {
-  assert.equal(statusOf(boardIn('done'), GOAL), 'ba-review')
-  assert.equal(statusOf(withReport(boardIn('done'), 'preparing'), GOAL), 'ba-review')
-  const pending = withReport(boardIn('done'), 'to_person')
-  assert.equal(statusOf(pending, GOAL), 'closed-pending-on-human-check')
-  assert.equal(statusOf(withReport(boardIn('done'), 'denied'), GOAL), 'ba-review')
+test('a done goal waits for the person; only a report with the person is held', () => {
+  for (const report of [undefined, 'preparing', 'to_person', 'denied']) {
+    const board = boardIn('done')
+    if (report !== undefined) withReport(board, report)
+    assert.equal(statusOf(board, GOAL), PENDING, report)
+    assert.equal(heldByPerson(board, GOAL), report === 'to_person', report)
+  }
+  assert.equal(heldByPerson(withReport(boardIn('security'), 'to_person'), GOAL), false)
+  const closed = withReport(boardIn('done', { closed: { by: 'client' } }), 'to_person')
+  assert.equal(heldByPerson(closed, GOAL), false)
+  assert.equal(heldByPerson(closed, 'goal-999999'), false)
 })
 
 test('closed is the client\'s record or signature, never done alone', () => {
   assert.equal(statusOf(boardIn('done', { closed: { by: 'client' } }), GOAL), 'closed')
   assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'client' }] }), GOAL), 'closed')
-  assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), 'ba-review')
+  assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), PENDING)
 })
 
 test('a policy close waits on the client until the push-ok', () => {
@@ -79,4 +128,11 @@ test('a blocked goal shows the status it left; an unknown goal is refused', () =
   assert.throws(() => statusOf(blocked, 'goal-999999'), /not on the board/)
   assert.throws(() => statusOf(blocked, '__proto__'), /not on the board/)
   assert.throws(() => statusOf(boardIn('odd'), GOAL), /unknown state/)
+})
+
+test('knownStatusOf answers undefined for an unknown state and refuses an unknown goal', () => {
+  assert.equal(knownStatusOf(boardIn('odd'), GOAL), undefined)
+  assert.equal(knownStatusOf(boardIn('blocked', { blocked_from: 'odd' }), GOAL), undefined)
+  assert.equal(knownStatusOf(boardIn('review'), GOAL), 'testing')
+  assert.throws(() => knownStatusOf(boardIn('review'), 'goal-999999'), /not on the board/)
 })

@@ -14,7 +14,8 @@ const JUDGING = new Set([
   ...FORWARD_JUDGING, 'triage', 'review-send-back', 'security-send-back', 'security-signoff',
 ])
 const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
-const SEND_BACKS = new Set(Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
+export const SEND_BACKS = new Set(
+  Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
 
 export const GOAL_STATES = Object.freeze([
   'backlog', 'ready', 'in_progress', 'review', 'qa', 'security', 'done',
@@ -255,6 +256,19 @@ export function openSendBacks(board, goal) {
   const resent = mine.findLastIndex(([, h]) => h.payload.kind === 'coder-to-review')
   return mine.filter(([, h], i) => i > resent && SEND_BACKS.has(h.payload.kind)
     && h.state !== 'done').map(([id]) => id)
+}
+
+/** Hand-offs for `goal` since its last return to the backlog or reopening. */
+export function goalHandoffs(board, goal) {
+  return Object.values(board.handoffs ?? {})
+    .slice(board.goals[goal].judged_from ?? 0)
+    .filter(h => h.payload.goal === goal)
+}
+
+/** Hand-offs for `goal` since its last send-back or return to the backlog. */
+export function handoffsSince(board, goal) {
+  const mine = goalHandoffs(board, goal)
+  return mine.slice(mine.findLastIndex(h => SEND_BACKS.has(h.payload.kind)) + 1)
 }
 
 /** Refuses a judge's non-pass verdict that sent nothing back to the coder (16.31). */

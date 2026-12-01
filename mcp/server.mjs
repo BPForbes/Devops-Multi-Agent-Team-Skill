@@ -2498,7 +2498,7 @@ const TOOLS = [
     name: 'goal_status',
     description: [
       'The status of a goal in the client\'s words: triaged, open, in-development,',
-      'testing, ready-to-test, qa, ba-review, closed-pending-on-human-check or closed.',
+      'testing, ready-to-test, qa, closed-pending-on-human-check or closed.',
     ].join(' '),
     inputSchema: {
       type: 'object',

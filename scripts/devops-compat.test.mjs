@@ -75,12 +75,12 @@ test('the old board and loop load through readBoard', () => {
   assert.equal(Object.keys(board.signatures).length, 8)
 })
 
-test('status of old goals: open, triaged bug, ba-review, closed', () => {
+test('status of old goals: open, triaged bug, pending the person, closed', () => {
   const dest = oldProject()
   const status = goal => call(dest, 'status', undefined, { goal }).status
   assert.equal(status(OPEN_GOAL), 'open')
   assert.equal(status(BUG_GOAL), 'triaged')
-  assert.equal(status(BA_GOAL), 'ba-review')
+  assert.equal(status(BA_GOAL), 'closed-pending-on-human-check')
   assert.equal(status(SIGNED_GOAL), 'closed')
 })
 
