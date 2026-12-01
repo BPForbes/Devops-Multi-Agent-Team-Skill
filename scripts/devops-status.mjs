@@ -1,5 +1,7 @@
 // Stores nothing: the goal's state, hand-offs and sign-offs say it.
-import { afterSendBack, goalHandoffs, isClosed, need, normalizeBoard } from './devops-board.mjs'
+import {
+  afterSendBack, goalHandoffs, isClosed, need, normalizeBoard, reviewGap,
+} from './devops-board.mjs'
 
 const PENDING = 'closed-pending-on-human-check'
 
@@ -37,6 +39,7 @@ function judgedStatus(board, goal, state) {
   const mine = goalHandoffs(board, goal)
   const since = afterSendBack(mine)
   const passed = since.findLastIndex(h => h.payload.kind === 'qa-to-security')
+  if (passed !== -1 && reviewGap(board, goal) !== undefined) return 'testing'
   if (passed !== -1) return cleared(since.slice(passed + 1)) ? PENDING : 'qa'
   if (has(since, 'review-to-qa')) return 'ready-to-test'
   if (since.length < mine.length) {
