@@ -31,6 +31,14 @@ export const timeOf = at => Date.parse(at ?? '') || 0
 
 const pairKey = row => `${row.seat}:${row.item}`
 
+const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g
+
+/** True when `text` names the id `id` whole: `item-1` is not named by `item-10`. */
+export function namesId(text, id) {
+  const escaped = String(id).replace(REGEX_SPECIALS, '\\$&')
+  return new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`).test(String(text ?? ''))
+}
+
 /** Each active seat's item and its state, as { seat, item, state } rows. */
 function stateRows(assignments, items) {
   const stateOf = new Map(items.map(item => [item.id, item.state]))
@@ -65,15 +73,17 @@ export function finishedSince(rows, baseline) {
 }
 
 /**
- * Board work a team raises at its daily: assignments done after `since`.
- * `onTeam(seat)` keeps the team's current seats. Returns { seat, item }.
+ * Board work a team raises at its daily: assignments not yet raised, that is
+ * not in `listed` and done after `since(seat)`. `onTeam(seat)` keeps the
+ * team's current seats. Returns { seat, item }.
  */
-export function boardWorkDone(assignments, { since, onTeam }) {
+export function boardWorkDone(assignments, { since, onTeam, listed = new Set() }) {
   const rows = Object.entries(assignments ?? {}).filter(([, w]) => onTeam(w.agent))
   const now = rows.map(([id, w]) => ({ seat: w.agent, item: id, state: w.state }))
-  const raised = w => w.state === 'done' && timeOf(w.done_at) <= timeOf(since)
+  const raised = ([id, w]) => w.state === 'done'
+    && (listed.has(id) || timeOf(w.done_at) <= timeOf(since(w.agent)))
   const before = rows.map(([id, w]) => ({
-    seat: w.agent, item: id, state: raised(w) ? 'done' : 'open',
+    seat: w.agent, item: id, state: raised([id, w]) ? 'done' : 'open',
   }))
   return finishedSince(now, before)
 }
@@ -122,7 +132,7 @@ export function recordUpdate(meeting, { seat, did, will_do: willDo, blocked }) {
   if (!meeting.attendees.includes(seat)) return { ok: false, reason: `${seat} is not invited` }
   if (meeting.replies[seat] === true) return { ok: false, reason: `${seat} already replied` }
   const finished = doneBy(meeting, seat)
-  const named = item => (did ?? []).some(text => String(text).includes(item))
+  const named = item => (did ?? []).some(text => namesId(text, item))
   const missing = finished.find(item => !named(item))
   if (missing !== undefined) return { ok: false, reason: `${seat} must report ${missing} done` }
   const next = structuredClone(meeting)

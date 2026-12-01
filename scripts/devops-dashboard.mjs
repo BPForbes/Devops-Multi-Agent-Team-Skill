@@ -80,7 +80,8 @@ function deadlockSection(board) {
   const forwarded = Object.values(board.deadlocks ?? {}).filter(d => d.state === 'forwarded')
     .map(d => [d.id, d.goal, d.team ?? '-', 'forwarded', (d.forwarded_to ?? []).join(', ')])
   const asked = Object.entries(board.threads ?? {})
-    .filter(([, t]) => t.ask_client === true && t.state === 'open')
+    .filter(([, t]) => t.ask_client === true && t.state === 'open'
+      && t.messages?.at(-1)?.role !== 'client')
     .map(([id, t]) => `- ${id} (${t.goal}): ${t.topic}; answer on the thread`)
   const questions = [...open.filter(d => d.state === 'with_client')
     .map(d => `- ${d.id} (${d.goal}): ${d.question ?? ''}`), ...asked]

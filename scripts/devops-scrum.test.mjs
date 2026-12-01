@@ -180,6 +180,51 @@ test('work finished at the same time as the last daily was already raised', () =
   assert.deepEqual(daily.board.meetings[daily.id].record.work_done, [])
 })
 
+/** Both teams planned at AT; DEV finished TEAM work at DONE_AT. */
+function finishedBeforeMove() {
+  const planned = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
+  const plan = { ...PLAN, goals: [NEXT], tasks: [{ goal: NEXT, job: 'coder', title: 'Next' }] }
+  const both = meet(planned, 'planning', { ...OTHER_SEATS, record: plan })
+  const work = finishWork(both.board)
+  return { state: { ...both, board: work.board }, work: work.id }
+}
+
+const OTHER_SEATS = {
+  team: OTHER_TEAM, lead: OTHER_LEAD, by: OTHER_LEAD, attendees: [OTHER_LEAD, BA],
+}
+const T13 = '2026-11-24T13:00:00Z'
+const T14 = '2026-11-24T14:00:00Z'
+const moveDev = state => {
+  const board = structuredClone(state.board)
+  board.seatRoles[DEV] = { ...board.seatRoles[DEV], team: OTHER_TEAM, team_at: T13 }
+  return { ...state, board }
+}
+const leadOnly = (agent, at) => ({ at, record: { updates: [{ agent, done: 'x', today: 'y' }] } })
+
+test('work a seat finished before moving, after the new team\'s daily, is raised there', () => {
+  const { state, work } = finishedBeforeMove()
+  let next = meet(state, 'daily', { ...OTHER_SEATS, ...leadOnly(OTHER_LEAD, HOLD_AT) })
+  next = moveDev(next)
+  const old = meet(next, 'daily', { attendees: [LEAD, BA], ...leadOnly(LEAD, T13) })
+  assert.deepEqual(old.board.meetings[old.id].record.work_done, [])
+  const quiet = { ...OTHER_SEATS, ...leadOnly(OTHER_LEAD, T14) }
+  assert.throws(() => meet(old, 'daily', quiet), /finished work-\w+; it attends/)
+  const told = { ...UPDATE, done: `${work} done` }
+  const raised = meet(old, 'daily', { ...quiet, attendees: [OTHER_LEAD, DEV, BA],
+    record: { updates: [told] } })
+  assert.deepEqual(raised.board.meetings[raised.id].record.work_done.map(w => w.work), [work])
+})
+
+test('work a seat raised before moving is not raised again at the new team', () => {
+  const { state, work } = finishedBeforeMove()
+  const told = { ...UPDATE, done: `${work} done` }
+  const first = meet(state, 'daily', { at: HOLD_AT, record: { updates: [told] } })
+  assert.deepEqual(first.board.meetings[first.id].record.work_done.map(w => w.work), [work])
+  const moved = moveDev(first)
+  const daily = meet(moved, 'daily', { ...OTHER_SEATS, ...leadOnly(OTHER_LEAD, T14) })
+  assert.deepEqual(daily.board.meetings[daily.id].record.work_done, [])
+})
+
 test('a seat moved to another team reports its finished work at the new team\'s daily', () => {
   const two = sprintBoard(2, { two: true })
   const planned = meet(two, 'planning', { record: PLAN })
@@ -305,13 +350,16 @@ test('a lead holds Planning, Refinement or Review without the BA and asks it (16
   assert.ok(thread.participants.includes(BA) && thread.ask_client === undefined)
   assert.match(thread.messages[0].body, /Sprint Planning was held without the BA.*\n.*\n- Is an/)
   assert.deepEqual(unreadThreads(planned.board, BA).map(t => t.id), [ping.thread])
-  const refine = { items: [{ goal: NEXT, points: 3, priority: 1 }] }
+  const refine = { items: [{ goal: NEXT, points: 3, priority: 1 }], openQuestions: [QUESTION] }
   const refined = meet(planned, 'refinement', { ...alone, record: refine })
   const asked = refined.board.meetings[refined.id].record.ba_ping
   assert.equal(refined.board.threads[asked.thread].goal, NEXT)
-  assert.match(refined.board.threads[asked.thread].messages[0].body, /none listed/)
+  const quiet = meet(planned, 'refinement', { ...alone, record: { items: refine.items } })
+  const held = quiet.board.meetings[quiet.id].record
+  assert.deepEqual([held.ba_ping, held.ba_absent], [undefined, { ba: BA }], 'nothing to ask')
+  assert.equal(Object.keys(quiet.board.threads).length, 1, 'only the planning thread')
   const reviewed = holdReview(planned, { ...alone, record: { roster: [] } })
-  assert.equal(reviewed.board.meetings[reviewed.id].record.ba_ping.to, BA)
+  assert.equal(reviewed.board.meetings[reviewed.id].record.ba_absent.ba, BA)
   const named = meet(sprintBoard(), 'planning', { record: PLAN })
   assert.equal(named.board.meetings[named.id].record.ba_ping, undefined)
   assert.equal(named.board.meetings[named.id].record.businessAnalyst, BA)
@@ -328,6 +376,9 @@ test('with the BA busy, the lead asks the client too (16.36)', () => {
   assert.equal(planned.board.threads[ping.thread].ask_client, true)
   const bad = { attendees: [LEAD, DEV], record: { ...record, askClient: 'yes' } }
   assert.throws(() => meet(sprintBoard(), 'planning', bad), /askClient is true or false/)
+  const empty = { attendees: [LEAD, DEV], record: { ...noBa, askClient: true } }
+  assert.throws(() => meet(sprintBoard(), 'planning', empty),
+    /askClient asks the client the openQuestions; list them/)
 })
 
 test('meetings show the client\'s desires for the goals they discuss (16.36)', () => {
@@ -540,6 +591,9 @@ test('the joint review waits for every team\'s goals; each retro for every team 
     const planned = meet(sprintBoard(2, { two: true }), 'planning', { record: PLAN })
     assert.throws(() => holdReview(planned),
       /Review waits: every goal of the sprint is done first, every team's; goal-222222/)
+    assert.throws(() => holdReview(planned), new RegExp('never plans, each retro closes the '
+      + 'sprint early; or the client waives it: /devops sprint-waive team-a1a1a1 sprint-\\w+ '
+      + 'meetings REASON'))
     const both = meet(planned, 'planning', { ...OTHER, record: OTHER_PLAN })
     const absent = holdReview(both)
     assert.throws(() => meet(absent, 'retro', RETRO),

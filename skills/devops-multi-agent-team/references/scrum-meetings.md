@@ -352,9 +352,11 @@ after the BA's two signatures; it never replaces them
 Only the lead holds a meeting, attendees are agent hashes (the BA's
 hash among them when named as `businessAnalyst`), and a meeting that runs
 past its timebox is refused. The BA is shared and may be busy: a lead may
-hold Planning, Refinement or Review without it. The board then opens a
-thread to the BA on the first goal discussed with the meeting's
-`openQuestions`; with `askClient: true` (the BA is busy) the thread asks the
-client too, listed on the dashboard under "Waiting for the client".
+hold Planning, Refinement or Review without it. When the meeting lists
+`openQuestions`, the board opens a thread to the BA on the first goal
+discussed; with none, it only records the BA as absent. With `askClient:
+true` (the BA is busy, and only with open questions) the thread asks the
+client too, listed on the dashboard under "Waiting for the client" until
+the client answers.
 Planning, Refinement and Review records keep `desires`: each discussed
 goal's objective, acceptance and the client's own vision words.
