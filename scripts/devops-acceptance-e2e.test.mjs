@@ -88,7 +88,7 @@ test('4 status moves from open to ready-to-test along the board moves', () => {
     assert.equal(statusOf(dest, GOAL), status, states.join())
   }
   patchGoal(dest, GOAL, { state: 'done' })
-  assert.equal(statusOf(dest, GOAL), 'ba-review')
+  assert.equal(statusOf(dest, GOAL), 'closed-pending-on-human-check')
   setReport(dest, GOAL, 'to_person')
   assert.equal(statusOf(dest, GOAL), 'closed-pending-on-human-check')
 })

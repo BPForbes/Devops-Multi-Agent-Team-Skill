@@ -1358,14 +1358,24 @@ command comes from the registry (`hostReview` on the `security` role: `claude`
 is `/security-review`; `cursor` and `codex` are empty until verified).
 
 **Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
-before QA passes it to Security) and `closed-pending-on-human-check` (a done goal
-whose merge report is with the person; it replaces `human-signoff`). The client's
+before QA passes it to Security) and `closed-pending-on-human-check` (QA and
+Security have both approved, or the goal is done; it replaces `human-signoff`
+and `ba-review`). In `qa` and `security` it reads `handoffsSince`, the goal's
+hand-offs since its last send-back (from `judged_from` on). The stored state
+never moves back, so after a QA or Security send-back the goal shows
+`in-development`, then `testing` after `coder-to-review`, then `ready-to-test`
+after `review-to-qa`. A clear Security sign-off after the latest
+`qa-to-security` shows `closed-pending-on-human-check`. `handoffsSince` and
+`SEND_BACKS` (from the `sendBack` flag in `HANDOFF_KINDS`) live in
+`devops-board.mjs`; the scrum verdict gates and `statusOf` share them.
+`knownStatusOf` answers `undefined` for a state the board does not know, so the
+dashboard shows `-` without reading an error message. The client's
 sign-off in `closeGoal` sets `archived: true`; `activeGoals` hides archived goals
 from the dashboard, and nothing is deleted. The mind map holds no goal nodes.
 
-**Demo candidates.** `demoCandidates` lists the sprint's goals in
-`closed-pending-on-human-check`; the BA schedules them on the Sprint Review
-roster. The BA seat is refused the `close` word; only the client's sign-off closes
+**Demo candidates.** `demoCandidates` lists the sprint's done goals whose
+merge report is with the person (`heldByPerson`); the BA may schedule them on
+the Sprint Review roster, and every other done goal must be on it. The BA seat is refused the `close` word; only the client's sign-off closes
 a goal.
 
 **Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
