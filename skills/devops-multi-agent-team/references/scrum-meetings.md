@@ -26,7 +26,9 @@ and allocation are read at `devops://meetings/<sprint>`.
 | Sprint Retrospective | after the joint review, once per team | 45 minutes per sprint week | went well, bottlenecks, at least one agreed improvement; **reproduce** a bottleneck or fix only when proof is needed |
 
 Order: Planning first; Daily and Refinement before the joint Review; one
-joint Review for the sprint; then each team's Retrospective. Each team runs
+joint Review for the sprint; then each team's Retrospective. Sprint Planning
+is a sprint gate, not a per-goal gate: a goal's done is never refused for its
+team's Planning, only the team's Retrospective is (below). Each team runs
 its own sprint: its Retrospective is refused unless the team held its
 Planning before the joint Review and that Review records every allocated
 team as attending or excused, so teams get feedback from each other. The

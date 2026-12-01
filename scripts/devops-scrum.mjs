@@ -366,7 +366,7 @@ function checkDemoer(goal, meeting, row) {
 /**
  * The goals the BA schedules on a sprint's demo roster: Done goals the person
  * holds for sign-off (closed-pending-on-human-check). The BA schedules them and
- * reports; only the client's sign-off closes them (closeGoal, 16.36).
+ * reports; only the client's sign-off closes them (closeGoal, 16.35).
  */
 export function demoCandidates(board, sprint) {
   return Object.keys(normalizeBoard(board).goals)

@@ -276,6 +276,16 @@ mode; it is not compliance.
   ([client-and-agile.md](references/client-and-agile.md),
   [scrum-meetings.md](references/scrum-meetings.md)).
 
+### Lifecycle and review routing
+
+The coder sends `coder-to-review` unrouted with its review fields (`review`:
+description, `pr_description`, changed `files`, bounded `commits`). The
+Orchestrator routes it to a seat (`handoff_route`). A seat holding open work on
+the goal in another job cannot review it; a same-team review needs Orchestration's
+allowance, and only Orchestration may give the `busy` reason. The Security
+sign-off carries `security_review` (method, date, item, summary) whether clear or
+blocked. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
+
 ### Reviewer entrypoint (before QA)
 
 1. Documentation & Research writes a brief (`docs/` + online media +

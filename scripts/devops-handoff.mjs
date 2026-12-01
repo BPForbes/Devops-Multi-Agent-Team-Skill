@@ -43,7 +43,7 @@ export const REVIEW_LIMITS = Object.freeze({
   description: 500, pr: 4000, files: 200, path: 300, commits: 20, subject: 200,
 })
 
-/** Bounds on a security sign-off's review record (16.36). */
+/** Bounds on a security sign-off's review record (16.35). */
 export const SECURITY_REVIEW_LIMITS = Object.freeze({ method: 80, summary: 1000 })
 
 /** Shared fields every payload carries, in the order the spec lists them. */
