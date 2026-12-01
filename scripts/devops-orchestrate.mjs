@@ -511,6 +511,7 @@ const WORDS = {
     const out = boardChange(dest, board => commentOn(board, {
       goal: input.goal, thread: input.thread, kind: input.kind, role: input.granted,
       caller: input.caller, text: input.text, checkin: input.checkin, at: now(),
+      resolve: input.resolve === true || undefined,
     }))
     return { thread: out.thread, message: out.message }
   },
@@ -781,7 +782,7 @@ function governanceInput(word, words) {
 const FLAGS = Object.freeze({
   '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
   '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
-  '--assign': 0,
+  '--assign': 0, '--resolve': 0,
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -806,9 +807,12 @@ function splitFlags(words) {
 
 const numberOf = text => (text === undefined || text === '' ? undefined : Number(text))
 
-/** `comment [GOAL] [TEXT] [--kind K] [--thread T] [--status S --needs N --summary TEXT]`. */
+/**
+ * `comment [GOAL] [TEXT] [--kind K] [--thread T] [--resolve]
+ * [--status S --needs N --summary TEXT]`.
+ */
 function commentInput(words) {
-  const { rest, flag } = splitFlags(words)
+  const { rest, flag, given } = splitFlags(words)
   const named = isGoalId(rest[0]) || flag('--thread') === undefined
   const text = (named ? rest.slice(1) : rest).join(' ') || undefined
   const checkin = ['--status', '--needs', '--summary'].some(name => flag(name) !== undefined)
@@ -816,7 +820,7 @@ function commentInput(words) {
     : undefined
   return {
     goal: named ? rest[0] : undefined, thread: flag('--thread'), kind: flag('--kind'), text,
-    checkin,
+    checkin, resolve: given('--resolve') || undefined,
   }
 }
 

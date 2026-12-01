@@ -2,8 +2,8 @@
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
   checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isSendBack,
-  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead,
-  teamRowOf, teamSeats,
+  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
+  resolveThread, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -11,7 +11,7 @@ import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
-import { analystFor, leadOf } from './devops-roster.mjs'
+import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
 import { heldByPerson } from './devops-status.mjs'
 
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
@@ -76,7 +76,8 @@ function checkOrder(kinds, kind, { board, sprint, team } = {}) {
   if (kind === 'review') {
     need(firstHeld(board, sprint, 'review') === undefined,
       'this sprint already held its joint Sprint Review')
-    const way = 'if a goal stays blocked or a team never plans, each retro closes the sprint early'
+    const way = 'if a goal stays blocked or a team never plans, the client\'s meetings waiver '
+      + 'lets each retro close the sprint early'
     checkSprintDone(board, sprint,
       why => `the joint Sprint Review waits: ${why}; ${way}${waiverHint(team, sprint, 'meetings')}`)
   }
@@ -201,7 +202,7 @@ const MEETING_NAMES = Object.freeze({
  * team's BA on the first goal discussed, with the open questions. With
  * `askClient` (the BA is busy) it asks the client too (16.36).
  */
-function askAnalyst(board, meeting, { record, out, goals, loopBa, mint }) {
+function askAnalyst(board, meeting, { record, out, goals, loopBa, mint, id }) {
   if (filled(record.businessAnalyst)) return { board, record: { ...out, ...baField(record) } }
   const questions = texts(record.openQuestions ?? [], 'openQuestions')
   need(record.askClient === undefined || typeof record.askClient === 'boolean',
@@ -221,6 +222,7 @@ function askAnalyst(board, meeting, { record, out, goals, loopBa, mint }) {
     agent: meeting.lead, team: meeting.team, body, at: meeting.held_at, mint })
   const thread = opened.board.threads[opened.id]
   if (isAgentId(ba)) thread.participants = [...new Set([...thread.participants, ba])]
+  thread.meeting = id
   if (askClient) thread.ask_client = true
   return { board: opened.board, record: { ...out, ba_ping: { ...ping, thread: opened.id } } }
 }
@@ -342,7 +344,7 @@ function workDone(next, meeting, notes) {
   return boardWorkDone(next.assignments, { since, onTeam, listed }).map(({ seat, item }) => {
     need(meeting.attendees.includes(seat), `${seat} finished ${item}; it attends this daily`)
     const said = notes.find(n => n.agent === seat)?.done ?? ''
-    need(namesId(said, item), `${seat}'s update names ${item} as work done`)
+    need(namesId(said, item), `${seat}'s update must name ${item} as work done`)
     return { agent: seat, work: item, goal: next.assignments[item].goal }
   })
 }
@@ -656,7 +658,7 @@ export function holdMeeting(board, args) {
   checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
-  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint })
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id })
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
   return done.board
 }
@@ -1674,16 +1676,29 @@ const ROLE_KINDS = Object.freeze({
 export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
 
 /** The team a speaker writes under: its own work row's team, else the goal's building team. */
-function speakerTeam(next, goal, agent) {
+function speakerTeam(next, goal, agent, thread) {
   const rows = Object.values(next.assignments).filter(w => w.goal === goal)
   const own = rows.find(w => w.agent === agent) ?? rows[0]
-  const team = own?.team ?? teamRowOf(next, goal)?.team
+  const team = own?.team ?? teamRowOf(next, goal)?.team ?? askingTeam(next, thread)
   need(isTeamId(team), `${goal} is not built by a team; there is no team to comment under`)
   return team
 }
 
 /** The row `id` of a table, or undefined; inherited names such as `__proto__` are not rows. */
 const onBoard = (table, id) => (Object.hasOwn(table, id) ? table[id] : undefined)
+
+const MEETING_ASKERS = new Set(['lead', 'ba', 'orch', 'client'])
+
+/**
+ * Resolves a thread: its opener does. On a meeting's question, the meeting's
+ * lead, the BA, Orchestration and the client may too (16.36).
+ */
+export function resolveOn(board, { thread, agent, role, at }) {
+  const row = onBoard(normalizeBoard(board).threads, thread)
+  need(row !== undefined, `unknown thread: ${thread}`)
+  const asked = askingTeam(board, row) !== undefined && MEETING_ASKERS.has(role)
+  return resolveThread(board, { thread, agent: asked ? row.opened_by.agent : agent, at })
+}
 
 const CHECKIN_KEYS = ['status', 'needs', 'summary']
 
@@ -1719,7 +1734,7 @@ const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, T
 
 /** The one gate in front of openThread and replyThread. */
 export function commentOn(board, args) {
-  const { goal, thread, kind, role, caller, text, checkin, work, at, mint } = args
+  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve } = args
   need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
   const next = normalizeBoard(board)
   need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
@@ -1734,11 +1749,14 @@ export function commentOn(board, args) {
   const clean = cleanText(text ?? sent?.summary, { max: MAX_COMMENT, what: 'a comment' })
   const agent = SYSTEM_SPEAKERS[role] ?? caller
   const stamped = SYSTEM_SPEAKERS[role] ?? role
-  const said = { agent, team: speakerTeam(next, goalId, agent), body: clean, role: stamped,
-    checkin: sent, at }
+  const said = { agent, team: speakerTeam(next, goalId, agent, row), body: clean,
+    role: stamped, checkin: sent, at }
+  need(resolve !== true || thread !== undefined, 'only a reply on a thread resolves it')
   if (thread !== undefined) {
     const replied = replyThread(next, { thread, ...said, kind: asked })
-    return { board: replied, thread, message: replied.threads[thread].messages.at(-1) }
+    const message = replied.threads[thread].messages.at(-1)
+    const out = resolve === true ? resolveOn(replied, { thread, agent, role, at }) : replied
+    return { board: out, thread, message }
   }
   const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
     work, ...said, mint })
