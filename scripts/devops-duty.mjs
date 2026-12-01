@@ -5,8 +5,8 @@ import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
-  goalAuthors, holdsBuildWork, isExempt, listedAuthors, movedTeam, need, normalizeBoard,
-  releaseWork, roleView, workInbox,
+  didAs, goalAuthors, holdsBuildWork, isExempt, judgedBefore, movedTeam, need,
+  normalizeBoard, releaseWork, roleView, stakesOn, workInbox,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -20,12 +20,6 @@ const PROBE_TIME = ''
 export const MAX_LOANS_PER_ADVANCE = 4
 
 const JUDGES = JUDGING_JOBS
-
-const AUTHOR_KINDS = new Set(['coder-to-review', 'research-to-coder'])
-const JUDGED_BY_RECEIVER = new Set(['coder-to-review', 'review-to-qa', 'qa-to-security'])
-const JUDGED_BY_SENDER = new Set([
-  'triage', 'review-send-back', 'security-send-back', 'security-signoff',
-])
 
 const rowsOf = board => Object.entries(normalizeBoard(board).assignments)
 
@@ -73,29 +67,6 @@ function teamsSeen(board, seat, known = []) {
   return teamsOf({ teams: [...teams, ...(knownOf(known, seat)?.teams ?? [])] })
 }
 
-/** What each seat did on the goal: work rows in any state, handoffs and listed authors. */
-function stakesOn(board, goal) {
-  const b = normalizeBoard(board)
-  const fromRows = rowsOf(b).filter(([, row]) => row.goal === goal)
-    .map(([, row]) => ({
-      agent: row.agent, coded: row.job === 'coder', judged: JUDGES.has(row.job),
-    }))
-  const sent = Object.values(b.handoffs).map(h => h.payload).filter(p => p?.goal === goal)
-    .flatMap(p => [
-      {
-        agent: p.from?.agent, coded: AUTHOR_KINDS.has(p.kind),
-        judged: JUDGED_BY_SENDER.has(p.kind),
-      },
-      { agent: p.to?.agent, coded: false, judged: JUDGED_BY_RECEIVER.has(p.kind) },
-    ])
-  const listed = listedAuthors(b, goal).map(agent => ({ agent, coded: true }))
-  return [...fromRows, ...sent, ...listed].filter(entry => entry.agent)
-}
-
-const didAs = (stakes, seat, kind) => stakes.some(entry => entry.agent === seat && entry[kind])
-
-/** True when the seat judged the goal in any state or by handoff. */
-const judgedBefore = (board, seat, goal) => didAs(stakesOn(board, goal), seat, 'judged')
 
 /** Judging is allowed only to a seat that never coded the goal, in any state or handoff. */
 export function mayJudge(board, agent, goal, known = []) {
@@ -257,9 +228,11 @@ export function lendSigner(given, { goal, seat, at, mint, known = [] }) {
   const team = buildingTeam(board, goal)
   need(team !== undefined, `${goal} has no building team in its sprint's allocation`)
   const authors = goalAuthors(board, goal)
-  const pick = seat ?? idleSeats(board, known).find(idle => !authors.has(idle))
+  const free = idle => !authors.has(idle) && !judgedBefore(board, idle, goal)
+  const pick = seat ?? idleSeats(board, known).find(free)
   need(pick !== undefined, `no idle seat is free of ${goal} to lend to ${team}`)
   need(!authors.has(pick), `${pick} wrote ${goal}: an author cannot sign for its team`)
+  need(!judgedBefore(board, pick, goal), `${pick} judged ${goal}: it cannot also sign for its team`)
   const description = `Lent to ${team} to decide or sign ${goal}`
   const request = { seat: pick, goal, job: SIGNER_JOB, team, description, by: ORCHESTRATION }
   const made = temporaryWork(board, { ...request, at, mint, known })

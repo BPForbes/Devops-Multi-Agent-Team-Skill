@@ -33,7 +33,7 @@ import {
   moveGoal,
   normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
-  mintId,
+  mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -345,6 +345,11 @@ function teamFile(args) {
 /** The seat hashes listed on the team's own board, when it has one. */
 function teamMembers(args) {
   return isTeamId(args.team) ? readMembers(teamFile(args)) : undefined
+}
+
+/** The member list of the goal's team: the typed team, else the board's building team. */
+function signerMembers(board, args) {
+  return teamMembers({ ...args, team: args.team ?? teamRowOf(board, args.goal)?.team })
 }
 
 function boardOrThrow(current, team) {
@@ -1470,7 +1475,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
       board: goalVerdict(board, {
-        goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
+        goal: args.goal, by: args.caller, team: args.team, members: signerMembers(board, args),
         decision: args.decision, reason: args.reason, override: args.override, at: now(),
       }),
     })),
@@ -1533,7 +1538,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
       const signed = boardChange(args, board => goalDone(board, {
-        goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
+        goal: args.goal, by: args.caller, team: args.team, members: signerMembers(board, args),
         kind: args.kind, surface: args.surface, demoer: args.demoer, meets: args.meets,
         override: args.override, at: now(), waivers: waiversOf(args),
       }))
@@ -1584,7 +1589,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => leadSignOff(board, {
       sprint: args.sprint, goal: args.goal, lead: args.caller, team: args.team,
-      members: teamMembers(args), at: now(), waivers: waiversOf(args),
+      members: signerMembers(board, args), at: now(), waivers: waiversOf(args),
     })),
   },
   {

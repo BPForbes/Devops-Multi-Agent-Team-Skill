@@ -7,7 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, patchGoal, readBoard,
+  GOAL, GOAL_B, ORCHESTRATION, SEAT, TEAM, makeProject, patchGoal, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { boardChange } from '../scripts/devops-orchestrate.mjs'
@@ -606,6 +606,34 @@ test('an author-lead is refused; Orchestration lends a seat that decides and sig
   assert.equal(lentStep.isError, false, lentStep.text)
   const steps = readBoard(dest).goals[GOAL].signoffs.map(s => [s.step, s.by])
   assert.deepEqual(steps, [['peer', SEAT.coder3], ['lead', SEAT.idle]])
+})
+
+test('a seat lent for one goal cannot act on another; only Orchestration lends', async () => {
+  const { dest } = makeProject()
+  const members = [{ agent: SEAT.lead, role: 'manager' },
+    ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' }))]
+  await callAs(dest, SEAT.lead, 'team_board_open', { team: TEAM, caller: SEAT.lead, members })
+  const byLead = await callAs(dest, SEAT.lead, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  assert.match(byLead.text, /Orchestration|orchestration/, byLead.text)
+  assert.equal(byLead.isError, true)
+  const lent = await callAs(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  assert.equal(lent.isError, false, lent.text)
+  patchGoal(dest, GOAL_B, { author_agents: [SEAT.lead], state: 'security', signoffs: [] })
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e42', goal: GOAL_B, signedBy: SEAT.coder3,
+    fromAgent: SEAT.coder3, fromTeam: TEAM, toAgent: '', toTeam: 'team-7a8b9c',
+    created: '2026-11-23T10:00:00Z',
+  })
+  await callAs(dest, SEAT.coder3, 'handoff_send', { caller: SEAT.coder3, payload })
+  const id = Object.keys(readBoard(dest).handoffs).find(key =>
+    readBoard(dest).handoffs[key].payload.goal === GOAL_B)
+  const decide = await callAs(dest, SEAT.idle, 'handoff_lead_decide', {
+    caller: SEAT.idle, id, decision: 'approve',
+  })
+  assert.match(decide.text, /agent-10000b is not a member of team-000001/, decide.text)
+  const noTeam = { caller: SEAT.idle, goal: GOAL_B, decision: 'ok' }
+  const merged = await callAs(dest, SEAT.idle, 'goal_merge', noTeam)
+  assert.match(merged.text, /is not a member of team-000001/, merged.text)
 })
 
 test('an outside seat may not decide a review request for the sending team', async () => {
