@@ -72,6 +72,18 @@ test('a nested module is scoped by its full id, not by a bare area word', () => 
   assert.deepEqual(measureTask(map, { title: 'Store rows', scope: { modules: ['scripts/board-state'] } }).modules, ['scripts/board-state'])
 })
 
+test('a bare scripts scope reaches every script area, so an older draft still works', () => {
+  const map = mapOf({
+    ...FILES,
+    'scripts/devops-board.mjs': 'export function boardRows() {\n  return 1\n}\n',
+    'scripts/devops-autopilot.mjs': 'export function planRows() {\n  return 1\n}\n',
+    'scripts/check-languages.mjs': 'export function check() {\n  return 1\n}\n',
+  })
+  const measured = measureTask(map, { title: 'Review routing', scope: { modules: ['scripts'] } })
+  assert.deepEqual(measured.modules, ['scripts/board-state', 'scripts/planning'])
+  assert.equal(measured.owner, null, 'two areas wait for the BA')
+})
+
 test('a task the map cannot place, or that spans modules, waits for the BA', () => {
   const draft = draftOf([
     { title: 'Something unrelated entirely' },

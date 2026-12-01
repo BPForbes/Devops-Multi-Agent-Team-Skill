@@ -100,6 +100,18 @@ function mostTouched(map, files, modules) {
 }
 
 /**
+ * The bare `scripts` scope named every devops script before the split. It now
+ * stands for every script area in the map, so an older draft still reaches them.
+ */
+function scopeWithAreas(map, scope) {
+  const areas = Object.keys(map.modules).filter(id => id.startsWith('scripts/'))
+  return {
+    ...scope,
+    modules: (scope.modules ?? []).flatMap(name => (name === 'scripts' && areas.length > 0 ? areas : [name])),
+  }
+}
+
+/**
  * Measures one task against the map: its scope (given, or matched from its
  * wording), files, modules, languages and risks. A task in one module is
  * owned by that module's team; one that spans several waits for the
@@ -107,7 +119,7 @@ function mostTouched(map, files, modules) {
  */
 export function measureTask(map, task) {
   const text = `${task.title} ${task.description ?? ''}`
-  const given = task.scope ?? {}
+  const given = scopeWithAreas(map, task.scope ?? {})
   const asked = [given.modules, given.files, given.symbols].some(list => (list ?? []).length > 0)
   const scope = asked ? given : scopeFromText(map, text)
   const { modules, unknown } = resolveScope(map, scope)
