@@ -3,8 +3,8 @@ import { independenceOk, teamsOf } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import {
-  JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, need,
-  normalizeBoard, releaseWork, roleView, workInbox,
+  JUDGING_JOBS, OPEN_WORK_STATES, allocatedSprintOf, assignWork, completeWork, isExempt,
+  movedTeam, need, normalizeBoard, releaseWork, roleView, workInbox,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -43,8 +43,12 @@ function buildingTeam(board, goal) {
     .find(row => (row.goals ?? []).includes(goal))?.team
 }
 
-const latestTeam = (board, seat) => rowsOf(board)
+const latestTeam = (board, seat) => movedTeam(board, seat) ?? rowsOf(board)
   .filter(([, row]) => row.agent === seat).at(-1)?.[1].team
+
+/** The team a seat works under now: its move or latest work row, else its registered team. */
+export const seatTeam = (board, seat, known = []) => latestTeam(board, seat)
+  ?? knownOf(known, seat)?.team
 
 /** The team a seat works under on `goal`: its latest work row. */
 function teamFor(board, seat, known, { goal, job }) {
@@ -124,6 +128,49 @@ export function mayJudgeAllowed(board, agent, goal, { known = [], team } = {}) {
   return records.length === 0 || independenceOk({ agent, teams: own }, records).ok
 }
 
+/** Judging under the same-team allowance when one covers it, else by mayJudge. */
+function judgesOn(board, { seat, goal, team, role }, known) {
+  if (isExempt(board, goal, { team, agent: seat, job: role })) {
+    return mayJudgeAllowed(board, seat, goal, { known, team })
+  }
+  return mayJudge(board, seat, goal, known)
+}
+
+/** The goals `team` builds or authored, and those it judges in `role`, on any allocation. */
+function goalsOfTeam(board, team, role) {
+  const rows = Object.values(normalizeBoard(board).allocations).flatMap(a => a.teams ?? [])
+    .filter(row => row.team === team)
+  const authored = Object.keys(board.goals)
+    .filter(goal => (board.goals[goal].authors ?? []).includes(team))
+  return {
+    built: [...new Set([...rows.flatMap(row => row.goals ?? []), ...authored])],
+    judged: [...new Set(rows.flatMap(row => goalsOfRole(row, role)))],
+  }
+}
+
+/** The known seats with `seat` placed on `team` as well. */
+function joined(known, seat, team) {
+  const own = knownOf(known, seat) ?? { agent: seat, roles: [] }
+  const teams = [team, ...(own.teams ?? [])]
+  return [...known.filter(entry => entry.agent !== seat), { ...own, team, teams }]
+}
+
+/**
+ * The reason a judging seat may not join `team`, or undefined when it may: it coded
+ * a goal the team builds or authored, or may not judge a goal the team gives
+ * its role (mayJudge, under a same-team allowance mayJudgeAllowed).
+ */
+export function joinRefusal(board, { seat, team, known = [] }) {
+  const role = roleOf(board, seat, known)
+  if (!JUDGES.has(role)) return undefined
+  const { built, judged } = goalsOfTeam(board, team, role)
+  const coded = built.find(goal => didAs(stakesOn(board, goal), seat, 'coded'))
+  if (coded !== undefined) return `${seat} coded ${coded}, a goal of ${team}; a ${role} cannot join`
+  const after = joined(known, seat, team)
+  const barred = judged.find(goal => !judgesOn(board, { seat, goal, team, role }, after))
+  return barred === undefined ? undefined : `${seat} cannot judge ${barred} on ${team}`
+}
+
 const holdsHeld = (board, seat) => rowsOf(board)
   .some(([, row]) => row.agent === seat && row.state === 'held')
 
@@ -156,7 +203,7 @@ function lendableReason(board, { seat, job, goal }, known = []) {
 }
 
 /** The role a seat returns to: its current role, else the job it is registered for. */
-function roleOf(board, seat, known) {
+export function roleOf(board, seat, known) {
   const registered = knownOf(known, seat)
   return normalizeBoard(board).seatRoles[seat]?.current
     ?? (registered === undefined ? undefined : jobOfSeat(registered))
@@ -366,8 +413,7 @@ function countSupply(board, tally, known) {
   const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
     ...known.map(entry => entry.agent)])
   for (const seat of [...seats].filter(each => !isLead(known, each))) {
-    const team = latestTeam(board, seat) ?? knownOf(known, seat)?.team
-    count(tally, { team, role: roleOf(board, seat, known) }, 'supply')
+    count(tally, { team: seatTeam(board, seat, known), role: roleOf(board, seat, known) }, 'supply')
   }
 }
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { movedTeam } from './devops-board.mjs'
 import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
 import { projectPath } from './devops-store.mjs'
 import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.mjs'
@@ -29,7 +30,7 @@ function teamFiles(dest) {
 export const jobOfSeat = seat => seat.roles.find(isJob)
 
 /** The team hashes the sprint allocations name. */
-const allocatedTeams = board => new Set(Object.values(board?.allocations ?? {})
+export const allocatedTeams = board => new Set(Object.values(board?.allocations ?? {})
   .flatMap(allocation => (allocation.teams ?? []).map(row => row.team)))
 
 /** The reason a team file is not read, or undefined when it may be. */
@@ -68,8 +69,15 @@ export function knownSeats(dest, board) {
       skipped.push({ file: path.basename(entry.file), reason: error.message })
     }
   }
-  const seats = [...found.values()].map(seat => ({ ...seat, team: seat.teams[0] }))
+  const seats = [...found.values()].map(seat => placed(board, seat))
   return { seats: seats.sort((a, b) => a.agent.localeCompare(b.agent)), skipped }
+}
+
+/** The seat on its first team, or on the team a seat-move put it on alone. */
+function placed(board, seat) {
+  const moved = movedTeam(board, seat.agent)
+  return moved === undefined ? { ...seat, team: seat.teams[0] }
+    : { ...seat, team: moved, teams: [moved] }
 }
 
 function merge(found, seat) {

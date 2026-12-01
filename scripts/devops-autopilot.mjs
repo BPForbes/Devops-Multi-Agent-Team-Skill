@@ -574,16 +574,27 @@ function teammateBrief(board, { role, team, seat, sprint, row }) {
   ].join('\n')
 }
 
+/** A teammate's name: `<role>-<team hash without team->`. */
+export const teammateName = (role, team) => `${role}-${team.replace(/^team-/, '')}`
+
+/** The subagent type a role starts as, from the plugin and as installed into `.claude/agents`. */
+export function subagentTypeOf(role) {
+  const installed = agentNameOf(role)
+  return { plugin: `${PLUGIN}:${installed}`, installed }
+}
+
+/** The environment that binds a teammate to its seat and team. */
+export const seatEnv = (seat, team) => ({ DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM: team })
+
 /** One teammate: its name, role, team, seat, type, brief and seat binding. */
 function teammateOf(board, { team, role }, { known, sprint, rows }) {
   const seat = seatFor(board, { team, role, known })
   const row = rows.find(each => each.team === team)
-  const installed = agentNameOf(role)
   return {
-    name: `${role}-${team.replace(/^team-/, '')}`, role, team, seat: seat ?? null,
-    type: { plugin: `${PLUGIN}:${installed}`, installed },
+    name: teammateName(role, team), role, team, seat: seat ?? null,
+    type: subagentTypeOf(role),
     prompt: teammateBrief(board, { role, team, seat, sprint, row }),
-    env: { DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM: team },
+    env: seatEnv(seat, team),
   }
 }
 
