@@ -1,6 +1,6 @@
 const MARKUP = Symbol('markup')
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' }
-const CONTROLS = /[\\`[\]!#|]/g
+const CONTROLS = /[\\`[\]!#|~]/g
 
 /** Markdown the caller built itself, which `cell` passes through unchanged. */
 export const markup = text => ({ [MARKUP]: String(text) })
