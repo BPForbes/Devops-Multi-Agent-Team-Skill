@@ -31,21 +31,25 @@ block (`npm run rules`); edit it here.
   implemented, at the design level, so the source needs fewer. Relaxed limits,
   not loose ones: no restating, no line-by-line narration, no tutorial. A
   source comment that repeats the interface is deleted.
-- **Docs first, mandatory.** When a comment seems needed, the explanation goes
-  in `docs/` instead: extend the existing doc with the smallest edit that makes
-  it true, or add a doc file only for a new system or module (named in the Push
-  JSON `docs` row as `new`). Text about a concept, flow, decision or how to run
-  something spanning several files always goes in the docs, with at most a
-  one-line pointer in code. One place per fact, updated in the same change; list
-  every doc edit in the Push JSON `docs`.
-- **No comment on a variable or constant**: the name says what it holds. No doc
-  block on an export unless its contract (units, errors, side effects, security
-  assumptions) is not obvious from the name and signature, and then one line.
+- **Comment or docs?** Text about a concept, flow or decision that spans
+  several files, or about how to use or run something, goes in the docs (extend
+  the existing doc) with at most a one-line pointer in code. Local detail that
+  is only true of a few lines (a reason, constraint, trap, sentinel) stays a
+  code comment, not a new doc page (section 6b). Docs only as needed: update the
+  existing doc with the smallest edit that makes it true; a new doc file only
+  for a new system or module (named in the Push JSON `docs` row as `new`). One
+  place per fact, updated in the same change. List every doc edit in the Push
+  JSON `docs`.
+- **No comment on a variable or constant**: the name says what it holds. An
+  export's contract that is not obvious from the name and signature gets a
+  one-line summary; multi-argument detail belongs in `docs/` or the interface
+  file, not a multi-line block in source.
 - **Keep the comment short**: one line for a reason, a constraint or a trap. A
-  multi-paragraph block in code is a defect; the explanation moves to `docs/`.
+  multi-paragraph block in code is a defect; shared or cross-file explanation
+  moves to `docs/`.
 - **Reviewers flag any comment that belongs in docs** (`docs/orchestrator-design.md` 16.21):
-  a multi-line explanation in code, a variable comment or a restating export
-  block is blocking, with the destination named.
+  a multi-line shared explanation in code, a variable comment or a restating
+  export block is blocking, with the destination named.
 - Follow the language's standard style guide for comments (profile
   "Comments and documentation", `docs.guide`).
 - Prefer self-documenting code: descriptive names and clean structure first.
@@ -186,10 +190,10 @@ loaded are listed at the end of this section; no rule is taken from them.
 - **Summary first, one line.** Rust (RFC 505) and rustdoc: a single short sentence,
   punctuated, third person ("Returns ..."). PEP 257: a one-line phrase ending in a
   period, written as a command ("Return that"), used only for obvious cases.
-  Follow the language; never mix the two in one file.
-- **Blank line, then detail** (PEP 257, rustdoc). Detail says the behaviour that a
-  caller sees, not the algorithm, unless the algorithm is the point (UW CSE 143).
-- **Document each argument on its own line**, with its effect (PEP 257; UW CSE 143).
+  Follow the language; never mix the two in one file. In this repo the Summary
+  rule wins: an export's source comment is that one line. When several arguments
+  need a contract the name cannot carry, put the detail in `docs/` or the
+  interface file (section 2b), not a multi-line block after the summary.
 - **Declaration comments are descriptive**: "Opens the file", not "Open the file"
   (Google C++). Implementation comments describe how.
 - **Examples are short** and at most one per public item; a Rust example is a

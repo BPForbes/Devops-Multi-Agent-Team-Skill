@@ -908,7 +908,8 @@ skill protocol, seats and the mod obey the human.
   has no `process`). It fails closed: an unset variable is the person or
   orchestrator, any other outcome is a seat. Not verified on a real host.
 - Friction, not a boundary: the bound-seat text check reads text, so a disguised
-  run can pass it. `scripts/devops-token.mjs` states the limit.
+  run can pass it. Real separation needs a separate OS user (or a later
+  person-proof token); a same-user shell can still set `DEVOPS_SEAT`.
 - Profiles and paths: a repo-controlled path is never followed or read unchecked.
   A sensitive-path profile that is a symlink, oversized, malformed or backtracking
   makes every path sensitive, so it cannot loosen the floor. A pattern scan allows
@@ -1160,9 +1161,10 @@ The explanations below were removed from the scripts in the comment cleanup.
   person (`documents`, `ba-pass`).
 - `scripts/devops-ring.mjs`: a push over capacity overwrites the oldest entry.
   A push is O(1).
-- `scripts/devops-log.mjs`: the log is a ring buffer on disk, so the file
-  keeps the same size however long the project runs. A log that cannot be
-  written is dropped and never stops the word it records.
+- `scripts/devops-log.mjs`: the log is an entry-bounded ring on disk (a fixed
+  number of recent entries). Large entries can grow the file; the entry count
+  does not. A log that cannot be written is dropped and never stops the word
+  it records.
 - `scripts/devops-lru.mjs`: the entry after the sentinel is the most recent,
   and the entry before it is the least recent, the one evicted first. Put, get,
   remove and eviction are O(1). `removeWhere` walks the list once.

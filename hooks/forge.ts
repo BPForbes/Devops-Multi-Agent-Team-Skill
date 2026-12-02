@@ -15,14 +15,23 @@ const SCRIPT_NAME = /devops-[\w-]*\.(?:mjs|js|ts)/
 
 const MAX_BRACES = 64
 
-/** Expands the shell braces of one word, bounded by MAX_BRACES. */
-function braces(word: string): string[] {
+/** Expands the shell braces of one word; undefined when the shared budget is spent. */
+function braces(word: string, budget = { left: MAX_BRACES }): string[] | undefined {
+  if (budget.left <= 0) return undefined
   const open = /\{([^{}]*,[^{}]*)\}/.exec(word)
-  if (open === null) return [word]
+  if (open === null) {
+    budget.left -= 1
+    return [word]
+  }
   const head = word.slice(0, open.index)
   const tail = word.slice(open.index + open[0].length)
-  const all = open[1].split(',').flatMap(part => braces(`${head}${part}${tail}`))
-  return all.slice(0, MAX_BRACES)
+  const out: string[] = []
+  for (const part of open[1].split(',')) {
+    const more = braces(`${head}${part}${tail}`, budget)
+    if (more === undefined) return undefined
+    out.push(...more)
+  }
+  return out
 }
 
 /** A shell glob as a regular expression over one path segment. */
@@ -39,9 +48,11 @@ function globOf(pattern: string): RegExp {
   }
 }
 
-/** The script a word names or globs to, or undefined. */
+/** The script a word names or globs to, or undefined when none or unclassifiable. */
 function scriptNamed(word: string, names: string[]): string | undefined {
-  for (const form of braces(word)) {
+  const forms = braces(word)
+  if (forms === undefined) return undefined
+  for (const form of forms) {
     const last = form.split('/').pop() ?? ''
     const globs = /[*?[]/.test(last)
     const found = names.find(name => name === last || (globs && globOf(last).test(name)))
@@ -97,9 +108,10 @@ function runProblem(cmd: Cmd, orchestrate: ReadonlySet<string>): string | undefi
     return 'a seat cannot speak for another seat through the script with --as; '
       + 'the person types /devops WORD --as SEAT.'
   }
-  const word = rest.find(each => personWordsOf(name, orchestrate).has(each))
-  return word === undefined ? undefined
-    : `${word} is the person's: type /devops ${word}, not the script.`
+  const word = rest.find(each => !each.startsWith('-'))
+  return word !== undefined && personWordsOf(name, orchestrate).has(word)
+    ? `${word} is the person's: type /devops ${word}, not the script.`
+    : undefined
 }
 
 const LOADS_CALL = /\b(?:import|require)\s*\(/
@@ -128,16 +140,30 @@ const CONTENT_READERS = new Set([
   'cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl',
 ])
 
+/** True when a write target is a real file, not /dev/null or an fd. */
+const realWrite = (target: string): boolean => !/^(?:\d+|\/dev\/null)$/.test(target)
+
 /** The refusal for a copy, link or write of a devops script. */
 function copyProblem(cmds: Cmd[]): string | undefined {
-  const sources = cmds.filter(cmd => cmd.args.some(namesScript) && copyable(cmd))
-  const writing = cmds.some(cmd => COPIERS.has(cmd.head) && !cmd.args.some(namesScript))
-    || cmds.some(cmd => cmd.writes.some(target => !/^(?:\d+|\/dev\/null)$/.test(target)))
-  const copied = sources.some(cmd => COPIERS.has(cmd.head) && !toScriptName(cmd))
-  return copied || (sources.length > 0 && writing)
-    ? 'copying, linking or writing a copy of a devops script is refused: a copy under another '
-      + "name would run the person's words."
-    : undefined
+  for (let i = 0; i < cmds.length; i += 1) {
+    const cmd = cmds[i]
+    if (!copyable(cmd) || !cmd.args.some(namesScript)) continue
+    if (COPIERS.has(cmd.head) && !toScriptName(cmd)) {
+      return 'copying, linking or writing a copy of a devops script is refused: a copy under '
+        + "another name would run the person's words."
+    }
+    if (cmd.writes.some(realWrite)) {
+      return 'copying, linking or writing a copy of a devops script is refused: a copy under '
+        + "another name would run the person's words."
+    }
+    const next = cmds[i + 1]
+    if (next !== undefined && cmd.pipeNext === true
+      && (COPIERS.has(next.head) || next.writes.some(realWrite))) {
+      return 'copying, linking or writing a copy of a devops script is refused: a copy under '
+        + "another name would run the person's words."
+    }
+  }
+  return undefined
 }
 
 /** True when the command reads file text out, so a redirect copies. */

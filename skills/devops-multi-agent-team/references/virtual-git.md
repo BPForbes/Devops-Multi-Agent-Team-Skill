@@ -34,8 +34,9 @@ exist; the real branch stays clean until the work is approved.
 2. **Cut a side branch**: `side/<dept>-<topic>`, marked by
    `sideBranchName`, backed by a detached worktree the Orchestrator creates
    with `git worktree add --detach` ([side-work.md](side-work.md)). The seat
-   pushes its side branch to origin with `git push origin HEAD:side/...`; that
-   needs no push-ok. A push to the publication branch always does.
+   pushes its side branch to origin with
+   `git push origin HEAD:refs/heads/side/<dept>-<topic>`; that needs no
+   push-ok. A push to the publication branch always does.
 3. **Virtual review.** The Coder writes Push JSON and a Handoff before the
    first review. Reviewers compare the JSON to the side-branch tree against
    `<integration-base>`. Then Security, then QA
