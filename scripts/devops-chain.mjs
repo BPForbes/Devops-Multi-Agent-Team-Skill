@@ -2,17 +2,18 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
-import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
+import { BOARD_FILE, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
 import { isMain } from './devops-main.mjs'
+import { boardChange } from './devops-orchestrate.mjs'
 import { assertAllowed } from './devops-permissions.mjs'
 import { placeAt, publicationOf } from './devops-publication.mjs'
 import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
 } from './devops-scrum.mjs'
-import { UNFENCED, projectPath, readJson, updateJson } from './devops-store.mjs'
+import { projectPath, readJson } from './devops-store.mjs'
 import { TEAM_DIR, readMembers } from './devops-teams.mjs'
 import { TOKEN_FLAG, personProof } from './devops-token.mjs'
 
@@ -314,8 +315,8 @@ export function main(argv, { person = false } = {}) {
     waivers: readJson(projectPath(root, LOOP_FILE), undefined)?.waivers,
   }
   let done
-  updateJson(file, emptyBoard(), current => {
-    done = decide(normalizeBoard(current), {
+  boardChange(root, current => {
+    done = decide(current, {
       person: proven,
       command, ids: positional, words: positional.slice(1), goal: positional[0],
       goals: all('--goal'), reason: one('--reason'), risk: riskValue, tree: one('--tree'),
@@ -323,8 +324,8 @@ export function main(argv, { person = false } = {}) {
       place: command === 'pushed' ? placeAt(root) : undefined, at: new Date().toISOString(),
       onBase: tree => base !== undefined && treesOn(root, base).has(tree),
     })
-    return done.board
-  }, UNFENCED)
+    return { board: done.board }
+  })
   console.log([done.text, ...deleteSide(root, done.side ?? [], base)].join('\n'))
   return 0
 }

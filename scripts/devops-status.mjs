@@ -1,5 +1,7 @@
 // Stores nothing: the goal's state, hand-offs and sign-offs say it.
-import { afterSendBack, goalHandoffs, isClosed, need, normalizeBoard } from './devops-board.mjs'
+import {
+  afterSendBack, goalHandoffs, isClosed, isSendBack, need, normalizeBoard, reviewGap, sinceResend,
+} from './devops-board.mjs'
 
 const PENDING = 'closed-pending-on-human-check'
 
@@ -32,6 +34,20 @@ const has = (list, kind) => list.some(h => h.payload.kind === kind)
 const cleared = list => list.findLast(h => h.payload.kind === 'security-signoff')
   ?.payload.result === 'clear'
 
+/** The states a newer review request can hold back: past review, up to done. */
+const PAST_REVIEW = new Set(['qa', 'security', 'done'])
+
+/**
+ * The word for a goal whose latest review request is not yet reviewed
+ * (reviewGap): in-development when it or a hand-off after it is a send-back,
+ * else testing.
+ */
+function heldByRequest(board, goal) {
+  if (reviewGap(board, goal) === undefined) return undefined
+  const sentBack = sinceResend(board, goal).some(([, h]) => isSendBack(h))
+  return sentBack ? 'in-development' : 'testing'
+}
+
 /** The word for a goal QA or Security holds, from its hand-offs since the last send-back. */
 function judgedStatus(board, goal, state) {
   const mine = goalHandoffs(board, goal)
@@ -58,6 +74,8 @@ export function knownStatusOf(board, goal) {
   const state = shownState(row)
   if (state === 'backlog' && row.kind === 'bug') return 'triaged'
   if (!Object.hasOwn(BY_STATE, state)) return undefined
+  const held = PAST_REVIEW.has(state) ? heldByRequest(normal, goal) : undefined
+  if (held !== undefined) return held
   if (state === 'qa' || state === 'security') return judgedStatus(normal, goal, state)
   return BY_STATE[state]
 }

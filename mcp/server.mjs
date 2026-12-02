@@ -31,9 +31,9 @@ import {
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
-  normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
+  normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
-  mintId,
+  mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -65,7 +65,7 @@ import {
   MEETING_KINDS, baScan, bugIssue, commentOn, decideHeldWork, fileBugReport, forwardReports,
   goalDone,
   goalVerdict, holdMeeting, leadSignOff, meetingsFor, newApproach, pingsFor, prepareMerge,
-  raiseToAnalyst, recordIssue, reportsFor, scheduleMeeting, teamSchedule,
+  raiseToAnalyst, recordIssue, reportsFor, resolveOn, scheduleMeeting, teamSchedule,
 } from '../scripts/devops-scrum.mjs'
 import {
   TEAM_DIR, isLead, needsAttention, openBoard, readMembers, recordRefusal, teamIntake, teamMove,
@@ -345,6 +345,11 @@ function teamFile(args) {
 /** The seat hashes listed on the team's own board, when it has one. */
 function teamMembers(args) {
   return isTeamId(args.team) ? readMembers(teamFile(args)) : undefined
+}
+
+/** The member list of the goal's team: the typed team, else the board's building team. */
+function signerMembers(board, args) {
+  return teamMembers({ ...args, team: args.team ?? teamRowOf(board, args.goal)?.team })
 }
 
 function boardOrThrow(current, team) {
@@ -1234,7 +1239,7 @@ const TOOLS = [
       const team = board.handoffs?.[args.id]?.payload?.from?.team
       return {
         board: leadReviewDecision(board, {
-          id: args.id, by: claimedCaller(args), members: teamMembers({ ...args, team }),
+          id: args.id, by: args.caller, members: teamMembers({ ...args, team }),
           decision: args.decision, reason: args.reason, at: now(),
         }),
       }
@@ -1293,11 +1298,10 @@ const TOOLS = [
         dest,
         thread: { type: 'string' },
         agent: { type: 'string' },
-        team: { type: 'string' },
         body: { type: 'string' },
         kind: { enum: COMMENT_KINDS },
       },
-      required: ['thread', 'agent', 'team', 'body'],
+      required: ['thread', 'agent', 'body'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1308,7 +1312,9 @@ const TOOLS = [
   },
   {
     name: 'thread_resolve',
-    description: 'Close a thread. Only the seat that opened it can resolve it.',
+    description: 'Close a thread. The seat that opened it resolves it; a meeting\'s question to '
+      + 'the BA or the client (16.36) may also be resolved by that meeting\'s lead, the BA or '
+      + 'Orchestration.',
     inputSchema: {
       type: 'object',
       properties: { dest, thread: { type: 'string' }, agent: { type: 'string' } },
@@ -1316,8 +1322,8 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: resolveThread(board, { ...args, at: now() }),
+    run: (args, { role }) => boardChange(args, board => ({
+      board: resolveOn(board, { thread: args.thread, agent: args.agent, role, at: now() }),
     })),
   },
   {
@@ -1469,7 +1475,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
       board: goalVerdict(board, {
-        goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
+        goal: args.goal, by: args.caller, team: args.team, members: signerMembers(board, args),
         decision: args.decision, reason: args.reason, override: args.override, at: now(),
       }),
     })),
@@ -1532,7 +1538,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
       const signed = boardChange(args, board => goalDone(board, {
-        goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
+        goal: args.goal, by: args.caller, team: args.team, members: signerMembers(board, args),
         kind: args.kind, surface: args.surface, demoer: args.demoer, meets: args.meets,
         override: args.override, at: now(), waivers: waiversOf(args),
       }))
@@ -1583,7 +1589,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => leadSignOff(board, {
       sprint: args.sprint, goal: args.goal, lead: args.caller, team: args.team,
-      members: teamMembers(args), at: now(), waivers: waiversOf(args),
+      members: signerMembers(board, args), at: now(), waivers: waiversOf(args),
     })),
   },
   {
@@ -2639,11 +2645,17 @@ const TOOLS = [
     name: 'duty_run',
     description: [
       'Orchestration only: list the idle seats, and with assign true give each temporary',
-      'work in another role.',
+      'work in another role. With signer GOAL, lend one idle seat that did not write the',
+      'goal (lend, else the first such idle seat) to its building team, to take the lead',
+      'decision or a done step no author may take.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, assign: { type: 'boolean' } },
+      properties: {
+        dest, assign: { type: 'boolean' },
+        signer: { type: 'string', pattern: '^goal-[0-9a-f]{6}$' },
+        lend: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
