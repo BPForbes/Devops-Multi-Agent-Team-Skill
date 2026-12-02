@@ -32,6 +32,15 @@ test('git -C is folded one after another and its value is kept as typed', () => 
   expect(call.args).toEqual(['f'])
 })
 
+test('an unquoted git -C path keeps U+00A0, the same as quoted', () => {
+  const dir = '/work/pub\u00a0lication'
+  const bare = mergesIn(`git -C ${dir} merge side/x`)[0]
+  const quoted = mergesIn(`git -C '${dir}' merge side/x`)[0]
+  expect(bare.dirs).toEqual([dir])
+  expect(bare.sub).toBe('merge')
+  expect(bare).toEqual(quoted)
+})
+
 test('a git alias for merge is read as a merge', () => {
   const aliases = new Map([['m', 'merge --no-ff'], ['mm', 'm']])
   expect(mergesIn('git m side/x', aliases)[0].args).toEqual(['--no-ff', 'side/x'])
@@ -161,4 +170,31 @@ test('the scripts\' other words and ordinary work on them still run', () => {
     'cp scripts/devops-chain.mjs backup/', 'cp scripts/devops-chain.mjs /tmp/devops-chain.mjs',
   ]
   for (const command of allowed) expect(scriptProblem(command, PERSON), command).toBeUndefined()
+})
+
+const braceChain = (groups: number): string =>
+  Array.from({ length: groups }, () => '{a,b}').join('')
+
+const nestedBrace = (depth: number, leaf: string): string => {
+  let word = leaf
+  for (let i = 0; i < depth; i += 1) word = `{x,${word}}`
+  return word
+}
+
+test('a brace chain past the visit budget is refused, not read as no script', () => {
+  const spent = braceChain(6)
+  expect(scriptProblem(`cat ${spent} > /tmp/o.mjs`, PERSON)).toBeTruthy()
+  expect(scriptProblem(`cat ${braceChain(2)} > /tmp/o.mjs`, PERSON)).toBeUndefined()
+  const hidden = (depth: number) => `dev{o,x}{p,x}${nestedBrace(depth, 's')}-orchestrate.mjs`
+  expect(scriptProblem(`node ${hidden(8)} status --dest .`, PERSON)).toBeTruthy()
+  expect(scriptProblem(`node ${hidden(1)} status --dest .`, PERSON)).toBeUndefined()
+})
+
+test('a copy is caught further down a pipeline, not in a later command', () => {
+  const piped = 'cat scripts/devops-orchestrate.mjs | cat | tee /tmp/o.mjs'
+  expect(scriptProblem(piped, PERSON)).toBeTruthy()
+  const later = 'cat scripts/devops-orchestrate.mjs | head; tee /tmp/other'
+  expect(scriptProblem(later, PERSON)).toBeUndefined()
+  const note = 'cat scripts/devops-chain.mjs | head; printf \'done\\n\' > /tmp/work-note'
+  expect(scriptProblem(note, PERSON)).toBeUndefined()
 })

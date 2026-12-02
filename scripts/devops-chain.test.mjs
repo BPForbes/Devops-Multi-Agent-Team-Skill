@@ -131,7 +131,9 @@ test('waiting lists the merge reports a bare push-ok must name', () => {
 
 test('merged needs the pushed tree on the base, then deletes the side branches', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
-  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+  const git = args => execFileSync('git', args, {
+    cwd: root, encoding: 'utf8', env: cleanEnv(),
+  }).trim()
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
   const side = 'local/item-a1a1a1-agent-c0c0c0-1'

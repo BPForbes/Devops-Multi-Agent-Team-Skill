@@ -14,15 +14,14 @@ const GIT_READERS = new Set(['show', 'cat-file', 'archive'])
 const SCRIPT_NAME = /devops-[\w-]*\.(?:mjs|js|ts)/
 
 const MAX_BRACES = 64
+const UNCLASSIFIED = Symbol('unclassified')
 
-/** Expands the shell braces of one word; undefined when the shared budget is spent. */
+/** Expands one word's braces; each visit spends one, undefined when spent. */
 function braces(word: string, budget = { left: MAX_BRACES }): string[] | undefined {
   if (budget.left <= 0) return undefined
+  budget.left -= 1
   const open = /\{([^{}]*,[^{}]*)\}/.exec(word)
-  if (open === null) {
-    budget.left -= 1
-    return [word]
-  }
+  if (open === null) return [word]
   const head = word.slice(0, open.index)
   const tail = word.slice(open.index + open[0].length)
   const out: string[] = []
@@ -48,10 +47,12 @@ function globOf(pattern: string): RegExp {
   }
 }
 
-/** The script a word names or globs to, or undefined when none or unclassifiable. */
-function scriptNamed(word: string, names: string[]): string | undefined {
+/** The named script, undefined if none, UNCLASSIFIED if braces run out. */
+function scriptNamed(
+  word: string, names: string[],
+): string | undefined | typeof UNCLASSIFIED {
   const forms = braces(word)
-  if (forms === undefined) return undefined
+  if (forms === undefined) return UNCLASSIFIED
   for (const form of forms) {
     const last = form.split('/').pop() ?? ''
     const globs = /[*?[]/.test(last)
@@ -97,6 +98,7 @@ function runProblem(cmd: Cmd, orchestrate: ReadonlySet<string>): string | undefi
   const script = scriptArgOf(cmd)
   if (script === undefined) return undefined
   const name = scriptNamed(script.word, SCRIPTS)
+  if (name === UNCLASSIFIED) return UNCLASSIFIED_RUN
   if (name === undefined) return copyRunProblem(cmd, script.at, orchestrate)
   // A word built by an expansion cannot be read from the text: refuse it.
   if (cmd.dynamic) {
@@ -132,9 +134,12 @@ function loadProblem(command: string, cmds: Cmd[]): string | undefined {
     : undefined
 }
 
-/** True when a word is, globs to, or names a devops script file. */
+/** True when a word names a script, or its braces cannot be classified. */
 const namesScript = (word: string): boolean => SCRIPT_NAME.test(word)
   || scriptNamed(word, SCRIPTS) !== undefined
+
+const UNCLASSIFIED_RUN = 'a script name whose braces cannot be classified is refused: '
+  + 'the expansion is too large to tell which file would run.'
 
 const CONTENT_READERS = new Set([
   'cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl',
@@ -143,25 +148,29 @@ const CONTENT_READERS = new Set([
 /** True when a write target is a real file, not /dev/null or an fd. */
 const realWrite = (target: string): boolean => !/^(?:\d+|\/dev\/null)$/.test(target)
 
+const COPY_REFUSAL = 'copying, linking or writing a copy of a devops script is refused: a copy '
+  + "under another name would run the person's words."
+
+/** True when a later stage of this pipeline copies or redirects the text. */
+function pipeCopies(cmds: Cmd[], from: number): boolean {
+  let at = from
+  while (cmds[at]?.pipeNext === true) {
+    const next = cmds[at + 1]
+    if (next === undefined) return false
+    if (COPIERS.has(next.head) || next.writes.some(realWrite)) return true
+    at += 1
+  }
+  return false
+}
+
 /** The refusal for a copy, link or write of a devops script. */
 function copyProblem(cmds: Cmd[]): string | undefined {
   for (let i = 0; i < cmds.length; i += 1) {
     const cmd = cmds[i]
     if (!copyable(cmd) || !cmd.args.some(namesScript)) continue
-    if (COPIERS.has(cmd.head) && !toScriptName(cmd)) {
-      return 'copying, linking or writing a copy of a devops script is refused: a copy under '
-        + "another name would run the person's words."
-    }
-    if (cmd.writes.some(realWrite)) {
-      return 'copying, linking or writing a copy of a devops script is refused: a copy under '
-        + "another name would run the person's words."
-    }
-    const next = cmds[i + 1]
-    if (next !== undefined && cmd.pipeNext === true
-      && (COPIERS.has(next.head) || next.writes.some(realWrite))) {
-      return 'copying, linking or writing a copy of a devops script is refused: a copy under '
-        + "another name would run the person's words."
-    }
+    const renamed = COPIERS.has(cmd.head) && !toScriptName(cmd)
+    const wrote = cmd.writes.some(realWrite)
+    if (renamed || wrote || pipeCopies(cmds, i)) return COPY_REFUSAL
   }
   return undefined
 }
