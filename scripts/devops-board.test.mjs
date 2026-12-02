@@ -18,6 +18,7 @@ import {
   closeHandoff,
   createSprint,
   emptyBoard,
+  goalAuthors,
   inboxFor,
   leadReviewDecision,
   moveGoal,
@@ -36,7 +37,7 @@ import {
   threadsFor,
 } from './devops-board.mjs'
 import { addWaiver } from './devops-gates.mjs'
-import { mayJudge } from './devops-duty.mjs'
+import { lendSigner, mayJudge } from './devops-duty.mjs'
 import { makeHandoff, validateHandoff } from './devops-handoff.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
 
@@ -802,7 +803,28 @@ test('an author-lead cannot decide its own item; another member of the team may'
   assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
 })
 
-test('when every seat of the team wrote the goal, its lead decides the request', () => {
+test('a lead holding a coder row on the goal hands the decision to another member', () => {
+  const give = (board, agent, job, mint) => {
+    const made = assignWork(board, {
+      goal: GOAL, job, agent, team: T_CODER, description: job, by: 'orchestration', at: AT,
+      mint: () => mint,
+    })
+    return acceptWork(made.board, { id: made.id, agent, at: AT })
+  }
+  const coded = give(led(withGoal().board), LEAD_SEAT, 'coder', '595959')
+  const member = give(coded, MEMBER_SEAT, 'researcher', '5a5a5a')
+  assert.ok(goalAuthors(member, GOAL).has(LEAD_SEAT))
+  const sent = unroutedReview(member)
+  const decide = by => () => leadReviewDecision(sent.board, {
+    id: sent.id, by, decision: 'approve', at: AT,
+  })
+  assert.throws(decide(LEAD_SEAT), /wrote goal-3c9e41; another member looks at it/)
+  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT), [])
+  assert.deepEqual(inboxFor(sent.board, MEMBER_SEAT).map(h => h.id), [sent.id])
+  assert.equal(decide(MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
+})
+
+test('when every seat of the team wrote the goal, a lent seat decides, never the lead', () => {
   const byLead = makeHandoff('coder-to-review', {
     review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
     fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
@@ -810,11 +832,23 @@ test('when every seat of the team wrote the goal, its lead decides the request',
   const sent = sendHandoff(led(withGoal().board), {
     payload: byLead, caller: LEAD_SEAT, at: AT, mint: () => '464646',
   })
-  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT).map(h => h.id), [sent.id])
-  const ok = leadReviewDecision(sent.board, {
-    id: sent.id, by: LEAD_SEAT, decision: 'approve', at: AT,
+  assert.deepEqual(inboxFor(sent.board, LEAD_SEAT), [])
+  const decide = (board, by) => () => leadReviewDecision(board, {
+    id: sent.id, by, decision: 'approve', at: AT,
   })
-  assert.equal(ok.handoffs[sent.id].lead_ok.by, LEAD_SEAT)
+  const lend = /no seat of team-1a2b3c is free of goal-3c9e41: Orchestration lends the team/
+  assert.throws(decide(sent.board, LEAD_SEAT), lend)
+  const idle = structuredClone(sent.board)
+  idle.seatRoles[MEMBER_SEAT] = { primary: 'researcher', current: 'researcher', history: [] }
+  const loan = lendSigner(idle, { goal: GOAL, at: AT, mint: () => '575757' }).board
+  assert.equal(loan.seatRoles[MEMBER_SEAT].temporary.goal, GOAL)
+  const decideAs = by => leadReviewDecision(loan, {
+    id: sent.id, by, members: [LEAD_SEAT], decision: 'approve', at: AT,
+  })
+  assert.equal(decideAs(MEMBER_SEAT).handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
+  assert.deepEqual(inboxFor(loan, MEMBER_SEAT).map(h => h.id), [sent.id])
+  assert.throws(decide(loan, LEAD_SEAT), /wrote goal-3c9e41; another member looks at it/)
+  assert.equal(decide(loan, MEMBER_SEAT)().handoffs[sent.id].lead_ok.by, MEMBER_SEAT)
 })
 
 test('the same-team skip of the lead reads the seat\'s team from the board', () => {
@@ -874,7 +908,7 @@ test('Security signs an item off only after QA handed it to Security', () => {
   assert.throws(signOff(qaPassedToTeam(T_REVIEW)), /only after QA hands it/)
   assert.doesNotThrow(signOff(qaPassed()))
   const resent = coderToReview(qaPassed()).board
-  assert.throws(signOff(resent), /only after QA hands it to Security/)
+  assert.throws(signOff(resent), /review request handoff-333333 has no review-to-qa after it/)
   const payload = makeHandoff('security-signoff', {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
     fromTeam: T_SECURITY, created: AT, result: 'clear',
@@ -922,6 +956,13 @@ test('a review request without its fields, or past their bounds, is refused', ()
   assert.throws(() => unroutedReview(withGoal().board, { review: badSha }), /review.commits/)
   const long2 = { ...REVIEW_FIXTURE, pr_description: 'x'.repeat(4001) }
   assert.throws(() => unroutedReview(withGoal().board, { review: long2 }), /pr_description/)
+  for (const pr of ['', '  ']) {
+    const empty = { ...REVIEW_FIXTURE, pr_description: pr }
+    assert.throws(() => unroutedReview(withGoal().board, { review: empty }), /pr_description/)
+  }
+  const noHistory = { ...REVIEW_FIXTURE, commits: [] }
+  assert.throws(() => unroutedReview(withGoal().board, { review: noHistory }),
+    /review.commits lists 1 to 20/)
 })
 
 test('a seat with open work on the goal cannot be routed a review, its own judging row can', () => {

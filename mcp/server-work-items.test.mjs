@@ -7,11 +7,13 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, readBoard,
+  GOAL, GOAL_B, ORCHESTRATION, SEAT, TEAM, makeProject, patchGoal, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { boardChange } from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
+import { STATUSES } from '../scripts/devops-status.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
@@ -304,6 +306,31 @@ test('goal_status answers any seat; an unknown or odd goal is refused', async ()
   })
 })
 
+/** A goal patch for each status word, read back through goal_status. */
+const STATUS_PATCH = Object.freeze({
+  'triaged': { state: 'backlog', kind: 'bug' },
+  'open': { state: 'backlog', kind: 'feature' },
+  'in-development': { state: 'in_progress' },
+  'testing': { state: 'review' },
+  'ready-to-test': { state: 'qa' },
+  'qa': { state: 'security' },
+  'closed-pending-on-human-check': { state: 'done' },
+  'closed': { state: 'done', closed: { by: 'client' } },
+})
+
+test('goal_status returns every status word as plain text, never fenced', async () => {
+  assert.deepEqual([...Object.keys(STATUS_PATCH)].sort(), [...STATUSES].sort())
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.outsider }, async ({ c }) => {
+    for (const [word, patch] of Object.entries(STATUS_PATCH)) {
+      patchGoal(dest, GOAL, patch)
+      const out = await c.call(TOOL.status, { dest, goal: GOAL })
+      assert.equal(out.isError, false, out.text)
+      assert.equal(JSON.parse(out.text).status, word, out.text)
+    }
+  })
+})
+
 test('onlyOrchestration admits a server bound to orchestration, not another seat', async () => {
   const { dest } = makeProject()
   const draft = { dest, ba: SEAT.lead, tasks: [{ title: 'Make slugify safe' }] }
@@ -464,14 +491,13 @@ test('the security method is bound to the host the MCP client names', async () =
   assert.match((await onTypo('no host command')).text, /exactly \/security-review/)
   assert.equal((await onTypo('/security-review')).isError, false)
   const other = await qaHandedToSecurity(item)
-  const onOther = method => signOff(other, {
-    name: 'test', setup: { DEVOPS_HOST: 'zed' }, item, method,
-  })
+  const onOther = method => signOff(other, { name: 'windsurf', item, method })
+  assert.match((await onOther('manual')).text, /exactly no host command/)
   const named = await onOther('/security-review')
   assert.match(named.text, /method on this host is exactly no host command/, named.text)
   const none = await onOther('no host command')
   assert.equal(none.isError, false, none.text)
-  assert.equal(signedRow(other).host, 'zed')
+  assert.equal(signedRow(other).host, 'windsurf')
 })
 
 test('an unbound server does not lend its host to the seat it signs for', async () => {
@@ -481,6 +507,176 @@ test('an unbound server does not lend its host to the seat it signs for', async 
   const out = await signOff(dest, { name: 'claude-code', setup, item, method: 'manual' })
   assert.equal(out.isError, false, out.text)
   assert.equal(signedRow(dest).host, 'unknown')
+})
+
+/** Runs one tool as `seat` on the project at `dest`; `{ isError, text }`. */
+async function callAs(dest, seat, name, args) {
+  let out
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: seat }, async ({ c }) => {
+    out = await c.call(name, { dest, ...args })
+  })
+  return out
+}
+
+/** Names GOAL's QA and Security teams in its sprint's allocation. */
+function allocateJudges(dest) {
+  boardChange(dest, board => {
+    const sprint = board.goals[GOAL].sprint
+    board.allocations[sprint].teams.push(
+      { team: 'team-b2b2b2', lead: SEAT.qa, goals: [], qa_goals: [GOAL] },
+      { team: 'team-b3b3b3', lead: SEAT.security, goals: [], security_goals: [GOAL] },
+    )
+    return { board }
+  })
+}
+
+/** Review, QA and a clear Security sign-off of `item` on GOAL, by the judging teams. */
+async function judgedThrough(dest, item) {
+  allocateJudges(dest)
+  const hops = [
+    ['review-to-qa', SEAT.reviewer, 'team-b9b9b9', SEAT.qa, 'team-b2b2b2'],
+    ['qa-to-security', SEAT.qa, 'team-b2b2b2', SEAT.security, 'team-b3b3b3'],
+  ]
+  for (const [kind, from, fromTeam, to, toTeam] of hops) {
+    const payload = makeHandoff(kind, {
+      item, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
+      created: '2026-11-23T10:00:00Z',
+    })
+    const sent = await callAs(dest, from, 'handoff_send', { caller: from, payload })
+    assert.equal(sent.isError, false, sent.text)
+  }
+  const clear = await signOff(dest, { name: 'test', item, method: 'no host command' })
+  assert.equal(clear.isError, false, clear.text)
+}
+
+test('a newer undecided review request stops QA, Security and the pending status', async () => {
+  const { dest } = makeProject()
+  allocateJudges(dest)
+  const item = 'item-3c9e41'
+  const created = '2026-11-23T10:00:00Z'
+  const request = () => callAs(dest, SEAT.coder, 'handoff_send', {
+    caller: SEAT.coder,
+    payload: makeHandoff('coder-to-review', {
+      review: REVIEW_FIXTURE, item, goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder,
+      fromTeam: TEAM, toAgent: '', toTeam: 'team-b9b9b9', created,
+    }),
+  })
+  const approve = id => callAs(dest, SEAT.lead, 'handoff_lead_decide', {
+    caller: SEAT.lead, id, decision: 'approve',
+  })
+  const hop = (kind, from, fromTeam, to, toTeam) => callAs(dest, from, 'handoff_send', {
+    caller: from,
+    payload: makeHandoff(kind, {
+      item, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam, created,
+    }),
+  })
+  const review = () => hop('review-to-qa', SEAT.reviewer, 'team-b9b9b9', SEAT.qa, 'team-b2b2b2')
+  const toSecurity = () => hop('qa-to-security', SEAT.qa, 'team-b2b2b2', SEAT.security,
+    'team-b3b3b3')
+  const clear = () => signOff(dest, { name: 'claude-code', item, method: '/security-review' })
+  const status = async () => JSON.parse((await callAs(dest, ORCHESTRATION, 'goal_status', {
+    goal: GOAL,
+  })).text).status
+  const idOf = out => JSON.parse(out.text).id
+  const first = idOf(await request())
+  assert.equal((await approve(first)).isError, false)
+  assert.equal((await review()).isError, false)
+  const again = idOf(await request())
+  patchGoal(dest, GOAL, { state: 'security' })
+  const qa = await toSecurity()
+  assert.match(qa.text, new RegExp(`review request ${again} waits for its team lead's decision`))
+  const sec = await clear()
+  assert.match(sec.text, /security-signoff on goal-a00001 is refused: review request/)
+  assert.notEqual(await status(), 'closed-pending-on-human-check')
+  assert.equal((await approve(again)).isError, false)
+  assert.match((await toSecurity()).text, /has no review-to-qa after it/)
+  assert.equal((await review()).isError, false)
+  assert.equal((await toSecurity()).isError, false)
+  assert.equal((await clear()).isError, false)
+  assert.equal(await status(), 'closed-pending-on-human-check')
+  const third = idOf(await request())
+  assert.equal(await status(), 'testing')
+  const sign = async seat => {
+    const args = { caller: seat, team: TEAM, goal: GOAL }
+    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    return merged.isError ? merged : callAs(dest, seat, 'goal_done', args)
+  }
+  assert.equal((await sign(SEAT.coder3)).isError, false, 'the peer step')
+  const done = await sign(SEAT.lead)
+  assert.match(done.text, new RegExp(`review request ${third} waits for its team lead`), done.text)
+})
+
+test('an author-lead is refused; Orchestration lends a seat that decides and signs', async () => {
+  const { dest } = makeProject()
+  const members = [{ agent: SEAT.lead, role: 'manager' },
+    ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' }))]
+  const opened = await callAs(dest, SEAT.lead, 'team_board_open', {
+    team: TEAM, caller: SEAT.lead, members,
+  })
+  assert.equal(opened.isError, false, opened.text)
+  patchGoal(dest, GOAL, { author_agents: [SEAT.lead, SEAT.coder3] })
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z',
+  })
+  await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
+  const [id] = Object.keys(readBoard(dest).handoffs)
+  const decide = seat => callAs(dest, seat, 'handoff_lead_decide', {
+    caller: seat, id, decision: 'approve',
+  })
+  const byLead = await decide(SEAT.lead)
+  assert.match(byLead.text, new RegExp(`duty_run with signer ${GOAL}`), byLead.text)
+  const lent = await callAs(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  assert.equal(lent.isError, false, lent.text)
+  const loan = readBoard(dest).seatRoles[SEAT.idle].temporary
+  assert.equal(readBoard(dest).assignments[loan.work].team, TEAM)
+  const byLent = await decide(SEAT.idle)
+  assert.equal(byLent.isError, false, byLent.text)
+  assert.equal(readBoard(dest).handoffs[id].lead_ok.by, SEAT.idle)
+  await judgedThrough(dest, 'item-3c9e41')
+  patchGoal(dest, GOAL, { state: 'security', signoffs: [], author_agents: [SEAT.lead] })
+  const sign = async seat => {
+    const args = { caller: seat, team: TEAM, goal: GOAL }
+    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    return merged.isError ? merged : callAs(dest, seat, 'goal_done', args)
+  }
+  const peer = await sign(SEAT.coder3)
+  assert.equal(peer.isError, false, peer.text)
+  const leadStep = await sign(SEAT.lead)
+  assert.match(leadStep.text, /wrote goal-a00001; another member looks at it/, leadStep.text)
+  const lentStep = await sign(SEAT.idle)
+  assert.equal(lentStep.isError, false, lentStep.text)
+  const steps = readBoard(dest).goals[GOAL].signoffs.map(s => [s.step, s.by])
+  assert.deepEqual(steps, [['peer', SEAT.coder3], ['lead', SEAT.idle]])
+})
+
+test('a seat lent for one goal cannot act on another; only Orchestration lends', async () => {
+  const { dest } = makeProject()
+  const members = [{ agent: SEAT.lead, role: 'manager' },
+    ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' }))]
+  await callAs(dest, SEAT.lead, 'team_board_open', { team: TEAM, caller: SEAT.lead, members })
+  const byLead = await callAs(dest, SEAT.lead, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  assert.match(byLead.text, /Orchestration|orchestration/, byLead.text)
+  assert.equal(byLead.isError, true)
+  const lent = await callAs(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  assert.equal(lent.isError, false, lent.text)
+  patchGoal(dest, GOAL_B, { author_agents: [SEAT.lead], state: 'security', signoffs: [] })
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e42', goal: GOAL_B, signedBy: SEAT.coder3,
+    fromAgent: SEAT.coder3, fromTeam: TEAM, toAgent: '', toTeam: 'team-7a8b9c',
+    created: '2026-11-23T10:00:00Z',
+  })
+  await callAs(dest, SEAT.coder3, 'handoff_send', { caller: SEAT.coder3, payload })
+  const id = Object.keys(readBoard(dest).handoffs).find(key =>
+    readBoard(dest).handoffs[key].payload.goal === GOAL_B)
+  const decide = await callAs(dest, SEAT.idle, 'handoff_lead_decide', {
+    caller: SEAT.idle, id, decision: 'approve',
+  })
+  assert.match(decide.text, /agent-10000b is not a member of team-000001/, decide.text)
+  const noTeam = { caller: SEAT.idle, goal: GOAL_B, decision: 'ok' }
+  const merged = await callAs(dest, SEAT.idle, 'goal_merge', noTeam)
+  assert.match(merged.text, /is not a member of team-000001/, merged.text)
 })
 
 test('an outside seat may not decide a review request for the sending team', async () => {

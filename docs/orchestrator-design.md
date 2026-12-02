@@ -1361,8 +1361,9 @@ inside one `boardChange`:
 
 **Review request.** A `coder-to-review` names its receiving team and carries
 `review`: `description` (up to 500 characters), `pr_description` (up to 4000),
-`files` (1 to 200 changed paths) and `commits` (up to 20 `{sha, subject}` on the
-item's side branch), all bounded in `validateHandoff`. The seat's team and hash
+`files` (1 to 200 changed paths) and `commits` (1 to 20 `{sha, subject}` on the
+item's side branch), all bounded in `validateHandoff`; the PR description and
+the history may not be empty. The seat's team and hash
 are the payload's `from.team` and `from.agent`, and the work item is `item`; the
 payload does not repeat them. `sendHandoff` leaves the request unrouted until
 Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
@@ -1473,9 +1474,20 @@ which `meeting_hold` passes). Its message lists the goals discussed and
 questions no thread opens, and the record keeps `ba_absent: { ba }`, the BA
 who was away. With `record.askClient: true` (the BA is busy) the thread also
 asks the client (`ask_client`); it is refused with no open questions. The
-dashboard lists the thread under "Waiting for the client" until the client's
-message is the latest on it; the client answers on the thread (`comment`,
-role `client`). The record keeps `ba_ping: { to, client, questions, thread }`.
+thread keeps its `meeting`. Refinement asks on a backlog goal no team builds,
+so the meeting's team stands in: `askingTeam` (`devops-roster.mjs`) gives
+the permission context its team (`contextOf`, `placeOf`) and `commentOn` its
+speaker team. The asking team overrides the goal's team on that thread, so
+a review question on another team's roster goal belongs to the asking team:
+that goal's own lead is not its lead there. The meeting's lead, the BA (MCP
+`thread_reply` takes no `team`), Orchestration and the client reply on it (`comment --thread`); the
+opener, and for this thread also those four, resolve it (`resolveOn`, MCP
+`thread_resolve`, or `comment --thread T TEXT --resolve`). The dashboard
+lists the thread under "Waiting for the client" until the client has
+written on it; it then stays off for good, even for a later question on
+it, since each meeting asks on a new thread. A seat with open work on the
+goal may reply as an assignee but not resolve; another team's lead may do
+neither. The record keeps `ba_ping: { to, client, questions, thread }`.
 A BA who is named must attend. This is the lead's question, on the board; the
 BA's `askClient` text on a sprint report (`signReport`) is a separate channel
 that pauses the loop.
@@ -1504,11 +1516,39 @@ Only the goal's latest request (`sinceResend`) can be decided or routed; an
 older one a newer request replaced is refused (`checkLatestRequest`).
 The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records the decision.
 The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
-another member of the team decides. When every seat of the team wrote the goal
-(researchers count, `goalAuthors`), the lead decides (`deciderAuthors`), so the
-request is never stuck; Orchestration can still lend the team a seat or give the
-busy allowance instead. This is the done step's rule, shared as
-`checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
+another member of the team decides. A seat wrote the goal when it sent an
+authoring hand-off, received the researcher's hand-off, or was given a coder
+row on the goal in any state, or is listed in the goal's `author_agents`
+(`goalAuthors`, shared with the done step's `checkSigner` and the scrum
+independence check). `listedAuthors` is the one reader of `author_agents`
+(`goalAuthors`, `duty.stakesOn`, closure, threads) and `addAuthor` the one
+writer, so the lead, done-step and judge rules read the same authors. A lead
+who coded the goal hands the decision on even when the coder sent the request.
+No author ever signs or decides on its own work without a client ruling, and
+there is no fallback to the lead. The lead decision and both done steps read
+the plain `goalAuthors`. When the lead wrote the goal, the decision and the lead
+step go to a seat of the team free of the goal (`freeMembers`); the peer step
+also leaves out the lead, and the lead step leaves out the peer, so the done
+step needs two free seats. When none is free, `checkMember` refuses with the way
+out (`lendHint`): Orchestration runs `duty_run` with `signer GOAL` (the word
+`duty --signer GOAL [--lend SEAT]`). That calls `duty.lendSigner`, which lends an
+idle seat that did not write the goal to its building team through
+`temporaryWork`, as a researcher (never coder, so it does not become an author;
+never a judging job). `lendIdle` cannot do this: it lends only a goal's stage job,
+and judging jobs go to a team that did not write the goal. The lent seat is on
+the team by the board (`teamSeats`), and `checkMember` lets it past a team
+board's member list, which is fixed when the board opens, through `lentTo`: a
+live temporary row on that team for that same goal, so a seat lent for one goal
+cannot decide or sign another. A seat that judged the goal (`judgedBefore`,
+from `stakesOn`, both now in the board module and shared with duty) is refused
+both when it would be lent and when it would sign. `goal_merge`, `goal_done`
+and `goal_signoff` read the member list of the goal's building team from the
+board when the caller leaves out `team` (`signerMembers`), so leaving it out
+never skips the check. The end-to-end MCP test runs it: the author-lead
+is refused, Orchestration lends, the lent seat decides and signs the lead step.
+Until then the request or goal waits. Any exception,
+an author signing its own work, needs a recorded BA or client ruling first. This
+is the done step's rule, shared as `checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
 helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
 `send-back` needs a reason (the coder's feedback): the request's state becomes
 `sent_back`, `lead_sent_back` keeps the reason, and `recordBlame` (the helper
@@ -1538,7 +1578,14 @@ verdict.
 `clientInfo.name` (`hostOfClient`: a registry host named as a word of it, so
 `claude-code` is `claude`), else from `DEVOPS_HOST`, which the `seat.setup`
 payload recommends; `DEVOPS_HOST` goes through the same word match, so
-`claude-code` there is Claude too, and an unmatched value is kept as typed.
+`claude-code` there is Claude too. When neither names a registry host, the
+client name as given is the host, else the `DEVOPS_HOST` value as given: an
+unregistered client such as `windsurf` is held to `no host command` exactly
+like `DEVOPS_HOST=windsurf`, and its row records `windsurf`. A name as given
+is client text, so `hostOfClient` normalises it to a safe id before it is used
+or stored: lowercase letters and digits, other runs become one dash, at most
+`MAX_HOST_NAME` (40) characters. Nothing is refused; a name with no letter or
+digit counts as absent.
 The host is the signer's: the server passes its client's host only when it is
 bound to the signing seat (`hostOf`). An unbound (Orchestration) server signing
 for a claimed seat passes none, since its host is not that seat's, and the
@@ -1548,11 +1595,24 @@ host a seat claimed beside its method. Both the client name and `DEVOPS_HOST`
 are the seat's own word, at the trust level of `DEVOPS_SEAT` (decision 15): a
 seat that names a host it is not on can still sign with that host's method,
 but the claim is recorded and can be checked. `sendHandoff` passes
-`hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host with a command the
-`security_review.method` must be exactly that command (`/security-review` on
+`hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host
+with a command the `security_review.method` must be exactly that command (`/security-review` on
 Claude). On a host with none it must be exactly `no host command`
-(`NO_HOST_COMMAND`); a `DEVOPS_HOST` the registry does not name has none. With
-no host at all the method stays free text.
+(`NO_HOST_COMMAND`); a host the registry does not name has none. Only with no
+host at all (an unbound server, or a client with no name and no `DEVOPS_HOST`)
+does the method stay free text.
+
+**Latest request reviewed.** One rule, `reviewGap` (board), says whether the
+goal's latest review request lets the goal move on: it must be decided by its
+team (`lead_ok`, or sent straight to a seat of that team) and have a
+`review-to-qa` after it, in the `sinceResend` window. A newer request that is
+undecided, sent back or not yet reviewed blocks `qa-to-security` and
+`security-signoff` (`sendHandoff` refuses them, naming the request), keeps
+`statusOf` from showing `closed-pending-on-human-check` in `qa`, `security` or
+`done` (`heldByRequest`: `testing`, or `in-development` when the lead sent it
+back, by `isSendBack`, as decision 2 asks),
+and is a `review` gap at the done step (`verdictGaps`). A goal with no request
+is not held by it.
 
 **QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
 `qa-to-security` for the same item, addressed to the signer or the signer's

@@ -65,11 +65,9 @@ After QA passes an item, run the host's security review before you sign off.
 
 A sign-off, clear or blocked, carries the review record: the command or method,
 the date, the item hash, and a short findings summary. The server knows your
-host and records it on the row. When the server is bound to your seat and resolves
-your host, it checks the method exactly: `/security-review` on Claude, `no host command`
-on a host without one. When the host is unknown, it records `unknown` and accepts any
-non-blank method. It refuses a sign-off before QA's `qa-to-security` for the item reaches
-you or your team.
+host and checks the method: exactly `/security-review` on Claude, exactly
+`no host command` on a host without one, and records that host on the row. It refuses a sign-off before QA's
+`qa-to-security` for the item reaches you or your team.
 
 ## Stories
 
