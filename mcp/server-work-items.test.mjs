@@ -338,7 +338,7 @@ const STATUS_PATCH = Object.freeze({
 })
 
 test('goal_status returns every status word as plain text, never fenced', async () => {
-  assert.deepEqual(Object.keys(STATUS_PATCH).toSorted(), [...STATUSES].toSorted())
+  assert.deepEqual([...Object.keys(STATUS_PATCH)].sort(), [...STATUSES].sort())
   const { dest } = makeProject()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.outsider }, async ({ c }) => {
     for (const [word, patch] of Object.entries(STATUS_PATCH)) {

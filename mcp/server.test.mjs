@@ -23,7 +23,9 @@ function tmp(files = {}) {
 }
 
 function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = {}) {
-  const child = spawn('node', [SERVER], { cwd, env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'inherit'] })
+  const child = spawn(process.execPath, [SERVER], {
+    cwd, env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'inherit'],
+  })
   const waiting = new Map()
   const notes = []
   let buffer = ''

@@ -244,7 +244,7 @@ const STATUS_PATCH = Object.freeze({
 })
 
 test('the status word prints every status word plain to a seat, never fenced', () => {
-  assert.deepEqual(Object.keys(STATUS_PATCH).toSorted(), [...STATUSES].toSorted())
+  assert.deepEqual([...Object.keys(STATUS_PATCH)].sort(), [...STATUSES].sort())
   const { dest } = makeProject()
   for (const [word, patch] of Object.entries(STATUS_PATCH)) {
     patchGoal(dest, GOAL, patch)
