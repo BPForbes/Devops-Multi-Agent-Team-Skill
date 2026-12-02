@@ -196,8 +196,8 @@ A lead may hold Sprint Planning, Backlog Refinement or the Sprint Review
 without the BA: the board asks the BA on a thread with the meeting's open
 questions, and the client too when the BA is busy (`askClient`). The board
 refuses the Sprint Review until every goal of the sprint is done, and a
-Sprint Review roster that leaves out any Done goal of the sprint. A Done goal
-whose merge report is with the person is a candidate the BA may add, never a
-required entry (list a bug fix with kind `bug` to
-skip its demo). See
+Sprint Review roster that leaves out any Done goal of the sprint, except a Done
+goal whose merge report is with the person: that goal is a candidate the BA may
+add, never a required entry (list a bug fix with kind `bug` to skip its demo).
+See
 [scrum-meetings.md](scrum-meetings.md) for timeboxes and records.

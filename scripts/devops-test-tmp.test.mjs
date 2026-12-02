@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 
 import { removeTempDirs, tempDir } from './devops-test-tmp.mjs'
 
-const HELPER = fileURLToPath(new URL('./devops-test-tmp.mjs', import.meta.url))
+const HELPER = new URL('./devops-test-tmp.mjs', import.meta.url).href
 
 test('removeTempDirs removes every folder tempDir made', () => {
   const plain = tempDir('tmp-plain-')

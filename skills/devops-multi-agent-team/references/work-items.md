@@ -57,7 +57,8 @@ last send-back; nothing stores it.
 | `qa`, `security`, after a send-back | `in-development`; `testing` once the coder sends it to review; `ready-to-test` once it is back with QA |
 | `qa`, `security`, Security's latest sign-off after QA's is `clear` | `closed-pending-on-human-check` |
 | `done` | `closed-pending-on-human-check` |
-| closed (a stored `closed` record, or the client's sign-off) | `closed` |
+| a policy close (`closed.by` is `policy`) | `closed-pending-on-human-check` |
+| closed (a client-authored `closed` record, or the client's sign-off) | `closed` |
 
 A `blocked` goal shows the status of the state it left. `done` is the lead
 step; it is not closed. A send-back never moves the stored state back. A
