@@ -1193,7 +1193,8 @@ export const register: Register = on => {
         ?? (side ? undefined : await publishDenial($, what))
       if (denied !== undefined) return { deny: denied }
       consumeAuthorization = !side
-      markPushed = !side
+      // Only a real git push records reports; a gh write does not.
+      markPushed = !side && what === 'git push'
     }
 
     const commit = commitInfo(e.command)

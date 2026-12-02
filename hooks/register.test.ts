@@ -746,6 +746,18 @@ test('the pushed reports are recorded with the tree when the grant is consumed',
   expect(chainRuns(runs)).toEqual([['pushed', '--tree', TREE, REPORT]])
 })
 
+test('a granted gh write consumes the grant and does not record a push', async ($, on) => {
+  const runs: string[][] = []
+  const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  state.set('pushReports', [REPORT])
+  const edited = await $.tool.call({ tool: 'Bash', command: 'gh pr edit 4 --title t' })
+  expect(edited.deny).toBeUndefined()
+  expect(state.get('pushAuthorized')).toBe(false)
+  expect(chainRuns(runs)).toEqual([])
+})
+
 test('the person\'s merge-deny needs a reason, withdraws the push', async ($, on) => {
   const runs: string[][] = []
   const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
@@ -1063,6 +1075,25 @@ test('a merge in another worktree is judged by that worktree\'s branch', async (
     tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui',
   })
   expect(merged.deny).toContain('publication branch')
+})
+
+test('a merge grant for another worktree HEAD tree is refused', async ($, on) => {
+  const other = 'b'.repeat(40)
+  const state = engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: {
+      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
+      '-C /work/publication rev-parse HEAD^{tree}': other,
+      ...publicationGit('side/dev-login'),
+    },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  const merged = await $.tool.call({
+    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui',
+  })
+  expect(merged.deny).toContain('current tree')
+  expect(state.get('pushAuthorized')).toBe(TREE)
 })
 
 test('the side-branch exception covers a git push only, not opening a PR', async ($, on) => {
