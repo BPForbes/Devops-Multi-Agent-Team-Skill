@@ -40,12 +40,11 @@ test('a goal in QA is ready to test until QA passes it to Security', () => {
   assert.equal(statusOf(other, GOAL), 'ready-to-test')
 })
 
-/** Adds hand-offs of `kinds` for GOAL, in order; a review request comes lead-approved. */
+/** Adds hand-offs of `kinds` for GOAL, in order. */
 const handOff = (board, kinds, more = {}) => {
   for (const kind of kinds) {
     const id = `handoff-${String(Object.keys(board.handoffs).length).padStart(6, '0')}`
-    const approved = kind === 'coder-to-review' ? { lead_ok: { by: 'agent-0000a1', at: AT } } : {}
-    board.handoffs[id] = { state: 'sent', payload: { goal: GOAL, kind, ...more }, ...approved }
+    board.handoffs[id] = { state: 'sent', payload: { goal: GOAL, kind, ...more } }
   }
   return board
 }
@@ -74,41 +73,6 @@ test('a goal shows pending the person once QA and Security both approve', () => 
   assert.equal(statusOf(board, GOAL), 'in-development')
   const early = handOff(boardIn('qa'), [...FORWARD, 'security-signoff'], { result: 'clear' })
   assert.equal(statusOf(early, GOAL), 'ready-to-test')
-})
-
-test('a newer review request not decided or not reviewed holds the goal in testing', () => {
-  const board = handOff(boardIn('security'), [...FORWARD, 'qa-to-security'])
-  handOff(board, ['security-signoff'], { result: 'clear' })
-  assert.equal(statusOf(board, GOAL), PENDING)
-  handOff(board, ['coder-to-review'])
-  delete Object.values(board.handoffs).at(-1).lead_ok
-  assert.equal(statusOf(board, GOAL), 'testing', 'a new request after the clear')
-  handOff(board, ['qa-to-security'])
-  handOff(board, ['security-signoff'], { result: 'clear' })
-  assert.equal(statusOf(board, GOAL), 'testing', 'undecided request')
-  const request = Object.values(board.handoffs).at(-3)
-  request.lead_ok = { by: 'agent-0000a1', at: AT }
-  assert.equal(statusOf(board, GOAL), 'testing', 'decided, not reviewed')
-  handOff(board, ['review-to-qa', 'qa-to-security'])
-  handOff(board, ['security-signoff'], { result: 'clear' })
-  assert.equal(statusOf(board, GOAL), PENDING)
-})
-
-test('a newer request the lead sent back shows in-development, also past QA and at done', () => {
-  for (const state of ['security', 'done']) {
-    const board = handOff(boardIn(state), [...FORWARD, 'qa-to-security'])
-    handOff(board, ['security-signoff'], { result: 'clear' })
-    assert.equal(statusOf(board, GOAL), PENDING, state)
-    handOff(board, ['coder-to-review'])
-    const request = Object.values(board.handoffs).at(-1)
-    delete request.lead_ok
-    assert.equal(statusOf(board, GOAL), 'testing', `${state}: undecided`)
-    request.lead_ok = { by: 'agent-0000a1', at: AT }
-    assert.equal(statusOf(board, GOAL), 'testing', `${state}: not reviewed`)
-    delete request.lead_ok
-    request.state = 'sent_back'
-    assert.equal(statusOf(board, GOAL), 'in-development', `${state}: sent back`)
-  }
 })
 
 test('hand-offs before the goal was reopened do not count', () => {

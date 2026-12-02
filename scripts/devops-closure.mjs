@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { clientSigned, listedAuthors, need, normalizeBoard } from './devops-board.mjs'
+import { clientSigned, need, normalizeBoard } from './devops-board.mjs'
 import {
   changedPaths, choiceOf, commitOf, mergeBase, publicationOf, setChoice, treeOf,
 } from './devops-publication.mjs'
@@ -209,7 +209,7 @@ function senderHolds(board, goal, payload) {
   const { agent, job, team } = payload.from ?? {}
   const held = Object.values(board.assignments ?? {}).some(w => w.agent === agent
     && w.goal === goal && w.job === job && w.team === team && HOLDING_STATES.includes(w.state))
-  const authored = listedAuthors(board, goal).includes(agent)
+  const authored = (board.goals[goal].author_agents ?? []).includes(agent)
   return held && !authored
 }
 

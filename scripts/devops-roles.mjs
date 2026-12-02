@@ -106,9 +106,6 @@ export function reviewHosts() {
   return Object.keys(roleEntry('security')?.hostReview ?? {})
 }
 
-/** The longest host name kept from a client or seat setup, as other ids. */
-export const MAX_HOST_NAME = 40
-
 /** The registry host named as a word of `name`, or undefined. */
 function namedHost(name) {
   const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/)
@@ -118,16 +115,11 @@ function namedHost(name) {
 /**
  * The host a client runs on: a registry host named as a word of the MCP
  * clientInfo name (a host id followed by `-code` still counts), else of the
- * seat setup's `fallback`, else the client name as given, else the fallback
- * as given, else undefined. A host the registry lacks has no review command.
- * A name as given is normalised to a safe id: lowercase letters, digits and
- * single dashes, at most MAX_HOST_NAME characters.
+ * seat setup's `fallback`, else the fallback as typed, else undefined.
  */
 export function hostOfClient(name, fallback) {
-  const given = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '').slice(0, MAX_HOST_NAME).replace(/-+$/, '')
-  const plain = [given(name), given(fallback)].find(value => value !== '')
-  return namedHost(name) ?? namedHost(fallback) ?? plain
+  const set = String(fallback ?? '').trim().toLowerCase()
+  return namedHost(name) ?? namedHost(set) ?? (set === '' ? undefined : set)
 }
 
 /** The registry entry for a role id, or undefined. */

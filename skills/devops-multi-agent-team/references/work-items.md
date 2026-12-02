@@ -24,7 +24,7 @@ unbound server).
 | `concern` | `goal`, `kind`, `branch`, `commit`, `tree?` | orchestration only |
 | `closure` | `level?` | showing: anyone; setting: the person, through the hook |
 | `close` | `goal` | orchestration only |
-| `duty` | `assign?`, `signer?`, `lend?` | orchestration only |
+| `duty` | `assign?` | orchestration only |
 | `roles` | - | orchestration only |
 | `seat-move` | `seat`, `to`, `reason`, `checkpoint` | orchestration; a business-analyst seat only the person, through the hook |
 
@@ -171,12 +171,6 @@ reopens a closed goal: open a new goal instead.
 
 No seat sits idle. `duty` lists seats with no open work and, with `assign`,
 lends each one temporary work in another role.
-
-With `signer GOAL` (`/devops duty --signer GOAL [--lend SEAT]`), Orchestration
-lends one idle seat that did not write the goal to its building team, as a
-temporary researcher. That seat takes the lead decision on a review request,
-or a done step, when every free seat of the team wrote the goal: no author
-decides or signs its own work. The refusal names this word.
 
 - Seats are known from the team boards (`.devops/teams/*.json`); team leads
   are never lent. A seat with no recorded team can be lent a researcher or

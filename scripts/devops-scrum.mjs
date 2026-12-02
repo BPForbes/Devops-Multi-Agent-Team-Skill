@@ -2,8 +2,8 @@
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
   checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isSendBack,
-  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
-  resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
+  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead,
+  teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -11,7 +11,7 @@ import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
-import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
+import { analystFor, leadOf } from './devops-roster.mjs'
 import { heldByPerson } from './devops-status.mjs'
 
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
@@ -76,8 +76,7 @@ function checkOrder(kinds, kind, { board, sprint, team } = {}) {
   if (kind === 'review') {
     need(firstHeld(board, sprint, 'review') === undefined,
       'this sprint already held its joint Sprint Review')
-    const way = 'if a goal stays blocked or a team never plans, the client\'s meetings waiver '
-      + 'lets each retro close the sprint early'
+    const way = 'if a goal stays blocked or a team never plans, each retro closes the sprint early'
     checkSprintDone(board, sprint,
       why => `the joint Sprint Review waits: ${why}; ${way}${waiverHint(team, sprint, 'meetings')}`)
   }
@@ -202,7 +201,7 @@ const MEETING_NAMES = Object.freeze({
  * team's BA on the first goal discussed, with the open questions. With
  * `askClient` (the BA is busy) it asks the client too (16.36).
  */
-function askAnalyst(board, meeting, { record, out, goals, loopBa, mint, id }) {
+function askAnalyst(board, meeting, { record, out, goals, loopBa, mint }) {
   if (filled(record.businessAnalyst)) return { board, record: { ...out, ...baField(record) } }
   const questions = texts(record.openQuestions ?? [], 'openQuestions')
   need(record.askClient === undefined || typeof record.askClient === 'boolean',
@@ -222,7 +221,6 @@ function askAnalyst(board, meeting, { record, out, goals, loopBa, mint, id }) {
     agent: meeting.lead, team: meeting.team, body, at: meeting.held_at, mint })
   const thread = opened.board.threads[opened.id]
   if (isAgentId(ba)) thread.participants = [...new Set([...thread.participants, ba])]
-  thread.meeting = id
   if (askClient) thread.ask_client = true
   return { board: opened.board, record: { ...out, ba_ping: { ...ping, thread: opened.id } } }
 }
@@ -333,18 +331,23 @@ function parseBugs(bugs, attendees) {
 function workDone(next, meeting, notes) {
   const dailies = heldMeetings(next, { kinds: ['daily'] })
   const listed = new Set(dailies.flatMap(m => (m.record?.work_done ?? []).map(w => w.work)))
-  const start = dailies.filter(m => m.sprint !== meeting.sprint).at(-1)?.held_at
-    ?? heldMeetings(next, { sprint: meeting.sprint, kinds: ['planning'] })[0]?.held_at
+  const teamDailies = dailies.filter(m => m.team === meeting.team)
+  const planned = heldMeetings(next, {
+    sprint: meeting.sprint, team: meeting.team, kinds: ['planning'],
+  })
+  const start = teamDailies.filter(m => m.sprint !== meeting.sprint).at(-1)?.held_at
+    ?? planned[0]?.held_at
   const legacy = dailies.filter(m => m.record?.work_done === undefined)
   const since = seat => {
-    const at = legacy.findLast(m => (m.attendees ?? []).includes(seat))?.held_at
+    const own = m => m.team === seatTeam(next, seat) && (m.attendees ?? []).includes(seat)
+    const at = legacy.findLast(own)?.held_at
     return timeOf(at) > timeOf(start) ? at : start
   }
   const onTeam = agent => seatTeam(next, agent) === meeting.team
   return boardWorkDone(next.assignments, { since, onTeam, listed }).map(({ seat, item }) => {
     need(meeting.attendees.includes(seat), `${seat} finished ${item}; it attends this daily`)
     const said = notes.find(n => n.agent === seat)?.done ?? ''
-    need(namesId(said, item), `${seat}'s update must name ${item} as work done`)
+    need(namesId(said, item), `${seat}'s update names ${item} as work done`)
     return { agent: seat, work: item, goal: next.assignments[item].goal }
   })
 }
@@ -658,7 +661,7 @@ export function holdMeeting(board, args) {
   checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
-  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id })
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint })
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
   return done.board
 }
@@ -756,9 +759,7 @@ export function verdictGaps(next, sprint, goal) {
   if (qa === undefined || security === undefined) {
     return [{ check: 'allocation', detail: allocationDetail(goal) }]
   }
-  const gap = reviewGap(next, goal)
-  const review = gap === undefined ? [] : [{ check: 'review', detail: `${goal}: ${gap}` }]
-  return [...review, ...handoffGaps(next, sprint, goal, { qa, security })]
+  return handoffGaps(next, sprint, goal, { qa, security })
 }
 
 /** True when a client risk record already names every check in `skipped`. */
@@ -864,11 +865,10 @@ function checkSigner(next, goal, step, { by, team, members }) {
     const row = buildingTeam(next, target.sprint, goal)
     need(target.state === 'security', `${goal} must pass security first (it is ${target.state})`)
     const acting = { by, team, members, authors: goalAuthors(next, goal), what: goal }
-    const peer = target.signoffs?.find(s => s.step === 'peer')?.by
     let leadSigns = false
-    if (step === 'lead') {
-      leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs', except: [peer] })
-    } else checkMember(next, row, { ...acting, except: [row.lead] })
+    if (step === 'lead') leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs' })
+    else checkMember(next, row, acting)
+    const peer = target.signoffs?.find(s => s.step === 'peer')?.by
     need(step === 'lead' || by !== row.lead, 'the lead signs next; a peer is another member')
     need(leadSigns || step === 'peer' || by !== peer, 'the peer cannot also sign for the lead')
     return { row }
@@ -1679,29 +1679,16 @@ const ROLE_KINDS = Object.freeze({
 export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
 
 /** The team a speaker writes under: its own work row's team, else the goal's building team. */
-function speakerTeam(next, goal, agent, thread) {
+function speakerTeam(next, goal, agent) {
   const rows = Object.values(next.assignments).filter(w => w.goal === goal)
   const own = rows.find(w => w.agent === agent) ?? rows[0]
-  const team = own?.team ?? teamRowOf(next, goal)?.team ?? askingTeam(next, thread)
+  const team = own?.team ?? teamRowOf(next, goal)?.team
   need(isTeamId(team), `${goal} is not built by a team; there is no team to comment under`)
   return team
 }
 
 /** The row `id` of a table, or undefined; inherited names such as `__proto__` are not rows. */
 const onBoard = (table, id) => (Object.hasOwn(table, id) ? table[id] : undefined)
-
-const MEETING_ASKERS = new Set(['lead', 'ba', 'orch', 'client'])
-
-/**
- * Resolves a thread: its opener does. On a meeting's question, the meeting's
- * lead, the BA, Orchestration and the client may too (16.36).
- */
-export function resolveOn(board, { thread, agent, role, at }) {
-  const row = onBoard(normalizeBoard(board).threads, thread)
-  need(row !== undefined, `unknown thread: ${thread}`)
-  const asked = askingTeam(board, row) !== undefined && MEETING_ASKERS.has(role)
-  return resolveThread(board, { thread, agent: asked ? row.opened_by.agent : agent, at })
-}
 
 const CHECKIN_KEYS = ['status', 'needs', 'summary']
 
@@ -1737,7 +1724,7 @@ const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, T
 
 /** The one gate in front of openThread and replyThread. */
 export function commentOn(board, args) {
-  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve } = args
+  const { goal, thread, kind, role, caller, text, checkin, work, at, mint } = args
   need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
   const next = normalizeBoard(board)
   need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
@@ -1752,14 +1739,11 @@ export function commentOn(board, args) {
   const clean = cleanText(text ?? sent?.summary, { max: MAX_COMMENT, what: 'a comment' })
   const agent = SYSTEM_SPEAKERS[role] ?? caller
   const stamped = SYSTEM_SPEAKERS[role] ?? role
-  const said = { agent, team: speakerTeam(next, goalId, agent, row), body: clean,
-    role: stamped, checkin: sent, at }
-  need(resolve !== true || thread !== undefined, 'only a reply on a thread resolves it')
+  const said = { agent, team: speakerTeam(next, goalId, agent), body: clean, role: stamped,
+    checkin: sent, at }
   if (thread !== undefined) {
     const replied = replyThread(next, { thread, ...said, kind: asked })
-    const message = replied.threads[thread].messages.at(-1)
-    const out = resolve === true ? resolveOn(replied, { thread, agent, role, at }) : replied
-    return { board: out, thread, message }
+    return { board: replied, thread, message: replied.threads[thread].messages.at(-1) }
   }
   const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
     work, ...said, mint })

@@ -5,6 +5,7 @@ import test from 'node:test'
 
 import { BOARD_FILE, addGoal, createSprint, emptyBoard } from './devops-board.mjs'
 import { DASHBOARD_FILE, renderDashboard } from './devops-dashboard.mjs'
+import { cell } from './devops-markdown.mjs'
 import { minutesFile, renderMinutes, writeMinutes } from './devops-minutes.mjs'
 import { boardChange } from './devops-orchestrate.mjs'
 import { holdMeeting, scheduleMeeting, timebox } from './devops-scrum.mjs'
@@ -158,4 +159,9 @@ test('retro minutes list the agreed actions; a scheduled meeting is listed unlin
     { sprint, team: TEAM, kind: 'daily', lead: LEAD, at: AT, mint })
   const dashboard = renderDashboard({ board: waiting.board, project: 'demo' })
   assert.match(dashboard, new RegExp(`\\| ${waiting.id} \\| ${sprint} \\| Daily Scrum`))
+})
+
+test('a tilde fence in seat text is escaped, so it cannot open a code block', () => {
+  assert.equal(cell('~~~'), '\\~\\~\\~')
+  assert.equal(cell('a ~ b'), 'a \\~ b')
 })

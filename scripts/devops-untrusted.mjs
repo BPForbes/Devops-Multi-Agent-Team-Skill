@@ -4,7 +4,6 @@ import { GOAL_STATES, THREAD_KINDS } from './devops-board.mjs'
 import { CLOSURE_LEVELS } from './devops-closure.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { JOBS } from './devops-ids.mjs'
-import { STATUSES } from './devops-status.mjs'
 import { MEMBER_ROLES } from './devops-teams.mjs'
 
 export const MAX_UNTRUSTED_CHARS = 4000
@@ -70,8 +69,6 @@ const ENUMS = {
     'party']),
   level: new Set(CLOSURE_LEVELS),
 }
-/** Known words that pass under their key whatever their length. */
-const WORDS = { status: new Set(STATUSES) }
 const TOKEN_KEYS = new Set(['status', 'type', 'event', 'source', 'step', 'verdict', 'decision',
   'result', 'action', 'mode', 'surface', 'version', 'module', 'rule', 'severity', 'language'])
 const ID_KEYS = new Set(['id', 'goal', 'item', 'sprint', 'team', 'agent', 'work', 'report',
@@ -84,7 +81,6 @@ function isStructural(value, key) {
   if (ID_VALUE.test(value) || HASH_VALUE.test(value) || TIME_VALUE.test(value)) return true
   if (FIXED_SPEAKERS.has(value) && (ID_KEYS.has(key) || ID_SUFFIX.test(key ?? ''))) return true
   if (Object.hasOwn(ENUMS, key)) return ENUMS[key].has(value)
-  if (Object.hasOwn(WORDS, key) && WORDS[key].has(value)) return true
   if (key === 'branch') return value.length <= MAX_BRANCH && BRANCH_VALUE.test(value)
   return TOKEN_KEYS.has(key) && value.length <= MAX_TOKEN && TOKEN_VALUE.test(value)
 }

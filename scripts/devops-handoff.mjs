@@ -130,17 +130,17 @@ function reviewErrors(review) {
   if (!isText(review?.description, REVIEW_LIMITS.description)) {
     errors.push(`review.description is text up to ${REVIEW_LIMITS.description} characters`)
   }
-  if (!isText(review?.pr_description, REVIEW_LIMITS.pr)) {
+  const prText = review?.pr_description
+  if (typeof prText !== 'string' || prText.length > REVIEW_LIMITS.pr) {
     errors.push(`review.pr_description is text up to ${REVIEW_LIMITS.pr} characters`)
   }
   const pathsOk = Array.isArray(files) && files.length > 0 && files.length <= REVIEW_LIMITS.files
     && files.every(path => isText(path, REVIEW_LIMITS.path))
   if (!pathsOk) errors.push(`review.files lists 1 to ${REVIEW_LIMITS.files} changed paths`)
-  const commitsOk = Array.isArray(commits) && commits.length > 0
-    && commits.length <= REVIEW_LIMITS.commits
+  const commitsOk = Array.isArray(commits) && commits.length <= REVIEW_LIMITS.commits
     && commits.every(c => SHA_ID.test(c?.sha) && isText(c.subject, REVIEW_LIMITS.subject))
   if (!commitsOk) {
-    errors.push(`review.commits lists 1 to ${REVIEW_LIMITS.commits} {sha, subject} commits`)
+    errors.push(`review.commits lists up to ${REVIEW_LIMITS.commits} {sha, subject} commits`)
   }
   return errors
 }
