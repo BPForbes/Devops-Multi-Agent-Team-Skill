@@ -252,6 +252,22 @@ function updateTeamMembers(dest, updates) {
   }
 }
 
+const MAX_LOGGED_ERROR = 200
+const boundedMessage = error => String(error.message ?? error).slice(0, MAX_LOGGED_ERROR)
+
+/** The log's error text: a parser's quote of the input is never kept. */
+const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
+  : boundedMessage(error))
+
+/** The publication branch, or the failure, so a git error does not stop allocation. */
+function openPublication(repo, title) {
+  try {
+    return ensurePublication(repo, { title })
+  } catch (error) {
+    return { branch: null, created: false, reason: boundedMessage(error) }
+  }
+}
+
 /** Allocates the saved draft as by, then records the sprint in the loop. */
 function allocateDraft(dest, roots, by, repo = dest) {
   const draft = readDraft(dest)
@@ -262,18 +278,7 @@ function allocateDraft(dest, roots, by, repo = dest) {
   const out = boardChange(dest, board => allocateAutopilot(board, draft, {
     by, at: now(), versions, carry,
   }))
-// The first sprint makes the publication branch after acceptance.
-  let publication
-  if (first) {
-    try {
-      publication = ensurePublication(repo, { title: draft.title })
-    } catch (error) {
-      publication = {
-        branch: null, created: false,
-        reason: String(error.message ?? error).slice(0, 200),
-      }
-    }
-  }
+  const publication = first ? openPublication(repo, draft.title) : undefined
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -719,11 +724,6 @@ if (isMain(import.meta.url)) {
   }
 }
 
-
-/** The log's error text: a parser's quote of the input is never kept. */
-const MAX_LOGGED_ERROR = 200
-const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
-  : String(error.message ?? error).slice(0, MAX_LOGGED_ERROR))
 
 /** Runs one /devops word on the project at dest, logging the outcome. */
 export function runWord(dest, word, input = {}, roots) {
