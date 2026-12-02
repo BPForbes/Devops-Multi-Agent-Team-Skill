@@ -621,7 +621,10 @@ function readsHandoff(board, agent, [id, h]) {
 export function inboxFor(board, agent) {
   return Object.entries(board.handoffs)
     .filter(entry => readsHandoff(board, agent, entry))
-    .map(([id, h]) => ({ id, state: h.state, payload: h.payload }))
+    .map(([id, h]) => ({
+      id, state: h.state, payload: h.payload,
+      ...(h.lead_sent_back === undefined ? {} : { lead_sent_back: h.lead_sent_back }),
+    }))
 }
 
 /**
