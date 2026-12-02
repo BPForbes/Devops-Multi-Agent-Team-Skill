@@ -41,7 +41,8 @@ In a Claude Code project that uses this plugin:
 |------|------|
 | `skills/project-mindmap/` | Plain-chat skill: answer questions about the project from the mind map, no team needed. |
 | `skills/devops-multi-agent-team/` | The skill: `SKILL.md` and `references/` (team/agent/job/item hashes, pods, side worktrees, Push JSON, QA policy, SOC 2 review, templates). Language-neutral. |
-| `agents/` | Role prompts: researcher, coder, reviewer, CI, quality (QA), security, cleaner, ticket lead, business analyst, verifier, integrator, communicator. |
+| `roles/` | The role registry (`roles.json` and its schema, which describes each field): every role's data. |
+| `agents/` | Role prompts, one per role: researcher, coder, reviewer, CI, quality (QA), security, cleaner, ticket lead, business analyst, verifier, integrator, communicator. The prose is hand-written; the frontmatter and the `Feedback to:` line are generated from `roles/roles.json` by `scripts/sync-agents.mjs`. |
 | `commands/` | `/goal`, `/create-subagent`, `/code-review`, `/repro`, `/triage`. |
 | `languages.json`, `LANGUAGES.md` | The language setup file (40 languages) and its guide. |
 | `standards.json` | Project standards: line length, function size and nesting, parameters, duplicates, comment density, per-language overrides, and linter settings. Copied as `.devops/standards.json`, where a project overrides only the keys it sets. |
@@ -90,11 +91,23 @@ The package ships an MCP server (`mcp/server.mjs`, Node 18+, no dependencies)
 so you can set up any project by talking to your assistant instead of copying
 files.
 
-**Fastest: one command** installs the skill (into the `.cursor/` and/or `.claude/` folders the project already has, else both), copies the tools into the project and connects the MCP server:
+**Fastest: one command** installs the skill (into the `.claude/`, `.cursor/` and `.codex/` folders the project already has, else Claude Code and Cursor), copies the tools into the project and connects the MCP server:
 
 ```bash
 node scripts/devops-setup.mjs init --dest ~/my-project        # or: scripts/install.sh --dest ~/my-project
 ```
+
+`--target` picks the hosts: `claude`, `cursor`, `codex`, `both` (Claude Code and Cursor), `all`
+(all three) or `none`. Each host's agents are rendered from `roles/roles.json`:
+
+| Host | Agents | Also |
+|------|--------|------|
+| Claude Code | `.claude/agents/devops-*.md` | skill, commands, rules; `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` merged into `.claude/settings.local.json` (agent teams; `.claude/settings.json` is never touched) |
+| Cursor | `.cursor/agents/devops-*.md` (`name`, `description`, `model`, `is_background`) | skill, commands, `.cursor/rules/*.mdc` |
+| Codex | `.codex/agents/devops-*.toml` (`developer_instructions` is the role prompt) | a team block in `AGENTS.md` between `<!-- devops-team:begin -->` and `<!-- devops-team:end -->` (at most 8 KiB); `.codex/config.toml` gets the MCP server. Codex reads `.codex/` only in a trusted project |
+
+A `settings.local.json`, `AGENTS.md` or `config.toml` that git tracks is left alone, with a warning.
+With the plugin (`init --plugin`), only `.devops/` and the agent-teams flag are written.
 
 **Self-contained and kept out of git.** The project gets its own copy of the tools (MCP server,
 lint, config, data) in `devops-skill/kit/`, so it needs nothing outside its own folder and the
@@ -112,11 +125,12 @@ and `git status` stays clean. Each person runs `init` once in their clone. Re-ru
   old block in `.gitignore` is removed; that `.gitignore` change is yours to review and commit.
 - Outside a git repository the block goes into `.gitignore`; run `ensure_gitignore` after `git init`.
 
-`connect` points `.mcp.json` (Claude Code), `.cursor/mcp.json` (Cursor) and `.vscode/mcp.json` at
+`connect` points `.mcp.json` (Claude Code), `.cursor/mcp.json` (Cursor), `.vscode/mcp.json` and
+`.codex/config.toml` (Codex, appended as `[mcp_servers.devops-multi-agent-team]` with absolute paths) at
 the project's own server by a relative path (`${CLAUDE_PROJECT_DIR:-.}/devops-skill/kit/mcp/server.mjs`,
 `${workspaceFolder}/...`), keeping any other servers listed. If git tracks that config file, it is
 left alone and a local alternative is printed (`claude mcp add ... --scope local`, or the user-level
-Cursor file). `connect --client claude,cursor,vscode [--npx]` does only the connection; `--npx` runs
+Cursor file). `connect --client claude,cursor,vscode,codex [--npx]` does only the connection; `--npx` runs
 the published package instead of the kit (not tried by me).
 
 **The MCP server carries its own setup script.** When a client connects, the server's instructions include [`mcp/setup-script.md`](mcp/setup-script.md): detect, choose languages and services, plan, ask, apply, check the toolchain, remind about the profile. Any assistant that connects knows how to do the install without further prompting, and the same text is the `setup_project` prompt and the resource `devops://setup`. Edit that file to change how the install is run.
@@ -347,7 +361,8 @@ Claude Code up for the team and keeps agents from spending tokens to learn the s
 
 **Claude-only setup.** With the plugin installed, `/devops setup claude` (add
 `--dry-run` to preview, `--share-config` to commit `.devops/`) runs `devops-setup init --plugin`:
-it writes only `.devops/` and the thought folders, kept out of git in `.git/info/exclude`. Nothing
+it writes only `.devops/`, the thought folders and the agent-teams flag in
+`.claude/settings.local.json`, kept out of git in `.git/info/exclude`. Nothing else
 is copied into `.claude/` or `.cursor/` and no tools kit is needed, because the plugin supplies the
 skill, agents, commands and MCP server. The shell form is
 `node scripts/devops-setup.mjs init --plugin --dest .`.

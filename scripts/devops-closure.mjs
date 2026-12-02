@@ -364,6 +364,7 @@ export function closeGoal(board, { goal, level, evidence, paths, current, sensit
   const stored = CLOSURE_LEVELS.includes(level) ? level : FALLBACK
   if (clientSigned(row)) {
     row.closed = { at, by: 'client', level: stored, evidence: supplied(next, goal, evidence) }
+    row.archived = true
     return next
   }
   const found = policyCheck(next, { goal, level: stored, evidence, paths, current, sensitive })

@@ -9,7 +9,10 @@ Also: `create a subagent`, `spawn`, the host's subagent tool (Cursor `Task`, Cla
 
 Spawn specialized roles. They run **asynchronously in pods**, not a linear queue.
 
-1. Use the host's subagent tool with the matching prompt in `../agents/devops-*.md`.
+1. Use the host's subagent tool with the matching agent: `../agents/devops-*.md`
+   (Claude Code; agent teams are on after setup), `.cursor/agents/` (Cursor) or
+   `.codex/agents/*.toml` (Codex). All are generated from `roles/roles.json`;
+   the table below is too (`node scripts/sync-agents.mjs`).
 2. Default `run_in_background: true` and agent `is_background: true`.
    Launch a whole pod in one turn (research, review, qa, …). Each role
    type is async.
@@ -36,18 +39,21 @@ Spawn specialized roles. They run **asynchronously in pods**, not a linear queue
    Agent files set `is_background: true`. Always spawn with
    `run_in_background: true`.
 
+<!-- roles:begin -->
 | Role | Agent file |
 |------|------------|
 | Researcher | `devops-researcher.md` |
 | Coder | `devops-coder.md` |
 | Reviewer | `devops-reviewer.md` |
-| CI Engineer | `devops-ci-engineer.md` |
+| Security Engineer | `devops-security-engineer.md` |
 | QA | `devops-quality-engineer.md` |
-| Security | `devops-security-engineer.md` |
-| Ticket Lead | `devops-ticket-lead.md` |
-| Business Analyst | `devops-business-analyst.md` |
+| CI Engineer | `devops-ci-engineer.md` |
 | Verifier | `devops-verifier.md` |
 | Integrator | `devops-integrator.md` |
 | Communicator | `devops-communicator.md` |
+| Cleaner | `devops-cleaner.md` |
+| Ticket Lead | `devops-ticket-lead.md` |
+| Business Analyst | `devops-business-analyst.md` |
+<!-- roles:end -->
 
 Catalog: `../skills/devops-multi-agent-team/references/agent-commands.md`.

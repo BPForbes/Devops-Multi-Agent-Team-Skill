@@ -1,8 +1,8 @@
 // Pure functions over the board.
 import {
-  OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
-  normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead, teamRowOf,
-  teamSeats,
+  OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
+  cleanText, mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
+  teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -10,6 +10,7 @@ import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
+import { statusOf } from './devops-status.mjs'
 
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
 const DAILY_MINUTES = 15
@@ -362,6 +363,21 @@ function checkDemoer(goal, meeting, row) {
     `the BA scheduled ${scheduled} to demo ${row.goal}`)
 }
 
+/**
+ * A Done goal the person holds for sign-off. The BA may schedule it on the
+ * roster, but it is never required there: only the client's sign-off closes it
+ * (closeGoal, 16.35).
+ */
+function isDemoCandidate(board, goal) {
+  return statusOf(board, goal) === 'closed-pending-on-human-check'
+}
+
+/** The goals the BA may add to a sprint's demo roster (see isDemoCandidate). */
+export function demoCandidates(board, sprint) {
+  return Object.keys(normalizeBoard(board).goals)
+    .filter(goal => board.goals[goal].sprint === sprint && isDemoCandidate(board, goal))
+}
+
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */
 function parseRoster(next, meeting, roster) {
   need(Array.isArray(roster), 'the Business Analyst prepares a demo roster')
@@ -378,7 +394,8 @@ function parseRoster(next, meeting, roster) {
   }
   const listed = new Set(roster.map(r => r.goal))
   const missing = Object.entries(next.goals)
-    .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done' && !listed.has(g))
+    .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done'
+      && !listed.has(g) && !isDemoCandidate(next, g))
     .map(([g]) => g)
   need(missing.length === 0,
     `the demo roster lists every Done goal of the sprint (kind bug skips the demo): ${missing}`)
@@ -953,6 +970,28 @@ function checkSendBacks(next, goal, hint) {
   const open = openSendBacks(next, goal)
   need(open.length === 0, `${goal} has an open send-back (${open.join(', ')}): the coder `
     + `resubmits with coder-to-review, or the addressee closes it${hint}`)
+}
+
+/**
+ * The board's reason to refuse closing `goal`, or undefined when it would
+ * not or no sprint holds the goal: an open send-back or a lead step missing
+ * its verdicts, the send-back unless waived (16.33). Sprint Planning gates the
+ * sprint's closing, not each goal (checkClosing).
+ */
+export function doneRefusal(board, goal, { waivers } = {}) {
+  const next = normalizeBoard(board)
+  const target = next.goals[goal]
+  const sprint = target?.sprint || allocatedSprintOf(next, goal)
+  if (!sprint) return undefined
+  const team = teamRowOf(next, goal)?.team
+  const unwaived = gate => !isWaived(waivers, { sprint, teams: team, gate })
+  try {
+    if (unwaived('sendback')) checkSendBacks(next, goal, waiverHint(team, sprint, 'sendback'))
+    if (nextStep(target) === 'lead') checkVerdicts(next, sprint, goal)
+    return undefined
+  } catch (error) {
+    return error.message
+  }
 }
 
 /** The allocated team that builds `goal` in an open `sprint`, the goal being in it. */

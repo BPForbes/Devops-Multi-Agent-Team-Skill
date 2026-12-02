@@ -8,7 +8,8 @@ import {
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
-  baScan, bugIssue, clientSignOff, decideBug, decideHeldWork, decideLoad, fileBugReport,
+  baScan, bugIssue, clientSignOff, decideBug, decideHeldWork, decideLoad, demoCandidates,
+  fileBugReport,
   forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
   newApproach, pingsFor, prepareMerge, raiseToAnalyst, recordIssue, recordMerged, recordPush,
   reportsFor, scheduleMeeting, teamSchedule, timebox,
@@ -279,19 +280,23 @@ test('backlog goals carry the client objective, acceptance criteria, priority an
   assert.throws(() => meet(planned, 'refinement', { record: badBugs }), /bugIssues lists/)
 })
 
+/** The planned sprint with GOAL signed off by its lead, so GOAL is Done. */
+function signedOff(planned) {
+  let board = planned.board
+  for (const step of ['ready', 'in_progress', 'review', 'qa', 'security']) {
+    board = moveGoal(board, { goal: GOAL, state: step, at: AT })
+  }
+  const signoff = { sprint: planned.sprint, goal: GOAL, lead: LEAD, at: AT }
+  return { ...planned, board: leadSignOff(passedSecurity(board), signoff).board }
+}
+
 test('the joint Sprint Review demos Done features, records Q&A, and adds backlog goals', () => {
   let state = meet(judgedBoard(), 'planning', { record: PLAN })
   assert.throws(() => meet(state, 'review', {
     attendees: [LEAD, BA],
     record: { businessAnalyst: BA, roster: [{ agent: LEAD, goal: GOAL, kind: 'feature' }] },
   }), /not Done/)
-  let board = state.board
-  for (const step of ['ready', 'in_progress', 'review', 'qa', 'security']) {
-    board = moveGoal(board, { goal: GOAL, state: step, at: AT })
-  }
-  const signoff = { sprint: state.sprint, goal: GOAL, lead: LEAD, at: AT }
-  board = leadSignOff(passedSecurity(board), signoff).board
-  state = { ...state, board }
+  state = signedOff(state)
   const newGoals = [{
     goal: 'goal-333333', title: 'Warn on unknown keys', priority: 2, owner: TEAM,
     objective: 'Unknown keys warn once', acceptance: ['the key name is in the warning'],
@@ -320,6 +325,28 @@ test('the joint Sprint Review demos Done features, records Q&A, and adds backlog
   assert.throws(() => meet(reviewed, 'review', {
     attendees: [LEAD, BA], record: { businessAnalyst: BA, roster: [] },
   }), /already held its joint/)
+})
+
+test('a closed-pending goal is offered to the BA, never forced onto the roster or closed', () => {
+  const state = signedOff(meet(judgedBoard(), 'planning', { record: PLAN }))
+  const board = structuredClone(state.board)
+  board.reports['report-000a01'] = { goal: GOAL, state: 'to_person' }
+  const waiting = { ...state, board }
+  assert.deepEqual(demoCandidates(board, state.sprint), [GOAL])
+  const empty = meet(waiting, 'review', { record: EMPTY_REVIEW })
+  assert.equal(empty.board.goals[GOAL].closed, undefined)
+  const listed = meet(waiting, 'review', {
+    record: { ...EMPTY_REVIEW, roster: [{ agent: DEV, goal: GOAL, kind: 'feature' }] },
+  })
+  assert.deepEqual(listed.board.meetings[listed.id].record.roster.map(r => r.goal), [GOAL])
+  assert.equal(listed.board.goals[GOAL].closed, undefined)
+  assert.equal(listed.board.goals[GOAL].archived, undefined)
+  const BA_REVIEW = 'goal-999999'
+  const inBaReview = addGoal(board, { goal: BA_REVIEW, title: 'B', at: AT })
+  Object.assign(inBaReview.goals[BA_REVIEW], { sprint: state.sprint, state: 'done' })
+  const missing = err => err.message.includes(BA_REVIEW) && !err.message.includes(GOAL)
+  assert.throws(() => meet({ ...state, board: inBaReview }, 'review', { record: EMPTY_REVIEW }),
+    missing)
 })
 
 test('the retrospective agrees an improvement and closes the sprint after every team', () => {
@@ -1292,4 +1319,15 @@ test('a filed bug issue is titled #<number> <text>, names its work item and is l
   assert.throws(() => record(filed), /already has issue #42/)
   assert.equal(issueTitle(7, '#3 Old text'), '#7 Old text')
   assert.throws(() => issueTitle(7, '#3 '), /description after its number/)
+})
+
+test('a goal the person holds for sign-off is a demo candidate; a goal in BA review is not', () => {
+  let board = addGoal(addGoal(emptyBoard(), { goal: 'goal-000a01', title: 'A', at: AT }),
+    { goal: 'goal-000a02', title: 'B', at: AT })
+  for (const goal of ['goal-000a01', 'goal-000a02']) {
+    Object.assign(board.goals[goal], { sprint: 'sprint-000001', state: 'done' })
+  }
+  board.reports['report-000a01'] = { goal: 'goal-000a01', state: 'to_person' }
+  assert.deepEqual(demoCandidates(board, 'sprint-000001'), ['goal-000a01'])
+  assert.deepEqual(demoCandidates(board, 'sprint-000002'), [])
 })

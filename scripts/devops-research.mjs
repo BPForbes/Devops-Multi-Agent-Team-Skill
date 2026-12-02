@@ -5,6 +5,160 @@ import { loadLanguages, resolveDest, walk } from './devops-setup.mjs'
 import { isMain } from './devops-main.mjs'
 
 const CONTAINERS = new Set(['src', 'packages', 'crates', 'apps', 'services', 'lib', 'libs', 'internal', 'cmd', 'modules', 'projects', 'plugins', 'drivers', 'kernel', 'userland'])
+/**
+ * The feature area of each devops script under scripts/. A script not listed
+ * here stays in the bare `scripts` module. Adding a script means adding a row.
+ */
+export const SCRIPT_AREA = new Map(Object.entries({
+  'devops-acceptance-cli.test.mjs': 'acceptance-closure',
+  'devops-acceptance-closure.test.mjs': 'acceptance-closure',
+  'devops-acceptance-comments.test.mjs': 'acceptance-closure',
+  'devops-acceptance-duty.test.mjs': 'acceptance-closure',
+  'devops-acceptance-e2e.test.mjs': 'acceptance-closure',
+  'devops-acceptance-fixture.mjs': 'acceptance-closure',
+  'devops-acceptance-hours.test.mjs': 'acceptance-closure',
+  'devops-acceptance-status.test.mjs': 'acceptance-closure',
+  'devops-acceptance-stories.test.mjs': 'acceptance-closure',
+  'devops-allocation.mjs': 'planning',
+  'devops-allocation.test.mjs': 'planning',
+  'devops-assign.mjs': 'planning',
+  'devops-assign.test.mjs': 'planning',
+  'devops-autopilot.mjs': 'planning',
+  'devops-autopilot.test.mjs': 'planning',
+  'devops-board.mjs': 'board-state',
+  'devops-board.test.mjs': 'board-state',
+  'devops-budget.mjs': 'words-comms',
+  'devops-budget.test.mjs': 'words-comms',
+  'devops-caller.test.mjs': 'permissions-handoff',
+  'devops-catalog.mjs': 'mindmap-research',
+  'devops-catalog.test.mjs': 'mindmap-research',
+  'devops-chain.mjs': 'board-state',
+  'devops-chain.test.mjs': 'board-state',
+  'devops-claude-settings.mjs': 'setup-config',
+  'devops-claude-settings.test.mjs': 'setup-config',
+  'devops-cleanup.mjs': 'acceptance-closure',
+  'devops-cleanup.test.mjs': 'acceptance-closure',
+  'devops-closure.mjs': 'acceptance-closure',
+  'devops-closure.test.mjs': 'acceptance-closure',
+  'devops-comments.mjs': 'words-comms',
+  'devops-comments.test.mjs': 'words-comms',
+  'devops-compat.test.mjs': 'setup-config',
+  'devops-concerns.mjs': 'board-state',
+  'devops-concerns.test.mjs': 'board-state',
+  'devops-config.mjs': 'setup-config',
+  'devops-config.test.mjs': 'setup-config',
+  'devops-dashboard.mjs': 'release',
+  'devops-dashboard.test.mjs': 'release',
+  'devops-digest.mjs': 'release',
+  'devops-digest.test.mjs': 'release',
+  'devops-documents.mjs': 'release',
+  'devops-documents.test.mjs': 'release',
+  'devops-duty-loop.test.mjs': 'people',
+  'devops-duty-scale.test.mjs': 'people',
+  'devops-duty.mjs': 'people',
+  'devops-duty.test.mjs': 'people',
+  'devops-envelopes.mjs': 'permissions-handoff',
+  'devops-envelopes.test.mjs': 'permissions-handoff',
+  'devops-formal.mjs': 'words-comms',
+  'devops-formal.test.mjs': 'words-comms',
+  'devops-gates.mjs': 'permissions-handoff',
+  'devops-gates.test.mjs': 'permissions-handoff',
+  'devops-ghas.mjs': 'setup-config',
+  'devops-goals.mjs': 'planning',
+  'devops-goals.test.mjs': 'planning',
+  'devops-handoff.mjs': 'permissions-handoff',
+  'devops-handoff.test.mjs': 'permissions-handoff',
+  'devops-help.mjs': 'words-comms',
+  'devops-help.test.mjs': 'words-comms',
+  'devops-identity.mjs': 'people',
+  'devops-identity.test.mjs': 'people',
+  'devops-ids.mjs': 'board-state',
+  'devops-ids.test.mjs': 'board-state',
+  'devops-items.mjs': 'board-state',
+  'devops-items.test.mjs': 'board-state',
+  'devops-lint-rules.mjs': 'setup-config',
+  'devops-lint.mjs': 'setup-config',
+  'devops-lint.test.mjs': 'setup-config',
+  'devops-log-words.test.mjs': 'board-state',
+  'devops-log.mjs': 'board-state',
+  'devops-log.test.mjs': 'board-state',
+  'devops-loop.mjs': 'planning',
+  'devops-loop.test.mjs': 'planning',
+  'devops-lru.mjs': 'board-state',
+  'devops-lru.test.mjs': 'board-state',
+  'devops-main.mjs': 'shared-misc',
+  'devops-meetings.mjs': 'words-comms',
+  'devops-meetings.test.mjs': 'words-comms',
+  'devops-merge-config.test.mjs': 'setup-config',
+  'devops-messages.mjs': 'words-comms',
+  'devops-mindmap.mjs': 'mindmap-research',
+  'devops-mindmap.test.mjs': 'mindmap-research',
+  'devops-modules.test.mjs': 'mindmap-research',
+  'devops-orchestrate.mjs': 'planning',
+  'devops-orchestrate.test.mjs': 'planning',
+  'devops-permissions-doc.mjs': 'permissions-handoff',
+  'devops-permissions-doc.test.mjs': 'permissions-handoff',
+  'devops-permissions-handoff.test.mjs': 'permissions-handoff',
+  'devops-permissions.mjs': 'permissions-handoff',
+  'devops-permissions.test.mjs': 'permissions-handoff',
+  'devops-publication-words.test.mjs': 'release',
+  'devops-publication.mjs': 'release',
+  'devops-publication.test.mjs': 'release',
+  'devops-research.mjs': 'mindmap-research',
+  'devops-review-fixes.test.mjs': 'permissions-handoff',
+  'devops-review-fixture.mjs': 'permissions-handoff',
+  'devops-review33.test.mjs': 'permissions-handoff',
+  'devops-ring.mjs': 'acceptance-closure',
+  'devops-ring.test.mjs': 'acceptance-closure',
+  'devops-role-balance.test.mjs': 'people',
+  'devops-roles.mjs': 'people',
+  'devops-roles.test.mjs': 'people',
+  'devops-roster.mjs': 'people',
+  'devops-schema-lite.mjs': 'setup-config',
+  'devops-schema-lite.test.mjs': 'setup-config',
+  'devops-scrum.mjs': 'planning',
+  'devops-scrum.test.mjs': 'planning',
+  'devops-seat-move.mjs': 'people',
+  'devops-seat-move.test.mjs': 'people',
+  'devops-seats.mjs': 'people',
+  'devops-seats.test.mjs': 'people',
+  'devops-security33.test.mjs': 'permissions-handoff',
+  'devops-setup-hosts.test.mjs': 'setup-config',
+  'devops-setup.mjs': 'setup-config',
+  'devops-setup.test.mjs': 'setup-config',
+  'devops-signatures.mjs': 'permissions-handoff',
+  'devops-signatures.test.mjs': 'permissions-handoff',
+  'devops-sprint-e2e.test.mjs': 'planning',
+  'devops-sprint.mjs': 'planning',
+  'devops-sprint.test.mjs': 'planning',
+  'devops-standards.mjs': 'setup-config',
+  'devops-standards.test.mjs': 'setup-config',
+  'devops-status.mjs': 'board-state',
+  'devops-status.test.mjs': 'board-state',
+  'devops-store.mjs': 'board-state',
+  'devops-store.test.mjs': 'board-state',
+  'devops-stories.mjs': 'words-comms',
+  'devops-stories.test.mjs': 'words-comms',
+  'devops-tags.mjs': 'release',
+  'devops-team-gate.mjs': 'permissions-handoff',
+  'devops-team-plan.test.mjs': 'planning',
+  'devops-teams.mjs': 'people',
+  'devops-teams.test.mjs': 'people',
+  'devops-ticks.mjs': 'board-state',
+  'devops-ticks.test.mjs': 'board-state',
+  'devops-token.mjs': 'shared-misc',
+  'devops-token.test.mjs': 'shared-misc',
+  'devops-untrusted-hook.test.mjs': 'permissions-handoff',
+  'devops-untrusted.mjs': 'permissions-handoff',
+  'devops-untrusted.test.mjs': 'permissions-handoff',
+  'devops-versions.test.mjs': 'release',
+  'devops-vision.mjs': 'words-comms',
+  'devops-vision.test.mjs': 'words-comms',
+  'devops-whoami.mjs': 'people',
+  'devops-whoami.test.mjs': 'people',
+  'devops-words-forms.test.mjs': 'words-comms',
+  'devops-words.test.mjs': 'words-comms',
+}))
 const MAX_FILE_BYTES = 200 * 1024
 const MAX_SEARCH_BYTES = 512 * 1024
 const MAX_FILES_READ = 3000
@@ -30,7 +184,96 @@ export function moduleOf(rel) {
   const parts = rel.split('/')
   if (parts.length === 1) return '(root)'
   if (CONTAINERS.has(parts[0]) && parts.length > 2) return `${parts[0]}/${parts[1]}`
+  if (parts[0] === 'scripts' && parts.length === 2 && SCRIPT_AREA.has(parts[1])) {
+    return `scripts/${SCRIPT_AREA.get(parts[1])}`
+  }
   return parts[0]
+}
+
+const uniqSorted = list => [...new Set(list)].sort()
+
+function migrateWork(work, report, id) {
+  if (!(work.modules ?? []).includes('scripts') || !(work.files ?? []).length) return work
+  const files = work.files.map(file => (
+    file.module === 'scripts' ? { ...file, module: moduleOf(file.path) } : file
+  ))
+  const kept = work.modules.filter(m => m !== 'scripts')
+  const modules = uniqSorted([...kept, ...files.map(file => file.module)])
+  if (modules.join() !== uniqSorted(work.modules).join()) {
+    report.push({ kind: 'work', work: id, action: 'modules moved', to: modules })
+  }
+  return { ...work, modules, files }
+}
+
+function migrateTask(task, report) {
+  const modules = task.scope?.modules ?? []
+  if (task.owner !== 'scripts' && !modules.includes('scripts')) return task
+  const fileAreas = (task.scope?.files ?? []).map(moduleOf)
+  const kept = fileAreas.length > 0
+    ? [...modules.filter(m => m !== 'scripts'), ...fileAreas]
+    : modules
+  const scope = { ...task.scope, modules: uniqSorted(kept) }
+  report.push({ kind: 'task', task: task.id, action: 'remeasured', scope: scope.modules })
+  const remeasured = { ...task, owner: null, scope }
+  delete remeasured.measure
+  return remeasured
+}
+
+function migrateLedger(ledger, report) {
+  const works = Object.entries(ledger.works ?? {})
+    .map(([id, work]) => [id, migrateWork(work, report, id)])
+  const holdings = Object.entries(ledger.holdings ?? {}).map(([agent, held]) => {
+    const { scripts, ...rest } = held
+    if (scripts) report.push({ kind: 'holding', agent, work: scripts.work, action: 'released' })
+    return [agent, rest]
+  })
+  const notices = Object.entries(ledger.notices ?? {}).map(([agent, list]) => {
+    const kept = list.filter(notice => notice.body?.module !== 'scripts')
+    if (kept.length !== list.length) report.push({ kind: 'notice', agent, action: 'dropped' })
+    return [agent, kept]
+  })
+  return {
+    ...ledger,
+    works: Object.fromEntries(works),
+    holdings: Object.fromEntries(holdings),
+    notices: Object.fromEntries(notices),
+  }
+}
+
+function migrateLoop(loop, report) {
+  const carry = Object.entries(loop.carry ?? {}).filter(([key, team]) => {
+    const bare = key === 'scripts' || team.module === 'scripts'
+    if (bare) report.push({ kind: 'carry', team: key, action: 'dropped' })
+    return !bare
+  })
+  return { ...loop, carry: Object.fromEntries(carry) }
+}
+
+function migrateDraft(draft, report) {
+  const tasks = (draft.tasks ?? []).map(task => migrateTask(task, report))
+  const caps = { ...draft.caps }
+  if (caps.scripts !== undefined) {
+    delete caps.scripts
+    report.push({ kind: 'cap', module: 'scripts', action: 'dropped' })
+  }
+  for (const team of draft.plan?.teams ?? []) {
+    if (team.module === 'scripts') report.push({ kind: 'team', team: team.name, action: 'replan' })
+  }
+  return { ...draft, tasks, caps }
+}
+
+/**
+ * Moves state written under the bare `scripts` module to the area ids. A file
+ * that is not a devops script stays in `scripts`, so only entries that moved
+ * are rewritten. A holding, notice, carried team or cap cannot be split across
+ * areas: it is released or dropped and reported for the next allocation.
+ */
+export function migrateScriptsModule({ ledger, loop, draft }) {
+  const report = []
+  const nextLedger = ledger && migrateLedger(ledger, report)
+  const nextLoop = loop && migrateLoop(loop, report)
+  const nextDraft = draft && migrateDraft(draft, report)
+  return { ledger: nextLedger, loop: nextLoop, draft: nextDraft, report }
 }
 
 export const safeId = id => 'm_' + id.replace(/[^A-Za-z0-9]/g, '_')

@@ -1239,3 +1239,139 @@ allocation rekeys it to the new sprint and the team's hash. A gate honours
 only a waiver for its own sprint and team. A seat and Orchestration are
 refused by the permission table (`sprint-waive` is the client's row), and
 a waiver needs a running loop. Every refusal ends with the word to type.
+
+## 16.32 Role registry and generated agent files
+
+`roles/roles.json` holds each standard role's data: id, file stem, title,
+description, judging flag, flow stage, gate, feedback routes, sprint duties,
+tools, model and background flag. `roles/roles.schema.json` describes every
+field; `scripts/devops-roles.mjs` checks the file on load (strict schema,
+unique ids and stems, two-way feedback routes) and keeps the built-in role
+list when it fails. The prose of each role is the hand-written body of
+`agents/devops-<stem>.md`. `scripts/sync-agents.mjs` owns only the file's
+frontmatter and its `**Feedback to:**` line, the role table in
+`commands/create-subagent.md`, and the check that every role has an agent file
+and every agent file a role; `npm test` runs it with `--check`. Setup renders
+the same frontmatter and body for each host: `.claude/agents/*.md`,
+`.cursor/agents/*.md` (name, description, model, is_background) and
+`.codex/agents/*.toml` (the body as `developer_instructions`).
+
+## 16.33 Sprint agent teams
+
+When the session has Claude Code agent teams on
+(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, which setup writes into
+`.claude/settings.local.json`), `teamPlan` in `scripts/devops-autopilot.mjs`
+chooses who to start for the loop's latest sprint. `loop_status` returns it
+as `team`, and `autopilot_allocate` too when teams are on. With teams off,
+`team` is the subagent launch list (`mode: 'subagents'`).
+
+**Choice.** The candidates are the (team, role) pairs of the sprint's
+allocation rows, in this order: every role whose stage a goal is in now
+(`stageRoles` in `devops-duty.mjs`), then open demand by the largest
+`roleBalance` gap, then the required roles (`REQUIRED_ROLES` less the BA,
+who is the loop's) that a row has goals for. At most `MAX_TEAMMATES` (5)
+are chosen; the rest are listed as `deferred` with the flow stage that will
+need them, and the Orchestrator spawns a deferred role when that stage
+comes.
+
+**Teammate.** Each has a `name` (`<role>-<team hash without team->`), its
+role, team and seat (`seatFor`: a member in that role, the lead only when no
+member is), its `type` (`devops-multi-agent-team:devops-<stem>` from the
+plugin, `devops-<stem>` when installed into `.claude/agents`), a `prompt`
+built from the role registry (description, the sprint's goals for that role
+on that team, its meetings, handoffs, feedback routes and gate), and the
+seat binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`).
+
+**Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
+`hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;
+the mod API (`register.ts`) has no event for them. It reads the hook input
+for a `goal-` or `work-` id and the teammate name, and exits 2 (the reason
+on stderr) when:
+
+| Event | Refuses |
+|-------|---------|
+| `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, or a lead step missing its Review, QA or Security verdicts, each unless the client waived that gate); a work row that is not accepted. |
+| `TaskCreated` | a task for a work row whose role no teammate in the plan holds on that team. |
+| `TeammateIdle` | a teammate going idle while its seat holds accepted work. |
+
+Anything it cannot read, or a project with no loop, is allowed. The board's
+words (`goal_done`, `goal_signoff`, the retrospective that closes a sprint,
+allocation) stay the authority; the hooks only keep the shared task list
+from running ahead of them.
+
+## 16.34 Moving a seat between teams
+
+Claude Code cannot hand a running subagent from one teammate to another, so a
+move is a board change plus a respawn. `seatMove` in
+`scripts/devops-seat-move.mjs` runs as the `seat-move` word (MCP `seat_move`)
+inside one `boardChange`:
+
+- **Checkpoint.** Required: `summary`, `doing`, `files`, `branch`, `commit`,
+  `next`, `questions`, written by the seat or by Orchestration for it. The
+  newest `CHECKPOINT_CAPACITY` (5) are kept on `seatRoles[seat].checkpoints`
+  through `RingBuffer`.
+- **Committed work.** `committedWork` checks with `git cat-file -e` that the
+  commit exists (`hasCommit`) and that a `side/` branch, local or on origin,
+  points at it, so the shared checkout holds nothing half-finished.
+- **Pause.** Open rows go to `held` with `held.reason: 'seat-move'`. Of the
+  board's closed-to-the-seat states, `held` is the one that can return: its
+  team's BA approves it back to `assigned` or declines it (`decideHeldWork`).
+  `released` and `carried` end the row.
+- **Move.** `seatRoles[seat].team` (with `team_at`) is the seat's team until a
+  later work row names one (`movedTeam`); `knownSeats`, `teamSeats` and the
+  duty code read it. The history step is `{ from, to, reason: 'seat-move', at,
+  work }`; `work` lists the held rows and is never a loan's id, so ending a
+  loan does not strip it. A judging seat is refused by `joinRefusal`: it coded
+  a goal the team builds or authored, or `mayJudge` (`mayJudgeAllowed` under a
+  same-team allowance) refuses a goal the team gives its role.
+- **Authority.** Orchestration or the person (`seat-move` row). A
+  business-analyst seat (the loop's, a team's, or by role) needs the person's
+  token; a seat is refused by the table. A seat on a loan is refused.
+- **Brief.** The registry entry, the checkpoint (inside an `untrusted` fence
+  in `prompt`), the last 10 history steps, the held work, `env` and `type`
+  from the same helpers as `teamPlan`.
+
+## 16.35 Review routing, judging, statuses and the team lead brief
+
+**Review request.** A `coder-to-review` names its receiving team and carries
+`review`: `description` (up to 500 characters), `pr_description` (up to 4000),
+`files` (1 to 200 changed paths) and `commits` (up to 20 `{sha, subject}` on the
+item's side branch), all bounded in `validateHandoff`. The seat's team and hash
+are the payload's `from.team` and `from.agent`, and the work item is `item`; the
+payload does not repeat them. `sendHandoff` leaves the request unrouted until
+Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
+(`fenceFields`).
+
+**Judging.** `mayJudge` refuses a seat holding open build work (coding or
+research) on the goal. The seat's own judging row is the assignment the hand-off
+delivers. A routed hand-off refuses a receiving seat that holds open work on the
+goal in any job but the one it is handed (`assertNoWorkOn`). A same-team
+allowance (`allowSameTeam`) never covers a seat with work on the goal.
+
+**Same-team review.** The reason `busy` (`BUSY_REASON`) is accepted only with
+`by: 'orchestration'`; the MCP tool `board_allow_same_team` is Orchestration only.
+
+**Security sign-off record.** A `security-signoff` (clear or blocked) carries
+`security_review`: `method` (the host command, or `no host command`), `date` (UTC),
+`item` (the reviewed item hash) and `summary` (up to 1000 characters). The host
+command comes from the registry (`hostReview` on the `security` role: `claude`
+is `/security-review`; `cursor` and `codex` are empty until verified).
+
+**Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
+before QA passes it to Security) and `closed-pending-on-human-check` (a done goal
+whose merge report is with the person; it replaces `human-signoff`). The client's
+sign-off in `closeGoal` sets `archived: true`; `activeGoals` hides archived goals
+from the dashboard, and nothing is deleted. The mind map holds no goal nodes.
+
+**Demo candidates.** `demoCandidates` lists the sprint's goals in
+`closed-pending-on-human-check`; the BA schedules them on the Sprint Review
+roster. The BA seat is refused the `close` word; only the client's sign-off closes
+a goal.
+
+**Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
+(`BRIEF_ONLY_ROLES`). `discoverRoles` lists it under `briefs`, never as a role,
+so `team-lead` is not in `JOBS` and no seat can be assigned it. `roleBrief`
+returns its instructions; the lead is the existing `manager` seat.
+
+**Sprint Planning.** It gates the team's Retrospective and the sprint, not a
+goal's done (16.31 table).

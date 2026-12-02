@@ -20,9 +20,23 @@ const withReport = (board, state) => {
 test('goal states map onto the client words', () => {
   const words = [
     ['backlog', 'open'], ['ready', 'open'], ['in_progress', 'in-development'],
-    ['review', 'testing'], ['qa', 'qa'], ['security', 'qa'],
+    ['review', 'testing'], ['security', 'qa'],
   ]
   for (const [state, word] of words) assert.equal(statusOf(boardIn(state), GOAL), word)
+})
+
+test('a goal in QA is ready to test until QA passes it to Security', () => {
+  assert.equal(statusOf(boardIn('qa'), GOAL), 'ready-to-test')
+  const passed = boardIn('qa')
+  passed.handoffs['handoff-aaaaaa'] = {
+    state: 'sent', payload: { goal: GOAL, kind: 'qa-to-security' },
+  }
+  assert.equal(statusOf(passed, GOAL), 'qa')
+  const other = boardIn('qa')
+  other.handoffs['handoff-bbbbbb'] = {
+    state: 'sent', payload: { goal: 'goal-222222', kind: 'qa-to-security' },
+  }
+  assert.equal(statusOf(other, GOAL), 'ready-to-test')
 })
 
 test('only a bug goal in the backlog is triaged', () => {
@@ -34,7 +48,8 @@ test('only a bug goal in the backlog is triaged', () => {
 test('done is the lead step: BA review until the report reaches the person', () => {
   assert.equal(statusOf(boardIn('done'), GOAL), 'ba-review')
   assert.equal(statusOf(withReport(boardIn('done'), 'preparing'), GOAL), 'ba-review')
-  assert.equal(statusOf(withReport(boardIn('done'), 'to_person'), GOAL), 'human-signoff')
+  const pending = withReport(boardIn('done'), 'to_person')
+  assert.equal(statusOf(pending, GOAL), 'closed-pending-on-human-check')
   assert.equal(statusOf(withReport(boardIn('done'), 'denied'), GOAL), 'ba-review')
 })
 
@@ -42,6 +57,11 @@ test('closed is the stored record or the client signature, never done alone', ()
   assert.equal(statusOf(boardIn('done', { closed: { by: 'policy' } }), GOAL), 'closed')
   assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'client' }] }), GOAL), 'closed')
   assert.equal(statusOf(boardIn('done', { signoffs: [{ step: 'lead' }] }), GOAL), 'ba-review')
+})
+
+test('an archived goal still answers its status by id', () => {
+  const archived = boardIn('done', { closed: { by: 'client' }, archived: true })
+  assert.equal(statusOf(archived, GOAL), 'closed')
 })
 
 test('a blocked goal shows the status it left; an unknown goal is refused', () => {

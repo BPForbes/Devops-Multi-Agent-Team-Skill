@@ -72,6 +72,8 @@ and edited by hand afterwards.
   connected, the human can ask for the setup ("set up the team for this
   project with Rust, TypeScript and Docker"); use `detect_project`, plan with
   `install_devops_team` (`apply=false`), show it, and apply only on their yes.
+  Hosts: Claude Code (agent teams turned on in `.claude/settings.local.json`),
+  Cursor and Codex (`target` `claude`, `cursor`, `codex`, `both`, `all`).
 - **Several languages:** departments follow layers, and a change that
   crosses a boundary (an API shape, an FFI header, a schema) is staffed
   on both sides and validated with both sides' commands. See
@@ -82,7 +84,9 @@ Prefer **MCP** for live CI/quality/security/ticket data; prefer
 [references/agent-commands.md](references/agent-commands.md).
 
 Spawn `/create-subagent` (the host's subagent tool: Cursor `Task`,
-Claude Code `Agent`; prompts in `agents/`), naming the **agent hash**,
+Claude Code `Agent` or an agent team, Codex subagents; prompts generated
+from `roles/roles.json` into `agents/`, `.cursor/agents/` and
+`.codex/agents/`), naming the **agent hash**,
 **team hash**, **initial job** and **current job** in the spawn
 description. Frontmatter `is_background: true`; every spawn
 `run_in_background: true`.
@@ -104,8 +108,12 @@ itself up)
 measures each task against the mind map and plans one team per module, the
 Business Analyst answers its questions and steers it (`autopilot_steer`),
 and `autopilot_allocate` opens the sprint, the team boards and the work in
-one step and returns a launch list; spawn one subagent per seat from it
-([autopilot.md](references/autopilot.md)). Then the **sprint loop** runs
+one step and returns a launch list; spawn one subagent per seat from it,
+or, with Claude Code agent teams on, one teammate per entry of its `team`
+plan (at most 5; [autopilot.md](references/autopilot.md) section 6). A
+teammate is never handed between teams: `seat_move` pauses the seat's work,
+stores its checkpoint and moves the seat, and the new team's lead spawns it
+again from the returned brief. Then the **sprint loop** runs
 sprints until the client is satisfied: each closed sprint gets the
 Orchestrator's report, the BA signs it (`loop_report_sign`, asking the client
 when the vision is unclear), the next sprint is drafted from the backlog and
@@ -267,6 +275,16 @@ mode; it is not compliance.
   not need repro by default
   ([client-and-agile.md](references/client-and-agile.md),
   [scrum-meetings.md](references/scrum-meetings.md)).
+
+### Lifecycle and review routing
+
+The coder sends `coder-to-review` unrouted with its review fields (`review`:
+description, `pr_description`, changed `files`, bounded `commits`). The
+Orchestrator routes it to a seat (`handoff_route`). A seat holding open work on
+the goal in another job cannot review it; a same-team review needs Orchestration's
+allowance, and only Orchestration may give the `busy` reason. The Security
+sign-off carries `security_review` (method, date, item, summary) whether clear or
+blocked. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
 
 ### Reviewer entrypoint (before QA)
 

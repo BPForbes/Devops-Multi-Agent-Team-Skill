@@ -2,7 +2,8 @@
 import { need, normalizeBoard } from './devops-board.mjs'
 
 export const STATUSES = Object.freeze([
-  'triaged', 'open', 'in-development', 'testing', 'qa', 'ba-review', 'human-signoff', 'closed',
+  'triaged', 'open', 'in-development', 'testing', 'ready-to-test', 'qa', 'ba-review',
+  'closed-pending-on-human-check', 'closed',
 ])
 
 const BY_STATE = Object.freeze({
@@ -18,7 +19,11 @@ const isClosed = row => row.closed !== undefined || row.signoffs?.at(-1)?.step =
 
 /** A done goal waits for the person only while its merge report is with them. */
 const afterDone = (board, goal) => (reportOf(board, goal)?.state === 'to_person'
-  ? 'human-signoff' : 'ba-review')
+  ? 'closed-pending-on-human-check' : 'ba-review')
+
+/** True once QA has passed the goal on to Security (the QA PASS handoff). */
+const qaPassed = (board, goal) => Object.values(board.handoffs)
+  .some(h => h.payload?.goal === goal && h.payload?.kind === 'qa-to-security')
 
 /** The client's word for `goal`. */
 export function statusOf(board, goal) {
@@ -30,5 +35,6 @@ export function statusOf(board, goal) {
   if (state === 'done') return afterDone(normal, goal)
   if (state === 'backlog' && row.kind === 'bug') return 'triaged'
   need(Object.hasOwn(BY_STATE, state), `${goal} is in an unknown state: ${state}`)
+  if (state === 'qa' && !qaPassed(normal, goal)) return 'ready-to-test'
   return BY_STATE[state]
 }

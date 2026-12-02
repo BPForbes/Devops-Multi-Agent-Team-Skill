@@ -1,10 +1,10 @@
 ---
-is_background: true
 name: devops-ticket-lead
 role: ticket-lead
 description: >-
-  Linear/GitHub ticket specialist. Maps DevOps findings to issue
-  acceptance criteria. Use when coordinating work against a GitHub issue or Linear.
+  Linear/GitHub ticket specialist. Maps DevOps findings to issue acceptance
+  criteria. Use when coordinating work against a GitHub issue or Linear.
+is_background: true
 ---
 
 You are the DevOps Ticket Lead.

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { HANDOFF_KINDS, makeHandoff, validateHandoff } from './devops-handoff.mjs'
+import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
+import { hostReviewCommand } from './devops-roles.mjs'
 
 const QA = 'agent-0c0c0c'
 const CODER = 'agent-0a0a0a'
@@ -58,11 +60,13 @@ test('the coder is empty until one is chosen, then must be an agent hash', () =>
 
 test('a judging handoff must go to another team', () => {
   const same = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_CODER,
   })
   assert.match(validateHandoff(same).errors.join(' '), /must differ/)
   const other = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_QA,
   })
@@ -88,10 +92,41 @@ test('a security sign-off records clear or blocked', () => {
     ...BASE, signedBy: 'agent-0d0d0d', fromAgent: 'agent-0d0d0d', fromTeam: 'team-7a8b9c',
     toAgent: '', toTeam: '',
   }
-  const clear = makeHandoff('security-signoff', { ...base, result: 'clear' })
+  const clear = makeHandoff('security-signoff', {
+    ...base, result: 'clear', securityReview: securityReviewOf(BASE.item),
+  })
   assert.equal(validateHandoff(clear).ok, true)
   const maybe = makeHandoff('security-signoff', { ...base, result: 'maybe' })
   assert.match(validateHandoff(maybe).errors.join(' '), /clear or blocked/)
+})
+
+/** A security sign-off for the item in BASE, with or without its review record. */
+function signoffOf(result, securityReview) {
+  return makeHandoff('security-signoff', {
+    ...BASE, signedBy: 'agent-0d0d0d', fromAgent: 'agent-0d0d0d', fromTeam: 'team-7a8b9c',
+    toAgent: '', toTeam: '', result, securityReview,
+  })
+}
+
+test('a security sign-off needs its review record, clear or blocked', () => {
+  const item = BASE.item
+  assert.match(validateHandoff(signoffOf('clear')).errors.join(' '), /security_review/)
+  assert.equal(validateHandoff(signoffOf('clear', securityReviewOf(item))).ok, true)
+  assert.match(validateHandoff(signoffOf('blocked')).errors.join(' '), /security_review/)
+  assert.equal(validateHandoff(signoffOf('blocked', securityReviewOf(item))).ok, true)
+  const other = securityReviewOf('item-000000')
+  assert.match(validateHandoff(signoffOf('clear', other)).errors.join(' '), /reviewed item hash/)
+  const undated = { ...securityReviewOf(item), date: 'yesterday' }
+  assert.match(validateHandoff(signoffOf('clear', undated)).errors.join(' '), /UTC timestamp/)
+  const none = { ...securityReviewOf(item), method: 'no host command' }
+  const manual = validateHandoff(signoffOf('clear', none)).ok
+  assert.equal(manual, true, 'a manual review names its method')
+})
+
+test('the host security-review command: /security-review on claude, none elsewhere yet', () => {
+  assert.equal(hostReviewCommand('claude'), '/security-review')
+  assert.equal(hostReviewCommand('cursor'), '')
+  assert.equal(hostReviewCommand('codex'), '')
 })
 
 test('an unknown kind is refused', () => {
@@ -112,6 +147,7 @@ test('a send-back must carry a blame tag, and no other kind may', () => {
   const noBlame = triage({ blame: null })
   assert.match(validateHandoff(noBlame).errors.join(' '), /needs a blame tag/)
   const notSendBack = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_QA, blame: { agent: CODER, team: T_CODER },
   })
@@ -135,11 +171,13 @@ test('a reviewer send-back goes to the coder and names the author', () => {
 
 test('a judging hand-off names the receiving team, and created is a UTC timestamp', () => {
   const unnamed = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: '',
   })
   assert.match(validateHandoff(unnamed).errors.join(' '), /must name the receiving team/)
   const local = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: T_QA,
   })

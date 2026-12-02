@@ -72,6 +72,34 @@ Reviewer, QA, Security, Business Analyst, and every other role).
   override exposes). They do not argue again, stall, or reopen the point
   against a clear client order.
 
+## Team lead brief
+
+The team lead is the team's manager seat (`manager` on the board); the brief in
+`agents/devops-team-lead.md` adds no permission. It covers: aligning the team's
+work to the goals; organizing work and surfacing dependencies; removing blockers;
+coaching; team health and communication; tracking progress and visibility; budgets
+so the team is not overworked (`budgetOf`, `setBudget`, `reassign`,
+`overrunCheckIn`); catching items that take too long (the help ladder and
+`stalledGoals`); approving the team's reviews and routing the review request to
+other teams (the review handoff, then the lead sign-off); and being held
+responsible for delivering the client's vision. No seat can be assigned the
+`team-lead` job; it is a brief, not a role.
+
+## Lifecycle (one table)
+
+| Status | Stored state or derived | Meaning |
+|--------|-------------------------|---------|
+| `open` | `backlog`, `ready` | Waiting for a sprint or for work |
+| `in-development` | `in_progress` | A coder is building it |
+| `testing` | `review` | Under review by another team |
+| `ready-to-test` | `qa`, QA not yet PASS | QA has the goal and has not passed it |
+| `qa` | `qa` after QA PASS, or `security` | QA passed; Security runs its review |
+| `ba-review` | `done`, report not yet with the person | The BA signs Done |
+| `closed-pending-on-human-check` | `done`, merge report with the person | Waiting for the client's sign-off |
+| `closed` | client signature | Archived: hidden from the board views, still readable by id |
+
+Statuses are derived from the stored state (`statusOf`); no stored state changes.
+
 ## Roles (Agile mapping)
 
 | Role | Job | Serves the client by |
@@ -164,6 +192,8 @@ See [scrum-meetings.md](scrum-meetings.md).
 
 The board refuses Sprint Planning, Backlog Refinement and the Sprint
 Review without `businessAnalyst` among the attendees, and refuses a
-Sprint Review roster that leaves out any Done goal of the sprint (list a
-bug fix with kind `bug` to skip its demo). See
+Sprint Review roster that leaves out any Done goal of the sprint. A goal
+the person holds for sign-off (closed-pending-on-human-check) is a candidate
+the BA may add, never a required entry (list a bug fix with kind `bug` to
+skip its demo). See
 [scrum-meetings.md](scrum-meetings.md) for timeboxes and records.

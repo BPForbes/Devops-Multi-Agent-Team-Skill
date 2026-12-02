@@ -26,7 +26,9 @@ and allocation are read at `devops://meetings/<sprint>`.
 | Sprint Retrospective | after the joint review, once per team | 45 minutes per sprint week | went well, bottlenecks, at least one agreed improvement; **reproduce** a bottleneck or fix only when proof is needed |
 
 Order: Planning first; Daily and Refinement before the joint Review; one
-joint Review for the sprint; then each team's Retrospective. Each team runs
+joint Review for the sprint; then each team's Retrospective. Sprint Planning
+is a sprint gate, not a per-goal gate: a goal's done is never refused for its
+team's Planning, only the team's Retrospective is (below). Each team runs
 its own sprint: its Retrospective is refused unless the team held its
 Planning before the joint Review and that Review records every allocated
 team as attending or excused, so teams get feedback from each other. The
@@ -135,7 +137,9 @@ One Sprint Review per sprint. All teams attend. The Business Analyst
    the demo; **features and improvements should** be demoed live.
    Every AI seat that can demo does so. The roster lists **every** Done
    goal of the sprint; a bug fix is listed with kind `bug` so it skips
-   the demo. The board refuses a roster that leaves a Done goal out.
+   the demo. A goal the person holds for sign-off may be added to the
+   roster but is not required there. The board refuses a roster that
+   leaves another Done goal out.
    A goal the client marked Done past missing Review, QA or Security
    checks is listed as Done. The roster does not show those checks as
    passed; the risk record on the goal says they were skipped.

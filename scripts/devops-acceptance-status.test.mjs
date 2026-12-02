@@ -8,7 +8,8 @@ import {
 } from './devops-acceptance-fixture.mjs'
 
 const WALK = [
-  ['ready', 'open'], ['in_progress', 'in-development'], ['review', 'testing'], ['qa', 'qa'],
+  ['ready', 'open'], ['in_progress', 'in-development'], ['review', 'testing'],
+  ['qa', 'ready-to-test'],
   ['security', 'qa'], ['done', 'ba-review'],
 ]
 
@@ -42,7 +43,7 @@ test('a done goal is in BA review until its report is with the person', () => {
   const { dest } = makeProject()
   moveGoalTo(dest, GOAL_C, ['ready', 'in_progress', 'review', 'qa', 'security', 'done'])
   for (const [state, status] of [['awaiting_ba', 'ba-review'], ['preparing', 'ba-review'],
-    ['to_person', 'human-signoff'], ['denied', 'ba-review']]) {
+    ['to_person', 'closed-pending-on-human-check'], ['denied', 'ba-review']]) {
     setReport(dest, GOAL_C, state)
     assert.equal(statusOf(dest, GOAL_C), status, state)
   }

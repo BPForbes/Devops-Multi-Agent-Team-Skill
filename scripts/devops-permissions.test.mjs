@@ -79,7 +79,7 @@ const CONTRACT = {
     'thread_resolve', 'thread_mark_read'],
   assignee: ['hours', 'work_accept', 'work_complete'],
   'lead,orch': ['budget', 'goal-vision.lead'],
-  'client,orch': ['chain.pushed', 'chain.merged'],
+  'client,orch': ['chain.pushed', 'chain.merged', 'seat-move'],
   sender: ['handoff_send.judge'],
   party: ['handoff_ack', 'handoff_close'],
   seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
   BOARD_FILE, emptyBoard, mintId, normalizeBoard,
@@ -37,6 +37,7 @@ import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
 import { commentOn, logHours } from './devops-scrum.mjs'
+import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
@@ -299,7 +300,20 @@ function allocateDraft(dest, roots, by, repo = dest) {
     }), { sprint: out.sprint, carry: out.carry, scopes, deferred }),
   }))
   const { launch, overflow } = out
-  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length }
+  const team = teamsEnabled() ? { team: teamPlanNow(dest) } : {}
+  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length, ...team }
+}
+
+/** True when this session may start a team of teammates (16.33). */
+const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
+
+/** Who to start for the loop's latest sprint: a team plan, or the subagent launch list. */
+function teamPlanNow(dest) {
+  const board = readBoard(dest)
+  const { seats: known } = knownSeats(dest, board)
+  return teamPlan(board, readLoop(dest), {
+    known, enabled: teamsEnabled(), launch: readDraft(dest)?.launch,
+  })
 }
 
 /** Files the report on a closed sprint into the loop, once. */
@@ -550,6 +564,17 @@ const WORDS = {
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
   },
+  // A BA seat is the person's to move; seatMove refuses Orchestration for one.
+  'seat-move'({ dest, input }) {
+    const checkpoint = checkCheckpoint(input.checkpoint, input.seat)
+    const committed = committedWork(repoOf(dest, input), checkpoint)
+    const by = input.granted === 'client' ? 'client' : input.caller
+    const out = boardChange(dest, board => seatMove(board, {
+      seat: input.seat, to: input.to, reason: input.reason, checkpoint, by, at: now(),
+      known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
+    }))
+    return { ...out, committed }
+  },
   roles({ dest }) {
     const board = readBoard(dest)
     const { seats: known, skipped: registry } = knownSeats(dest, board)
@@ -603,7 +628,8 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest), seatsNow(dest)) }
+    const next = nextStep(loop, readBoard(dest), seatsNow(dest))
+    return { ...shown, next, team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -823,6 +849,13 @@ function dutyInput(words) {
   return { assign: given('--assign') || rest[0] === 'assign' }
 }
 
+/** `seat-move SEAT TEAM [REASON]`; the checkpoint comes with `--input FILE`. */
+function seatMoveInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const reason = flag('--reason') ?? (rest.slice(2).join(' ') || undefined)
+  return { seat: rest[0], to: rest[1], reason }
+}
+
 /** Inputs of the work-item words typed after /devops; undefined for any other word. */
 function workItemInput(word, words) {
   switch (word) {
@@ -835,6 +868,7 @@ function workItemInput(word, words) {
     case 'close': return { goal: words[0] }
     case 'closure': return { level: words[0] }
     case 'duty': return dutyInput(words)
+    case 'seat-move': return seatMoveInput(words)
     default: return undefined
   }
 }

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   PACKAGE_ROOT, addLocalLanguage, checkToolchain, detectLanguages, detectServices, ensureGitignore, install,
-  loadLanguages, loadServices, renderProfile, resolveDest, sandboxArgv, status,
+  loadLanguages, loadServices, renderProfile, resolveDest, sandboxArgv, status, TARGET_NAMES,
 } from '../scripts/devops-setup.mjs'
 import { commentAudit } from '../scripts/devops-comments.mjs'
 import { parseStatement, scanProject, snapshot } from '../scripts/devops-cleanup.mjs'
@@ -27,7 +27,7 @@ import {
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
-  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, isExempt,
+  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
@@ -151,7 +151,7 @@ const runAsSeat = (args, word) => orch.runWord(
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
-  'closure_show', 'goal_close', 'duty_run', 'roles_balance',
+  'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -164,6 +164,26 @@ function titledThread({ board, thread }, { topic, item }) {
 }
 
 const MAX_TASK_TEXT = 4000
+const MAX_CHECKPOINT_ITEMS = 50
+const MAX_CHECKPOINT_TEXT = 2000
+const CHECKPOINT_TEXT = { type: 'string', minLength: 1, maxLength: MAX_CHECKPOINT_TEXT }
+const CHECKPOINT_LIST = {
+  type: 'array',
+  maxItems: MAX_CHECKPOINT_ITEMS,
+  items: { type: 'string', maxLength: MAX_PATH_TEXT },
+}
+const CHECKPOINT_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: CHECKPOINT_TEXT, doing: CHECKPOINT_TEXT, next: CHECKPOINT_TEXT,
+    files: CHECKPOINT_LIST, questions: CHECKPOINT_LIST,
+    branch: { type: 'string', maxLength: MAX_BRANCH_NAME },
+    commit: { type: 'string', pattern: FULL_HASH },
+    by: { type: 'string', maxLength: MAX_BRANCH_NAME },
+  },
+  required: ['summary', 'doing', 'files', 'branch', 'commit', 'next', 'questions'],
+  additionalProperties: false,
+}
 /** The longest tag message the tag tools take (the tag module refuses more). */
 const TAG_MESSAGE_MAX = 500
 const OVERRIDE = {
@@ -255,7 +275,6 @@ function idList(value, name, { allow = ['auto'] } = {}) {
   if (Array.isArray(value) && value.length <= 64 && value.every(v => typeof v === 'string' && ID.test(v))) return value
   throw new Error(`${name} must be ${allow.map(a => `"${a}"`).join(', ')} or a list of ids`)
 }
-const TARGETS = ['auto', 'cursor', 'claude', 'both', 'none']
 const MAX_LISTED_COMMENTS = 500
 const MAX_LISTED_DOCS = 200
 /** A JSON schema for a list of objects that each name a file. */
@@ -477,8 +496,9 @@ const TOOLS = [
   {
     name: 'status',
     description: [
-      'What is installed in the project: skill for Cursor/Claude, profile, sandbox doc, the tools',
-      'in devops-skill/kit/, and the ignore block (gitignoreOk, ignoreFile).',
+      'What is installed in the project: skill for Cursor/Claude, Codex agents, the Claude Code',
+      'agent-teams flag (agentTeams), profile, sandbox doc, the tools in devops-skill/kit/, and',
+      'the ignore block (gitignoreOk, ignoreFile).',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -487,12 +507,15 @@ const TOOLS = [
   {
     name: 'install_devops_team',
     description: [
-      'Install the DevOps multi-agent team into a project: skill, agents and commands (Cursor',
-      'and/or Claude), the tools in devops-skill/kit/ (MCP server, lint, config), the profile, the',
+      'Install the DevOps multi-agent team into a project: the agents rendered from',
+      'roles/roles.json for Claude Code, Cursor and Codex, the skill and commands, the tools in',
+      'devops-skill/kit/ (MCP server, lint, config), the profile, the',
       'sandbox doc and the standards file. Nothing it writes is committed: it all goes into',
       '.git/info/exclude. shareConfig=true keeps .devops/ committable so a team shares the profile',
       'and standards. With apply=false (default) it only reports the plan. Existing files that',
-      'differ are kept unless force=true.',
+      'differ are kept unless force=true. Claude Code (and target none) also gets',
+      'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 in .claude/settings.local.json; Codex gets',
+      '.codex/agents/*.toml and a team block in AGENTS.md. A file git tracks is left alone.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -500,9 +523,10 @@ const TOOLS = [
         dest,
         target: {
           type: 'string',
-          enum: ['auto', 'cursor', 'claude', 'both', 'none'],
-          description: 'Host folders to copy into (default auto: those the project has, else both).'
-            + ' none: the Claude Code plugin supplies them; only .devops/ is written.',
+          enum: TARGET_NAMES,
+          description: 'Host folders to write (default auto: those the project has, else claude'
+            + ' and cursor). both = claude + cursor; all = claude + cursor + codex.'
+            + ' none: the Claude Code plugin supplies them; only .devops/ and the teams flag.',
         },
         languages: langs,
         services: svcs,
@@ -518,8 +542,8 @@ const TOOLS = [
     run: args => install({
       shareConfig: args.shareConfig === undefined ? undefined : args.shareConfig === true,
       dest: projectDir(args), roots: allowedRoots(),
-      target: TARGETS.includes(args.target) ? args.target : 'auto',
-      kit: args.target !== 'none',
+      target: TARGET_NAMES.includes(args.target) ? args.target : 'auto',
+      kit: args.target !== 'none', plugin: args.target === 'none',
       lang: idList(args.languages, 'languages'),
       services: idList(args.services, 'services', { allow: ['auto', 'none'] }),
       sandbox: optionalBool(args, 'sandbox', true), skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }), force: optionalBool(args, 'force', false), dryRun: !optionalBool(args, 'apply', false),
@@ -1692,7 +1716,10 @@ const TOOLS = [
   },
   {
     name: 'board_allow_same_team',
-    description: 'Orchestration only: let one team judge a goal it authored, if resources are low.',
+    description: [
+      'Orchestration only: let one team judge a goal it authored, if resources are low.',
+      `The reason "${BUSY_REASON}" says the other teams are busy; only Orchestration gives it.`,
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
@@ -1709,7 +1736,7 @@ const TOOLS = [
       onlyOrchestration('may allow a same-team review')
       return boardChange(args, board => ({
         board: allowSameTeam(board, {
-          goal: args.goal, team: args.team, reason: args.reason, at: now(),
+          goal: args.goal, team: args.team, reason: args.reason, by: 'orchestration', at: now(),
         }),
       }))
     },
@@ -2116,6 +2143,7 @@ const TOOLS = [
       'any seat\'s open-work limit (the rest waits on the backlog for the lead and the BA);',
       'and delivers each piece of work its mind-map catalog. Returns the launch list: each',
       'seat\'s subagent, settings and work, and each lead\'s brief of the client\'s specs.',
+      'With agent teams enabled it also returns `team`: the teammates to spawn (at most 5).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2240,7 +2268,9 @@ const TOOLS = [
     description: [
       'The sprint loop: running, paused (why) or satisfied; its sprints, the sprint limit,',
       'each sprint\'s report with the BA\'s signature and the client\'s sign-off, and what the',
-      'loop does next.',
+      'loop does next, and `team`: the teammates to spawn for the latest sprint when agent',
+      'teams are enabled (each with its agent type and prompt, at most 5, the rest',
+      'deferred), else the subagent launch list.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -2558,6 +2588,30 @@ const TOOLS = [
     run: args => {
       onlyOrchestration('may run duty')
       return runAsSeat(args, 'duty')
+    },
+  },
+  {
+    name: 'seat_move',
+    description: [
+      'Orchestration only: move a seat to another team in one board change. Needs the',
+      'seat\'s checkpoint on a committed hash; holds its open work and returns the brief',
+      'for the new team\'s lead. A business-analyst seat is the person\'s to move.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, seat: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+        to: { type: 'string', pattern: '^team-[0-9a-f]{6}$' },
+        reason: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
+        checkpoint: CHECKPOINT_SCHEMA,
+      },
+      required: ['seat', 'to', 'reason', 'checkpoint'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('moves a seat')
+      return runAsSeat(args, 'seat-move')
     },
   },
   {

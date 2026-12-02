@@ -121,13 +121,16 @@ async function chatInstall(bin) {
   }
 }
 
-/** Path 3: the editor plugin supplies the skill and server; the project gets only .devops/. */
+/** Path 3: the plugin supplies skill and server; the project gets .devops/ and the teams flag. */
 function pluginInstall(bin) {
   const dir = gitProject('plugin-install')
   run(path.join(bin, 'devops-setup'), ['init', '--plugin', '--dest', dir, '--json'])
-  const copies = ['.claude', '.cursor', 'devops-skill/kit']
+  const copies = ['.claude/agents', '.claude/skills', '.cursor', 'devops-skill/kit']
   const wrote = copies.filter(rel => fs.existsSync(path.join(dir, rel)))
   record('plugin mode: only .devops/ and thought folders', wrote.length === 0, wrote.join(', '))
+  const local = path.join(dir, '.claude', 'settings.local.json')
+  const env = fs.existsSync(local) ? JSON.parse(fs.readFileSync(local, 'utf8')).env : {}
+  record('plugin mode: agent teams on', env?.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1')
   record('plugin mode: git status stays clean', gitClean(dir))
   return dir
 }

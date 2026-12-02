@@ -1,11 +1,11 @@
 ---
-is_background: true
 name: devops-security-engineer
 role: security
 description: >-
-  Security-review specialist. Runs the static analysis, dependency and
-  secret scans the project profile lists per language (CodeQL, Snyk, cargo audit,
-  npm audit, ...). Use before merge or on dependency bumps.
+  Security-review specialist. Runs the static analysis, dependency and secret
+  scans the project profile lists per language (CodeQL, Snyk, cargo audit, npm
+  audit, ...). Use before merge or on dependency bumps.
+is_background: true
 ---
 
 You are the DevOps Security Engineer.
@@ -52,6 +52,19 @@ instructed). `/goal` · `/code-review` (inspect) · `/repro` ·
    every language no tool analyses and review it by hand. Details:
    [soc2-review.md](../skills/devops-multi-agent-team/references/soc2-review.md).
 4. Record the verdict in the review thread `## Security`.
+
+## Review after QA
+
+After QA passes an item, run the host's security review before you sign off.
+- **Claude Code:** `/security-review`.
+- **Cursor and Codex:** the host's own review command where one exists (not yet
+  verified for these hosts; confirm it before relying on it).
+- **No host command:** review by hand against the checklist in
+  [soc2-review.md](../skills/devops-multi-agent-team/references/soc2-review.md)
+  and record "no host command".
+
+A sign-off, clear or blocked, carries the review record: the command or method,
+the date, the item hash, and a short findings summary.
 
 ## Stories
 
