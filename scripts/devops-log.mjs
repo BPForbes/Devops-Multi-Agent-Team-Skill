@@ -1,0 +1,74 @@
+// The recent log of words run on the project, a ring buffer on disk.
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { BOARD_FILE } from './devops-board.mjs'
+import { RingBuffer } from './devops-ring.mjs'
+import { projectPath, readJson, withLock, writeAtomic } from './devops-store.mjs'
+
+export const LOG_FILE = path.join(path.dirname(BOARD_FILE), 'recent-log.json')
+export const LOG_CAPACITY = 200
+
+const fileOf = dest => projectPath(dest, LOG_FILE)
+
+/** A name beside `file` that no earlier damaged log holds. */
+function damagedName(file) {
+  let name = `${file}.damaged`
+  for (let n = 1; fs.existsSync(name); n += 1) name = `${file}.damaged.${n}`
+  return name
+}
+
+/** Moves a damaged log aside so the next write starts fresh. */
+function quarantine(file) {
+  try {
+    fs.renameSync(file, damagedName(file))
+  } catch {
+    // Already gone: the retry starts clean.
+  }
+}
+
+/** The saved entries; a file that is not JSON is set aside. */
+function savedEntries(file) {
+  if (!fs.existsSync(file)) return []
+  const text = fs.readFileSync(file, 'utf8')
+  try {
+    const { entries = [] } = JSON.parse(text) ?? {}
+    if (Array.isArray(entries)) return entries
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+  }
+  quarantine(file)
+  return []
+}
+
+/** Appends an entry, with any damaged log set aside, under one lock. */
+function appendEntry(file, entry, capacity) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  withLock(file, () => {
+    const ring = RingBuffer.from(savedEntries(file), capacity)
+    ring.push(entry)
+    writeAtomic(file, `${JSON.stringify({ entries: ring.toArray() }, null, 2)}\n`)
+  })
+}
+
+/** Adds an entry as the newest; the oldest is overwritten when full. */
+export function recordLog(dest, entry, {
+  at = new Date().toISOString(), capacity = LOG_CAPACITY,
+} = {}) {
+  try {
+    appendEntry(fileOf(dest), { at, ...entry }, capacity)
+  } catch {
+    // A log that cannot be written must not stop the word it records.
+  }
+}
+
+/** The newest `limit` entries, oldest first; a damaged log reads as empty. */
+export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
+  if (limit <= 0) return []
+  try {
+    const { entries } = readJson(fileOf(dest), { entries: [] }) ?? {}
+    return Array.isArray(entries) ? entries.slice(-limit) : []
+  } catch {
+    return []
+  }
+}

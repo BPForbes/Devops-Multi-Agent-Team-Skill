@@ -10,8 +10,17 @@ import { BOARD_FILE, emptyBoard } from './devops-board.mjs'
 import { decide } from './devops-chain.mjs'
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-chain.mjs')
+/** Env for a temp repo: clear seat binds and inherited Git location selectors. */
+function cleanEnv(extra = {}) {
+  const env = { ...process.env, DEVOPS_SEAT: '', DEVOPS_TEAM: '', ...extra }
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) {
+    delete env[key]
+  }
+  return env
+}
 const run = (args, env = {}) => execFileSync('node', [CLI, ...args], {
-  encoding: 'utf8', env: { ...process.env, DEVOPS_SEAT: '', DEVOPS_TEAM: '', ...env },
+  encoding: 'utf8', env: cleanEnv(env),
 }).trim()
 const AT = '2026-11-25T10:00:00Z'
 const GOAL = 'goal-111111'
@@ -122,7 +131,9 @@ test('waiting lists the merge reports a bare push-ok must name', () => {
 
 test('merged needs the pushed tree on the base, then deletes the side branches', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-'))
-  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+  const git = args => execFileSync('git', args, {
+    cwd: root, encoding: 'utf8', env: cleanEnv(),
+  }).trim()
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
   const side = 'local/item-a1a1a1-agent-c0c0c0-1'
@@ -138,9 +149,43 @@ test('merged needs the pushed tree on the base, then deletes the side branches',
   boardAt(root, board)
   assert.equal(merged(), [
     'Merge recorded on report-aaaaa0', `deleted ${side}`,
-    'left /x: not a local/ ref or a side worktree',
+    'left /x: not a local/ or side/ ref, a side worktree, or the publication branch',
   ].join('\n'))
   assert.equal(git(['branch', '--list', side]), '')
+})
+
+test('a side/ branch leaves local and origin once merged; publication stays', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-origin-'))
+  const origin = path.join(base, 'origin.git')
+  const root = path.join(base, 'work')
+  const git = (dir, args) => execFileSync('git', args, {
+    cwd: dir, encoding: 'utf8', env: cleanEnv(),
+  }).trim()
+  git(base, ['init', '-q', '--bare', '-b', 'main', origin])
+  git(base, ['init', '-q', '-b', 'main', root])
+  git(root, ['remote', 'add', 'origin', origin])
+  git(root, [
+    '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x',
+  ])
+  git(root, ['config', 'devops.publication', 'feat/indepen-side-push'])
+  git(root, ['branch', 'feat/indepen-side-push'])
+  git(root, ['branch', 'side/dev-login'])
+  git(root, ['push', '-q', 'origin', 'main', 'side/dev-login', 'feat/indepen-side-push'])
+  const board = waiting()
+  Object.assign(board.reports['report-aaaaa0'], {
+    state: 'approved', pushed_at: AT, pushed_tree: git(root, ['rev-parse', 'HEAD^{tree}']),
+    merge: { side: ['side/dev-login', 'feat/indepen-side-push'] },
+  })
+  boardAt(root, board)
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  assert.match(out, /deleted side\/dev-login \(and on origin\)/)
+  assert.match(out, /left feat\/indepen-side-push/)
+  assert.equal(git(root, ['branch', '--list', 'side/dev-login']), '')
+  assert.equal(git(origin, ['branch', '--list', 'side/dev-login']), '')
+  assert.match(
+    git(origin, ['branch', '--list', 'feat/indepen-side-push']),
+    /feat\/indepen-side-push/,
+  )
 })
 
 test('the client answers a bug report: fine, a proposal, or its own alternative', () => {
@@ -170,4 +215,58 @@ test('the client answers a bug report: fine, a proposal, or its own alternative'
   const raise = who => decide(waiting(), { command: 'raise', goal: GOAL, reason: 'x', who, at: AT })
   assert.throws(() => raise({}), /types merge-ok, merge-deny, done or raise/)
   assert.throws(() => raise({ seat: 'agent-0a0a0a' }), /not waiting for the BA's first signature/)
+})
+
+/** A work clone with an origin, a publication mark and a merge report listing `side`. */
+function mergeSetup(publication, side, { origin = true } = {}) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-merge-'))
+  const bare = path.join(base, 'origin.git')
+  const root = path.join(base, 'work')
+  const git = (dir, args) => execFileSync('git', args, {
+    cwd: dir, encoding: 'utf8', env: cleanEnv(),
+  }).trim()
+  git(base, ['init', '-q', '--bare', '-b', 'main', bare])
+  git(base, ['init', '-q', '-b', 'main', root])
+  if (origin) git(root, ['remote', 'add', 'origin', bare])
+  const who = ['-c', 'user.email=t@t', '-c', 'user.name=t']
+  git(root, [...who, 'commit', '-q', '--allow-empty', '-m', 'x'])
+  git(root, ['config', 'devops.publication', publication])
+  for (const name of new Set([publication, ...side])) git(root, ['branch', name])
+  const board = waiting()
+  Object.assign(board.reports['report-aaaaa0'], {
+    state: 'approved', pushed_at: AT, pushed_tree: git(root, ['rev-parse', 'HEAD^{tree}']),
+    merge: { side },
+  })
+  boardAt(root, board)
+  return { root, git }
+}
+
+test('a local/ name that is the publication branch is never deleted', () => {
+  const { root, git } = mergeSetup('local/keep', ['local/keep', 'local/gone'])
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  assert.match(out, /left local\/keep/)
+  assert.match(out, /deleted local\/gone/)
+  assert.match(git(root, ['branch', '--list', 'local/keep']), /local\/keep/)
+})
+
+test('a failed origin lookup is reported, not counted as a finished cleanup', () => {
+  const { root } = mergeSetup('feat/p', ['side/dev-login'], { origin: false })
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  assert.match(out, /deleted side\/dev-login locally; origin could not be asked/)
+})
+
+test('a side branch with work the publication branch lacks is left, not force-deleted', () => {
+  const { root, git } = mergeSetup('feat/p', ['side/dev-login', 'local/gone-1'])
+  git(root, ['checkout', '-q', 'side/dev-login'])
+  const who = ['-c', 'user.email=t@t', '-c', 'user.name=t']
+  git(root, [...who, 'commit', '-q', '--allow-empty', '-m', 'y'])
+  git(root, ['checkout', '-q', 'main'])
+  const board = JSON.parse(fs.readFileSync(path.join(root, BOARD_FILE), 'utf8'))
+  board.reports['report-aaaaa0'].merge.side.push('side/a..b')
+  boardAt(root, board)
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  assert.match(out, /left side\/dev-login: not merged into the publication branch/)
+  assert.match(out, /deleted local\/gone-1/)
+  assert.match(out, /left side\/a\.\.b: not a clean ref name/)
+  assert.match(git(root, ['branch', '--list', 'side/dev-login']), /side\/dev-login/)
 })
