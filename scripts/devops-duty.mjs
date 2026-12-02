@@ -118,7 +118,7 @@ export function mayJudgeAllowed(board, agent, goal, { known = [], team } = {}) {
   if (own.some(each => (Array.isArray(listed) ? listed : []).includes(each))) return false
   const records = authors.map(author => ({
     agent: author, teams: apart(teamsSeen(board, author, known)),
-  }))
+  })).filter(record => record.teams.length > 0)
   return records.length === 0 || independenceOk({ agent, teams: own }, records).ok
 }
 
@@ -211,13 +211,27 @@ function settled(role, patch) {
   return next
 }
 
+const ROLE_OWNER = new Set(['assigned', 'accepted'])
+
 /** Whether the seat holds open work other than the loan's: that work owns the role fields. */
 const holdsOther = (board, seat, mark) => Object.entries(board.assignments)
-  .some(([id, row]) => id !== mark.work && row.agent === seat && OPEN.has(row.state))
+  .some(([id, row]) => id !== mark.work && row.agent === seat && ROLE_OWNER.has(row.state))
+
+/** An ordinary promotion after the loan, distinguished from the loan's own step by its work id. */
+function earnedLater(history, mark) {
+  const list = history ?? []
+  const loanAt = list.findIndex(step => step.temporary === true && step.goal === mark.goal
+    && step.to === mark.job)
+  const after = loanAt === -1 ? [] : list.slice(loanAt + 1)
+  return after.some(step => step.temporary !== true && step.work !== undefined
+    && step.work !== mark.work)
+}
 
 /** The role patch that puts the seat back where the loan found it, and logs the return. */
 function returnPatch({ board, seat, role }, mark, at) {
-  if (mark.from === undefined || holdsOther(board, seat, mark)) return {}
+  if (mark.from === undefined || holdsOther(board, seat, mark) || earnedLater(role.history, mark)) {
+    return {}
+  }
   const step = { from: mark.job, to: mark.from, goal: mark.goal, at, temporary: true }
   return { current: mark.from, doing: null, since: at, history: [...role.history, step] }
 }
@@ -306,6 +320,7 @@ function canTake(board, seat, { goal, job }, known) {
 /** The seat's best need: its own role first, else the one closest to done. Probes lazily. */
 function bestFor(board, seat, needs, known) {
   const mine = roleOf(board, seat, known)
+  if (mine === undefined) return undefined
   const fits = entry => canTake(board, seat, entry, known)
   return needs.filter(entry => entry.job === mine).find(fits) ?? needs.find(fits)
 }

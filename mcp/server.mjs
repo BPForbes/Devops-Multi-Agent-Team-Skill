@@ -205,6 +205,8 @@ const RESEARCH_SCHEMA = {
 
 /** Tools whose seat argument is the seat acted on, never the caller. */
 const TARGET_SEAT_TOOLS = new Set(['work_assign', 'handoff_route'])
+/** Tools whose `team` is the team receiving the work, not the caller's team. */
+const TARGET_TEAM_TOOLS = new Set(['work_assign', 'handoff_route'])
 
 /** An error message as fenced data: it can echo what the caller typed or what the board holds. */
 function errorText(message) {
@@ -219,7 +221,9 @@ function refuseForeignSeat(message) {
   const named = [args.caller, ...acting]
   const claimed = named.find(name => name !== undefined && name !== BOUND_SEAT)
   const seatOk = !BOUND_SEAT || claimed === undefined
-  const teamOk = !BOUND_SEAT || !BOUND_TEAM || args.team === undefined || args.team === BOUND_TEAM
+  const namedTeam = TARGET_TEAM_TOOLS.has(message.params?.name)
+  const teamOk = !BOUND_SEAT || !BOUND_TEAM || namedTeam || args.team === undefined
+    || args.team === BOUND_TEAM
   if (seatOk && teamOk) return false
   const error = seatOk
     ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${args.team}`

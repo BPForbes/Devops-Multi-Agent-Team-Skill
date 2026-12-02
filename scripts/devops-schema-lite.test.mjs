@@ -29,6 +29,11 @@ test('an unbounded array, a long text and an unknown property are refused', () =
   assert.throws(() => check({ note: 'x', inner: { m: 1 } }), /unknown property: m/)
 })
 
+test('maxLength counts Unicode code points', () => {
+  assert.doesNotThrow(() => check({ note: '👍👍👍' }))
+  assert.throws(() => check({ note: '👍👍👍👍👍👍' }), /note is longer than 5 characters/)
+})
+
 test('a missing required field, a wrong type and a non-object are refused', () => {
   assert.throws(() => check({}), /needs note/)
   assert.throws(() => check({ note: 5 }), /note must be string/)

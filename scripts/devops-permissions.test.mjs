@@ -98,6 +98,24 @@ test('the table is exactly the contract: no row widened, narrowed or missing', (
   assert.deepEqual(Object.keys(expected).filter(v => VERBS[v] === undefined), [])
 })
 
+const SCOPES = {
+  'deadlock-raise': 'goal', 'deadlock-resolve': 'goal', 'deadlock-forward': 'goal',
+  'goal-vision.ba': 'goal', 'goal-vision.lead': 'goal', comment: 'goal',
+  'handoff_send.judge': 'goal', thread_open: 'goal', thread_reply: 'goal',
+  thread_resolve: 'goal', thread_mark_read: 'goal', goal_scan: 'goal',
+  goal_signoff: 'goal', bug_filed: 'goal', hours: 'work', budget: 'work',
+  reassign: 'work', work_decide: 'work', work_accept: 'work', work_complete: 'work',
+  handoff_ack: 'handoff', handoff_close: 'handoff', meeting_schedule: 'team',
+  meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
+}
+
+test('each verb keeps its scope, including meeting_schedule on a team', () => {
+  for (const verb of Object.keys(VERBS)) {
+    assert.equal(VERBS[verb].scope, SCOPES[verb] ?? 'none', verb)
+  }
+  assert.deepEqual(Object.keys(SCOPES).filter(verb => VERBS[verb] === undefined), [])
+})
+
 const CALLERS = {
   unbound: { caller: undefined, roles: [] },
   client: { caller: undefined, person: true, roles: ['client'] },

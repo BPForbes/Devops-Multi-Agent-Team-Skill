@@ -61,7 +61,7 @@ export function setPublication(dest, branch) {
   }
   const name = branch.trim()
   if (!isBranchName(name)) throw new Error(`not a valid branch name: ${name}`)
-  git(dest, ['config', PUBLICATION_KEY, name])
+  git(dest, ['config', '--local', '--replace-all', PUBLICATION_KEY, name])
   return name
 }
 

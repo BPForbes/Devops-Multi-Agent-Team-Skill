@@ -536,9 +536,11 @@ const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
 /** The seats that wrote a goal's work, in any sprint: the sender of each authoring hand-off and. */
 function goalAuthors(next, goal) {
   const ever = Object.values(next.handoffs ?? {}).filter(h => h.payload.goal === goal)
-  return new Set(ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
+  const named = next.goals[goal]?.author_agents
+  const recorded = Array.isArray(named) ? named : []
+  return new Set([...recorded, ...ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
     h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
-  ]))
+  ])])
 }
 
 /** Hand-offs for `goal` since its last send-back or return to the backlog. */
@@ -1131,8 +1133,10 @@ export function forwardReports(board, { sprint, ids, summary, merge, at }) {
   const plan = mergePlan(merge)
   for (const row of reportsIn(next, ids, 'to_orchestration', 'forward')) {
     need(row.sprint === sprint, `a report belongs to ${row.sprint}; forward one sprint at a time`)
+    const presented = next.goals[row.goal].concerns?.fixed?.tree
     Object.assign(row, {
       state: 'to_person', forwarded_at: at, summary: summary.trim(), merge: plan,
+      ...(presented === undefined ? {} : { presented_tree: presented }),
     })
     row.sig = recordSignature(next, row.goal, {
       step: 'report', by: 'orchestration', verdict: 'signed', at, report: reportId(next, row),
@@ -1172,7 +1176,10 @@ function approveOne(next, id, at, client) {
     : dependencyRisk(next, row.goal, { at, client, blocker, report: id })
   recordVerdict(next, row.goal, { step: 'client', by: 'client', verdict: 'ok', at, ...carried })
   sign(next, row.goal, { step: 'client', by: 'client', at, report: id, ...carried })
-  const covered = next.goals[row.goal].concerns?.fixed?.tree
+  const current = next.goals[row.goal].concerns?.fixed?.tree
+  need(row.presented_tree === undefined || row.presented_tree === current,
+    'the fixed tree changed after the report was sent to the person')
+  const covered = row.presented_tree ?? current
   const tree = covered ? { approved_tree: covered } : {}
   Object.assign(row, { state: 'approved', decided_at: at, ...tree })
   return blocker === undefined ? 0 : 1
@@ -1498,8 +1505,8 @@ export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
 /** The team a speaker writes under: its own work row's team, else the goal's building team. */
 function speakerTeam(next, goal, agent) {
   const rows = Object.values(next.assignments).filter(w => w.goal === goal)
-  const own = rows.find(w => w.agent === agent) ?? rows[0]
-  const team = own?.team ?? teamRowOf(next, goal)?.team
+  const own = rows.find(w => w.agent === agent)
+  const team = own?.team ?? teamRowOf(next, goal)?.team ?? rows[0]?.team
   need(isTeamId(team), `${goal} is not built by a team; there is no team to comment under`)
   return team
 }

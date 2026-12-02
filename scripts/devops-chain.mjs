@@ -107,6 +107,9 @@ export function decide(board, options) {
   const acting = { ...options, risk, goals }
   if (Object.hasOwn(PERSON_WORDS, command)) return PERSON_WORDS[command](board, acting)
   if (command === 'pushed') {
+    if (tree !== undefined && place?.tree !== undefined && place.tree !== tree) {
+      throw new Error('the checkout tree is not the tree named by --tree')
+    }
     const next = recordPush(board, {
       ids, by: who, tree, branch: place?.branch, commit: place?.commit, at,
     })

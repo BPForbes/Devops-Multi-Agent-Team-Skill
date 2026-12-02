@@ -162,15 +162,20 @@ const jobRoles = (board, id, goal, mayJudge) => {
 }
 
 /** Whether `by` holds `role` for the publication chain, by the same rules as `rolesFor`. */
-export function holdsRole(board, by, role, { ba, mayJudge } = {}) {
+export function holdsRole(board, by, role, { ba, mayJudge, goals } = {}) {
   if (role === 'orchestration') return by === 'orchestration'
   if (role === 'client') return by === 'client'
   if (role === 'ba') return by === ba
   const normal = normalizeBoard(board)
   const given = worksOn(normal, by).filter(w => w.job === role)
   if (JOB_ROLES.includes(role)) {
+    const seat = normal.seatRoles[by]
+    if (seat?.current !== role || seat.temporary || given.length === 0) return false
+    const inScope = w => goals === undefined || w.goal === undefined || goals.includes(w.goal)
+    const checked = given.filter(inScope)
+    if (checked.length === 0) return true
     const judges = w => judgesGoal(normal, { id: by, role, team: w.team }, w.goal, mayJudge)
-    return given.length > 0 && given.every(judges)
+    return checked.every(judges)
   }
   const seat = normal.seatRoles[by]
   return given.length > 0 || seat?.primary === role || seat?.current === role

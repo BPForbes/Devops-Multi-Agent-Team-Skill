@@ -386,10 +386,15 @@ function loanThenOrdinary() {
 }
 
 test('work given after a loan ended keeps the role fields when the loan settles', () => {
-  const { loan, next } = loanThenOrdinary()
-  const finished = completeWork(next.board, { id: loan.id, agent: A, at: AT })
-  const before = finished.seatRoles[A]
-  const settled = settleLoans(finished, AT).board.seatRoles[A]
+  const board = seatDid(boardWith(G1, G2), { agent: A, job: 'researcher' })
+  const loan = temporaryWork(board, ask(A, 'coder', G2))
+  const accepted = acceptWork(loan.board, { id: loan.id, agent: A, at: AT })
+  const finished = completeWork(accepted, { id: loan.id, agent: A, at: AT })
+  const given = give(finished, { agent: A, job: 'coder', goal: G1 })
+  const acceptedOrdinary = acceptWork(given.board, { id: given.id, agent: A, at: AT })
+  const doneOrdinary = completeWork(acceptedOrdinary, { id: given.id, agent: A, at: AT })
+  const before = doneOrdinary.seatRoles[A]
+  const settled = settleLoans(doneOrdinary, AT).board.seatRoles[A]
   assert.equal(settled.temporary, undefined)
   assert.equal(settled.current, before.current)
   assert.equal(settled.doing, before.doing)

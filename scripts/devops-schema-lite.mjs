@@ -17,7 +17,7 @@ function kindProblem(schema, value, where) {
 
 /** The first size problem of a string or array, or undefined. */
 function sizeProblem(schema, value, where) {
-  if (typeof value === 'string' && value.length > (schema.maxLength ?? Infinity)) {
+  if (typeof value === 'string' && [...value].length > (schema.maxLength ?? Infinity)) {
     return `${where} is longer than ${schema.maxLength} characters`
   }
   if (Array.isArray(value) && value.length > (schema.maxItems ?? Infinity)) {

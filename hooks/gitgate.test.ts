@@ -229,9 +229,11 @@ test('a write to a file named config or inside .git is refused from any director
     expect(problem(command), command).toBeTruthy()
   }
   for (const command of ['cat config', 'grep a config', 'echo x > configure.ac', 'cp a b',
-    'sed -i s/a/b/ src/app.ts']) {
+    'cp .git/config /tmp/config-backup', 'sed -i s/a/b/ src/app.ts']) {
     expect(problem(command), command).toBeUndefined()
   }
+  expect(problem('mv .git/config /tmp/config-backup')).toBeTruthy()
+  expect(problem('cp /tmp/c .git/config')).toBeTruthy()
 })
 
 test('no interpreter may start the MCP server, whatever its spelling', () => {
@@ -242,7 +244,12 @@ test('no interpreter may start the MCP server, whatever its spelling', () => {
     'cd mcp && node server.mjs', 'bun mcp/server.mjs', 'sh -c "node mcp/server.mjs"',
     'node mcp/s?rver.mjs', 'echo x | node mcp/server.mjs']
   for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  for (const command of ['cp mcp/server.mjs /tmp/srv.mjs', 'cp -t /tmp mcp/server.mjs',
+    'ln mcp/server.mjs /tmp/srv.mjs']) {
+    expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  }
   for (const command of ['cat mcp/server.mjs', 'git add mcp/server.mjs', 'node server.js',
+    'cp readme.md /tmp/server.mjs',
     'node --test mcp/server.test.mjs', 'grep -n x mcp/server.mjs']) {
     expect(scriptProblem(command, PERSON), command).toBeUndefined()
   }

@@ -41,10 +41,11 @@ test('the token file is reported by mode only, never its content', () => {
   const token = issueToken(dest, { env: { [HOOK_KEY_ENV]: key } })
   const facts = whoami({}, dest)
   assert.equal(facts.token.exists, true)
-  assert.equal(facts.token.groupOrOtherAccess, false)
   assert.ok(!JSON.stringify(facts).includes(token))
   const hash = JSON.parse(fs.readFileSync(path.join(dest, TOKEN_FILE), 'utf8')).hash
   assert.ok(!JSON.stringify(facts).includes(hash))
+  if (process.platform === 'win32') return
+  assert.equal(facts.token.groupOrOtherAccess, false)
   fs.chmodSync(path.join(dest, TOKEN_FILE), 0o644)
   assert.equal(whoami({}, dest).token.groupOrOtherAccess, true)
 })
@@ -61,7 +62,9 @@ test('the three devops git config values are shown with the file they come from'
   assert.equal(config['devops.pushScope'].value, null)
 })
 
-test('a config file or .devops writable by group or other raises a warning', () => {
+test('a config file or .devops writable by group or other raises a warning', {
+  skip: process.platform === 'win32',
+}, () => {
   const dest = repo()
   fs.mkdirSync(path.join(dest, '.devops'))
   fs.chmodSync(path.join(dest, '.devops'), 0o755)

@@ -127,7 +127,16 @@ function sprintSection(board, loop) {
 }
 
 /** The dashboard text for the board. */
-export function renderDashboard({ board, ledger, loop, project = 'project', known = [] }) {
+function registryNote(skipped) {
+  if (skipped.length === 0) return ''
+  const lines = skipped.map(row => `- ${row.file}: ${row.reason}`)
+  return `## Seat registry\n\nThe scan skipped ${skipped.length}:\n\n${lines.join('\n')}\n`
+}
+
+export function renderDashboard({
+  board, ledger, loop, project = 'project', known = [], skipped = [],
+}) {
+  const note = registryNote(skipped)
   return [
     `# Dashboard: ${project}\n`,
     'Generated from the board on each change. Do not edit: the board and the client\'s',
@@ -136,6 +145,7 @@ export function renderDashboard({ board, ledger, loop, project = 'project', know
     '',
     sprintSection(board, loop),
     seatSection(board, known),
+    ...(note === '' ? [] : [note]),
     goalsSection(board),
     '',
     visionSection(board),
@@ -148,8 +158,10 @@ export function writeDashboard(dest) {
   const board = normalizeBoard(readJson(projectPath(dest, BOARD_FILE), emptyBoard()))
   const ledger = readJson(projectPath(dest, CATALOG_FILE), emptyLedger())
   const loop = readJson(projectPath(dest, LOOP_FILE), undefined)
-  const { seats: known } = knownSeats(dest, board)
-  const text = renderDashboard({ board, ledger, loop, project: path.basename(dest), known })
+  const { seats: known, skipped } = knownSeats(dest, board)
+  const text = renderDashboard({
+    board, ledger, loop, project: path.basename(dest), known, skipped,
+  })
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   writeAtomic(file, text)

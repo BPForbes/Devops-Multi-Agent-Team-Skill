@@ -1,6 +1,7 @@
 // A bound seat reads and names only what the board's allocation gives it, and
 // text one seat wrote reaches another fenced as untrusted data.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -96,11 +97,13 @@ test('a comment that tries to close the fence reaches another seat fenced', asyn
   })
 })
 
-test('without ajv the limits still refuse an unbounded list and an unknown field', async () => {
+test('without ajv the limits still refuse an unbounded list and an unknown field', async t => {
   const { dest } = makeProject()
   const hook = path.resolve(path.dirname(SERVER), '../scripts/fixtures/no-ajv-register.mjs')
-  const env = { DEVOPS_MCP_ROOTS: dest, NODE_OPTIONS: `--import=${hook}` }
-  const c = await mcpClient('node', [SERVER], env)
+  const probe = spawnSync(process.execPath, ['--import', hook, '--eval', ''], { encoding: 'utf8' })
+  if (probe.status !== 0) return t.skip('this Node has no --import module register')
+  const env = { DEVOPS_MCP_ROOTS: dest }
+  const c = await mcpClient('node', ['--import', hook, SERVER], env)
   try {
     const tools = (await c.rpc('tools/list')).result.tools
     const unknown = await c.rpc('tools/call', {

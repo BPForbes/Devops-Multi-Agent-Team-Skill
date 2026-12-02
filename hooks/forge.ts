@@ -189,11 +189,30 @@ function namesServer(word: string, line: string): boolean {
   })
 }
 
+const SERVER_COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'ditto'])
+
+/** Operands a copier reads: everything except the destination (`-t` or the last operand). */
+function copySources(args: string[]): string[] {
+  const at = args.findIndex(word => word === '-t' || word === '--target-directory')
+  if (at !== -1) return args.filter((word, i) => i !== at && i !== at + 1 && !word.startsWith('-'))
+  const joined = args.findIndex(word => word.startsWith('--target-directory='))
+  if (joined !== -1) return args.filter((word, i) => i !== joined && !word.startsWith('-'))
+  return args.filter(word => !word.startsWith('-')).slice(0, -1)
+}
+
+/** True when a copier reads mcp/server.mjs. A copy under another name would start unbound. */
+function copiesServer(simple: Simple, command: string): boolean {
+  const head = headOf(simple)
+  if (!SERVER_COPIERS.has(head.name)) return false
+  return copySources(simple.words.slice(head.at + 1)).some(word => namesServer(word, command))
+}
+
 /** The refusal for any program other than a reader that is handed the MCP server file. */
 function serverProblem(command: string): string | undefined {
   const named = (simple: Simple): boolean => [...simple.words, ...simple.reads]
     .some(word => word.split(/[\s;&|()<>`'"=:]+/).some(piece => namesServer(piece, command)))
-  const runs = tokenize(command).filter(simple => named(simple) && !BENIGN.has(headOf(simple).name))
+  const runs = tokenize(command).filter(simple => copiesServer(simple, command)
+    || (named(simple) && !BENIGN.has(headOf(simple).name)))
   return runs.length > 0 ? SERVER_REFUSAL : undefined
 }
 

@@ -10,9 +10,9 @@ import {
 } from './gitgate'
 import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
-  interpretDevopsIntent, isMerge, isProtectedPath, isSideBranch, isSingleCommand, namesPush,
-  PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords, splitArgs, treeOf,
-  verdictOf,
+  interpretDevopsIntent, isProtectedLocation, isSideBranch, isSingleCommand, namesPush,
+  PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords, splitArgs,
+  treeOf, verdictOf,
 } from './guard'
 import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
@@ -246,11 +246,20 @@ const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot 
   + 'to confirm the seat shows as a bound seat.'
 const NO_TOKEN = 'the person token could not be issued, so nothing was run'
 
+/** The argument list the script hashes: the word's args, repo flags, then `--dest`. */
+async function boundArgs($: EngineInterface, args: string[], word?: string): Promise<string[]> {
+  const root = await $.session.root()
+  const repo = word !== undefined && REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
+  const where = repo === undefined ? [] : ['--repo', repo]
+  return [...args, ...where, '--dest', root]
+}
+
 /** The person's word: typed flags dropped, the issued token appended. */
 async function personWord($: EngineInterface, word: string, rest: string): Promise<string> {
-  const proof = await personProof($, word)
+  const userArgs = withoutFlags(shellWords(rest), PERSON_DROPPED)
+  const proof = await personProof($, word, await boundArgs($, userArgs, word))
   if (proof === undefined) return NO_TOKEN
-  const out = await wordRun($, word, [...withoutFlags(shellWords(rest), PERSON_DROPPED), ...proof])
+  const out = await wordRun($, word, [...userArgs, ...proof])
   return redacted(out, proof[1])
 }
 
@@ -261,15 +270,19 @@ const redacted = (text: string, token: string): string => text.split(token).join
 const seatWord = ($: EngineInterface, word: string, rest: string): Promise<string> =>
   wordRun($, word, withoutFlags(shellWords(rest), OTHER_DROPPED))
 
-/** The token for the person's word, as the flag to append, or undefined when it could not be issued. */
-async function personProof($: EngineInterface, word: string): Promise<string[] | undefined> {
-  const issued = await runPluginScript($, TOKEN_SCRIPT, ['issue', '--word', word], HOOK_KEY_ENV)
+/** The token for the person's word, bound to `bound`, or undefined when it could not be issued. */
+async function personProof(
+  $: EngineInterface, word: string, bound: string[],
+): Promise<string[] | undefined> {
+  const issued = await runPluginScript(
+    $, TOKEN_SCRIPT, ['issue', '--word', word, '--args', JSON.stringify(bound)], HOOK_KEY_ENV,
+  )
   return issued.ok && issued.out !== undefined ? [TOKEN_FLAG, issued.out] : undefined
 }
 
 /** A chain command that is the person's, with the token the chain script checks. */
 async function personChain($: EngineInterface, args: string[]) {
-  const proof = await personProof($, args[0])
+  const proof = await personProof($, args[0], await boundArgs($, args.slice(1)))
   if (proof === undefined) return { out: NO_TOKEN, ok: false }
   const ran = await runPluginScript($, CHAIN_SCRIPT, [...args, ...proof])
   return { ...ran, out: ran.out === undefined ? undefined : redacted(ran.out, proof[1]) }
@@ -607,7 +620,9 @@ async function gitAs(
   return gitOut($, await shellDir($), [...options, ...args])
 }
 
-const HERE: GitCall = { sub: undefined, args: [], dirs: [], configs: [], env: [], opaque: false }
+const HERE: GitCall = {
+  sub: undefined, args: [], dirs: [], configs: [], env: [], opaque: false, dynamic: false,
+}
 
 /** The branch a git call lands on; unreadable when git cannot be asked in its folder. */
 async function landingOf($: EngineInterface, call: GitCall): Promise<Landing> {
@@ -1226,7 +1241,7 @@ export const register: Register = on => {
   for (const tool of PROTECTED_WRITE_TOOLS) {
     on('tool.call', { tool }, async ($, e, next) => {
       const target = fileTargetOf(e)
-      const guarded = target === undefined || isProtectedPath(target)
+      const guarded = target === undefined || isProtectedLocation(target)
       if (!guarded || !(await skillActive($))) return next(e)
       if (!(await seatIsBound($))) return next(e)
       if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }
