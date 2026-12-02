@@ -195,11 +195,13 @@ function copyDestinations(args: string[]): string[] {
 export function configFileProblem(reading: Reading): string | undefined {
   const aimed = (cmd: Reading['cmds'][number]): string[] =>
     (SOURCE_SAFE.has(cmd.head) ? copyDestinations(cmd.args) : cmd.args)
+  const touched = (cmd: Reading['cmds'][number]): string[] =>
+    [...aimed(cmd), ...cmd.writes]
   const writesFile = (cmd: Reading['cmds'][number]): boolean => cmd.writes.some(word =>
     GIT_DIR_PATH.test(word)) || (FILE_WRITERS.has(cmd.head) && aimed(cmd).some(word =>
     GIT_DIR_PATH.test(word)))
   const touches = reading.cmds.some(cmd => cmd.head !== 'git' && !READERS.has(cmd.head)
-    && ([...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)) || writesFile(cmd)))
+    && (touched(cmd).some(word => CONFIG_FILE.test(word)) || writesFile(cmd)))
   return touches
     ? `the repository config file is not edited from the shell: ${CONFIG_REFUSAL}`
     : undefined
