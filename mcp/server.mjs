@@ -1235,7 +1235,7 @@ const TOOLS = [
       const team = board.handoffs?.[args.id]?.payload?.from?.team
       return {
         board: leadReviewDecision(board, {
-          id: args.id, by: args.caller, members: teamMembers({ ...args, team }),
+          id: args.id, by: claimedCaller(args), members: teamMembers({ ...args, team }),
           decision: args.decision, reason: args.reason, at: now(),
         }),
       }

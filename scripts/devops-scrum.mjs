@@ -333,11 +333,16 @@ function parseBugs(bugs, attendees) {
 function workDone(next, meeting, notes) {
   const dailies = heldMeetings(next, { kinds: ['daily'] })
   const listed = new Set(dailies.flatMap(m => (m.record?.work_done ?? []).map(w => w.work)))
-  const start = dailies.filter(m => m.sprint !== meeting.sprint).at(-1)?.held_at
-    ?? heldMeetings(next, { sprint: meeting.sprint, kinds: ['planning'] })[0]?.held_at
+  const teamDailies = dailies.filter(m => m.team === meeting.team)
+  const planned = heldMeetings(next, {
+    sprint: meeting.sprint, team: meeting.team, kinds: ['planning'],
+  })
+  const start = teamDailies.filter(m => m.sprint !== meeting.sprint).at(-1)?.held_at
+    ?? planned[0]?.held_at
   const legacy = dailies.filter(m => m.record?.work_done === undefined)
   const since = seat => {
-    const at = legacy.findLast(m => (m.attendees ?? []).includes(seat))?.held_at
+    const own = m => m.team === seatTeam(next, seat) && (m.attendees ?? []).includes(seat)
+    const at = legacy.findLast(own)?.held_at
     return timeOf(at) > timeOf(start) ? at : start
   }
   const onTeam = agent => seatTeam(next, agent) === meeting.team
