@@ -357,8 +357,6 @@ hold Planning, Refinement or Review without it. When the meeting lists
 discussed; with none, it only records the BA as absent. With `askClient:
 true` (the BA is busy, and only with open questions) the thread asks the
 client too, listed on the dashboard under "Waiting for the client" until
-the client answers on the thread (`/devops comment --thread T TEXT`, add
-`--resolve` to close it). The meeting's lead, the BA and Orchestration can
-reply to and close that thread too, even on a backlog goal no team builds.
+the client answers.
 Planning, Refinement and Review records keep `desires`: each discussed
 goal's objective, acceptance and the client's own vision words.

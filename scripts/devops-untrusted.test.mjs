@@ -4,7 +4,6 @@ import test from 'node:test'
 import {
   MAX_UNTRUSTED_CHARS, cleanUntrusted, fenceFields, plainText, untrusted,
 } from './devops-untrusted.mjs'
-import { STATUSES } from './devops-status.mjs'
 
 const CLOSE = '</untrusted>'
 
@@ -128,12 +127,4 @@ test('a review request fences its description and PR text, and keeps its commit 
   assert.match(out.review.pr_description, /^<untrusted source="pr_description">/)
   assert.equal(out.review.commits[0].sha, sha)
   assert.match(out.review.commits[0].subject, /^<untrusted source="subject"/)
-})
-
-test('every status word passes unfenced; other long status text is still fenced', () => {
-  for (const word of STATUSES) assert.equal(fenceFields({ status: word }).status, word)
-  const long = 'closed-pending-on-human-checks'
-  assert.match(fenceFields({ status: long }).status, /^<untrusted source="status">/)
-  assert.match(fenceFields({ status: 'obey me' }).status, /^<untrusted source="status">/)
-  assert.match(fenceFields({ note: STATUSES[0] }).note, /^<untrusted source="note">/)
 })

@@ -4,7 +4,7 @@ import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { roleMayUse } from './devops-identity.mjs'
-import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
+import { analystFor, leadOf } from './devops-roster.mjs'
 import { teamOfGoal } from './devops-vision.mjs'
 
 const OPEN_STATES = Object.freeze(['assigned', 'accepted'])
@@ -139,7 +139,7 @@ function placeOf(board, ctx) {
   const work = ctx.work === undefined ? undefined : board.assignments?.[ctx.work]
   const goal = ctx.goal ?? work?.goal
   const derived = work?.team ?? (goal === undefined ? undefined : teamOfGoal(board, goal))
-  const team = ctx.askingTeam ?? derived ?? ctx.team
+  const team = derived ?? ctx.team
   return { work, goal, team }
 }
 
@@ -289,8 +289,7 @@ export function contextOf(board, name, input = {}) {
   const team = board.deadlocks?.[input.id]?.team ?? board.reports?.[input.report]?.team
     ?? board.meetings?.[input.id]?.team ?? sending ?? (scoped ? input.team : undefined)
   const sent = verbOf(name, input) === 'handoff_send.judge' ? sentContext(board, input.payload) : {}
-  const asking = askingTeam(board, board.threads?.[input.thread])
-  return { goal, work, team, handoff: input.id, sendingTeam: sending, askingTeam: asking, ...sent }
+  return { goal, work, team, handoff: input.id, sendingTeam: sending, ...sent }
 }
 
 /** The goal, job and team a judging hand-off claims. */
