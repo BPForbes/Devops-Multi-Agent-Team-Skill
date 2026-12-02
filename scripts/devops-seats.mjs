@@ -11,7 +11,12 @@ const BOARD_EXT = '.json'
 
 /** The team board files, or a `failed` reason when the directory cannot be read. */
 function teamFiles(dest) {
-  const dir = projectPath(dest, TEAM_DIR)
+  let dir
+  try {
+    dir = projectPath(dest, TEAM_DIR)
+  } catch (error) {
+    return { files: [], failed: { file: TEAM_DIR, reason: error.message } }
+  }
   if (!fs.existsSync(dir)) return { files: [] }
   try {
     const files = fs.readdirSync(dir).filter(name => name.endsWith(BOARD_EXT)).sort()

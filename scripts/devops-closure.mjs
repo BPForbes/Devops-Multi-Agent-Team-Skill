@@ -26,6 +26,7 @@ const SENSITIVE_PATHS = Object.freeze([
   /^hooks\//i, /^mcp\//i, /^\.github\//i, /^\.devops\//i, /^\.claude(-plugin)?\//i,
   /^(agents|commands|rules|skills)\//i, /^package(-lock)?\.json$/i, /^standards\.json$/i,
   /^scripts\/devops-(signatures|chain|identity|permissions|token|closure|publication|concerns)/i,
+  /^docs\/schemas\//i,
 ])
 const ALLOWED_PATHS = Object.freeze([
   /\.test\.(mjs|js|ts)$/i, /^docs\//i, /^(README|CHANGELOG)[^/]*\.md$/i,
@@ -188,6 +189,7 @@ export function derivedPaths(dest, row, supplied) {
   const base = serverBase(dest, row, fixed)
   const own = changedPaths(dest, base, fixed.tree)
   need(Array.isArray(own), `git cannot compare ${base} with the fixed tree`)
+  if (own.length === 0) return own
   const claimed = found?.commit === undefined ? [] : changedPaths(dest, found.commit, fixed.tree)
   const derived = [...new Set([...own, ...(Array.isArray(claimed) ? claimed : [])])]
   const known = new Set(derived)

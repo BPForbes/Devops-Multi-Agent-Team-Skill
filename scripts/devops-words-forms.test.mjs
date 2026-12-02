@@ -230,7 +230,7 @@ test('a lending error does not undo the advance: busyError is returned and logge
   fs.mkdirSync(shown)
   const out = call(dest, 'advance', ORCHESTRATION, {})
   assert.equal(out.action, 'wait')
-  assert.deepEqual(out.busy, [])
+  assert.ok(out.busy.length > 0, 'loans committed before the dashboard failed stay reported')
   assert.equal(typeof out.busyError, 'string')
   const failed = readLog(dest).filter(entry => entry.word === 'loop-advance' && entry.ok === false)
   assert.equal(failed.length, 1)

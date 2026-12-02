@@ -177,11 +177,24 @@ const CONFIG_FILE = /\.git[\\/]config|[\\/]config\.worktree\b/
 const GIT_DIR_PATH = /(?:^|[\\/])\.git(?:[\\/]|$)|(?:^|[\\/])config(?:\.worktree)?$/
 const FILE_WRITERS = new Set(['tee', 'cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'sed',
   'perl', 'truncate', 'touch'])
+/** Copiers that leave the source in place: only the destination can change the config. */
+const SOURCE_SAFE = new Set(['cp', 'ln', 'install', 'rsync', 'ditto'])
+
+/** Where a copier writes: the `-t` directory, else the last operand. */
+function copyDestinations(args: string[]): string[] {
+  const at = args.findIndex(word => word === '-t' || word === '--target-directory')
+  if (at !== -1) return [`${args[at + 1] ?? ''}/`]
+  const joined = args.find(word => word.startsWith('--target-directory='))
+  if (joined !== undefined) return [`${joined.slice('--target-directory='.length)}/`]
+  return args.filter(word => !word.startsWith('-')).slice(-1)
+}
 
 /** The reason a command could write the repository's config file directly, or undefined. */
 export function configFileProblem(reading: Reading): string | undefined {
+  const aimed = (cmd: Reading['cmds'][number]): string[] =>
+    (SOURCE_SAFE.has(cmd.head) ? copyDestinations(cmd.args) : cmd.args)
   const writesFile = (cmd: Reading['cmds'][number]): boolean => cmd.writes.some(word =>
-    GIT_DIR_PATH.test(word)) || (FILE_WRITERS.has(cmd.head) && cmd.args.some(word =>
+    GIT_DIR_PATH.test(word)) || (FILE_WRITERS.has(cmd.head) && aimed(cmd).some(word =>
     GIT_DIR_PATH.test(word)))
   const touches = reading.cmds.some(cmd => cmd.head !== 'git' && !READERS.has(cmd.head)
     && ([...cmd.args, ...cmd.writes].some(word => CONFIG_FILE.test(word)) || writesFile(cmd)))

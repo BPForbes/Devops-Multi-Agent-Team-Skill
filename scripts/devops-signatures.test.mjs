@@ -148,6 +148,33 @@ test('work that is held, released, carried or only assigned gives no role', () =
   }
 })
 
+test('a done judging row on another sprint does not block this sprint', () => {
+  const oldGoal = 'goal-0000aa'
+  const sprintGoal = 'goal-0000bb'
+  const board = {
+    ...emptyBoard(),
+    goals: {
+      [oldGoal]: { title: 'old', state: 'done', sprint: 'sprint-000000', history: [] },
+      [sprintGoal]: { title: 'now', state: 'qa', sprint: SPRINT, history: [] },
+    },
+    assignments: {
+      'work-000001': {
+        agent: SEATS.qa, job: 'qa', state: 'done', goal: oldGoal, team: 'team-000001',
+      },
+      'work-000002': {
+        agent: SEATS.qa, job: 'qa', state: 'accepted', goal: sprintGoal, team: 'team-000002',
+      },
+    },
+    seatRoles: { [SEATS.qa]: { primary: 'qa', current: 'qa', history: [] } },
+  }
+  const goals = [sprintGoal]
+  const onlyOldBlocked = (b, agent, goal) => goal !== oldGoal
+  assert.equal(holdsRole(board, SEATS.qa, 'qa', { mayJudge: onlyOldBlocked }), false)
+  assert.equal(holdsRole(board, SEATS.qa, 'qa', { mayJudge: onlyOldBlocked, goals }), true)
+  const blockNow = (b, agent, goal) => goal !== sprintGoal
+  assert.equal(holdsRole(board, SEATS.qa, 'qa', { mayJudge: blockNow, goals }), false)
+})
+
 test('a seat promoted from building into a judging role does not hold it', () => {
   const board = {
     ...emptyBoard(),

@@ -111,14 +111,22 @@ function claimTakeover(lock, raw) {
 
 /** Creates the lock file holding this holder's id; false when it exists. */
 function tryCreate(lock, id = '') {
+  const tmp = `${lock}.${process.pid}.${crypto.randomBytes(UUID_BYTES).toString('hex')}.tmp`
+  const body = JSON.stringify({ pid: process.pid, at: Date.now(), id })
+  let fd
   try {
-    const fd = fs.openSync(lock, 'wx')
-    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), id }))
+    fd = fs.openSync(tmp, 'wx')
+    fs.writeSync(fd, body)
     fs.closeSync(fd)
+    fd = undefined
+    fs.linkSync(tmp, lock)
     return true
   } catch (error) {
     if (error.code === 'EEXIST') return false
     throw error
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+    fs.rmSync(tmp, { force: true })
   }
 }
 

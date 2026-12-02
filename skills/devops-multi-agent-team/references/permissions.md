@@ -4,9 +4,11 @@ scripts/devops-permissions.mjs. Do not edit by hand: run
 
 # Who may run what
 
-One table decides it (`authorize`, `scripts/devops-permissions.mjs`). A caller who
-is unbound, holds no listed role, or runs a verb missing here is refused. Roles come
-from the board, never from typed text; the person needs the verified token.
+One table decides it (`authorize`, `scripts/devops-permissions.mjs`). An unbound
+caller cannot run a role-restricted verb without the proof that verb requires.
+Open verbs, such as `chain.waiting`, stay available. A caller who holds no listed
+role, or runs a verb missing here, is refused. Roles come from the board, never
+from typed text; the person needs the verified token.
 
 ## Untrusted text
 

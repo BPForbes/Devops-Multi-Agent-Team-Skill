@@ -59,12 +59,22 @@ export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
   const file = keyFileOf(dest)
   withLock(file, () => {
     const seen = readJson(seenFileOf(dest), null)
-    const refusal = registerRefusal(readJson(file, null), seen)
+    const held = readJson(file, null)
+    const refusal = registerRefusal(held, seen)
     need(refusal === undefined, refusal)
     const hash = hashOf(key)
+    const previous = held === null ? undefined : `${JSON.stringify(held)}\n`
     writeOwnerOnly(file, `${JSON.stringify({ hash, pid })}\n`)
     const first = seen?.first ?? new Date().toISOString()
-    writeOwnerOnly(seenFileOf(dest), `${JSON.stringify({ first, check: checkOf(hash), pid })}\n`)
+    try {
+      writeOwnerOnly(seenFileOf(dest), `${JSON.stringify({ first, check: checkOf(hash), pid })}\n`)
+    } catch (error) {
+      try {
+        if (previous === undefined) fs.rmSync(file, { force: true })
+        else writeOwnerOnly(file, previous)
+      } catch { /* the tombstone error is the one to report */ }
+      throw error
+    }
   }, { staleMs: LOCK_STALE_MS })
 }
 
@@ -72,8 +82,8 @@ export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
 function hookKeyOk(dest, key) {
   const held = readJson(keyFileOf(dest), null)
   const seen = readJson(seenFileOf(dest), null)
-  if (typeof key !== 'string' || key === '' || held === null) return false
-  if (seen !== null && seen.check !== checkOf(held.hash)) return false
+  if (typeof key !== 'string' || key === '' || held === null || seen === null) return false
+  if (seen.check !== checkOf(held.hash)) return false
   const a = Buffer.from(held.hash)
   const b = Buffer.from(hashOf(key))
   return a.length === b.length && crypto.timingSafeEqual(a, b)
@@ -82,13 +92,20 @@ function hookKeyOk(dest, key) {
 /** Writes the file owner-only from the first byte: a 0600 temp file, then a rename. */
 function writeOwnerOnly(file, text) {
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(TOKEN_BYTES).toString('hex')}.tmp`
-  const fd = fs.openSync(tmp, 'wx', OWNER_ONLY)
   try {
-    fs.writeSync(fd, text)
-  } finally {
-    fs.closeSync(fd)
+    const fd = fs.openSync(tmp, 'wx', OWNER_ONLY)
+    try {
+      fs.writeSync(fd, text)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    try {
+      fs.rmSync(tmp, { force: true })
+    } catch { /* the write or rename error is the one to report */ }
+    throw error
   }
-  fs.renameSync(tmp, file)
 }
 
 /** Reads the token record under the lock and stores what `change` returns, owner-only. */

@@ -68,7 +68,9 @@ test('only the hash is stored, and the file is the owner only', () => {
   const token = issue(dest)
   const file = path.join(dest, TOKEN_FILE)
   assert.ok(!fs.readFileSync(file, 'utf8').includes(token))
-  assert.equal(fs.statSync(file).mode % GROUP_AND_OTHER_BITS, 0)
+  if (process.platform !== 'win32') {
+    assert.equal(fs.statSync(file).mode % GROUP_AND_OTHER_BITS, 0)
+  }
 })
 
 test('the command line carries the token as --person-token', () => {
@@ -183,9 +185,12 @@ test('the file is owner-only from creation, whatever the umask', () => {
   try {
     issue(dest)
     const file = path.join(dest, TOKEN_FILE)
-    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
-    consumeToken(dest, 'wrong')
-    assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
+    assert.ok(fs.existsSync(file))
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
+      consumeToken(dest, 'wrong')
+      assert.equal(fs.statSync(file).mode % 0o1000, 0o600)
+    }
   } finally {
     process.umask(before)
   }
@@ -215,6 +220,7 @@ test('a refused token leaves the file owner-only', () => {
   const dest = tmp()
   issue(dest)
   consumeToken(dest, 'wrong')
+  if (process.platform === 'win32') return
   assert.equal(fs.statSync(path.join(dest, TOKEN_FILE)).mode % GROUP_AND_OTHER_BITS, 0)
 })
 
@@ -298,4 +304,27 @@ test('a key file that does not match its tombstone is refused for register and i
   fs.writeFileSync(file, JSON.stringify(forged))
   assert.throws(() => registerHookKey(dest, 'z'.repeat(48), { pid: process.pid }), /tombstone/)
   assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/)
+})
+
+test('a key file without its tombstone cannot issue a token', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  fs.rmSync(path.join(dest, HOOK_SEEN_FILE))
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/)
+})
+
+test('a failed tombstone write keeps the previous key so registration can be retried', () => {
+  const dest = tmp()
+  const dead = 2 ** 22 + 12345
+  registerHookKey(dest, KEY, { pid: dead })
+  const seen = path.join(dest, HOOK_SEEN_FILE)
+  const file = path.join(dest, HOOK_KEY_FILE)
+  const before = fs.readFileSync(file, 'utf8')
+  fs.rmSync(seen)
+  fs.mkdirSync(seen)
+  assert.throws(() => registerHookKey(dest, 'z'.repeat(48), { pid: dead }))
+  assert.equal(fs.readFileSync(file, 'utf8'), before)
+  fs.rmSync(seen, { recursive: true })
+  registerHookKey(dest, 'z'.repeat(48), { pid: process.pid })
+  assert.equal(issueToken(dest, { env: { [HOOK_KEY_ENV]: 'z'.repeat(48) } }).length > 0, true)
 })

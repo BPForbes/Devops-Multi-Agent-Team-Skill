@@ -461,12 +461,33 @@ const SEALED_NAMES = new Set([
 ])
 const SEALED_DIRS = /(?:^|\/)(?:devops-skill|thoughts|non-final)$/
 
-/** Whether `path` names a protected file, however it is spelled (`./`, `a/../`, `\\`). */
+/** `path` with `..` and `.` removed, without following links. */
+function lexicalPath(path: string): string {
+  const slash = path.replace(/\\/g, '/')
+  const absolute = slash.startsWith('/')
+  const out: string[] = []
+  for (const part of slash.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      if (out.length > 0 && out.at(-1) !== '..') out.pop()
+      else if (!absolute) out.push('..')
+      continue
+    }
+    out.push(part)
+  }
+  return `${absolute ? '/' : ''}${out.join('/')}`
+}
+
+/** Whether a resolved path is a protected location. Bare state-file names are not sealed. */
+export function isProtectedLocation(path: string): boolean {
+  const joined = lexicalPath(path)
+  return PROTECTED_PATH.test(joined) || SEALED_DIRS.test(joined)
+}
+
+/** Whether `path` is protected, including a bare state-file name from any directory. */
 export function isProtectedPath(path: string): boolean {
-  const parts = path.replace(/\\/g, '/').split('/').filter(part => part !== '.' && part !== '')
-  const joined = parts.join('/')
-  return PROTECTED_PATH.test(joined) || SEALED_NAMES.has(parts.at(-1) ?? '')
-    || SEALED_DIRS.test(joined)
+  const base = lexicalPath(path).split('/').filter(part => part !== '').at(-1) ?? ''
+  return isProtectedLocation(path) || SEALED_NAMES.has(base)
 }
 
 const FILE_WRITERS = new Set([
@@ -474,14 +495,14 @@ const FILE_WRITERS = new Set([
   'rmdir', 'shred',
 ])
 const DD_OUTPUT = 'of='
-const REDIRECT = /^\d*>>?(.*)$/
+const REDIRECT = /(\d*>>?)(.*)$/
 
-/** A redirect target (`>f`, `> f`, `2>>f`) or a `of=f` operand, as the path it names. */
+/** A redirect target (`>f`, `> f`, `2>>f`, `echo x>f`) or a `of=f` operand. */
 function targetsOf(words: string[]): string[] {
   return words.flatMap((word, at) => {
     const redirect = REDIRECT.exec(word)
     if (redirect === null) return word.startsWith(DD_OUTPUT) ? [word.slice(DD_OUTPUT.length)] : []
-    return [redirect[1] === '' ? words[at + 1] ?? '' : redirect[1]]
+    return [redirect[2] === '' ? words[at + 1] ?? '' : redirect[2]]
   })
 }
 

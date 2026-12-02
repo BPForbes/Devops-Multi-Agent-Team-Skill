@@ -37,7 +37,6 @@ const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
 const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
 const PLAIN_KEY = /^[A-Za-z0-9_][\w./@:-]*$/
-const MAX_KEY = 40
 
 /** One JSON value with every string fenced except an id, a hash or a time; keys are kept plain. */
 function fenceJson(value: unknown, key: string | undefined): unknown {
@@ -48,8 +47,8 @@ function fenceJson(value: unknown, key: string | undefined): unknown {
   if (Array.isArray(value)) return value.map(item => fenceJson(item, key))
   if (value === null || typeof value !== 'object') return value
   return Object.fromEntries(Object.entries(value).map(([name, item]) => {
-    const plain = name.length <= MAX_KEY && PLAIN_KEY.test(name)
-    const cut = cleanUntrusted(name, MAX_KEY).replace(/\s+/g, ' ')
+    const plain = PLAIN_KEY.test(name)
+    const cut = cleanUntrusted(name).replace(/\s+/g, ' ')
     const shown = plain ? name : `<untrusted source="key">${cut}</untrusted>`
     return [shown, fenceJson(item, name)]
   }))

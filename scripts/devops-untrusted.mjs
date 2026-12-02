@@ -54,7 +54,6 @@ const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/i
 const BRANCH_VALUE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
 const MAX_TOKEN = 24
 const MAX_BRANCH = 64
-const MAX_KEY = 40
 const PLAIN_KEY = /^[A-Za-z0-9_][\w./@:-]*$/
 const FIXED_SPEAKERS = new Set(['client', 'orchestration', 'none'])
 
@@ -94,8 +93,8 @@ function authorOf(owner) {
 
 /** An object key as text: a plain identifier stays; anything else is cleaned, cut and marked. */
 function fenceKey(name) {
-  if (name.length <= MAX_KEY && PLAIN_KEY.test(name)) return name
-  const clean = cleanUntrusted(name, MAX_KEY).replace(/\s+/g, ' ')
+  if (PLAIN_KEY.test(name)) return name
+  const clean = cleanUntrusted(name).replace(/\s+/g, ' ')
   return `<untrusted source="key">${clean}</untrusted>`
 }
 

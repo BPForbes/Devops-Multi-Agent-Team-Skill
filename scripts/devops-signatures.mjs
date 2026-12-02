@@ -45,13 +45,20 @@ export function chainGate(board, sprint, tree) {
   return { sprint, tree, complete: next === undefined, next: next ?? null, signs }
 }
 
+/** Goals filed on `sprint`: a judging role is checked against these, not older sprints. */
+function sprintGoals(board, sprint) {
+  return Object.entries(normalizeBoard(board).goals)
+    .filter(([, row]) => row.sprint === sprint).map(([id]) => id)
+}
+
 /** Records the signature of `role` on `tree`. */
 export function signChain(board, { sprint, role, by, tree, at, ba, mayJudge }) {
   need(CHAIN.includes(role), `signature roles: ${CHAIN.join(', ')}`)
   need(role !== 'client', 'the client signs with publish-approve')
   need(typeof by === 'string' && by !== '', 'a signature names who signs')
   need(typeof tree === 'string' && tree !== '', 'a signature names the tree it signs')
-  need(holdsRole(board, by, role, { ba, mayJudge }), `${by} does not hold the ${role} role`)
+  need(holdsRole(board, by, role, { ba, mayJudge, goals: sprintGoals(board, sprint) }),
+    `${by} does not hold the ${role} role`)
   const gate = chainGate(board, sprint, tree)
   need(gate.next !== null, `sprint ${sprint} is already signed for this tree`)
   need(gate.next === role, `the next signature is ${gate.next}, not ${role}`)
@@ -77,7 +84,8 @@ export function approveChain(board, { sprint, tree, at }) {
 export function denyChain(board, { sprint, role, by, reason, tree, at, ba, mayJudge }) {
   need(CHAIN.includes(role), `signature roles: ${CHAIN.join(', ')}`)
   need(typeof reason === 'string' && reason.trim() !== '', 'a denial says why')
-  need(holdsRole(board, by, role, { ba, mayJudge }), `${by} does not hold the ${role} role`)
+  need(holdsRole(board, by, role, { ba, mayJudge, goals: sprintGoals(board, sprint) }),
+    `${by} does not hold the ${role} role`)
   const from = CHAIN.indexOf(role)
   const record = recordOf(board, sprint)
   const cache = cacheOf(record)

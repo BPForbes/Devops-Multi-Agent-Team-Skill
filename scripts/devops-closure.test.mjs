@@ -494,6 +494,31 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
   assert.throws(() => closing('all'), /needs the person/)
 })
 
+test('a schema under docs/schemas needs the person', () => {
+  const made = fixRepo(dest => {
+    mkdirSync(join(dest, 'docs/schemas'), { recursive: true })
+    writeFileSync(join(dest, 'docs/schemas/envelopes.schema.json'), '{}')
+  })
+  setClosure(made.dest, 'all-but-risky')
+  assert.throws(() => closeFor(made.dest, goalFor(made), INPUT), /sensitive path: docs\/schemas/)
+})
+
+test('an empty server diff does not take paths from the found commit alone', () => {
+  const made = fixRepo(dest => writeFileSync(join(dest, 'hooks/x.ts'), 'two'))
+  writeFileSync(join(made.dest, 'docs/a.md'), 'two')
+  git(made.dest, 'add', '-A')
+  git(made.dest, 'commit', '-q', '-m', 'docs')
+  const tip = git(made.dest, 'rev-parse', 'HEAD')
+  const fixed = { ...made.fixed, commit: tip, tree: treeOf(made.dest) }
+  git(made.dest, 'branch', '-q', '-f', 'trunk', fixed.commit)
+  git(made.dest, 'config', 'devops.publication', 'trunk')
+  git(made.dest, 'update-ref', '-d', 'refs/remotes/origin/main')
+  const found = { branch: 'side/x', commit: git(made.dest, 'rev-parse', 'HEAD~1') }
+  const late = retree(board({ concerns: { found, fixed } }), fixed.tree)
+  setClosure(made.dest, 'all-but-risky')
+  assert.throws(() => closeFor(made.dest, late, INPUT), /paths are not known/)
+})
+
 test('a stored found commit cannot hide a sensitive path the server base shows', () => {
   const made = fixRepo(dest => writeFileSync(join(dest, 'hooks/x.ts'), 'two'))
   const hidden = join(made.dest, 'docs/a.md')

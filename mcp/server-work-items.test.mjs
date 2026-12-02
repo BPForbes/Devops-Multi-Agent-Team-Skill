@@ -78,12 +78,7 @@ function reader(child, waiting) {
   })
 }
 
-function client(env) {
-  const child = spawn('node', [SERVER], {
-    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  const waiting = new Map()
-  reader(child, waiting)
+function rpcOf(child, waiting) {
   const send = message => child.stdin.write(`${JSON.stringify(message)}\n`)
   let id = 0
   const rpc = (method, params) => new Promise((resolve, reject) => {
@@ -96,6 +91,16 @@ function client(env) {
     })
     send({ jsonrpc: '2.0', id: mine, method, params })
   })
+  return { send, rpc }
+}
+
+function client(env) {
+  const child = spawn('node', [SERVER], {
+    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const waiting = new Map()
+  reader(child, waiting)
+  const { send, rpc } = rpcOf(child, waiting)
   const call = async (name, args = {}) => {
     const response = await rpc('tools/call', { name, arguments: args })
     const text = response.result?.content?.[0]?.text ?? response.error?.message ?? ''
@@ -103,16 +108,25 @@ function client(env) {
   }
   const info = { name: 'test', version: '0' }
   const params = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: info }
+  const close = () => child.kill()
   return rpc('initialize', params).then(() => {
     send({ jsonrpc: '2.0', method: 'notifications/initialized' })
-    return { rpc, call, close: () => child.kill() }
+    return { rpc, call, close }
+  }, error => {
+    close()
+    throw error
   })
 }
 
 async function listed(env) {
   const c = await client(env)
-  const tools = (await c.rpc('tools/list')).result.tools
-  return { c, tools }
+  try {
+    const tools = (await c.rpc('tools/list')).result.tools
+    return { c, tools }
+  } catch (error) {
+    c.close()
+    throw error
+  }
 }
 
 const toolOf = (tools, name) => {

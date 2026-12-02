@@ -1212,8 +1212,10 @@ test('the token is issued for the typed word and never echoed into the output', 
   expect(chain.text).not.toContain(TOKEN)
   const issued = issueRuns(runs)
     .map(argv => argv.slice(argv.indexOf('--word')))
-  expect(issued).toEqual([['--word', 'satisfied', '--dest', '/work'],
-    ['--word', 'approve', '--dest', '/work']])
+  expect(issued).toEqual([
+    ['--word', 'satisfied', '--args', '["ok","--dest","/work"]', '--dest', '/work'],
+    ['--word', 'approve', '--args', `["${REPORT}","--dest","/work"]`, '--dest', '/work'],
+  ])
 })
 
 const publicationRuns = (runs: string[][]) => runs.filter(a => a[2] === 'publication')

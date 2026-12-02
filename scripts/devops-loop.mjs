@@ -22,6 +22,7 @@ export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, at }) {
 
 /** Records an allocated sprint: its teams carry over to the next one. */
 export function recordAllocation(loop, { sprint, carry, scopes, deferred }) {
+  need(loop.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
   const sprints = loop.sprints.includes(sprint) ? loop.sprints : [...loop.sprints, sprint]
   return { ...loop, sprints, carry, scopes: { ...loop.scopes, ...scopes }, deferred }
 }
@@ -86,7 +87,7 @@ export function clientDecision(loop, { decision, note, more, at }) {
   return { ...loop, reports, pause: null, limit: loop.limit + extra }
 }
 
-/** The tasks for the next sprint: every backlog goal (unfinished work. */
+/** Backlog goals with no sprint, plus tasks the loop deferred. */
 export function nextTasks(board, loop) {
   const backlog = Object.entries(board.goals)
     .filter(([, goal]) => goal.state === 'backlog' && !goal.sprint)

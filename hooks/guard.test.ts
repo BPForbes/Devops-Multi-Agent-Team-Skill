@@ -2,7 +2,8 @@ import { expect, test } from 'claude-code/testing'
 
 import {
   branchNameOf, chatAuthorizesPush, checkoutTargets, classify, commitInfo, interpretDevopsIntent,
-  isMerge, isProtectedPath, isReadOnlyChain, isSideBranch, isSingleCommand, namesPush, pushTarget,
+  isMerge, isProtectedLocation, isProtectedPath, isReadOnlyChain, isSideBranch, isSingleCommand,
+  namesPush, pushTarget,
   shellWords,
   seatSealDenial, splitArgs, treeOf, verdictOf,
 } from './guard'
@@ -323,7 +324,11 @@ test('a bound seat may not write the git config, board state, .devops or the kit
     expect(seatSealDenial(ok)).toBeUndefined()
   }
   expect(isProtectedPath('/work/a/../.git/config')).toBe(true)
+  expect(isProtectedPath('.devops/tmp/../teams/team-000000.json')).toBe(true)
   expect(isProtectedPath('src/devops-skill-kit.ts')).toBe(false)
+  expect(isProtectedLocation('src/board.json')).toBe(false)
+  expect(isProtectedPath('src/board.json')).toBe(true)
+  expect(seatSealDenial('echo hello>.git/config')).toContain('a seat does not write')
 })
 
 test('accepted limits: these disguised runs are NOT caught by the text rule', () => {
