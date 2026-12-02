@@ -4,10 +4,10 @@
 // exposed as MCP tools.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { admit, securitySignOff, transition } from './devops-items.mjs'
 import { assignPrimary, releaseExpired } from './devops-assign.mjs'
 import { buildDigest, digestDue } from './devops-digest.mjs'
@@ -95,6 +95,12 @@ test('one sprint runs from commitment to a digest with a verifiable log', () => 
   assert.equal(standupSummary.capped, false)
 
   const finished = working.map(item => walk(item, PATH_TO_DONE.slice(1)))
+  const raised = openStandup({
+    tick: state.tick, assignments, items: finished, lastSignature: meeting.signature,
+  })
+  assert.equal(raised.kind, 'invite', 'finished work is raised at the next standup')
+  assert.deepEqual(raised.meeting.work_done.map(w => w.item).sort(),
+    finished.map(i => i.id).sort())
   for (let n = 0; n < finished.length; n += 1) {
     state = recordCompletion(state, { nowMs: 0 }).state
   }
@@ -135,7 +141,7 @@ test('one sprint runs from commitment to a digest with a verifiable log', () => 
 })
 
 function verifyLog(events) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-e2e-'))
+  const dir = tempDir('dmat-e2e-')
   const log = path.join(dir, 'events.jsonl')
   for (const event of chainEvents(events, KEY)) appendEvent(log, event, { fence: UNFENCED })
   assert.equal(verifyChain(readEvents(log), KEY), true)

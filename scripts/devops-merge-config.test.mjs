@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './devops-test-tmp.mjs'
 
 // The merge gate checks the tree `git merge-tree` computes. These tests run
 // real git to show why the hook refuses a merge setting, and that the query
@@ -16,7 +16,7 @@ const gitIn = (repo, ...args) => execFileSync('git', ['-C', repo, ...args],
 
 /** A repository: the publication branch with its own file, and a side branch with another. */
 function repoWithSide() {
-  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'merge-config-')))
+  const repo = tempDir('merge-config-', { real: true })
   const commit = file => {
     fs.writeFileSync(path.join(repo, file), `${file}\n`)
     gitIn(repo, 'add', '.')

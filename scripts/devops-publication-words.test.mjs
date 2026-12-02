@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { runWord } from './devops-orchestrate.mjs'
 import { setPublication } from './devops-publication.mjs'
 
 function repo() {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'publication-')))
+  const dir = tempDir('publication-', { real: true })
   const git = args => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])

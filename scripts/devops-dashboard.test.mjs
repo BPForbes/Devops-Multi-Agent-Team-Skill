@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   BOARD_FILE, acceptWork, addGoal, assignWork, completeWork, emptyBoard,
 } from './devops-board.mjs'
 import { renderDashboard, writeDashboard } from './devops-dashboard.mjs'
+import { statusOf } from './devops-status.mjs'
 import { TEAM_DIR } from './devops-teams.mjs'
 import { temporaryWork } from './devops-duty.mjs'
 
@@ -50,6 +51,31 @@ test('an archived goal is hidden from the dashboard and still on the board', () 
   assert.equal(board.goals[G1].title, G1, 'the goal is kept, readable by id')
 })
 
+test('a client-signed goal is hidden; a policy close stays until the client signs', () => {
+  let board = [G1, G2].reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }),
+    emptyBoard())
+  board.goals[G1].signoffs = [{ step: 'client' }]
+  board.goals[G2].state = 'done'
+  board.goals[G2].closed = { by: 'policy' }
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.doesNotMatch(text, new RegExp(`\\| ${G1} \\|`))
+  assert.match(text, new RegExp(`\\| ${G2} \\| ${G2} \\| done \\| closed-pending-on-human-check`))
+  assert.equal(statusOf(board, G1), 'closed', 'the hidden goal still answers by id')
+})
+
+test('a meeting\'s question to the client is listed as waiting for the client', () => {
+  const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
+  const thread = { goal: G1, topic: 'Sprint Planning held without the BA', state: 'open' }
+  board.threads = { 'thread-00000a': { ...thread, ask_client: true }, 'thread-00000b': thread }
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.match(text, /### Waiting for the client\n\n- thread-00000a \(goal-000001\): Sprint/)
+  assert.doesNotMatch(text, /thread-00000b/)
+  const said = role => ({ agent: role, body: 'x', role })
+  board.threads['thread-00000a'].messages = [said('lead'), said('client')]
+  const answered = renderDashboard({ board, project: 'demo' })
+  assert.match(answered, /### Waiting for the client\n\n_none_/, 'the client answered')
+})
+
 test('the goal table shows each goal\'s derived status beside its state', () => {
   const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
   board.goals[G1].state = 'in_progress'
@@ -63,6 +89,16 @@ test('a goal in a state the board does not know shows no status and still render
   board.goals[G1].state = 'odd'
   const text = renderDashboard({ board, project: 'demo' })
   assert.match(text, new RegExp(`\\| ${G1} \\| ${G1} \\| odd \\| - \\|`))
+})
+
+test('a goal QA sent back shows in-development on the dashboard', () => {
+  const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
+  board.goals[G1].state = 'qa'
+  for (const [n, kind] of ['coder-to-review', 'review-to-qa', 'triage'].entries()) {
+    board.handoffs[`handoff-00000${n}`] = { state: 'sent', payload: { goal: G1, kind } }
+  }
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.match(text, new RegExp(`\\| ${G1} \\| ${G1} \\| qa \\| in-development \\|`))
 })
 
 test('the seat section renders with no seats', () => {
@@ -88,7 +124,7 @@ test('the loan column follows the live work row, not a stale marker', () => {
 function projectWith(boards, given = emptyBoard()) {
   const allocations = { 'sprint-000001': { teams: [{ team: TEAM, goals: [] }] } }
   const board = { ...given, allocations }
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dash-')))
+  const dest = tempDir('dash-', { real: true })
   fs.mkdirSync(path.join(dest, TEAM_DIR), { recursive: true })
   fs.mkdirSync(path.dirname(path.join(dest, BOARD_FILE)), { recursive: true })
   fs.writeFileSync(path.join(dest, BOARD_FILE), JSON.stringify(board))
@@ -161,4 +197,19 @@ test('effort is summed per team and role from the logged points and hours', asyn
   assert.match(text, /## Effort by team and role/)
   assert.match(text, new RegExp(`\\| ${TEAM} \\| coder \\| 0 \\| 1\\.5 \\|`))
   assert.match(text, new RegExp(`\\| ${TEAM} \\| researcher \\| 0\\.3 \\| 0 \\|`))
+})
+
+test('seat text on the dashboard cannot add headings, links, images or HTML', () => {
+  const evil = 'x\n## Waiting for the client\n[go](javascript:y) ![](http://t/p) <img onerror=y>'
+  let board = addGoal(emptyBoard(), { goal: G1, title: evil, at: AT })
+  Object.assign(board.goals[G1], { objective: evil, acceptance: [evil] })
+  board.goals[G1].vision = [{ source: 'lead', by: A, at: AT, text: evil }]
+  board = assignWork(board, {
+    goal: G1, job: 'coder', agent: A, team: TEAM, description: evil, by: 'orchestration', at: AT,
+  }).board
+  const text = renderDashboard({ board, project: 'demo' })
+  assert.doesNotMatch(text, /^## Waiting/m)
+  assert.doesNotMatch(text, /<img|(?<!\\)\]\(|(?<!\\)!\[/)
+  assert.match(text, /\\#\\# Waiting for the client \\\[go\\\]\(javascript:y\) \\!\\\[\\\]/)
+  assert.match(text, /&lt;img onerror=y&gt;/)
 })

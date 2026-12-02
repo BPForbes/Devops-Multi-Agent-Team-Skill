@@ -272,9 +272,35 @@ optional `question`. `needs` decides routing (section 7).
 ### 5.2 Standup (every tick)
 
 Each seat with an open item sends a `MeetingUpdate` (did, will do,
-blocked). The manager reads them, updates the board, and reassigns
-blocked work. A standup is skipped when no seat's state changed since
-the last standup. Skipped standups are logged as skipped, with the reason.
+blocked). A seat whose assignment finished since the last standup is
+invited too, even when it has no open item, and its `did` must name
+the finished item. The meeting and its summary list that work as
+`work_done`. The manager reads the updates, updates the board, and
+reassigns blocked work. A standup is skipped when no seat's state
+changed since the last standup. Skipped standups are logged as skipped,
+with the reason.
+
+Both standup paths share one rule, `finishedSince` in
+`devops-meetings.mjs`: work done now that was not done at the baseline.
+The tick path takes its baseline from the last standup's state
+signature. The board Daily Scrum (`meeting_hold`, kind `daily`) raises
+each piece of work once. Work is already raised when a held daily of
+any team lists it in `work_done`, or when its `done_at` is no later
+than the baseline: the previous sprint's last daily (else this
+sprint's first Sprint Planning), so work finished between sprints is
+raised at the next sprint's first daily. A seat attending another
+team's daily as a guest raises nothing there and keeps its own work
+for its team's daily. Old dailies without `work_done` count through
+`held_at`: the newest one the seat attended moves its baseline. One
+finished at the same moment was already raised.
+The board path refuses a daily that leaves out a seat now on the team
+with work not yet raised, or whose update's `done` does not name the
+work id. The held record stores `work_done` as `{ agent, work, goal }`
+rows. "Work done" means a seat's assignment finished, in any job. A
+seat moved to another team raises work it finished before the move at
+its new team's next daily, unless its old team's daily already did;
+no team's later daily hides the work. Both paths match a whole id
+(`namesId`): `item-1` is not named by `item-10`.
 
 ### 5.3 One-on-one
 
@@ -1216,15 +1242,15 @@ shows the balance; the dashboard shows logged effort by team and role.
 ## 16.31 Sprint gates and the client's waiver
 
 Each team runs its own sprint in this order: its Sprint Planning; the joint
-Sprint Review, which every allocated team attends or is excused from; its
-Retrospective; then its sprint closes. The sprint as a whole closes when every
-allocated team has closed. Four gates enforce the order and what a sprint needs
+Sprint Review, held once every goal of the sprint is done (16.36), which every
+allocated team attends or is excused from; its Retrospective; then its sprint
+closes. The sprint as a whole closes when every allocated team has closed. Four gates enforce the order and what a sprint needs
 before it runs (`scripts/devops-gates.mjs` holds the shared rules):
 
 | Gate | Where | Refuses |
 |------|-------|---------|
 | `seats` | `allocateAutopilot` (the seats it mints), `nextStep` in `devops-loop.mjs` (`knownSeats`; waits with `seats-missing` and `missing`) | a team that builds goals without a business-analyst, researcher, coder, reviewer, QA and security seat. Its own seats, the seats of the teams that judge its goals, and the loop's BA count; Orchestration and the client are implicit. The planner gives every building team one researcher at least, for its research brief. |
-| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning, the joint Review came after that Planning, and the Review records every allocated team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`). The retro stores `team_closed[team]` on the sprint. |
+| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning, every goal of the sprint is done (every team's, 16.36), the joint Review came after that Planning, and the Review records every allocated team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`). The retro stores `team_closed[team]` on the sprint; a waived retro may close it with goals still open, which `closeSprint` returns to the backlog. |
 | `sendback` | `leadSignOff` (so `goal_done`, `goal_signoff`); `sendHandoff` | done while a send-back on the goal is open (not closed, and no `coder-to-review` after it: `openSendBacks` in `devops-board.mjs`); a blocked Security sign-off while no send-back on the goal is open. |
 | `mindmap` | `draftAutopilot`, `allocateAutopilot` | drafting or allocating while `mindMapStatus` says the saved map is stale or missing; the refusal names `mindmap_build` with `save=true`. `currentMap` and the slice tools are not gated. |
 
@@ -1335,8 +1361,9 @@ inside one `boardChange`:
 
 **Review request.** A `coder-to-review` names its receiving team and carries
 `review`: `description` (up to 500 characters), `pr_description` (up to 4000),
-`files` (1 to 200 changed paths) and `commits` (up to 20 `{sha, subject}` on the
-item's side branch), all bounded in `validateHandoff`. The seat's team and hash
+`files` (1 to 200 changed paths) and `commits` (1 to 20 `{sha, subject}` on the
+item's side branch), all bounded in `validateHandoff`; the PR description and
+the history may not be empty. The seat's team and hash
 are the payload's `from.team` and `from.agent`, and the work item is `item`; the
 payload does not repeat them. `sendHandoff` leaves the request unrouted until
 Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
@@ -1358,20 +1385,286 @@ command comes from the registry (`hostReview` on the `security` role: `claude`
 is `/security-review`; `cursor` and `codex` are empty until verified).
 
 **Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
-before QA passes it to Security) and `closed-pending-on-human-check` (a done goal
-whose merge report is with the person; it replaces `human-signoff`). The client's
-sign-off in `closeGoal` sets `archived: true`; `activeGoals` hides archived goals
-from the dashboard, and nothing is deleted. The mind map holds no goal nodes.
+before QA passes it to Security) and `closed-pending-on-human-check` (QA and
+Security have both approved, or the goal is done; it replaces `human-signoff`
+and `ba-review`). In `qa` and `security` it reads `handoffsSince`, the goal's
+hand-offs since its last send-back (from `judged_from` on). The stored state
+never moves back, so after a QA or Security send-back the goal shows
+`in-development`, then `testing` after `coder-to-review`, then `ready-to-test`
+after `review-to-qa`. A clear Security sign-off after the latest
+`qa-to-security` shows `closed-pending-on-human-check`. `handoffsSince` and
+`isSendBack` (a kind with the `sendBack` flag in `HANDOFF_KINDS`, or a review
+request its lead sent back) live in `devops-board.mjs`; the scrum verdict
+gates, the peer check and `statusOf` share them.
+`knownStatusOf` answers `undefined` for a state the board does not know, so the
+dashboard shows `-` without reading an error message.
 
-**Demo candidates.** `demoCandidates` lists the sprint's goals in
-`closed-pending-on-human-check`; the BA schedules them on the Sprint Review
-roster. The BA seat is refused the `close` word; only the client's sign-off closes
-a goal.
+Only the client closes: `isClosed` (devops-board.mjs) is the client's signature
+or a close record with `by: 'client'`. A policy close reads
+`closed-pending-on-human-check` and stays listed until the client's push-ok. A
+reopen (`reopenGoal`) drops a policy close record into the `reopened` history
+event, so the reworked goal shows its working status and can close again. The
+push-ok (`clientSignOff`) sets
+`archived: true` at once, as does `closeGoal` on a client-signed goal;
+`activeGoals` hides archived and closed goals from the dashboard, and nothing is
+deleted. The mind map holds no goal nodes (a guard test checks it).
+
+**Demo candidates.** `demoCandidates` lists the sprint's done goals whose merge
+report is with the person (`heldByPerson`); the BA may schedule them on the
+Sprint Review roster, and every other done goal must be on it. The `status`
+word (MCP `autopilot_status`) returns them as `candidates` (`candidatesFor`): all
+of them to the loop's BA, and its teams' goals to a BA a team named at Planning
+(`analystFor`), for `sprint` or the current sprint; it changes nothing. Every
+seat is refused the `close` word (Orchestration records it); only the client's
+sign-off closes a goal.
 
 **Team lead brief.** `agents/devops-team-lead.md` is a brief-only file
 (`BRIEF_ONLY_ROLES`). `discoverRoles` lists it under `briefs`, never as a role,
-so `team-lead` is not in `JOBS` and no seat can be assigned it. `roleBrief`
-returns its instructions; the lead is the existing `manager` seat.
+so `team-lead` is not in `JOBS` and no seat can be assigned it. `devops_brief`
+role `team-lead` serves it through the hook's `roleBrief` (`hooks/brief.ts`, the
+one reader; the scripts copy was removed). The lead is the existing `manager`
+seat. Its spawn brief carries one line, `leadBriefLine`, that points at the brief
+instead of pasting it: `teammateBrief` adds it when the seat is a lead
+(`isLead`), and `launchList` gives it to each lead as `read`. The brief names
+six core responsibilities (align, support planning and execution, remove
+impediments, coach, team health, keep progress visible) and the budget rule:
+even budgets (2, 4, 6), up to about 2x expected, past 2x a delay against the
+lead. The overrun check-in stays at 1x; the 2x check is sprint 2 work.
 
 **Sprint Planning.** It gates the team's Retrospective and the sprint, not a
 goal's done (16.31 table).
+
+## 16.36 One collective sprint
+
+Every team shares one sprint in time. A team works until every goal of the
+sprint is done; its own meetings never wait for another team.
+
+**Dailies and refinement all sprint.** `checkOrder` in `devops-scrum.mjs`
+needs only the team's own Planning before a Daily Scrum or Refinement; no
+review, held or not, stops them. Each team plans once a sprint.
+
+**Review and retro once all is done.** The joint Sprint Review (one a sprint)
+is refused while `openSprintGoals` names a goal: one in the sprint not
+`done`, or a goal of an allocated team that has not held its Planning yet.
+`checkClosing` refuses a retro the same way (`checkSprintDone`), then needs
+the joint review after the team's Planning, recording every allocated team
+as attending or excused. The roster lists every Done goal. A goal that stays
+blocked, or a team that never plans, holds the review; the refusal names the
+way out, the client's `meetings` waiver (16.31) for each team, whose retro
+then closes its sprint early. `closeSprint` returns the open goals to the
+backlog. A sprint closed that way records no joint review and no demos.
+
+**A finished team helps.** It does not plan again or pull backlog goals; it
+takes work off other teams' plates through the existing offers, each one
+accepted by the seat (`acceptWork`, `work_accept`) before it starts:
+
+| Path | What happens |
+|------|--------------|
+| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) offers idle seats, any team's, open work on other teams' goals (`temporaryWork`). The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
+| Reassign | A lead hands over-budget or stalled work to a seat of a finished team (`reassignWork`, `work_reassign`). |
+| Daily | A lead reallocates its own seats onto a goal and job at the Daily Scrum (`applyReallocations`). |
+
+**Without the BA.** The BA is shared, so it may be at another team's meeting
+or busy. A lead may hold Planning, Refinement or Review without it
+(`businessAnalyst` left out). `askAnalyst` then opens a thread on the first
+goal discussed (else the team's first goal), from the lead, to the BA the
+team named at its Planning, else the loop's BA (`analystFor` with `loopBa`,
+which `meeting_hold` passes). Its message lists the goals discussed and
+`record.openQuestions`. The BA is asked only as needed: with no open
+questions no thread opens, and the record keeps `ba_absent: { ba }`, the BA
+who was away. With `record.askClient: true` (the BA is busy) the thread also
+asks the client (`ask_client`); it is refused with no open questions. The
+thread keeps its `meeting`. Refinement asks on a backlog goal no team builds,
+so the meeting's team stands in: `askingTeam` (`devops-roster.mjs`) gives
+the permission context its team (`contextOf`, `placeOf`) and `commentOn` its
+speaker team. The asking team overrides the goal's team on that thread, so
+a review question on another team's roster goal belongs to the asking team:
+that goal's own lead is not its lead there. The meeting's lead, the BA (MCP
+`thread_reply` takes no `team`), Orchestration and the client reply on it (`comment --thread`); the
+opener, and for this thread also those four, resolve it (`resolveOn`, MCP
+`thread_resolve`, or `comment --thread T TEXT --resolve`). The dashboard
+lists the thread under "Waiting for the client" until the client has
+written on it; it then stays off for good, even for a later question on
+it, since each meeting asks on a new thread. A seat with open work on the
+goal may reply as an assignee but not resolve; another team's lead may do
+neither. The record keeps `ba_ping: { to, client, questions, thread }`.
+A BA who is named must attend. This is the lead's question, on the board; the
+BA's `askClient` text on a sprint report (`signReport`) is a separate channel
+that pauses the loop.
+
+**Client desires.** Goals carry the client's desires: `objective`,
+`acceptance` and the client's own vision notes (`goal-vision`, source
+`client`). Planning, Refinement and Review records keep `desires` for the
+goals they discuss (`clientDesires`): the chosen goals, the refined items, and
+the roster and new goals.
+
+## 16.37 Lead decision before review, judge check at routing, host review method
+
+**Lead decision.** Every `coder-to-review` waits for its sending team's
+decision before a seat on another team acts on it, whether it is unrouted or
+sent straight to a named seat. One check, `checkLeadOk`, refuses the action
+until `lead_ok` is set: `routeHandoff` runs it, `ackHandoff` runs it for an
+addressee on another team, and `sendHandoff` runs it on the goal's latest
+review request before a `review-to-qa` or `review-send-back` from another team.
+`inboxFor` hides a waiting or sent-back request from such an addressee. A seat
+is on the sending team when the board says so (`teamSeats` of `from.team`), not
+by the typed `to.team`. A same-team review under Orchestration's busy allowance
+therefore skips the decision at ack, inbox and the reviewer's sends, while an
+unrouted request still needs it at routing: the allowance already names that
+team's own seat as judge, and the lead looks at the work when it is routed.
+Only the goal's latest request (`sinceResend`) can be decided or routed; an
+older one a newer request replaced is refused (`checkLatestRequest`).
+The MCP tool `handoff_lead_decide` (`leadReviewDecision`) records the decision.
+The decider is the lead of `from.team` (`teamLead`); when the lead wrote the goal,
+another member of the team decides. A seat wrote the goal when it sent an
+authoring hand-off, received the researcher's hand-off, or was given a coder
+row on the goal in any state, or is listed in the goal's `author_agents`
+(`goalAuthors`, shared with the done step's `checkSigner` and the scrum
+independence check). `listedAuthors` is the one reader of `author_agents`
+(`goalAuthors`, `duty.stakesOn`, closure, threads) and `addAuthor` the one
+writer, so the lead, done-step and judge rules read the same authors. A lead
+who coded the goal hands the decision on even when the coder sent the request.
+No author ever signs or decides on its own work without a client ruling, and
+there is no fallback to the lead. The lead decision and both done steps read
+the plain `goalAuthors`. When the lead wrote the goal, the decision and the lead
+step go to a seat of the team free of the goal (`freeMembers`); the peer step
+also leaves out the lead, and the lead step leaves out the peer, so the done
+step needs two free seats. When none is free, `checkMember` refuses with the way
+out (`lendHint`): Orchestration runs `duty_run` with `signer GOAL` (the word
+`duty --signer GOAL [--lend SEAT]`). That calls `duty.lendSigner`, which lends an
+idle seat that did not write the goal to its building team through
+`temporaryWork`, as a researcher (never coder, so it does not become an author;
+never a judging job). `lendIdle` cannot do this: it lends only a goal's stage job,
+and judging jobs go to a team that did not write the goal. The lent seat is on
+the team by the board (`teamSeats`), and `checkMember` lets it past a team
+board's member list, which is fixed when the board opens, through `lentTo`: a
+live temporary row on that team for that same goal, so a seat lent for one goal
+cannot decide or sign another. A seat that judged the goal (`judgedBefore`,
+from `stakesOn`, both now in the board module and shared with duty) is refused
+both when it would be lent and when it would sign. `goal_merge`, `goal_done`
+and `goal_signoff` read the member list of the goal's building team from the
+board when the caller leaves out `team` (`signerMembers`), so leaving it out
+never skips the check. The end-to-end MCP test runs it: the author-lead
+is refused, Orchestration lends, the lent seat decides and signs the lead step.
+Until then the request or goal waits. Any exception,
+an author signing its own work, needs a recorded BA or client ruling first. This
+is the done step's rule, shared as `checkLeadOrMember` and `checkMember` (`scrum.checkSigner` calls the same
+helpers). `approve` stores `lead_ok: {by, at}` and goal history `lead_approved`.
+`send-back` needs a reason (the coder's feedback): the request's state becomes
+`sent_back`, `lead_sent_back` keeps the reason, and `recordBlame` (the helper
+`sendHandoff` uses for send-backs) blames the coder with kind `lead-send-back`.
+`openSendBacks` counts that request until the coder sends a new review request,
+so the goal cannot be done meanwhile. `inboxFor` shows a waiting request to its
+deciders and a sent-back one to its coder.
+
+The decision is its own tool, not `approve`: `approve` is the client's
+publication approval, which a lead (`manager`) may never use (`ROLE_DENIED`). The
+permission row is `handoff_lead_decide: lead or member`, both read for the
+hand-off's sending team (`contextOf` takes `from.team`). `member` is kept
+minimal: `rolesFor` grants it only from `ctx.sendingTeam`, which `contextOf`
+sets from the board for `handoff_lead_decide` alone, to a seat `teamSeats` puts
+on that team. No other row lists it, so it grants no other verb; the tests
+check that every other verdict is the same with and without it. The board
+check then narrows it to the lead, or a non-author member (decision 6).
+
+**Judge check at routing.** `routeHandoff` takes the duty predicate as
+`mayJudge` (the server passes `judgeFor`, as the permission guard does; the
+board does not import duty). For a forward judging kind it refuses a seat that
+may not judge the goal, under a same-team allowance by `mayJudgeAllowed`. A
+seat whose coder row is done is now refused when routed, not later at its
+verdict.
+
+**Host review method.** The server reads the host from the MCP `initialize`
+`clientInfo.name` (`hostOfClient`: a registry host named as a word of it, so
+`claude-code` is `claude`), else from `DEVOPS_HOST`, which the `seat.setup`
+payload recommends; `DEVOPS_HOST` goes through the same word match, so
+`claude-code` there is Claude too. When neither names a registry host, the
+client name as given is the host, else the `DEVOPS_HOST` value as given: an
+unregistered client such as `windsurf` is held to `no host command` exactly
+like `DEVOPS_HOST=windsurf`, and its row records `windsurf`. A name as given
+is client text, so `hostOfClient` normalises it to a safe id before it is used
+or stored: lowercase letters and digits, other runs become one dash, at most
+`MAX_HOST_NAME` (40) characters. Nothing is refused; a name with no letter or
+digit counts as absent.
+The host is the signer's: the server passes its client's host only when it is
+bound to the signing seat (`hostOf`). An unbound (Orchestration) server signing
+for a claimed seat passes none, since its host is not that seat's, and the
+method stays free text. `sendHandoff` records the resolved host on the
+sign-off row as `host` (`unknown` when none), so QA and the client see which
+host a seat claimed beside its method. Both the client name and `DEVOPS_HOST`
+are the seat's own word, at the trust level of `DEVOPS_SEAT` (decision 15): a
+seat that names a host it is not on can still sign with that host's method,
+but the claim is recorded and can be checked. `sendHandoff` passes
+`hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host
+with a command the `security_review.method` must be exactly that command (`/security-review` on
+Claude). On a host with none it must be exactly `no host command`
+(`NO_HOST_COMMAND`); a host the registry does not name has none. Only with no
+host at all (an unbound server, or a client with no name and no `DEVOPS_HOST`)
+does the method stay free text.
+
+**Latest request reviewed.** One rule, `reviewGap` (board), says whether the
+goal's latest review request lets the goal move on: it must be decided by its
+team (`lead_ok`, or sent straight to a seat of that team) and have a
+`review-to-qa` after it, in the `sinceResend` window. A newer request that is
+undecided, sent back or not yet reviewed blocks `qa-to-security` and
+`security-signoff` (`sendHandoff` refuses them, naming the request), keeps
+`statusOf` from showing `closed-pending-on-human-check` in `qa`, `security` or
+`done` (`heldByRequest`: `testing`, or `in-development` when the lead sent it
+back, by `isSendBack`, as decision 2 asks),
+and is a `review` gap at the done step (`verdictGaps`). A goal with no request
+is not held by it.
+
+**QA before Security.** `sendHandoff` refuses a `security-signoff` unless a
+`qa-to-security` for the same item, addressed to the signer or the signer's
+team, was sent since the goal's latest review request. `sinceResend` gives that
+window, and `openSendBacks` uses the same window. It is built on
+`goalHandoffEntries` (which `goalHandoffs` maps), so it honours `judged_from`:
+after a reopening or a return to the backlog, a QA hand-off from before does
+not satisfy the check.
+
+## 16.38 Meeting minutes
+
+Every held meeting gets a readable minutes document (decision 21), besides the
+record `holdMeeting` keeps on the board. `writeDashboard` writes them: it runs
+after every board change (`stateChange`, so the MCP `meeting_hold`, the CLI and
+autopilot all reach it), and it calls `writeMinutes` with the board it read.
+The minutes live in the board's thought folder,
+`devops-skill/thoughts/non-final/meetings/<sprint>/<meeting>.md`.
+
+`renderMinutes` (`scripts/devops-minutes.mjs`) reads the board only. Its header
+names the kind, sprint, team (hash and the allocation's name), lead,
+attendees, the Business Analyst, the minutes used and the times. The analyst is
+`present` when the record names `businessAnalyst`, `pinged` when the record
+carries `ba_ping` (decisions 19 and 22), `absent` when it keeps `ba_absent` (no
+open questions, so no ping), and `not present` otherwise. For a ping the header
+names who was pinged (the BA in `to`, the client when `client` is set, or
+both), the `thread` and the open `questions`. The kind's record follows, one
+section per field: lists of
+rows become tables over every key the rows use, other lists become bullets.
+Known fields get readable labels (sprint goal, tasks, updates, work done,
+demos, retro actions); a field added later still renders under its own name,
+so the minutes keep up with new meeting rules without a change here. Last come
+the client's desires: the record's own `desires` (`clientDesires`, 16.36),
+else, for a kind that keeps none, `clientDesires` over every goal the record
+names: objective, acceptance and the client's own words.
+
+Seat text goes through `cell`, the dashboard's escape, shared in
+`scripts/devops-markdown.mjs` with `table`. It keeps the text on one line,
+turns `&`, `<` and `>` into entities, and escapes `\`, `` ` ``, `[`, `]`, `!`,
+`#` and `|`. So seat text cannot open a heading, link, image, code span, HTML
+tag or table cell; a bare URL may still be autolinked by the viewer. Markdown
+the writer builds itself, such as the dashboard's links to the minutes, is
+wrapped in `markup` so `cell` passes it through. The dashboard runs every
+seat-written field through `cell`: goal titles, objectives, acceptance,
+vision notes, work descriptions, thread topics, deadlock questions and the
+loop's pause reason. Held meetings do not change, so
+`writeMinutes` rewrites a file only when its text differs; a goal's desires
+changing later updates the minutes that name it. Ids are checked before they
+become paths. The dashboard's Meetings section lists every meeting, oldest
+first, each held one linked to its minutes. One-on-ones are not held through
+the board, so they get no minutes file.
+
+**One lead check.** `isLead(holders, agent)` in `scripts/devops-teams.mjs`
+answers for a team board (a member with the manager role) and for the seat
+records `knownSeats` returns (their `lead` flag). Duty and autopilot import
+it; there is no second copy.

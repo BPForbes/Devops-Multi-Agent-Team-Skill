@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { tempDir } from './devops-test-tmp.mjs'
 import { mcpClient } from './mcp-stdio-client.mjs'
 
 const alive = pid => {
@@ -17,7 +17,7 @@ const alive = pid => {
 const STUCK_MS = 8000
 
 test('a stuck server is killed when initialize times out', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-stdio-'))
+  const dir = tempDir('mcp-stdio-')
   const pidFile = path.join(dir, 'pid')
   const stub = path.join(dir, 'stub.mjs')
   fs.writeFileSync(stub, [

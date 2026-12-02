@@ -4,14 +4,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { closureOf } from './devops-closure.mjs'
 
 function repo() {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rt-cfg-')))
+  const dest = tempDir('rt-cfg-', { real: true })
   execFileSync('git', ['-C', dest, 'init', '-q'])
   return dest
 }

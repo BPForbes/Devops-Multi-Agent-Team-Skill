@@ -19,14 +19,20 @@ and allocation are read at `devops://meetings/<sprint>`.
 
 | Meeting | When | Timebox | What it records |
 |---------|------|---------|-----------------|
-| Sprint Planning | start of the sprint, first (per team) | 2 hours per sprint week | sprint goal, backlog goals chosen, tasks; Business Analyst present |
-| Daily Scrum | each day (per team) | 15 minutes | done / today / blockers; **stress** and **strain**; lead **reallocations** onto higher-priority work; BA present |
-| Backlog Refinement | mid-sprint (per team) | 1 hour per sprint week | upcoming goals clarified, sized (1–13), ordered; BA present (objectives + cost) |
-| Sprint Review | near the end, **once for the whole sprint** (joint) | 1 hour per sprint week | BA's attendance and demo roster (ahead); **live demos** of features/improvements via GUI / browser / terminal (bugs optional); AI questions and answers; feedback; new backlog goals |
+| Sprint Planning | start of the sprint, first, once (per team) | 2 hours per sprint week | sprint goal, backlog goals chosen, tasks, the client's desires per goal; Business Analyst present, or asked |
+| Daily Scrum | each day, all sprint (per team) | 15 minutes | done / today / blockers; **stress** and **strain**; lead **reallocations** onto higher-priority work; BA present |
+| Backlog Refinement | any time in the sprint (per team) | 1 hour per sprint week | upcoming goals clarified, sized (1–13), ordered, the client's desires per goal; BA present (objectives + cost), or asked |
+| Sprint Review | once every goal of the sprint is done, every team's; **once for the whole sprint** (joint) | 1 hour per sprint week | BA's attendance and demo roster (ahead); **live demos** of features/improvements via GUI / browser / terminal (bugs optional); AI questions and answers; feedback; new backlog goals |
 | Sprint Retrospective | after the joint review, once per team | 45 minutes per sprint week | went well, bottlenecks, at least one agreed improvement; **reproduce** a bottleneck or fix only when proof is needed |
 
-Order: Planning first; Daily and Refinement before the joint Review; one
-joint Review for the sprint; then each team's Retrospective. Sprint Planning
+Teams share one sprint. Order: each team's Planning first, once; each team
+holds its own Daily Scrums and Refinement all sprint, never blocked by
+another team; one joint Review for the sprint, refused until every goal of
+the sprint (every team's) is done; then each team's Retrospective, refused
+the same way. A team that finishes early does not plan again or pull new
+goals: it offers help on other teams' goals (duty loans, the lead's
+reassignment, Daily Scrum reallocations), and the seat accepts the work
+first. Sprint Planning
 is a sprint gate, not a per-goal gate: a goal's done is never refused for its
 team's Planning, only the team's Retrospective is (below). Each team runs
 its own sprint: its Retrospective is refused unless the team held its
@@ -344,6 +350,15 @@ after the BA's two signatures; it never replaces them
 ([client-and-agile.md](client-and-agile.md)).
 
 Only the lead holds a meeting, attendees are agent hashes (the BA's
-hash among them, named as `businessAnalyst`, is required for Planning,
-Refinement and Review, and checked at Daily when named), and a meeting
-that runs past its timebox is refused.
+hash among them when named as `businessAnalyst`), and a meeting that runs
+past its timebox is refused. The BA is shared and may be busy: a lead may
+hold Planning, Refinement or Review without it. When the meeting lists
+`openQuestions`, the board opens a thread to the BA on the first goal
+discussed; with none, it only records the BA as absent. With `askClient:
+true` (the BA is busy, and only with open questions) the thread asks the
+client too, listed on the dashboard under "Waiting for the client" until
+the client answers on the thread (`/devops comment --thread T TEXT`, add
+`--resolve` to close it). The meeting's lead, the BA and Orchestration can
+reply to and close that thread too, even on a backlog goal no team builds.
+Planning, Refinement and Review records keep `desires`: each discussed
+goal's objective, acceptance and the client's own vision words.

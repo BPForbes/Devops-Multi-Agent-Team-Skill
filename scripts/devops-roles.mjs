@@ -8,8 +8,15 @@ export const AGENTS_DIR = path.join(ROOT, 'agents')
 const REGISTRY_REL = path.join('roles', 'roles.json')
 const SCHEMA_REL = path.join('roles', 'roles.schema.json')
 
+/** The brief the manager seat reads; devops_brief serves it by this role. */
+export const LEAD_BRIEF_ROLE = 'team-lead'
+
 /** Roles that have a brief only: no seat holds the job, so it is not a job. */
-export const BRIEF_ONLY_ROLES = Object.freeze(['team-lead'])
+export const BRIEF_ONLY_ROLES = Object.freeze([LEAD_BRIEF_ROLE])
+
+/** The spawn brief line pointing a team's lead at the team lead brief. */
+export const leadBriefLine = team => `You lead team ${team}: read the team lead brief `
+  + `with devops_brief role ${LEAD_BRIEF_ROLE} (budgets, the client's vision, duties).`
 
 const FENCE = '---'
 const FRONTMATTER = /^---\n[\s\S]*?\n---\n\n?/
@@ -94,6 +101,35 @@ export function hostReviewCommand(host) {
   return roleEntry('security')?.hostReview?.[host] ?? ''
 }
 
+/** The hosts the registry names a security-review command for, '' included. */
+export function reviewHosts() {
+  return Object.keys(roleEntry('security')?.hostReview ?? {})
+}
+
+/** The longest host name kept from a client or seat setup, as other ids. */
+export const MAX_HOST_NAME = 40
+
+/** The registry host named as a word of `name`, or undefined. */
+function namedHost(name) {
+  const words = String(name ?? '').toLowerCase().split(/[^a-z0-9]+/)
+  return reviewHosts().find(host => words.includes(host))
+}
+
+/**
+ * The host a client runs on: a registry host named as a word of the MCP
+ * clientInfo name (a host id followed by `-code` still counts), else of the
+ * seat setup's `fallback`, else the client name as given, else the fallback
+ * as given, else undefined. A host the registry lacks has no review command.
+ * A name as given is normalised to a safe id: lowercase letters, digits and
+ * single dashes, at most MAX_HOST_NAME characters.
+ */
+export function hostOfClient(name, fallback) {
+  const given = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '').slice(0, MAX_HOST_NAME).replace(/-+$/, '')
+  const plain = [given(name), given(fallback)].find(value => value !== '')
+  return namedHost(name) ?? namedHost(fallback) ?? plain
+}
+
 /** The registry entry for a role id, or undefined. */
 export function roleEntry(id) {
   return REGISTRY.roles.find(role => role.id === id)
@@ -102,7 +138,7 @@ export function roleEntry(id) {
 /** Words the permission table and the publication chain use as roles. A file may not take one. */
 const RESERVED_ROLES = new Set([
   'idle', 'orchestration', 'client', 'ba', 'orch', 'lead', 'seat', 'manager',
-  'assignee', 'sender', 'party', 'anyone', 'unbound',
+  'assignee', 'sender', 'party', 'anyone', 'unbound', 'member',
 ])
 
 /** The lines between the opening and closing fence, or undefined when there are none. */
@@ -196,12 +232,6 @@ export function discoverRoles(dir = AGENTS_DIR) {
 /** The text below the frontmatter of a role file. */
 export function bodyOf(text) {
   return text.replace(FRONTMATTER, '')
-}
-
-/** A brief-only role's instructions, or undefined when `id` has no brief in `dir`. */
-export function roleBrief(id, dir = AGENTS_DIR) {
-  const brief = discoverRoles(dir).briefs.find(entry => entry.role === id)
-  return brief === undefined ? undefined : bodyOf(fs.readFileSync(brief.file, 'utf8'))
 }
 
 /** `roleOfFile` that reports a read or parse failure as a skip, never a throw. */

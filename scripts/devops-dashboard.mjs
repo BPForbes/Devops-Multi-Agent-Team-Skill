@@ -7,16 +7,15 @@ import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
+import { cell, table } from './devops-markdown.mjs'
+import { meetingsSection, writeMinutes } from './devops-minutes.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
-import { statusOf } from './devops-status.mjs'
+import { knownStatusOf } from './devops-status.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
 
 export const DASHBOARD_FILE = path.join(path.dirname(BOARD_FILE), 'DASHBOARD.md')
 const FILES_SHOWN = 20
 const NOTES_SHOWN = 3
-
-/** Escapes a value for a Markdown table cell. */
-const cell = value => String(value ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim() || '-'
 
 const HASH_SHOWN = 12
 const short = hash => (typeof hash === 'string' ? hash.slice(0, HASH_SHOWN) : '-')
@@ -26,21 +25,9 @@ function filesOf(ledger, work) {
   return ledger?.works?.[work]?.files ?? []
 }
 
-function table(headers, rows) {
-  if (rows.length === 0) return '_none_\n'
-  const head = `| ${headers.join(' | ')} |`
-  const rule = `| ${headers.map(() => '---').join(' | ')} |`
-  return [head, rule, ...rows.map(row => `| ${row.map(cell).join(' | ')} |`)].join('\n') + '\n'
-}
-
 /** The derived status, or '-' for a goal whose state is not one the board knows. */
 function statusCell(board, id) {
-  try {
-    return statusOf(board, id)
-  } catch (err) {
-    if (!/unknown state/.test(err.message)) throw err
-    return '-'
-  }
+  return knownStatusOf(board, id) ?? '-'
 }
 
 function goalsSection(board) {
@@ -57,12 +44,13 @@ function visionSection(board) {
     const notes = (goal.vision ?? []).slice(-NOTES_SHOWN)
       .map(note => {
         const who = note.by ? `, ${note.by}` : ''
-        return `  - [${note.source}${who}, ${note.at ?? '-'}] ${note.text}`
+        return `  - ${cell(`[${note.source}${who}, ${note.at ?? '-'}]`)} ${cell(note.text)}`
       })
     const lines = [
-      `### ${id}: ${goal.title}`,
-      `- Objective: ${goal.objective ?? '_not stated_'}`,
-      `- Acceptance: ${(goal.acceptance ?? []).join('; ') || '_not stated_'}`,
+      `### ${cell(id)}: ${cell(goal.title)}`,
+      `- Objective: ${goal.objective ? cell(goal.objective) : '_not stated_'}`,
+      `- Acceptance: ${(goal.acceptance ?? []).length > 0
+        ? cell(goal.acceptance.join('; ')) : '_not stated_'}`,
       notes.length > 0 ? '- Vision notes:' : '- Vision notes: _none yet_',
       ...notes,
     ]
@@ -78,9 +66,9 @@ function workSection(board, ledger) {
     const rows = shown.map(file => [file.path, short(file.hash)])
     const more = files.length > shown.length ? `\n_+${files.length - shown.length} more files_` : ''
     return [
-      `### ${id}: ${row.job} for ${row.goal}`,
-      `- Seat: ${row.agent} (team ${row.team}), state ${row.state}`,
-      `- Description: ${row.description}`,
+      `### ${cell(`${id}: ${row.job} for ${row.goal}`)}`,
+      `- Seat: ${cell(`${row.agent} (team ${row.team}), state ${row.state}`)}`,
+      `- Description: ${cell(row.description)}`,
       table(['File', 'Hash'], rows) + more,
     ].join('\n')
   })
@@ -92,9 +80,13 @@ function deadlockSection(board) {
   const rows = open.map(d => [d.id, d.goal, d.team ?? '-', d.state, d.reason])
   const forwarded = Object.values(board.deadlocks ?? {}).filter(d => d.state === 'forwarded')
     .map(d => [d.id, d.goal, d.team ?? '-', 'forwarded', (d.forwarded_to ?? []).join(', ')])
-  const questions = open.filter(d => d.state === 'with_client')
-    .map(d => `- ${d.id} (${d.goal}): ${d.question ?? ''}`)
-  const stalled = stalledGoals(board).map(s => `- ${s.goal}: ${s.reasons.join('; ')}`)
+  const asked = Object.entries(board.threads ?? {})
+    .filter(([, t]) => t.ask_client === true && t.state === 'open'
+      && !(t.messages ?? []).some(m => m.role === 'client'))
+    .map(([id, t]) => `- ${cell(`${id} (${t.goal}): ${t.topic}`)}; answer on the thread`)
+  const questions = [...open.filter(d => d.state === 'with_client')
+    .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked]
+  const stalled = stalledGoals(board).map(s => `- ${cell(`${s.goal}: ${s.reasons.join('; ')}`)}`)
   return [
     '## Deadlocks and questions\n',
     '### Open\n', table(['Deadlock', 'Goal', 'Team', 'State', 'Reason'], rows),
@@ -154,19 +146,20 @@ function sprintSection(board, loop) {
   const rows = Object.entries(board.sprints ?? {}).map(([id, sprint]) => [
     id, sprint.name, sprint.status, sprint.weeks ?? '-', (sprint.goals ?? []).length,
   ])
-  const next = loop?.pause ? `\nThe sprint loop is paused: ${loop.pause.reason}.\n` : ''
+  const next = loop?.pause ? `\nThe sprint loop is paused: ${cell(loop.pause.reason)}.\n` : ''
   return `## Sprints\n\n${table(['Sprint', 'Name', 'Status', 'Weeks', 'Goals'], rows)}${next}\n`
 }
 
 /** The dashboard text for the board. */
 export function renderDashboard({ board, ledger, loop, project = 'project', known = [] }) {
   return [
-    `# Dashboard: ${project}\n`,
+    `# Dashboard: ${cell(project)}\n`,
     'Generated from the board on each change. Do not edit: the board and the client\'s',
     'notes are the source of truth.\n',
     deadlockSection(board),
     '',
     sprintSection(board, loop),
+    meetingsSection(board),
     seatSection(board, known),
     effortSection(board),
     goalsSection(board),
@@ -186,5 +179,6 @@ export function writeDashboard(dest) {
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   writeAtomic(file, text)
+  writeMinutes(dest, board)
   return file
 }

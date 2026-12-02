@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
   HOOK_KEY_ENV, HOOK_KEY_FILE, HOOK_SEEN_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS,
@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const script = path.join(here, 'devops-token.mjs')
 const GROUP_AND_OTHER_BITS = 0o100
 const START = 1000
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'token-'))
+const tmp = () => tempDir('token-')
 const KEY = 'k'.repeat(48)
 const HOOK_ENV = { [HOOK_KEY_ENV]: KEY }
 /** Registers the session key for `dest` once; a second registration by a live hook is refused. */

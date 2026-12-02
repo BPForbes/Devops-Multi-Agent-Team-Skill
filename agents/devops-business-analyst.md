@@ -61,8 +61,9 @@ and carry the client's feedback back as goals.
    Free-text reallocations are record-only and do not move board work.
    Only a reallocation that names both a goal and a job moves board work.
 5. **Meetings.** Attend Sprint Planning, Daily Scrum, Backlog
-   Refinement and the joint Sprint Review (the board refuses Planning,
-   Refinement and Review without you). Ahead of the Sprint Review,
+   Refinement and the joint Sprint Review. A lead may hold Planning,
+   Refinement or Review without you; the board then asks you on a thread
+   with its open questions, so answer there. Ahead of the Sprint Review,
    publish the **attendance and demo roster**: every Done goal of the
    sprint, who demos which feature or improvement, and on which **surface** (GUI, browser,
    terminal, other). A goal the person holds for sign-off may be added to the roster;
@@ -132,8 +133,9 @@ and carry the client's feedback back as goals.
 
 ## Close and archive
 
-Items in `closed-pending-on-human-check` go into the Sprint Review demo roster
-like any other Done goal: list each one with its demoer and surface. Once the
+Done goals whose merge report is with the person are Sprint Review candidates
+(the `status` tool lists them); list each one you demo with its demoer and
+surface. Every other Done goal must be on the roster. Once the
 client approves, the archive happens through the client's close; the BA does
 not close, archive or delete a goal. The BA signs Done goals twice, as set out
 in Done signatures above, and cannot run the close.

@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   addGoal, assignWork, emptyBoard, normalizeBoard,
 } from './devops-board.mjs'
@@ -16,7 +17,7 @@ import { JUDGING_JOBS } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import {
   AGENTS_DIR, BRIEF_ONLY_ROLES, BUILT_IN_ROLES, bodyOf, discoverRoles, frontmatterField, isRole,
-  loadRegistry, roleBrief, registryError, registryRoles, standardRoles,
+  LEAD_BRIEF_ROLE, leadBriefLine, loadRegistry, registryError, registryRoles, standardRoles,
 } from './devops-roles.mjs'
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url))
@@ -43,7 +44,7 @@ function scoutBoard() {
 
 /** Writes a temporary agents directory holding the given `[file, text]` pairs. */
 function agentsDir(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-agents-'))
+  const dir = tempDir('roles-agents-')
   for (const [name, text] of files) fs.writeFileSync(path.join(dir, name), text)
   return dir
 }
@@ -92,7 +93,7 @@ test('the registry is valid and lists the built-in roles in job order', () => {
 
 /** A package root holding a copy of the registry and schema, changed by `edit`. */
 function registryCopy(edit) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-registry-'))
+  const root = tempDir('roles-registry-')
   fs.cpSync(path.join(ROOT, 'roles'), path.join(root, 'roles'), { recursive: true })
   const file = path.join(root, 'roles', 'roles.json')
   const registry = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -167,7 +168,7 @@ test('a new agent file is refused for signing even though it is discovered', () 
 })
 
 test('a discovered role can be assigned work but holds and signs nothing', () => {
-  const pkg = fs.mkdtempSync(path.join(os.tmpdir(), 'roles-pkg-'))
+  const pkg = tempDir('roles-pkg-')
   fs.cpSync(SCRIPTS, path.join(pkg, 'scripts'), {
     recursive: true, filter: src => !src.endsWith('.test.mjs'),
   })
@@ -271,20 +272,18 @@ test('a brief-only file gives its instructions and is never a job or a seat role
   assert.equal(isRole('team-lead'), false)
 })
 
-test('roleBrief returns a brief body without its frontmatter, and undefined for a seat', () => {
-  const dir = agentsDir([[`${BRIEF}.md`, BRIEF_SOURCE]])
-  const brief = roleBrief('team-lead', dir)
-  const seat = roleBrief('coder', dir)
-  fs.rmSync(dir, { recursive: true })
-  assert.equal(brief, `${LEAD_TEXT}\n`)
-  assert.equal(seat, undefined)
+test('the shipped team lead brief is found in agents/ and is not a job', () => {
+  const shipped = path.join(AGENTS_DIR, 'devops-team-lead.md')
+  assert.deepEqual(discoverRoles().briefs, [{ role: LEAD_BRIEF_ROLE, file: shipped }])
+  assert.match(bodyOf(fs.readFileSync(shipped, 'utf8')), /^You are the DevOps \*\*Team Lead\*\*/)
+  assert.equal(JOBS.includes(LEAD_BRIEF_ROLE), false)
 })
 
-test('the shipped team lead brief is read from agents/ and is not a job', () => {
-  const shipped = fs.readFileSync(path.join(AGENTS_DIR, 'devops-team-lead.md'), 'utf8')
-  assert.equal(roleBrief('team-lead'), bodyOf(shipped))
-  assert.notEqual(roleBrief('team-lead'), undefined)
-  assert.equal(JOBS.includes('team-lead'), false)
+test('the lead brief line points at devops_brief and never pastes the brief', () => {
+  const line = leadBriefLine('team-0000aa')
+  assert.match(line, /^You lead team team-0000aa: .*devops_brief role team-lead/)
+  assert.equal(line.includes('\n'), false, 'one line')
+  assert.equal(line.includes('## Duties'), false)
 })
 
 test('no seat can be assigned the team-lead job', () => {

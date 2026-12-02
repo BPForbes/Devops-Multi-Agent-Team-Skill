@@ -65,6 +65,8 @@
     "scripts/devops-log.mjs",
     "scripts/devops-messages.mjs",
     "scripts/devops-dashboard.mjs",
+    "scripts/devops-markdown.mjs",
+    "scripts/devops-minutes.mjs",
     "scripts/devops-formal.mjs",
     "scripts/devops-lint.mjs",
     "scripts/devops-lint-rules.mjs",

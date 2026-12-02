@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   releaseCarries, SEEN_FILE, setVersion, tagCreate, tagPr, versionSeen,
 } from './devops-tags.mjs'
@@ -23,7 +23,7 @@ const ENV = {
 }
 
 function repo(version = '0.1.0') {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-versions-')))
+  const dir = tempDir('dmat-versions-', { real: true })
   const git = args => spawnSync('git', args, { cwd: dir, env: ENV, encoding: 'utf8' })
   git(['init', '-q'])
   fs.mkdirSync(path.join(dir, '.claude-plugin'))
@@ -59,13 +59,13 @@ test('a release version is set in the files, and its tag waits for the commit', 
 })
 
 test('release_version refuses a non-plugin root and a symlinked version file', () => {
-  const consumer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-consumer-')))
+  const consumer = tempDir('dmat-consumer-', { real: true })
   const app = JSON.stringify({ name: 'app', version: '1.0.0' })
   fs.writeFileSync(path.join(consumer, 'package.json'), app)
   assert.throws(() => setVersion(consumer, { version: '0.2.0' }), /plugin package/)
 
   const { dir } = repo()
-  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-outside-')))
+  const outside = tempDir('dmat-outside-', { real: true })
   const escape = path.join(outside, 'package.json')
   fs.writeFileSync(escape, JSON.stringify({ name: 'x', version: '0.1.0' }))
   fs.rmSync(path.join(dir, 'package.json'))

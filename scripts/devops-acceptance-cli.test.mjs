@@ -7,8 +7,9 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, SEAT, ORCHESTRATION, hookKeyEnv, makeProject,
+  GOAL, SEAT, ORCHESTRATION, hookKeyEnv, makeProject, patchGoal,
 } from './devops-acceptance-fixture.mjs'
+import { STATUSES } from './devops-status.mjs'
 
 const HERE = process.env.ACCEPTANCE_SCRIPTS ?? path.dirname(fileURLToPath(import.meta.url))
 const PROOF = /token|person/i
@@ -228,4 +229,28 @@ test('chain merged is orchestration or the person with a token, never a bare ter
   assert.doesNotMatch(merged(['--person-token', issue(dest, 'merged')]).err, PROOF)
   const seat = merged([], { DEVOPS_SEAT: SEAT.lead })
   assert.notEqual(seat.code, 0, 'a seat does not record a merge')
+})
+
+/** A goal patch for each status word, read back through the status word. */
+const STATUS_PATCH = Object.freeze({
+  'triaged': { state: 'backlog', kind: 'bug' },
+  'open': { state: 'backlog', kind: 'feature' },
+  'in-development': { state: 'in_progress' },
+  'testing': { state: 'review' },
+  'ready-to-test': { state: 'qa' },
+  'qa': { state: 'security' },
+  'closed-pending-on-human-check': { state: 'done' },
+  'closed': { state: 'done', closed: { by: 'client' } },
+})
+
+test('the status word prints every status word plain to a seat, never fenced', () => {
+  assert.deepEqual([...Object.keys(STATUS_PATCH)].sort(), [...STATUSES].sort())
+  const { dest } = makeProject()
+  for (const [word, patch] of Object.entries(STATUS_PATCH)) {
+    patchGoal(dest, GOAL, patch)
+    const args = ['status', '--input', inputFile(dest, { goal: GOAL })]
+    const run = orch(dest, args, { DEVOPS_SEAT: SEAT.outsider })
+    assert.equal(run.code, 0, run.err)
+    assert.equal(JSON.parse(run.out).status, word, run.out)
+  }
 })

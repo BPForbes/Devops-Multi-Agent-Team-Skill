@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { emptyBoard } from './devops-board.mjs'
 import {
   CONCERN_LOG_CAPACITY, concernsOf, setConcern, writeConcern,
@@ -71,7 +71,7 @@ test('no place given changes nothing; a bad place or kind is refused', () => {
 })
 
 test('commitOf is the commit and treeOf the tree HEAD points at', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'concerns-'))
+  const dir = tempDir('concerns-')
   const run = args => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' })
   run(['init', '-q'])
   writeFileSync(join(dir, 'f'), 'x')
@@ -83,7 +83,7 @@ test('commitOf is the commit and treeOf the tree HEAD points at', () => {
     branch: run(['rev-parse', '--abbrev-ref', 'HEAD']).toString().trim(),
     commit: commitOf(dir), tree: treeOf(dir),
   })
-  assert.equal(placeAt(mkdtempSync(join(tmpdir(), 'nogit-'))), undefined)
+  assert.equal(placeAt(tempDir('nogit-')), undefined)
   assert.equal(placeAt(dir, '--help'), undefined)
   run(['checkout', '-q', '--detach'])
   assert.equal(placeAt(dir).branch, undefined)

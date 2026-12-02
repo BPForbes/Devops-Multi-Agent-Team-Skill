@@ -1,10 +1,10 @@
 // The one permission table. Every write path is checked against it.
-import { isExempt, normalizeBoard } from './devops-board.mjs'
+import { isExempt, normalizeBoard, teamSeats } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { roleMayUse } from './devops-identity.mjs'
-import { analystFor, leadOf } from './devops-roster.mjs'
+import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
 import { teamOfGoal } from './devops-vision.mjs'
 
 const OPEN_STATES = Object.freeze(['assigned', 'accepted'])
@@ -55,6 +55,7 @@ export const VERBS = Object.freeze({
   board_move_goal: row('none', 'orch'),
   handoff_send: row('none', 'seat'), 'handoff_send.judge': row('goal', 'sender'),
   handoff_route: row('none', 'orch'), handoff_ack: row('handoff', 'party'),
+  handoff_lead_decide: row('handoff', 'lead', 'member'),
   handoff_close: row('handoff', 'party'),
   thread_open: row('goal', ...COMMENTERS), thread_reply: row('goal', ...COMMENTERS),
   thread_resolve: row('goal', ...COMMENTERS), thread_mark_read: row('goal', ...COMMENTERS),
@@ -138,7 +139,7 @@ function placeOf(board, ctx) {
   const work = ctx.work === undefined ? undefined : board.assignments?.[ctx.work]
   const goal = ctx.goal ?? work?.goal
   const derived = work?.team ?? (goal === undefined ? undefined : teamOfGoal(board, goal))
-  const team = derived ?? ctx.team
+  const team = ctx.askingTeam ?? derived ?? ctx.team
   return { work, goal, team }
 }
 
@@ -216,6 +217,8 @@ export function rolesFor(board, actor, ctx = {}) {
     jobRoles(board, id, goal ?? work.goal, ctx.mayJudge).forEach(role => roles.add(role))
   }
   if (team !== undefined && leadOf(board, team) === id) roles.add('lead')
+  const sending = ctx.sendingTeam
+  if (sending !== undefined && teamSeats(board, sending).has(id)) roles.add('member')
   const analyst = team === undefined ? ctx.loopBa : analystFor(board, team, { loopBa: ctx.loopBa })
   if (id === analyst || id === ctx.loopBa) roles.add('ba')
   if (sends(board, id, ctx)) roles.add('sender')
@@ -256,6 +259,11 @@ export function assertAllowed(verb, caller, board, ctx) {
 }
 
 const WORK_ID_TOOLS = new Set(['work_accept', 'work_complete', 'work_decide'])
+/** Tools whose team is the sending team of the hand-off `id` names. */
+const FROM_TEAM_TOOLS = new Set(['handoff_lead_decide'])
+
+/** The team that sent hand-off `id`, read from the board. */
+const sendingTeam = (board, id) => board.handoffs?.[id]?.payload?.from?.team
 
 /** The goal a call acts on: a thread's own goal wins, and a conflicting `goal` is refused. */
 function goalOf(input, named) {
@@ -272,10 +280,12 @@ export function contextOf(board, name, input = {}) {
   const goal = goalOf(input, named)
   const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'
+  const sending = FROM_TEAM_TOOLS.has(name) ? sendingTeam(board, input.id) : undefined
   const team = board.deadlocks?.[input.id]?.team ?? board.reports?.[input.report]?.team
-    ?? board.meetings?.[input.id]?.team ?? (scoped ? input.team : undefined)
+    ?? board.meetings?.[input.id]?.team ?? sending ?? (scoped ? input.team : undefined)
   const sent = verbOf(name, input) === 'handoff_send.judge' ? sentContext(board, input.payload) : {}
-  return { goal, work, team, handoff: input.id, ...sent }
+  const asking = askingTeam(board, board.threads?.[input.thread])
+  return { goal, work, team, handoff: input.id, sendingTeam: sending, askingTeam: asking, ...sent }
 }
 
 /** The goal, job and team a judging hand-off claims. */

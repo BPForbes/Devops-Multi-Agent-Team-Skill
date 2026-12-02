@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
 import { TEAM_DIR, readMemberRows, readMembers } from './devops-teams.mjs'
 
@@ -18,7 +18,7 @@ const allocation = (...teams) => ({
 })
 
 function project(boards) {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seats-')))
+  const dest = tempDir('seats-', { real: true })
   fs.mkdirSync(path.join(dest, TEAM_DIR), { recursive: true })
   for (const [name, members] of Object.entries(boards)) {
     const text = typeof members === 'string' ? members : JSON.stringify({ team: name, members })
@@ -43,7 +43,7 @@ test('seats come from allocated team boards with their teams and roles; a lead i
 })
 
 test('a project with no team boards has no known seats', () => {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'seats-')))
+  const dest = tempDir('seats-', { real: true })
   assert.deepEqual(knownSeats(dest, allocation(T1)), { seats: [], skipped: [] })
 })
 

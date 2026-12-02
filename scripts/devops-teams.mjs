@@ -22,14 +22,23 @@ const ROLE_AS = Object.freeze({ coder: 'assignee' })
 /** The roles one member holds: `roles`, or the single `role` of a board written before roles were lists. */
 export const rolesFrom = member => (Array.isArray(member.roles) ? member.roles : [member.role])
   .filter(Boolean)
-const rolesOf = (board, caller) => {
-  const member = board.members.find(m => m.agent === caller)
-  return member === undefined ? [] : rolesFrom(member)
+/** A seat's row in `holders`: a team board's members or knownSeats' seat records. */
+const rowOf = (holders, agent) => (Array.isArray(holders) ? holders : holders?.members ?? [])
+  .find(entry => entry.agent === agent)
+const rolesOf = (holders, agent) => {
+  const row = rowOf(holders, agent)
+  return row === undefined ? [] : rolesFrom(row)
 }
 const notOn = (board, caller) => ({ ok: false, reason: `${caller} is not on ${board.team}` })
 
-/** Whether a member holds the manager role, the lead's, on a team board. */
-export const isLead = (board, agent) => rolesOf(board, agent).includes(LEAD_ROLE)
+/**
+ * Whether the seat is a team lead in `holders` (see rowOf): a seat record's
+ * `lead` flag, else a member's manager role, the lead's.
+ */
+export function isLead(holders, agent) {
+  const lead = rowOf(holders, agent)?.lead
+  return typeof lead === 'boolean' ? lead : rolesOf(holders, agent).includes(LEAD_ROLE)
+}
 
 /** A refused action: its reason, and the record the board keeps for audit. */
 function refused(caller, action, reason, detail = {}) {

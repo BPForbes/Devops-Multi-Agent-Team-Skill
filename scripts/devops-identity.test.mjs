@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   checkArtifactPath, checkRoute, checkSender, chainEvents, chainLinker, roleMayUse,
   verifyChain,
 } from './devops-identity.mjs'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { appendEvent, readEvents, UNFENCED } from './devops-store.mjs'
 
@@ -76,7 +75,7 @@ test('a chained log verifies, and a tampered or reordered log fails', () => {
 })
 
 test('events appended under the log lock through the linker form one verifiable chain', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-chain-'))
+  const dir = tempDir('dmat-chain-')
   const log = path.join(dir, 'events.jsonl')
   for (let i = 0; i < 5; i += 1) {
     const event = { id: `ev-${i}`, from: { agent: 'agent-m' }, kind: 'x' }

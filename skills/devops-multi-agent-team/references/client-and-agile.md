@@ -75,15 +75,17 @@ Reviewer, QA, Security, Business Analyst, and every other role).
 ## Team lead brief
 
 The team lead is the team's manager seat (`manager` on the board); the brief in
-`agents/devops-team-lead.md` adds no permission. It covers: aligning the team's
-work to the goals; organizing work and surfacing dependencies; removing blockers;
-coaching; team health and communication; tracking progress and visibility; budgets
-so the team is not overworked (`budgetOf`, `setBudget`, `reassign`,
-`overrunCheckIn`); catching items that take too long (the help ladder and
-`stalledGoals`); approving the team's reviews and routing the review request to
-other teams (the review handoff, then the lead sign-off); and being held
-responsible for delivering the client's vision. No seat can be assigned the
-`team-lead` job; it is a brief, not a role.
+`agents/devops-team-lead.md` adds no permission. A seat reads it with
+`devops_brief` role `team-lead`; the lead's spawn brief points there. It names
+six core responsibilities: aligning the team's work to the goals; supporting
+planning and execution (organizing work, surfacing dependencies); removing
+impediments (the help ladder and `stalledGoals`); coaching; team health; and
+keeping progress visible. The lead also tracks the budget so the team is not
+overworked and not behind (`budgetOf`, `setBudget`, `reassign`,
+`overrunCheckIn`; the budget rule is in `work-items.md`), approves the team's
+reviews and routes the review request to other teams (the review handoff, then
+the lead sign-off), and is held responsible for delivering the client's vision.
+No seat can be assigned the `team-lead` job; it is a brief, not a role.
 
 ## Lifecycle (one table)
 
@@ -92,10 +94,10 @@ responsible for delivering the client's vision. No seat can be assigned the
 | `open` | `backlog`, `ready` | Waiting for a sprint or for work |
 | `in-development` | `in_progress` | A coder is building it |
 | `testing` | `review` | Under review by another team |
-| `ready-to-test` | `qa`, QA not yet PASS | QA has the goal and has not passed it |
-| `qa` | `qa` after QA PASS, or `security` | QA passed; Security runs its review |
-| `ba-review` | `done`, report not yet with the person | The BA signs Done |
-| `closed-pending-on-human-check` | `done`, merge report with the person | Waiting for the client's sign-off |
+| `in-development` | `qa`, `security` after a QA or Security send-back | The coder fixes it |
+| `ready-to-test` | `qa`, QA not yet PASS, or back with QA after a send-back | QA has the goal and has not passed it |
+| `qa` | `qa` after QA PASS, or `security`, until Security clears | QA passed; Security runs its review |
+| `closed-pending-on-human-check` | Security clear after QA PASS, or `done` | Waiting for the client's sign-off |
 | `closed` | client signature | Archived: hidden from the board views, still readable by id |
 
 Statuses are derived from the stored state (`statusOf`); no stored state changes.
@@ -184,16 +186,18 @@ See [scrum-meetings.md](scrum-meetings.md).
 
 | Meeting | Client | Team lead | Business Analyst | Developers / judges |
 |---------|--------|-----------|------------------|---------------------|
-| Sprint Planning | optional | hosts | present | team seats (no repro by default) |
+| Sprint Planning | optional | hosts | present, or asked on a thread | team seats (no repro by default) |
 | Daily Scrum | optional | hosts; reallocates under strain | expected (not enforced) | developers on the team (no repro by default) |
-| Backlog Refinement | optional | hosts | present; clarifies objectives and cost | sizing seats (no repro by default) |
-| Sprint Review (joint) | invited | one host lead for the sprint | prepares attendance and demo roster ahead; present | every team **demos** features / improvements |
+| Backlog Refinement | optional | hosts | present, or asked on a thread; clarifies objectives and cost | sizing seats (no repro by default) |
+| Sprint Review (joint) | invited | one host lead for the sprint | prepares attendance and demo roster ahead; present, or asked on a thread | every team **demos** features / improvements |
 | Sprint Retrospective | optional | hosts (per team, after the joint review) | optional | that team's seats; **reproduce** a bottleneck only when proof is needed |
 
-The board refuses Sprint Planning, Backlog Refinement and the Sprint
-Review without `businessAnalyst` among the attendees, and refuses a
-Sprint Review roster that leaves out any Done goal of the sprint. A goal
-the person holds for sign-off (closed-pending-on-human-check) is a candidate
-the BA may add, never a required entry (list a bug fix with kind `bug` to
-skip its demo). See
+A lead may hold Sprint Planning, Backlog Refinement or the Sprint Review
+without the BA: the board asks the BA on a thread with the meeting's open
+questions, and the client too when the BA is busy (`askClient`). The board
+refuses the Sprint Review until every goal of the sprint is done, and a
+Sprint Review roster that leaves out any Done goal of the sprint, except a Done
+goal whose merge report is with the person: that goal is a candidate the BA may
+add, never a required entry (list a bug fix with kind `bug` to skip its demo).
+See
 [scrum-meetings.md](scrum-meetings.md) for timeboxes and records.

@@ -30,13 +30,13 @@ import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
-  dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed, roleBalance,
+  dutyPlan, dutyView, idleSeats, lendIdle, lendSigner, mayJudge, mayJudgeAllowed, roleBalance,
 } from './devops-duty.mjs'
-import { isGoalId } from './devops-ids.mjs'
+import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
-import { commentOn, logHours } from './devops-scrum.mjs'
+import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
@@ -343,6 +343,19 @@ function lendSeats(dest, { limit } = {}) {
   })
 }
 
+/** Lends a seat free of `input.signer` (a goal) to its building team (16.37). */
+function lendSignerTo(dest, input) {
+  need(isGoalId(input.signer), `signer names a goal: ${input.signer}`)
+  need(input.lend === undefined || isAgentId(input.lend), `not an agent hash: ${input.lend}`)
+  const out = boardChange(dest, board => {
+    const { seats: known } = knownSeats(dest, board)
+    return lendSigner(board, { goal: input.signer, seat: input.lend, at: now(), known })
+  })
+  const note = `seat ${out.seat} lent to ${out.team} to sign ${input.signer}`
+  logLending(dest, 'duty', [{ note }])
+  return { lent: { seat: out.seat, team: out.team, work: out.id, goal: input.signer } }
+}
+
 /** The advance's lending: best effort. */
 function keepSeatsBusy(dest) {
   try {
@@ -445,7 +458,13 @@ const WORDS = {
       return { goal: input.goal, status: statusOf(readBoard(dest), input.goal) }
     }
     const draft = readDraft(dest)
-    return draft === undefined ? { state: 'none' } : draftView(draft)
+    const view = draft === undefined ? { state: 'none' } : draftView(draft)
+    const loop = readLoop(dest)
+    const sprint = input.sprint ?? loop?.sprints.at(-1)
+    const candidates = candidatesFor(readBoard(dest), {
+      sprint, by: input.caller, loopBa: loop?.ba,
+    })
+    return candidates === undefined ? view : { ...view, sprint: sprint ?? null, candidates }
   },
   // Marking the publication branch is the person's; reading it is open.
   publication({ dest, input }) {
@@ -505,6 +524,7 @@ const WORDS = {
     const out = boardChange(dest, board => commentOn(board, {
       goal: input.goal, thread: input.thread, kind: input.kind, role: input.granted,
       caller: input.caller, text: input.text, checkin: input.checkin, at: now(),
+      resolve: input.resolve === true || undefined,
     }))
     return { thread: out.thread, message: out.message }
   },
@@ -554,6 +574,7 @@ const WORDS = {
     return { goal: input.goal, closed: true, by, level, evidence }
   },
   duty({ dest, input }) {
+    if (input.signer !== undefined) return lendSignerTo(dest, input)
     if (input.assign !== true) {
       const board = readBoard(dest)
       const { seats: known, skipped: registry } = knownSeats(dest, board)
@@ -775,7 +796,7 @@ function governanceInput(word, words) {
 const FLAGS = Object.freeze({
   '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
   '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
-  '--assign': 0,
+  '--assign': 0, '--resolve': 0, '--signer': 1, '--lend': 1,
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -800,9 +821,12 @@ function splitFlags(words) {
 
 const numberOf = text => (text === undefined || text === '' ? undefined : Number(text))
 
-/** `comment [GOAL] [TEXT] [--kind K] [--thread T] [--status S --needs N --summary TEXT]`. */
+/**
+ * `comment [GOAL] [TEXT] [--kind K] [--thread T] [--resolve]
+ * [--status S --needs N --summary TEXT]`.
+ */
 function commentInput(words) {
-  const { rest, flag } = splitFlags(words)
+  const { rest, flag, given } = splitFlags(words)
   const named = isGoalId(rest[0]) || flag('--thread') === undefined
   const text = (named ? rest.slice(1) : rest).join(' ') || undefined
   const checkin = ['--status', '--needs', '--summary'].some(name => flag(name) !== undefined)
@@ -810,7 +834,7 @@ function commentInput(words) {
     : undefined
   return {
     goal: named ? rest[0] : undefined, thread: flag('--thread'), kind: flag('--kind'), text,
-    checkin,
+    checkin, resolve: given('--resolve') || undefined,
   }
 }
 
@@ -843,10 +867,14 @@ function reassignInput(words) {
   return { work: rest[0], agents: rest.slice(1), reason: flag('--reason') }
 }
 
-/** `duty [--assign]`; the bare word `assign` still assigns. */
+/** `duty [--assign] [--signer GOAL [--lend SEAT]]`; the bare word `assign` still assigns. */
 function dutyInput(words) {
-  const { rest, given } = splitFlags(words)
-  return { assign: given('--assign') || rest[0] === 'assign' }
+  const { rest, given, flag } = splitFlags(words)
+  const signer = flag('--signer')
+  return {
+    assign: given('--assign') || rest[0] === 'assign',
+    ...(signer === undefined ? {} : { signer, lend: flag('--lend') }),
+  }
 }
 
 /** `seat-move SEAT TEAM [REASON]`; the checkpoint comes with `--input FILE`. */

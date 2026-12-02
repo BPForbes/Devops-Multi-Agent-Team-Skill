@@ -24,7 +24,7 @@ unbound server).
 | `concern` | `goal`, `kind`, `branch`, `commit`, `tree?` | orchestration only |
 | `closure` | `level?` | showing: anyone; setting: the person, through the hook |
 | `close` | `goal` | orchestration only |
-| `duty` | `assign?` | orchestration only |
+| `duty` | `assign?`, `signer?`, `lend?` | orchestration only |
 | `roles` | - | orchestration only |
 | `seat-move` | `seat`, `to`, `reason`, `checkpoint` | orchestration; a business-analyst seat only the person, through the hook |
 
@@ -44,19 +44,26 @@ Orchestration may not. Design: `docs/orchestrator-design.md` 16.31.
 
 ## Status
 
-`status` derives a goal's status from its state; nothing stores it.
+`status` derives a goal's status from its state and its hand-offs since the
+last send-back; nothing stores it.
 
 | Goal state | Status |
 |------------|--------|
 | `backlog`, `ready` | `open`; `triaged` for a bug goal in the backlog |
 | `in_progress` | `in-development` |
 | `review` | `testing` |
-| `qa`, `security` | `qa` |
-| `done` | `ba-review`, then `closed-pending-on-human-check` once the merge report reaches the person |
-| closed (a stored `closed` record, or the client's sign-off) | `closed` |
+| `qa`, before QA's `qa-to-security` | `ready-to-test` |
+| `security`, or `qa` after QA's `qa-to-security` | `qa` |
+| `qa`, `security`, after a send-back | `in-development`; `testing` once the coder sends it to review; `ready-to-test` once it is back with QA |
+| `qa`, `security`, Security's latest sign-off after QA's is `clear` | `closed-pending-on-human-check` |
+| `done` | `closed-pending-on-human-check` |
+| a policy close (`closed.by` is `policy`) | `closed-pending-on-human-check` |
+| closed (a client-authored `closed` record, or the client's sign-off) | `closed` |
 
 A `blocked` goal shows the status of the state it left. `done` is the lead
-step; it is not closed.
+step; it is not closed. A send-back never moves the stored state back. A
+send-back counts as one in `qa` and `security` only; a goal in `review` that
+its reviewer or lead sends back still shows `testing`.
 
 ## Comments and check-ins
 
@@ -97,6 +104,11 @@ at most 500 entries per row, and a seat logs only its own open work.
 Over budget is derived and judged only in the budget's unit: hours logged
 against a points budget do not count. No budget means never over budget.
 The first time a row goes over, one check-in thread to the lead is opened.
+
+Budget rule: the lead gives even budgets (2, 4 or 6 points). Up to about 2x
+the budget is expected; past 2x is a delay recorded against the lead, who
+answers for the team's overruns. The check-in stays at 1x for now; the 2x
+check comes in sprint 2.
 
 `reassign` needs the row to be over budget or its goal stalled; without a
 `reason` the recorded reason is that condition (`over budget` or `stalled`).
@@ -160,6 +172,12 @@ reopens a closed goal: open a new goal instead.
 
 No seat sits idle. `duty` lists seats with no open work and, with `assign`,
 lends each one temporary work in another role.
+
+With `signer GOAL` (`/devops duty --signer GOAL [--lend SEAT]`), Orchestration
+lends one idle seat that did not write the goal to its building team, as a
+temporary researcher. That seat takes the lead decision on a review request,
+or a done step, when every free seat of the team wrote the goal: no author
+decides or signs its own work. The refusal names this word.
 
 - Seats are known from the team boards (`.devops/teams/*.json`); team leads
   are never lent. A seat with no recorded team can be lent a researcher or

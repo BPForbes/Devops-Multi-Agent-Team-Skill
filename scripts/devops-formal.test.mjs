@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { tempDir } from './devops-test-tmp.mjs'
 import { formalCheck, scanLeanText, stripLean } from './devops-formal.mjs'
 
 function project(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devops-formal-'))
+  const dir = tempDir('devops-formal-')
   for (const [name, content] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
     fs.writeFileSync(path.join(dir, name), content)
