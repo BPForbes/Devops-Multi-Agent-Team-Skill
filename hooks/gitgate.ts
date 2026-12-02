@@ -64,7 +64,9 @@ function branchTargets(args: string[]): string[] {
   const forced = has(args, '-f', '-F', '--force')
   const deletes = has(args, '-d', '-D', '--delete')
   if (moves) return names.slice(-1)
-  return forced || deletes ? names : []
+  // Forced reset: only the destination branch; the start point is not a target.
+  if (forced && !deletes) return names.slice(0, 1)
+  return deletes ? names : []
 }
 
 /** `checkout -B` and `switch -C` reset the branch they name. */

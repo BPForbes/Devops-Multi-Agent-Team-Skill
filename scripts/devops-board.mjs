@@ -65,7 +65,10 @@ function setSeatRole(board, agent, patch) {
 /** Every seat that has held work, with its primary and current role. */
 export function roleView(board) {
   return Object.entries(normalizeBoard(board).seatRoles)
-    .map(([agent, role]) => ({ agent, ...role, promotions: role.history.length }))
+    .map(([agent, role]) => ({
+      agent, ...role,
+      promotions: (role.history ?? []).filter(step => step.from !== step.to).length,
+    }))
     .sort((a, b) => a.agent.localeCompare(b.agent))
 }
 
@@ -515,6 +518,7 @@ export function releaseWork(board, { id, agent, team, by, at }) {
   need(team === undefined || row.team === team, `work ${id} belongs to team ${row.team}`)
   const next = normalizeBoard(structuredClone(board))
   Object.assign(next.assignments[id], { state: 'released', released_at: at, released_by: by })
+  reconcileDoing(next, { agent, except: id, at })
   return next
 }
 
@@ -536,6 +540,18 @@ const openWorkOf = (board, agent, except) => Object.entries(board.assignments)
   .filter(([id, w]) => id !== except && w.agent === agent && OPEN_ROW.has(w.state))
   .map(([, w]) => w)
 
+/** Sets doing from another open assignment, or clears it; never promotes. */
+function reconcileDoing(board, { agent, except, at }) {
+  if (board.seatRoles[agent] === undefined) return
+  const remaining = openWorkOf(board, agent, except)
+  if (remaining.length > 0) {
+    const still = remaining.at(-1)
+    setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
+    return
+  }
+  setSeatRole(board, agent, { doing: null, since: at })
+}
+
 /** Advances a seat past its finished work, or keeps it on open work. */
 function settleSeatRole(board, { agent, row, id, at }) {
   if (board.seatRoles[agent] === undefined) {
@@ -550,5 +566,6 @@ function settleSeatRole(board, { agent, row, id, at }) {
   }
   const to = NEXT_JOB[row.job] ?? row.job
   const step = { from: row.job, to, goal: row.goal, at }
-  setSeatRole(board, agent, { current: to, doing: null, since: at, history: [...history, step] })
+  const nextHistory = step.from === step.to ? history : [...history, step]
+  setSeatRole(board, agent, { current: to, doing: null, since: at, history: nextHistory })
 }

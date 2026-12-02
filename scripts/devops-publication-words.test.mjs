@@ -25,3 +25,18 @@ test('the publication readiness word names what still blocks publishing', () => 
   assert.match(status.blockers[0], /not signed off/)
 })
 
+test('publish-approve is refused when a seat is bound', () => {
+  const dir = repo()
+  const before = process.env.DEVOPS_SEAT
+  process.env.DEVOPS_SEAT = 'agent-0a0a0a'
+  try {
+    assert.throws(
+      () => runWord(dir, 'publish-approve', {}, [dir]),
+      /publish-approve is the person's/,
+    )
+  } finally {
+    if (before === undefined) delete process.env.DEVOPS_SEAT
+    else process.env.DEVOPS_SEAT = before
+  }
+})
+

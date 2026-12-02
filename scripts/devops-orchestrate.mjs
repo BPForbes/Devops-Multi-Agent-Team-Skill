@@ -263,7 +263,17 @@ function allocateDraft(dest, roots, by, repo = dest) {
     by, at: now(), versions, carry,
   }))
 // The first sprint makes the publication branch after acceptance.
-  if (first) ensurePublication(repo, { title: draft.title })
+  let publication
+  if (first) {
+    try {
+      publication = ensurePublication(repo, { title: draft.title })
+    } catch (error) {
+      publication = {
+        branch: null, created: false,
+        reason: String(error.message ?? error).slice(0, 200),
+      }
+    }
+  }
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -278,7 +288,7 @@ function allocateDraft(dest, roots, by, repo = dest) {
     }), { sprint: out.sprint, carry: out.carry, scopes, deferred }),
   }))
   const { launch, overflow } = out
-  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length }
+  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length, publication }
 }
 
 /** Files a closed sprint's report into the loop once; undefined otherwise. */
@@ -369,11 +379,16 @@ const WORDS = {
     if (input.branch !== undefined) return { branch: setPublication(repo, input.branch) }
     const loop = readLoop(dest)
     const board = readBoard(dest)
+    const tree = input.tree === undefined
+      ? treeNow(repo)
+      : publicationTree(dest, input, { given: true })
     return {
       branch: publicationOf(repo) ?? null,
       ...publicationReady(loop, board),
-      gate: chainGate(board, loop?.sprints.at(-1), input.tree === undefined
-        ? treeNow(repoOf(dest, input)) : publicationTree(dest, input, { given: true })),
+      gate: tree === undefined
+        ? null
+        : chainGate(board, loop?.sprints.at(-1), tree),
+      ...(tree === undefined ? { reason: 'not a git repository' } : {}),
     }
   },
   'push-scope'({ dest, input }) {
@@ -408,8 +423,11 @@ const WORDS = {
     }))
     return chainGate(readBoard(dest), sprint, tree)
   },
-  // The client's approval. The hook keeps this word to the person.
+  // The client's approval. A bound seat cannot record it (hook and script).
   'publish-approve'({ dest, input }) {
+    const bound = process.env.DEVOPS_SEAT
+    need(bound === undefined || bound === '',
+      "publish-approve is the person's: type /devops publish-approve")
     const loop = readLoop(dest)
     need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
     const sprint = loop.sprints.at(-1)
@@ -703,8 +721,9 @@ if (isMain(import.meta.url)) {
 
 
 /** The log's error text: a parser's quote of the input is never kept. */
+const MAX_LOGGED_ERROR = 200
 const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
-  : error.message)
+  : String(error.message ?? error).slice(0, MAX_LOGGED_ERROR))
 
 /** Runs one /devops word on the project at dest, logging the outcome. */
 export function runWord(dest, word, input = {}, roots) {

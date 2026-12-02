@@ -10,8 +10,17 @@ import { BOARD_FILE, emptyBoard } from './devops-board.mjs'
 import { decide } from './devops-chain.mjs'
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-chain.mjs')
+/** Env for a temp repo: clear seat binds and inherited Git location selectors. */
+function cleanEnv(extra = {}) {
+  const env = { ...process.env, DEVOPS_SEAT: '', DEVOPS_TEAM: '', ...extra }
+  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES']) {
+    delete env[key]
+  }
+  return env
+}
 const run = (args, env = {}) => execFileSync('node', [CLI, ...args], {
-  encoding: 'utf8', env: { ...process.env, DEVOPS_SEAT: '', DEVOPS_TEAM: '', ...env },
+  encoding: 'utf8', env: cleanEnv(env),
 }).trim()
 const AT = '2026-11-25T10:00:00Z'
 const GOAL = 'goal-111111'
@@ -147,7 +156,9 @@ test('a side/ branch leaves local and origin once merged; publication stays', ()
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-origin-'))
   const origin = path.join(base, 'origin.git')
   const root = path.join(base, 'work')
-  const git = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  const git = (dir, args) => execFileSync('git', args, {
+    cwd: dir, encoding: 'utf8', env: cleanEnv(),
+  }).trim()
   git(base, ['init', '-q', '--bare', '-b', 'main', origin])
   git(base, ['init', '-q', '-b', 'main', root])
   git(root, ['remote', 'add', 'origin', origin])
@@ -209,7 +220,9 @@ function mergeSetup(publication, side, { origin = true } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-merge-'))
   const bare = path.join(base, 'origin.git')
   const root = path.join(base, 'work')
-  const git = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  const git = (dir, args) => execFileSync('git', args, {
+    cwd: dir, encoding: 'utf8', env: cleanEnv(),
+  }).trim()
   git(base, ['init', '-q', '--bare', '-b', 'main', bare])
   git(base, ['init', '-q', '-b', 'main', root])
   if (origin) git(root, ['remote', 'add', 'origin', bare])

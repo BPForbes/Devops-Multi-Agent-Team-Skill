@@ -152,10 +152,13 @@ function treesOn(root, base) {
 
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
-/** Whether name is a branch of remote; undefined when it cannot be asked. */
-function onRemote(git, remote, name) {
+/** The tip SHA of name on remote, '' when absent, undefined when it cannot be asked. */
+function remoteTip(git, remote, name) {
   try {
-    return git(['ls-remote', '--heads', remote, name]).trim() !== ''
+    const line = git(['ls-remote', '--heads', remote, name]).trim().split('\n')[0] ?? ''
+    if (line === '') return ''
+    const sha = line.split(/[\t ]/)[0] ?? ''
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : undefined
   } catch {
     return undefined
   }
@@ -182,14 +185,23 @@ function keepReason(git, name, into) {
 }
 
 /** Deletes a side/ branch locally and on origin, and reports it. */
-function deleteSideRef(git, name) {
+function deleteSideRef(git, name, into) {
   if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
-  const remote = onRemote(git, 'origin', name)
-  if (remote) git(['push', 'origin', '--delete', '--', name])
-  if (remote === undefined) {
+  const tip = remoteTip(git, 'origin', name)
+  if (tip === undefined) {
     return `deleted ${name} locally; origin could not be asked, so delete it there again later`
   }
-  return `deleted ${name}${remote ? ' (and on origin)' : ''}`
+  if (tip === '') return `deleted ${name}`
+  if (into !== undefined && !mergedInto(git, tip, into)) {
+    return `deleted ${name} locally; left origin/${name}: tip not on the publication branch`
+  }
+  try {
+    git([`push`, `--force-with-lease=refs/heads/${name}:${tip}`,
+      'origin', '--delete', '--', name])
+  } catch {
+    return `deleted ${name} locally; origin/${name} could not be deleted, try again later`
+  }
+  return `deleted ${name} (and on origin)`
 }
 
 /** The report line for one name: deleted, removed, or left with a reason. */
@@ -198,12 +210,23 @@ function deleteOne(git, name, { publication, into, worktrees }) {
   if (isRef) {
     const why = keepReason(git, name, into)
     if (why !== undefined) return `left ${name}: ${why}`
-    if (LOCAL_REF.test(name)) git(['branch', '-D', '--', name])
-    return LOCAL_REF.test(name) ? `deleted ${name}` : deleteSideRef(git, name)
+    if (LOCAL_REF.test(name)) {
+      try {
+        git(['branch', '-D', '--', name])
+        return `deleted ${name}`
+      } catch {
+        return `left ${name}: local delete failed`
+      }
+    }
+    return deleteSideRef(git, name, into)
   }
   if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
-    git(['worktree', 'remove', '--force', name])
-    return `removed ${name}`
+    try {
+      git(['worktree', 'remove', '--force', name])
+      return `removed ${name}`
+    } catch {
+      return `left ${name}: worktree remove failed`
+    }
   }
   return `left ${name}: not a local/ or side/ ref, a side worktree, `
     + 'or the publication branch'
@@ -217,7 +240,13 @@ function deleteSide(root, side, base) {
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
   const publication = publicationOf(root)
   const own = { publication, into: publication ?? base, worktrees }
-  return side.map(name => deleteOne(git, name, own))
+  return side.map(name => {
+    try {
+      return deleteOne(git, name, own)
+    } catch (error) {
+      return `left ${name}: ${String(error.message ?? error).slice(0, 120)}`
+    }
+  })
 }
 
 function parse(argv) {

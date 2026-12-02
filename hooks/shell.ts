@@ -6,7 +6,9 @@ export const LITERAL_HEREDOCS = [
 ]
 
 /** One simple command as the shell sees its words. */
-export type Simple = { words: string[]; dyn: boolean[]; writes: string[]; redirects: boolean }
+export type Simple = {
+  words: string[]; dyn: boolean[]; writes: string[]; redirects: boolean; join?: string
+}
 
 const ESCAPED_IN_DOUBLE = new Set(['$', '`', '"', '\\', '\n'])
 const SEPARATORS = new Set([';', '&', '|', '\n', '(', ')'])
@@ -41,7 +43,7 @@ class Lexer {
     else if (ch === '`') this.expansion()
     else if (SEPARATORS.has(ch)) this.separator()
     else if (REDIRECT.has(ch)) this.redirect()
-    else if (/\s/.test(ch)) this.space()
+    else if (ch === ' ' || ch === '\t') this.space()
     else this.add(ch)
   }
 
@@ -97,9 +99,10 @@ class Lexer {
   }
 
   private separator(): void {
+    const join = this.text[this.at]
     this.flush()
     this.at += 1
-    this.cut()
+    this.cut(join)
   }
 
   private redirect(): void {
@@ -138,12 +141,13 @@ class Lexer {
     this.dynamic = false
   }
 
-  private cut(): void {
+  private cut(join?: string): void {
     this.skipNext = false
     if (this.current.words.length > 0 || this.current.writes.length > 0) {
       this.out.push(this.current)
     }
     this.current = blank()
+    if (join !== undefined) this.current.join = join
   }
 }
 
@@ -156,6 +160,8 @@ export function tokenize(text: string): Simple[] {
 /** One command that runs, with what the reader could not read. */
 export type Cmd = {
   head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; redirects: boolean
+  /** True when the next command is joined by `|` (same pipeline). */
+  pipeNext?: boolean
   dynamic: boolean
 }
 
@@ -281,7 +287,15 @@ function unwrap(simple: Simple, depth: number): Cmd[] {
 }
 
 function commandsOf(simples: Simple[], depth: number): Cmd[] {
-  return simples.flatMap(simple => unwrap(simple, depth))
+  const out: Cmd[] = []
+  for (let i = 0; i < simples.length; i += 1) {
+    const cmds = unwrap(simples[i], depth)
+    if (simples[i + 1]?.join === '|' && cmds.length > 0) {
+      cmds[cmds.length - 1].pipeNext = true
+    }
+    out.push(...cmds)
+  }
+  return out
 }
 
 /** Every command a line runs, through wrappers, sh -c, eval and find. */

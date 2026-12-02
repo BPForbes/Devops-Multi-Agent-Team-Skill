@@ -131,15 +131,15 @@ with the shared checkout, so these are rules, not conventions:
 Before cherry-picking an item the Orchestrator checks, and records
 in the Handoff, that: `git for-each-ref` shows no ref added or moved
 since spawn, other than the local PR branch the Orchestrator itself
-advanced and the seat's own `refs/remotes/origin/side/<dept>-<topic>` that
-its allowed push creates (and none under `refs/remotes` named `local/*`); `git
-branch -vv` shows no upstream; the shared `.git/config` hash, the
-hooks listing, `git stash list`, the shared checkout's HEAD and
-`git status --short` match the spawn record; `git ls-remote --heads
-origin` equals the spawn snapshot except for the seat's own
-`side/<dept>-<topic>` branch, which a push is allowed to add or move (any
-other new or moved remote ref is a bypass of the helper or the hook and stops
-integration); the worktree's settings
+advanced and the recorded, authorized `refs/remotes/origin/side/<dept>-<topic>`
+pushes of active seats (each expected ref name and commit SHA; none under
+`refs/remotes` named `local/*`); `git branch -vv` shows no upstream; the
+shared `.git/config` hash, the hooks listing, `git stash list`, the shared
+checkout's HEAD and `git status --short` match the spawn record; `git
+ls-remote --heads origin` equals the spawn snapshot except for those same
+recorded authorized side-branch pushes (any other new or moved remote ref is
+a bypass of the helper or the hook and stops integration); the worktree's
+settings
 above (`push.default`, `remote.pushDefault`, `core.hooksPath`, and
 `credential.helper`) are unchanged; `git diff
 --name-only <base>..<sha>` lists only the files owned, none of

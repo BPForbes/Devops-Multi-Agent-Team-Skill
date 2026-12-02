@@ -18,7 +18,7 @@ test('a merge is found through wrappers, keywords, options and shells', () => {
     'env git merge f', '(git merge f)', 'git --no-pager merge f', 'git -P merge f',
     'git --git-dir=.git merge f', 'git --work-tree=. merge f', 'bash -c "git merge f"',
     "sh -c 'git merge f'", 'eval "git merge f"', 'echo f | xargs git merge',
-    'sudo -u bob git merge f', 'env -i FOO=1 git merge f', 'find . -exec git merge f \;',
+    'sudo -u bob git merge f', 'env -i FOO=1 git merge f', 'find . -exec git merge f \\;',
     'git-merge f', 'FOO=1 git merge f', 'echo $(git merge f)', 'nohup git merge f &',
   ]
   for (const command of spellings) expect(mergesIn(command).length, command).toBe(1)
