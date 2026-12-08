@@ -134,6 +134,18 @@ function pluginInstall(bin) {
 
 const cli = (args, options = {}) => spawnSync('claude', args, { encoding: 'utf8', ...options })
 
+/**
+ * A throwaway home whose only record is that `dir` is trusted. A CLI that
+ * starts no server in a folder nobody has trusted (a CI runner's, say) then
+ * starts the plugin's, which is what the check is for.
+ */
+function trustedHome(dir) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'devops-smoke-home-'))
+  const projects = { [fs.realpathSync(dir)]: { hasTrustDialogAccepted: true } }
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects }))
+  return home
+}
+
 /** The plugin as the CLI loads it: manifest checks, the mod's tests, and the server it starts. */
 function pluginChecks(dir) {
   if (cli(['--version']).status !== 0) {
@@ -142,7 +154,11 @@ function pluginChecks(dir) {
   record('plugin validate', cli(['plugin', 'validate', REPO]).status === 0)
   const tests = cli(['plugin', 'test', REPO])
   record('plugin test (the mod)', tests.status === 0, (tests.stdout.match(/\d+ fail/) ?? [''])[0])
-  const listed = cli(['--plugin-dir', REPO, 'mcp', 'list'], { cwd: dir, timeout: CLI_TIMEOUT_MS })
+  const env = { ...process.env, HOME: trustedHome(dir) }
+  delete env.CLAUDE_CONFIG_DIR
+  const listed = cli(['--plugin-dir', REPO, 'mcp', 'list'], {
+    cwd: dir, env, timeout: CLI_TIMEOUT_MS,
+  })
   const line = `${listed.stdout}`.split('\n').find(l => l.includes(SERVER)) ?? ''
   record('plugin MCP server connects', /Connected/.test(line), line.trim().slice(0, SHOWN_CHARS))
 }
