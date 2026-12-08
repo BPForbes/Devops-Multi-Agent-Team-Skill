@@ -1,5 +1,3 @@
-// Runs every /devops word and orchestration tool.
-// See docs/orchestrator-design.md.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -30,11 +28,12 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
+import { addWaiver } from './devops-gates.mjs'
 import {
-  dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed,
+  dutyPlan, dutyView, idleSeats, lendIdle, mayJudge, mayJudgeAllowed, roleBalance,
 } from './devops-duty.mjs'
 import { isGoalId } from './devops-ids.mjs'
-import { buildMindMap, loadSaved } from './devops-mindmap.mjs'
+import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
 import { commentOn, logHours } from './devops-scrum.mjs'
@@ -169,6 +168,9 @@ export function currentMap(dest, roots) {
   return loadSaved(dest) ?? buildMindMap(dest, { roots }).map
 }
 
+/** Whether the saved mind map is missing or behind the files: the draft and allocate gate. */
+const mapStaleAt = (dest, roots) => mindMapStatus(dest, { roots }).stale
+
 export const goalOf = (board, goal) => ({ id: goal, title: board.goals[goal]?.title ?? goal })
 
 export function workRow(dest, work) {
@@ -239,10 +241,11 @@ export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {})
   return mayJudge(board, id, goal, seats)
 }
 
-/** The seats with no open work, read from the project's board and team boards. */
-function idleNow(dest) {
+/** The seats with no open work and every seat, read from the board and team boards. */
+function seatsNow(dest) {
   const board = readBoard(dest)
-  return idleSeats(board, knownSeats(dest, board).seats)
+  const { seats } = knownSeats(dest, board)
+  return { idle: idleSeats(board, seats), seats }
 }
 
 function draftView(draft) {
@@ -324,8 +327,9 @@ function allocateDraft(dest, roots, by, repo = dest) {
     const loop = readJson(loopFile, undefined)
     need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
     const versions = { node: process.versions.node, schema: '1' }
+    const mapStale = mapStaleAt(dest, roots)
     const out = boardChange(dest, board => allocateAutopilot(board, draft, {
-      by, at: now(), versions, carry: loop?.carry,
+      by, at: now(), versions, carry: loop?.carry, mapStale, waivers: loop?.waivers,
     }))
     return saveAllocation(dest, loopFile, {
       draft, loop, out, roots, repo, first: loop === undefined,
@@ -394,7 +398,7 @@ function advanceLoop(dest, roots, repo = dest) {
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
-  const step = nextStep(loop, readBoard(dest), idleNow(dest))
+  const step = nextStep(loop, readBoard(dest), seatsNow(dest))
   if (step.action === 'pause') {
     loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
     return { action: 'paused', reason: step.reason }
@@ -402,7 +406,8 @@ function advanceLoop(dest, roots, repo = dest) {
   if (step.action !== 'draft') return step
   const weeks = readDraft(dest)?.weeks
   const draft = draftAutopilot(currentMap(dest, roots), {
-    title: step.title, tasks: step.tasks, weeks, ba: loop.ba,
+    title: step.title, tasks: step.tasks, weeks, ba: loop.ba, mapStale: mapStaleAt(dest, roots),
+    waivers: loop.waivers,
   })
   draftChange(dest, () => ({ draft: { ...draft, sprintLimit: loop.limit } }))
   if (draft.questions.length > 0) {
@@ -415,7 +420,8 @@ function advanceLoop(dest, roots, repo = dest) {
 function stepLoop(dest, roots, repo = dest) {
   const draft = readDraft(dest)
   const loop = readLoop(dest)
-  const open = loop !== undefined && nextStep(loop, readBoard(dest)).action === 'draft'
+  const open = loop !== undefined
+    && nextStep(loop, readBoard(dest), seatsNow(dest)).action === 'draft'
   if (draft?.state === 'steering' && draft.questions.length === 0 && open) {
     return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
   }
@@ -432,12 +438,15 @@ export const reportClosed = (dest, meeting) => {
 const WORDS = {
   draft({ dest, roots, input }) {
     const map = currentMap(dest, roots)
+    const mapStale = mapStaleAt(dest, roots)
+    const waivers = readLoop(dest)?.waivers
     return draftChange(dest, current => {
       if (current !== null && (current.state !== 'steering' || !input.replace)) {
         throw new Error(`a draft is already ${current.state}; pass replace while it is steering`)
       }
       const drafted = draftAutopilot(map, {
-        title: input.title, tasks: input.tasks, weeks: input.weeks, ba: input.ba,
+        title: input.title, tasks: input.tasks, weeks: input.weeks, ba: input.ba, mapStale,
+        waivers,
       })
       const limit = input.sprintLimit === undefined ? {} : { sprintLimit: input.sprintLimit }
       const draft = { ...drafted, ...limit }
@@ -465,7 +474,6 @@ const WORDS = {
     need(draft !== undefined, 'no autopilot draft: autopilot_draft starts one')
     return allocateDraft(dest, roots, input.caller, repoOf(dest, input))
   },
-  // With a goal: the client's status word for it. Without: the autopilot view.
   status({ dest, input }) {
     if (input.goal !== undefined) {
       return { goal: input.goal, status: statusOf(readBoard(dest), input.goal) }
@@ -496,7 +504,6 @@ const WORDS = {
     if (input.scope !== undefined) return { scope: setPushScope(repo, input.scope) }
     return { scope: pushScopeOf(repo) }
   },
-  // A role signs the tree in chain order; the seat must hold the role.
   'publish-sign'({ dest, input }) {
     const loop = readLoop(dest)
     need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
@@ -573,7 +580,6 @@ const WORDS = {
     if (input.level !== undefined) setClosure(dest, input.level)
     return closureView(dest)
   },
-  // Orchestration only: the goal's found-in or fixed-in branch and commit.
   concern({ dest, input }) {
     const { goal, kind, branch, commit, tree } = input
     boardChange(dest, board => ({
@@ -581,7 +587,6 @@ const WORDS = {
     }))
     return { goal, concerns: concernsOf(readBoard(dest), goal) }
   },
-  // Orchestration only. closeFor reads the level and the paths from git.
   close({ dest, input }) {
     boardChange(dest, board => ({ board: closeFor(dest, board, {
       goal: input.goal, evidence: input.evidence, paths: input.paths, at: now(),
@@ -590,7 +595,6 @@ const WORDS = {
     const { by, level, evidence } = closed
     return { goal: input.goal, closed: true, by, level, evidence }
   },
-  // Orchestration only: idle seats and, with assign, their temporary work.
   duty({ dest, input }) {
     if (input.assign !== true) {
       const board = readBoard(dest)
@@ -602,8 +606,12 @@ const WORDS = {
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
   },
-  // Who the caller of this word is, as a process would see it; changes
-  // nothing.
+  roles({ dest }) {
+    const board = readBoard(dest)
+    const { seats: known, skipped: registry } = knownSeats(dest, board)
+    return { balance: roleBalance(board, { known }), registry }
+  },
+  // Read-only: reports the caller's identity and changes nothing.
   identity({ dest, input }) {
     return whoami({ ...process.env, DEVOPS_SEAT: input.caller ?? '' }, dest)
   },
@@ -611,7 +619,7 @@ const WORDS = {
   log({ dest, input }) {
     return { entries: readLog(dest, { limit: input.limit }) }
   },
-// The person requests documents; only the BA writes or passes them.
+  // The person requests documents; only the BA writes or passes them.
   documents({ dest, input }) {
     if (input.request === true) {
       boardChange(dest, board => ({ board: requestDocuments(board, { by: 'person', at: now() }) }))
@@ -651,7 +659,7 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest), idleNow(dest)) }
+    return { ...shown, next: nextStep(loop, readBoard(dest), seatsNow(dest)) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -665,12 +673,21 @@ const WORDS = {
     })
     return { signed: input.sprint, next: advanceLoop(dest, roots, repoOf(dest, input)) }
   },
+  // The client lifts one sprint gate for one team in one sprint (16.31).
+  'sprint-waive'({ dest, input }) {
+    const { team, sprint, gate, reason } = input
+    const next = updateJson(fileOf(dest, LOOP_FILE), null, loop => {
+      need(loop !== null, 'no sprint loop yet: it starts when the first sprint is allocated')
+      return addWaiver(loop, { by: input.granted, team, sprint, gate, reason, at: now() })
+    }, UNFENCED)
+    return { waived: { sprint, team, ...next.waivers[sprint][team] } }
+  },
   // Lends idle seats work after the step, unless the client is done.
   'loop-advance'({ dest, roots, input }) {
     const step = stepLoop(dest, roots, repoOf(dest, input))
     if (NO_LENDING.has(step.action) || readLoop(dest)?.pause != null) return { ...step, busy: [] }
     const lent = keepSeatsBusy(dest)
-    return { ...step, ...(step.idle === undefined ? {} : { idle: idleNow(dest) }), ...lent }
+    return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
   },
   'deadlock-scan'({ dest }) {
     return { stalled: stalledGoals(readBoard(dest)) }
@@ -717,7 +734,6 @@ const WORDS = {
   open({ dest }) {
     return { deadlocks: openDeadlocks(readBoard(dest)).map(d => d.id) }
   },
-  // The person's words: the client's own voice, and the sign-offs.
   vision({ dest, input }) {
     return boardChange(dest, board => {
       const next = addVisionNote(board, {
@@ -761,7 +777,7 @@ function loopSignOff(dest, decision, input) {
   return { state: next.state, limit: next.limit }
 }
 
-/** Inputs of the publication and document words; undefined for any other word. */
+/** Inputs of the publication, document and waiver words; undefined for any other word. */
 function governanceInput(word, words) {
   const [first, ...rest] = words
   switch (word) {
@@ -779,6 +795,8 @@ function governanceInput(word, words) {
     }
     case 'ba-pass': return {}
     case 'log': return { limit: first === undefined ? undefined : Number(first) }
+    case 'sprint-waive': return { team: first, sprint: rest[0], gate: rest[1],
+      reason: rest.slice(2).join(' ') }
     default: return undefined
   }
 }

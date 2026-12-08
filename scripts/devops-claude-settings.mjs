@@ -102,7 +102,6 @@ function writeSettings(dest, settings) {
   if (problems.length > 0) {
     throw new Error(`refused, nothing written: ${problems.join('; ')}`)
   }
-  // Round-trip check before touching disk.
   JSON.parse(JSON.stringify(settings))
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`)

@@ -1,8 +1,8 @@
-// Goal board and handoff server state (see references/board.md).
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
-import { validateHandoff } from './devops-handoff.mjs'
+import { isWaived, waiverHint } from './devops-gates.mjs'
+import { HANDOFF_KINDS, validateHandoff } from './devops-handoff.mjs'
 
 export const BOARD_FILE = path.join('devops-skill', 'thoughts', 'non-final', 'board.json')
 
@@ -11,6 +11,7 @@ const JUDGING = new Set([
   ...FORWARD_JUDGING, 'triage', 'review-send-back', 'security-send-back', 'security-signoff',
 ])
 const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
+const SEND_BACKS = new Set(Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack))
 
 export const GOAL_STATES = Object.freeze([
   'backlog', 'ready', 'in_progress', 'review', 'qa', 'security', 'done',
@@ -232,8 +233,28 @@ function assertIndependent(board, payload, judge) {
   )
 }
 
+/** The ids of the goal's send-backs still open: not closed, no coder-to-review sent after. */
+export function openSendBacks(board, goal) {
+  const mine = Object.entries(board.handoffs ?? {}).filter(([, h]) => h.payload.goal === goal)
+  const resent = mine.findLastIndex(([, h]) => h.payload.kind === 'coder-to-review')
+  return mine.filter(([, h], i) => i > resent && SEND_BACKS.has(h.payload.kind)
+    && h.state !== 'done').map(([id]) => id)
+}
+
+/** Refuses a judge's non-pass verdict that sent nothing back to the coder (16.31). */
+function checkSentBack(board, payload, waivers) {
+  if (payload.kind !== 'security-signoff' || payload.result !== 'blocked') return
+  const { goal } = payload
+  const sprint = board.goals[goal].sprint
+  const team = board.allocations?.[sprint]?.teams?.find(t => (t.goals ?? []).includes(goal))?.team
+  if (isWaived(waivers, { sprint, teams: team, gate: 'sendback' })) return
+  need(openSendBacks(board, goal).length > 0,
+    `a blocked Security sign-off on ${goal} needs a security-send-back to the coder first`
+      + waiverHint(team ?? 'TEAM', sprint || 'SPRINT', 'sendback'))
+}
+
 /** Accepts a handoff from the seat that signed it. */
-export function sendHandoff(board, { payload, caller, at, mint }) {
+export function sendHandoff(board, { payload, caller, at, mint, waivers }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
   need(
     !JUDGING.has(payload.kind) || payload.to.agent !== payload.from.agent,
@@ -244,6 +265,7 @@ export function sendHandoff(board, { payload, caller, at, mint }) {
   assertIndependent(board, payload, judge)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkSentBack(board, payload, waivers)
   const next = normalizeBoard(structuredClone(board))
   if (AUTHORING.has(payload.kind)) {
     const goal = next.goals[payload.goal]
@@ -561,14 +583,18 @@ export function releaseWork(board, { id, agent, team, by, at }) {
   return next
 }
 
-/** The assigned seat reports the work done. */
-export function completeWork(board, { id, agent, at }) {
+/**
+ * Marks the seat's accepted work done. The optional `nextRole` picks the
+ * seat's next role from the board, the seat and the finished row; NEXT_JOB
+ * applies when it is absent or returns undefined.
+ */
+export function completeWork(board, { id, agent, at, nextRole }) {
   const row = ownWork(board, id, agent)
   need(row.state === 'accepted', `work ${id} must be accepted before it is done`)
   const next = normalizeBoard(structuredClone(board))
   next.assignments[id].state = 'done'
   next.assignments[id].done_at = at
-  settleSeatRole(next, { agent, row, id, at })
+  settleSeatRole(next, { agent, row, id, at, nextRole })
   return next
 }
 
@@ -633,7 +659,7 @@ function reconcileDoing(board, { agent, except, at }) {
 }
 
 /** After a seat finishes work: with other work still open the seat keeps acting on it. */
-function settleSeatRole(board, { agent, row, id, at }) {
+function settleSeatRole(board, { agent, row, id, at, nextRole }) {
   if (board.seatRoles[agent] === undefined) {
     setSeatRole(board, agent, { current: row.job, doing: row.description, since: row.assigned_at })
   }
@@ -644,8 +670,10 @@ function settleSeatRole(board, { agent, row, id, at }) {
     setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
     return
   }
-  const to = NEXT_JOB[row.job] ?? row.job
-  const step = { from: row.job, to, goal: row.goal, work: id, at }
+  const demanded = nextRole?.(board, { agent, row })
+  const to = demanded ?? NEXT_JOB[row.job] ?? row.job
+  const reason = demanded === undefined ? 'next' : 'demand'
+  const step = { from: row.job, to, goal: row.goal, work: id, at, reason }
   const nextHistory = step.from === step.to ? history : [...history, step]
   setSeatRole(board, agent, { current: to, doing: null, since: at, history: nextHistory })
 }

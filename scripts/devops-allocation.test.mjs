@@ -13,12 +13,12 @@ test('a one-file fix: one coder, then one reviewer, QA and Security, each on its
   const plan = planAllocation({ task: 'Fix the typo', streams: [{ name: 'readme', files: 1 }] })
   assert.deepEqual(plan.teams.map(t => t.name), ['A1', 'R1', 'Q1', 'S1'])
   assert.equal(plan.teams[0].authors.coder, 1)
-  assert.equal(plan.teams[0].authors.researcher, 0)
+  assert.equal(plan.teams[0].authors.researcher, 1, 'every building team has a researcher')
   for (const judge of plan.teams.slice(1)) assert.equal(judge.authors, null, judge.name)
   const seats = j => [j.of, j.reviewer, j.qa, j.security]
   const judges = plan.teams.slice(1).map(t => t.judges.map(seats))
   assert.deepEqual(judges, [[[['A1'], 1, 0, 0]], [[['A1'], 0, 1, 0]], [[['A1'], 0, 0, 1]]])
-  const four = { teams: 4, researcher: 0, coder: 1, reviewer: 1, qa: 1, security: 1 }
+  const four = { teams: 4, researcher: 1, coder: 1, reviewer: 1, qa: 1, security: 1 }
   assert.deepEqual(plan.totals, four)
 })
 

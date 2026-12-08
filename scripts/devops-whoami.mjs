@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// A read-only diagnostic: how a command run by THIS process is identified,
-// and what is sealed.
+// Read-only: reports the identity of this process and writes nothing.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

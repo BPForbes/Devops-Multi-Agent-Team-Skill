@@ -1,9 +1,8 @@
-// The dashboard report (references/dashboard.md): renders the state, and
-// writeDashboard puts it beside the board.
 import fs from 'node:fs'
 import path from 'node:path'
 
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
+import { budgetOf } from './devops-budget.mjs'
 import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
@@ -118,6 +117,26 @@ function seatSection(board, known) {
   return `## Seats and duty\n\n${table(head, rows)}\nIdle: ${idle}. ${duty.line}.\n\n`
 }
 
+const CENTS = 100
+const toCents = value => Math.round(value * CENTS) / CENTS
+
+/** Each team's logged effort per job: the budgetOf totals of its work rows, summed. */
+function effortSection(board) {
+  const sums = new Map()
+  for (const [id, row] of Object.entries(board.assignments ?? {})) {
+    const { totals } = budgetOf(board, id)
+    const key = `${row.team}/${row.job}`
+    const sum = sums.get(key) ?? { team: row.team, job: row.job, points: 0, hours: 0 }
+    sum.points += totals.points
+    sum.hours += totals.hours
+    sums.set(key, sum)
+  }
+  const rows = [...sums.values()]
+    .sort((a, b) => a.team.localeCompare(b.team) || a.job.localeCompare(b.job))
+    .map(sum => [sum.team, sum.job, toCents(sum.points), toCents(sum.hours)])
+  return `## Effort by team and role\n\n${table(['Team', 'Role', 'Points', 'Hours'], rows)}\n`
+}
+
 function sprintSection(board, loop) {
   const rows = Object.entries(board.sprints ?? {}).map(([id, sprint]) => [
     id, sprint.name, sprint.status, sprint.weeks ?? '-', (sprint.goals ?? []).length,
@@ -145,6 +164,7 @@ export function renderDashboard({
     '',
     sprintSection(board, loop),
     seatSection(board, known),
+    effortSection(board),
     ...(note === '' ? [] : [note]),
     goalsSection(board),
     '',

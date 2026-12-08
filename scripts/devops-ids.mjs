@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 import crypto from 'node:crypto'
 import { isMain } from './devops-main.mjs'
+import { nonStandardRoles, standardRoles } from './devops-roles.mjs'
 
-export const JOBS = Object.freeze([
-  'researcher', 'coder', 'reviewer', 'security', 'qa', 'ci', 'verifier',
-  'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst',
-  'idle',
-])
+/** The fixed roles, then any role discovered in agents/, then the built-in `idle`. */
+export const JOBS = Object.freeze([...standardRoles(), ...nonStandardRoles(), 'idle'])
 
 /** Three random bytes → six hex chars (matches the skill mint width). */
 const HEX_BYTES = 3

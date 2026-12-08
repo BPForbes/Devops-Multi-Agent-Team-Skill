@@ -114,3 +114,25 @@ test('a forged team file adds no seat to the dashboard', () => {
   const text = fs.readFileSync(writeDashboard(dest), 'utf8')
   assert.doesNotMatch(text, new RegExp(B))
 })
+
+test('effort is summed per team and role from the logged points and hours', async () => {
+  const { logWork } = await import('./devops-budget.mjs')
+  const board = addGoal(emptyBoard(), { goal: G1, title: G1, at: AT })
+  const rows = [['researcher', A], ['researcher', B], ['coder', A]]
+  let next = board
+  const ids = []
+  for (const [job, agent] of rows) {
+    const made = assignWork(next, {
+      goal: G1, job, agent, team: TEAM, description: 'w', by: 'orchestration', at: AT,
+    })
+    next = acceptWork(made.board, { id: made.id, agent, at: AT })
+    ids.push(made.id)
+  }
+  next = logWork(next, { work: ids[0], agent: A, points: 0.1, at: AT })
+  next = logWork(next, { work: ids[1], agent: B, points: 0.2, at: AT })
+  next = logWork(next, { work: ids[2], agent: A, hours: 1.5, at: AT })
+  const text = renderDashboard({ board: next, project: 'demo' })
+  assert.match(text, /## Effort by team and role/)
+  assert.match(text, new RegExp(`\\| ${TEAM} \\| coder \\| 0 \\| 1\\.5 \\|`))
+  assert.match(text, new RegExp(`\\| ${TEAM} \\| researcher \\| 0\\.3 \\| 0 \\|`))
+})

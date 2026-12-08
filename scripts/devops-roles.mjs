@@ -1,0 +1,144 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { PACKAGE_ROOT } from './devops-setup.mjs'
+
+export const AGENTS_DIR = path.join(PACKAGE_ROOT, 'agents')
+
+const FENCE = '---'
+const NAME_PREFIX = 'devops-'
+const FRONTMATTER_LIMIT = 8192
+const ROLE_RE = /^[a-z][a-z-]*$/
+
+/** The roles every install has. Discovery never removes one of these. */
+const STANDARD_ROLES = Object.freeze([
+  'researcher', 'coder', 'reviewer', 'security', 'qa', 'ci', 'verifier',
+  'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst',
+])
+
+/** File stems whose role id is not the stem. */
+const ROLE_OF_STEM = new Map([
+  ['quality-engineer', 'qa'], ['security-engineer', 'security'], ['ci-engineer', 'ci'],
+])
+
+/** Words the permission table and the publication chain use as roles. A file may not take one. */
+const RESERVED_ROLES = new Set([
+  'idle', 'orchestration', 'client', 'ba', 'orch', 'lead', 'seat', 'manager',
+  'assignee', 'sender', 'party', 'anyone', 'unbound',
+])
+
+/** The lines between the opening and closing fence, or undefined when there are none. */
+function frontmatterOf(text) {
+  const lines = text.split('\n').map(line => line.trimEnd())
+  if (lines[0] !== FENCE) return undefined
+  const end = lines.indexOf(FENCE, 1)
+  return end === -1 ? undefined : lines.slice(1, end)
+}
+
+/** The value of a top-level frontmatter key, or undefined when it is absent. */
+export function frontmatterField(text, key) {
+  const lines = frontmatterOf(text)
+  if (lines === undefined) return undefined
+  const prefix = `${key}:`
+  const line = lines.find(each => each.startsWith(prefix))
+  if (line === undefined) return undefined
+  return line.slice(prefix.length).trim().replace(/^['"]|['"]$/g, '')
+}
+
+/** The first bytes of a file as text, so a large file is never read whole. */
+function readHead(file) {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const buffer = Buffer.alloc(FRONTMATTER_LIMIT)
+    const count = fs.readSync(fd, buffer, 0, FRONTMATTER_LIMIT, 0)
+    return buffer.subarray(0, count).toString('utf8')
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** The role id a frontmatter name stands for: the name without its prefix, mapped. */
+function roleOfName(name) {
+  const bare = name.slice(NAME_PREFIX.length)
+  return ROLE_OF_STEM.get(bare) ?? bare
+}
+
+/** The role one file declares, or the reason it cannot be used. */
+function roleOfFile(file) {
+  const stat = fs.lstatSync(file)
+  if (!stat.isFile()) return { reason: 'not a regular file' }
+  const head = readHead(file)
+  const name = frontmatterField(head, 'name')
+  if (name === undefined) return { reason: 'no name in frontmatter' }
+  if (!name.startsWith(NAME_PREFIX)) return { reason: `name lacks the ${NAME_PREFIX} prefix` }
+  if (name !== path.basename(file, '.md')) return { reason: 'name does not match the file' }
+  const role = roleOfName(name)
+  if (!ROLE_RE.test(role)) return { reason: `not a role id: ${role}` }
+  if (RESERVED_ROLES.has(role)) return { reason: `reserved word: ${role}` }
+  const declared = frontmatterField(head, 'role')
+  if (declared !== undefined && declared !== role) {
+    return { reason: `role ${declared} does not match the name's role ${role}` }
+  }
+  return { role }
+}
+
+/** The file names in a directory, or an error when it cannot be listed. */
+function agentFiles(dir) {
+  try {
+    return { files: fs.readdirSync(dir).filter(name => name.endsWith('.md')).sort() }
+  } catch (err) {
+    return { error: `agents directory unreadable: ${err.code ?? 'error'}` }
+  }
+}
+
+/** The roles declared in `dir` (default: the package's agents/), and the files skipped. */
+export function discoverRoles(dir = AGENTS_DIR) {
+  const listed = agentFiles(dir)
+  if (listed.error !== undefined) {
+    return { roles: [], skipped: [{ file: dir, reason: listed.error }] }
+  }
+  const roles = []
+  const skipped = []
+  const seen = new Set()
+  for (const name of listed.files) {
+    const file = path.join(dir, name)
+    const found = safeRole(file)
+    if (found.reason !== undefined) {
+      skipped.push({ file, reason: found.reason })
+    } else if (seen.has(found.role)) {
+      skipped.push({ file, reason: `duplicate role: ${found.role}` })
+    } else {
+      seen.add(found.role)
+      roles.push({ role: found.role, file, standard: STANDARD_ROLES.includes(found.role) })
+    }
+  }
+  return { roles, skipped }
+}
+
+/** `roleOfFile` that reports a read or parse failure as a skip, never a throw. */
+function safeRole(file) {
+  try {
+    return roleOfFile(file)
+  } catch (err) {
+    return { reason: `unreadable: ${err.code ?? 'error'}` }
+  }
+}
+
+const DISCOVERED = discoverRoles()
+const NON_STANDARD = Object.freeze(
+  DISCOVERED.roles.filter(entry => !entry.standard).map(entry => entry.role),
+)
+
+/** The fixed roles, in the order the job list names them. */
+export function standardRoles() {
+  return STANDARD_ROLES
+}
+
+/** Roles discovered in agents/ beyond the fixed set. They hold no authority. */
+export function nonStandardRoles() {
+  return NON_STANDARD
+}
+
+/** Whether `name` is a fixed or discovered role. */
+export function isRole(name) {
+  return STANDARD_ROLES.includes(name) || NON_STANDARD.includes(name)
+}

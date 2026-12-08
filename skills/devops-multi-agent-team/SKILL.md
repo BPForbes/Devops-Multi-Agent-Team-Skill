@@ -110,7 +110,14 @@ sprints until the client is satisfied: each closed sprint gets the
 Orchestrator's report, the BA signs it (`loop_report_sign`, asking the client
 when the vision is unclear), the next sprint is drafted from the backlog and
 allocated on its own with the teams carried over, and the client ends it
-with `/devops satisfied` ([sprint-loop.md](references/sprint-loop.md)). Every team lead,
+with `/devops satisfied` ([sprint-loop.md](references/sprint-loop.md)).
+Gates hold each sprint: allocation needs every required seat (BA,
+researcher, coder, reviewer, QA, security) and a current mind map; each
+team closes its sprint by Planning, the joint Review (every team attends
+or is excused), then its Retrospective; a failing verdict goes back to
+the Coder as a send-back that must be resolved before done. Only the
+client waives a gate, for one team in one sprint (`/devops sprint-waive`;
+[scrum-meetings.md](references/scrum-meetings.md)). Every team lead,
 whatever the team's job, runs its team's meetings and signs its tasks
 off as done (`goal_signoff`) after a team member verified them; the
 Business Analyst signs twice (when the goal goes on the scheduled Sprint
@@ -127,8 +134,8 @@ on the board (`bug_issue`), records the filed issue as `#<number>
 <description>` (`bug_filed`), and assigns it; work past a seat's limit of
 three is held for the BA (`work_decide`), who may ask the person
 ([scrum-meetings.md](references/scrum-meetings.md), Bug flow). A one-file fix gets
-one Coder and one Reviewer, QA and Security, each on its own team that
-wrote nothing. The
+one Researcher and one Coder, and one Reviewer, QA and Security, each judge
+on its own team that wrote nothing. The
 ceiling is 2 to 3 seats of each of Researcher, Coder, Reviewer, QA and
 Security per team (a ceiling not a quota; cost and conflicts decide). A seat that
 finished its role may take another job on a *different* item, keeping
@@ -330,8 +337,10 @@ another role (`duty`), through Orchestration's `duty assign` or `loop-advance`.
 `loop-advance` lends at most 4 seats per advance; `duty assign` has no such
 limit. When the work ends the seat returns to its previous role;
 a loan never promotes it. Promotion along researcher, coder, reviewer, QA,
-security happens only when a seat finishes its own stage work. A seat never
-judges a goal it coded or researched, a loan included.
+security happens only when a seat finishes its own stage work, unless its own
+team is short of another standard role it may take: then it moves there
+(`roles` shows the balance). A seat never judges a goal it coded or
+researched, a loan included.
 
 ### More rules every seat reads
 
@@ -400,6 +409,11 @@ Namespaces and slash lists: [agent-commands.md](references/agent-commands.md).
 
 `/create-subagent` using `agents/`. Default **async**. Do not poll
 background subagents.
+
+Roles come from `agents/`: each file's `role:` line names its role id. The
+standard roles are fixed. A role found in `agents/` beyond them has no
+authority until the permission table (`scripts/devops-permissions.mjs`) names
+it.
 
 | Agent file | Role | Primary tool |
 |------------|------|--------------|
@@ -501,6 +515,32 @@ Author.
 | **security** | Security | Reviewers mark Satisfied |
 | **qa** | QA, CI Engineer, Verifier | Security clear (overlap allowed) |
 | **docs** | Documentation, Communicator | Implementation is documentable |
+
+Where each standard role acts (`agents/`, the `role:` line). Advisory means the
+output is input to a gate; blocking means the seat's output is held by one of
+the existing gates: Reviewers Satisfied, Security Clear, QA Publish gate PASS,
+the BA's merge-ok or merge-deny, and the client's push-ok.
+
+- `researcher`: brief and reuse map before implement. Advisory.
+- `coder`: implements. Its tree must pass the reviewer, security and QA gates.
+- `reviewer`: review before security. Blocking (Satisfied).
+- `security`: security review before QA. Blocking (Security Clear).
+- `qa`: the publish gate. Blocking (Publish gate PASS).
+- `ci`: runs the checks on the change in the qa pod and reports failing checks
+  to `coder`. Advisory; QA's Publish gate decides.
+- `verifier`: checks the result against the acceptance criteria before QA. Advisory;
+  QA reads the result.
+- `integrator`: merges side branches onto the integration branch and reports
+  conflicts to `coder` or `researcher`. Blocking through the BA's merge-ok or
+  merge-deny.
+- `cleaner`: behaviour-preserving cleanup, only after QA PASS and Security Clear,
+  never before. Blocking in timing: its change is a new tree, so the chain starts again.
+- `communicator`: client-facing summaries at Sprint Review and in the merge report.
+  Advisory; the client's push-ok decides.
+- `ticket-lead`: triages the board and the bug flow. Advisory; the BA reports bugs to
+  the person.
+- `business-analyst`: keeps the objectives and signs Done. Blocking through merge-ok
+  and merge-deny.
 
 Trigger one pod with `/devops stage --mode research|…|qa [goal]`, or
 the **full loop** with `/devops stage --mode full|loop [goal]` /

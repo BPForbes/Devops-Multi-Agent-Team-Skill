@@ -1,4 +1,3 @@
-// Goal hashes and the goal memory file (see references/goal-hashes.md).
 // Pure functions over a plain object: callers read and write the JSON file.
 import { isTeamId, mintGoalId } from './devops-ids.mjs'
 
@@ -55,7 +54,6 @@ export function addGoal(memory, {
   const existing = reuse ? findGoalByText(next, text) : undefined
   if (existing !== undefined) {
     const reused = assignGoal(next, { hash: existing, team, judgedBy, at, event: 'reused' })
-    // The reused goal is live again and no longer points at its replacement.
     reused.goals[existing].status = 'active'
     delete reused.superseded[existing]
     return { hash: existing, reused: true, memory: reused }

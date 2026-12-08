@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Renders the permission table (VERBS in devops-permissions.mjs) as the
-// permissions reference.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

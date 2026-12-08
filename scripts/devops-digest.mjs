@@ -1,6 +1,4 @@
-// Human communication (design: section 6). Pure rules: the human is interrupted
-// only for a gate, a human-only decision, or a failure past its retries; all
-// else goes into one digest per sprint; a human reply answers a question by id.
+// Pure rules: no file access.
 
 export const INTERRUPT_KINDS = Object.freeze(['gate', 'human_decision', 'failure'])
 export const MAX_ASK_LENGTH = 200

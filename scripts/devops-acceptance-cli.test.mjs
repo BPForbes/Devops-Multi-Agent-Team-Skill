@@ -16,7 +16,7 @@ const REPORT = 'report-aaaaaa'
 const PERSON_WORDS = [
   ['satisfied'], ['continue'], ['vision', 'a vision'], ['answer', 'x'], ['messages', 'on'],
   ['publish-approve'], ['push-scope', 'all'], ['closure', 'bugs-evidenced'],
-  ['publication', 'feat/accept-x'],
+  ['publication', 'feat/accept-x'], ['sprint-waive', 'team-aaaaaa', 'next', 'seats', 'on leave'],
 ]
 const SETTING_WORDS = [
   ['push-scope', 'all', 'devops.pushScope', 'all'],

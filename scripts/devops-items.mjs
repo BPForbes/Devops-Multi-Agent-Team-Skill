@@ -1,6 +1,4 @@
-// The work item state machine and intake (design: sections 4 and 16).
-// Pure rules: a move either passes or is refused with a reason, and every
-// refusal goes to the caller's onRefuse so it can be logged.
+// Pure rules: every refusal goes to the caller's onRefuse.
 import { isGoalId, isItemId, isJob } from './devops-ids.mjs'
 
 const SERVER = 'server'
@@ -10,7 +8,6 @@ const QA = 'qa'
 const SECURITY = 'security'
 const MANAGER = 'manager'
 
-// Every state the manager may escalate to blocked from (design: "any").
 // Done is final, and blocked already is blocked.
 const ESCALATABLE = [
   'queued', 'assigned', 'in_progress', 'failed', 'in_review', 'in_qa',
@@ -76,9 +73,7 @@ export function transition(item, to, actor, onRefuse = () => {}) {
     return { ok: false, reason }
   }
   const next = { ...item, state: to }
-  // A sign-off covers the work it reviewed only on the way out: in_security,
-  // ready_for_human, done. Any other move (rework, blocked) may change the
-  // work, so the next review must sign off again.
+  // A sign-off survives only the moves on the way out; any other move voids it.
   if (to !== 'ready_for_human' && to !== 'done') delete next.security_signoff
   return { ok: true, item: next }
 }

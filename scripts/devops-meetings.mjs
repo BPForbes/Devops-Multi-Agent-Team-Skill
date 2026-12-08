@@ -1,6 +1,4 @@
-// Check-ins, standups and one-on-ones (design: section 5). Pure rules that
-// validate check-ins, build and close meetings, and decide when a one-on-one
-// is due. The caller persists and routes what this returns.
+// Pure rules. The caller persists and routes what this returns.
 
 export const CHECKIN_STATUSES = Object.freeze(['ok', 'blocked', 'failed', 'done'])
 export const CHECKIN_NEEDS = Object.freeze(['none', 'seat', 'manager', 'orchestrator', 'human'])

@@ -1063,3 +1063,180 @@ from any one source.
   example third person, "Returns ...").
 - Keep a comment at the indentation of the code it describes.
 - Make each comment self-contained; avoid chains of "see the comment above".
+
+## 16.24 Role discovery and authority
+
+The role list is not hand-kept. `scripts/devops-roles.mjs` reads the
+frontmatter `name:` of each `agents/*.md`, maps it to a role id (`role:` in the
+file must agree), and skips a file it cannot use, with the reason. An
+unreadable `agents/` leaves only the standard roles. `JOBS` in
+`scripts/devops-ids.mjs` is built from that result once, at load.
+
+A discovered role beyond the standard set may be given work, so the board
+accepts it as a job. It has no authority: the permission table has no row for
+it, it is never a judging, next or chain role, and `holdsRole` refuses it, so
+it cannot sign. Naming it in the permission table is a reviewed change to
+`scripts/devops-permissions.mjs`, not a side effect of adding a file.
+
+## 16.25 Comments moved out of scripts (batch 1)
+
+Module headers and explanations moved out of the code. Each file keeps at most
+one line, and only where it states an invariant (pure rules, persistence, or
+the no-file-access rule). Names and tests carry the rest.
+
+- `devops-allocation.mjs`: turn what the research seats found about a task into
+  teams and seats (`references/allocation-research.md`).
+- `devops-assign.mjs`: assignment and leases (sections 4 and 16). The server
+  picks a seat for an item, grants a lease, and returns lapsed items to the queue.
+- `devops-autopilot.mjs`: autopilot for the first sprint (`references/autopilot.md`).
+  Tasks are measured against the mind map, planned into one team per module,
+  steered by the Business Analyst, then allocated in one step.
+- `devops-catalog.mjs`: the slice of the mind map one seat needs for one piece of
+  work, instead of the whole map (`references/context-catalogs.md`).
+- `devops-closure.mjs`: a goal closes by the client's sign-off, or by policy when
+  no sensitive path changed (section 16.19).
+- `devops-comments.mjs`: a new doc names its system in its first lines (the
+  docs-new marker).
+- `devops-digest.mjs`: human communication (section 6). The human is interrupted
+  only for a gate, a human-only decision, or a failure past its retries. Everything
+  else goes into one digest per sprint, and a human reply answers a question by id.
+- `devops-duty.mjs`: idle seats take temporary work and return to their role when
+  it ends.
+- `devops-envelopes.mjs`: typed seat envelopes, validated against
+  `docs/schemas/envelopes.schema.json`.
+
+Deleted as restating the name or the code: the headers of `devops-acceptance-fixture`,
+`devops-board`, `devops-budget`, `devops-chain`, `devops-concerns`,
+`devops-dashboard`, `devops-documents`, and the enforcement-reasons pointer
+repeated in several files (section 16.19 names the enforcement files).
+
+## 16.26 Comments moved out of scripts (batch 2)
+
+Module headers and rules moved out of the code. Code keeps a single purity or
+persistence line per file, and the sign-off and identity rules in short form.
+
+- `devops-goals.mjs`: goal hashes and the goal memory file (`references/goal-hashes.md`).
+- `devops-handoff.mjs`: handoff payloads, the JSON bodies Orchestration routes
+  between seats (`references/handoff-payloads.md`).
+- `devops-help.mjs`: the help ladder, closing answers and question routing
+  (sections 3b and 7). A seat asks the cheapest source first. An answer is usable
+  only when a different seat closed it with evidence on the current tree.
+- `devops-identity.mjs`: identity, sender and path rules (sections 10 and 10.1).
+  Any seat may send the work it reports: checkins, updates, handoffs, help and
+  questions.
+- `devops-items.mjs`: the work item state machine and intake (sections 4 and 16).
+  Every state the manager may escalate to blocked from is listed in
+  `ESCALATABLE`. A sign-off covers the work it reviewed only on the way out
+  (`in_security`, `ready_for_human`, `done`). Any other move may change the work,
+  so the next review must sign off again.
+- `devops-log.mjs`: the recent log of words run on the project, a ring buffer on disk.
+- `devops-meetings.mjs`: check-ins, standups and one-on-ones (section 5).
+- `devops-messages.mjs`: how JSON is passed to agents (`references/messages.md`).
+  `default` sends a payload as one message. `batches` sends a long list as a
+  sequence of messages, each holding up to `batchSize` items and its place in the
+  sequence, so the receiver reads the first batch and asks for the next only when
+  it needs it. The setting lives beside the board.
+
+## 16.27 Comments moved out of scripts (batch 3)
+
+Explanations moved out of the orchestration, permission and roster modules.
+Who may run a word is set by the permission table (`VERBS` in
+`scripts/devops-permissions.mjs`), not by comments on each word.
+
+- `devops-orchestrate.mjs`, `publish-sign`: a role signs the tree in chain order,
+  and the seat must hold the role. The publish words are the only route to a
+  signature.
+- `devops-orchestrate.mjs`, `concern`, `close` and `duty`: Orchestration only.
+  The permission table carries that rule.
+- `devops-permissions-doc.mjs`: renders the permission table (`VERBS`) as the
+  permissions reference.
+- `devops-publication.mjs`: the publication branch is the real git branch people
+  see and merge to `main`.
+- `devops-roles.mjs`: roles come from the files in `agents/`, one per role, named
+  in its frontmatter (section 16.24).
+- `devops-roster.mjs`: who leads a team and who is its Business Analyst, read
+  from the board. `devops-permissions` and `devops-scrum` use this one answer.
+- `devops-scrum.mjs`: scrum meetings on the goal board (`references/scrum-meetings.md`).
+- `devops-schema-lite.mjs`: checks a tool's input schema limits without ajv. The
+  plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`).
+- `devops-seats.mjs`: the seats registered on the team boards
+  (`.devops/teams/<team>.json`), with their roles.
+
+## 16.28 Comments moved out of scripts (batch 4)
+
+Module headers moved out of the persistence, sprint and status modules. Code
+keeps one line per file where it states that the module is pure, stores
+nothing, or leaves persistence to the caller.
+
+- `devops-signatures.mjs`: publication signatures, kept in an LRU cache per
+  sprint (`devops-lru.mjs`).
+- `devops-sprint.mjs`: sprint planning, review and retrospective (sections 5.4,
+  5.6 and 5.7). Work is committed within each seat's capacity, committed work is
+  compared with what finished, and retro actions become owned backlog items.
+- `devops-status.mjs`: the client's status words for a work item (a goal),
+  derived from the board.
+- `devops-store.mjs`: atomic writes, locks and an idempotent event log (sections
+  4.3 and 9).
+- `devops-teams.mjs`: per-team boards (sections 3 and 10). Each team keeps its
+  own board.
+- `devops-ticks.mjs`: the server's tick counter (sections 1, 9 and 16.6).
+- `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).
+
+## 16.29 Comments moved out of hooks
+
+- `hooks/register.ts`, the Done chain words: seats type these for their own
+  step, and the hook runs them on the board as the seat bound in `DEVOPS_SEAT`.
+  Typed by the person, they answer the merge report.
+- The enforcement-reasons pointer that opened `hooks/guard.ts` and
+  `hooks/register.ts` is removed. Section 16.19 covers the enforcement design.
+
+## 16.30 Demand-driven role switching
+
+When a seat finishes its last open work, `completeWork` asks an optional
+`nextRole` for its next standing role; the MCP `work_complete` tool passes
+`demandedRole` from `scripts/devops-duty.mjs`. `roleBalance` counts, per team
+and role, demand (open work rows plus goals waiting for a job nobody holds,
+under the team allocated to build or judge them) against supply (seats whose
+current or registered role it is, leads left out). The seat moves to the most
+short-handed role on its own team only when all of these hold:
+
+- the role is standard, and so is the job the seat just finished;
+- the team has fewer than `CEILING` (3) seats in that role;
+- a waiting goal of that team needs the role and `canTake` accepts the seat
+  for it, so `mayJudge` and the author-team check refuse a judge that coded the
+  goal or whose team authored it;
+- the seat is not on a temporary loan.
+
+Otherwise `NEXT_JOB` applies as before. Each history step records `reason:
+'demand'` or `reason: 'next'`. A switch changes only the standing role; it
+assigns no work and never crosses teams. Holding a judging job still needs an
+assigned row (`holdsRole`), so a switch into reviewer, QA or security grants no
+judging rights by itself. `roles` (MCP `roles_balance`, Orchestration only)
+shows the balance; the dashboard shows logged effort by team and role.
+
+## 16.31 Sprint gates and the client's waiver
+
+Each team runs its own sprint in this order: its Sprint Planning; the joint
+Sprint Review, which every allocated team attends or is excused from; its
+Retrospective; then its sprint closes. The sprint as a whole closes when every
+allocated team has closed. Four gates enforce the order and what a sprint needs
+before it runs (`scripts/devops-gates.mjs` holds the shared rules):
+
+| Gate | Where | Refuses |
+|------|-------|---------|
+| `seats` | `allocateAutopilot` (the seats it mints), `nextStep` in `devops-loop.mjs` (`knownSeats`; waits with `seats-missing` and `missing`) | a team that builds goals without a business-analyst, researcher, coder, reviewer, QA and security seat. Its own seats, the seats of the teams that judge its goals, and the loop's BA count; Orchestration and the client are implicit. The planner gives every building team one researcher at least, for its research brief. |
+| `meetings` | `holdMeeting`, on a retrospective (`checkClosing` in `devops-scrum.mjs`) | a team's retrospective unless the team held its Planning, the joint Review came after that Planning, and the Review records every allocated team as attending (a seat of the team in its attendance) or excused (`record.excused`: `{ team, reason }`). The retro stores `team_closed[team]` on the sprint. |
+| `sendback` | `leadSignOff` (so `goal_done`, `goal_signoff`); `sendHandoff` | done while a send-back on the goal is open (not closed, and no `coder-to-review` after it: `openSendBacks` in `devops-board.mjs`); a blocked Security sign-off while no send-back on the goal is open. |
+| `mindmap` | `draftAutopilot`, `allocateAutopilot` | drafting or allocating while `mindMapStatus` says the saved map is stale or missing; the refusal names `mindmap_build` with `save=true`. `currentMap` and the slice tools are not gated. |
+
+**Waiver.** The client may lift one gate for one team in one sprint with the
+person-only word `/devops sprint-waive TEAM SPRINT GATE REASON`. It is stored
+in `.devops/loop.json` as `waivers[sprint][team] = { who: 'client', reason,
+gates, at }`, the shape of the client's risk record; a second gate for the same
+team and sprint joins `gates`. `SPRINT` is one of the loop's sprints, or `next`
+for the sprint not allocated yet (the `mindmap` and allocation `seats` gates);
+a `next` waiver may name the team by its module or plan name, and the
+allocation rekeys it to the new sprint and the team's hash. A gate honours
+only a waiver for its own sprint and team. A seat and Orchestration are
+refused by the permission table (`sprint-waive` is the client's row), and
+a waiver needs a running loop. Every refusal ends with the word to type.

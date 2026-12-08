@@ -1,13 +1,13 @@
-// Enforcement reasons: docs/orchestrator-design.md, section 16.19.
-// Scrum meetings on the goal board (see references/scrum-meetings.md).
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, assignWork, cleanText, mintId, need,
-  normalizeBoard, openThread, releaseWork, replyThread, teamLead, teamRowOf, teamSeats,
+  normalizeBoard, openSendBacks, openThread, releaseWork, replyThread, teamLead, teamRowOf,
+  teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
+import { isWaived, waiverHint } from './devops-gates.mjs'
 import { checkCheckIn } from './devops-meetings.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 
@@ -48,17 +48,42 @@ function sprintHasReview(board, sprint) {
 function checkOrder(kinds, kind, { board, sprint } = {}) {
   const has = k => kinds.includes(k)
   if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
-  else need(has('planning'), 'hold Sprint Planning first')
+  else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
   if (kind === 'daily' || kind === 'refinement') {
     need(!sprintHasReview(board, sprint), 'the sprint is in review')
   }
   if (kind === 'review') {
     need(!sprintHasReview(board, sprint), 'this sprint already held its joint Sprint Review')
   }
-  if (kind === 'retro') {
-    need(sprintHasReview(board, sprint) && !has('retro'),
-      'the retrospective comes once, after the joint Sprint Review')
-  }
+  if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
+}
+
+/** The first held meeting of `kind` in the sprint, of `team` when one is named. */
+const firstHeld = (next, sprint, kind, team) =>
+  heldMeetings(next, { sprint, team, kinds: [kind] })[0]
+
+/** The allocated teams the joint Sprint Review records as neither attending nor excused. */
+function unaccounted(next, sprint, review) {
+  const record = review.record ?? {}
+  const seen = new Set([...(record.teams ?? []), ...(record.excused ?? []).map(e => e.team)])
+  return allocatedTeams(next, sprint).map(t => t.team).filter(team => !seen.has(team))
+}
+
+/** Refuses a team's retrospective, which closes its sprint, out of order (16.31). */
+function checkClosing(next, { sprint, team }, waivers) {
+  if (isWaived(waivers, { sprint, teams: team, gate: 'meetings' })) return
+  const hint = waiverHint(team, sprint, 'meetings')
+  const refusal = why => `${team} cannot close ${sprint}: ${why}${hint}`
+  const planned = firstHeld(next, sprint, 'planning', team)
+  need(planned !== undefined, refusal('hold its Sprint Planning first'))
+  const review = firstHeld(next, sprint, 'review')
+  need(review !== undefined,
+    refusal('its retrospective comes after the joint Sprint Review; hold that first'))
+  need(String(planned.held_at) <= String(review.held_at),
+    refusal('its Sprint Planning must come before the joint Sprint Review'))
+  const absent = unaccounted(next, sprint, review)
+  need(absent.length === 0, refusal('the joint Sprint Review records neither attendance '
+    + `nor an excuse for ${absent.join(', ')}`))
 }
 
 /** Every team the sprint's allocation names, authoring and judging, with its lead. */
@@ -394,12 +419,28 @@ function addReviewGoals(board, added, at, { required = false } = {}) {
   return next
 }
 
+/** The allocated teams with a seat among the review's attendance. */
+function attendingTeams(next, sprint, attendance) {
+  return allocatedTeams(next, sprint).map(t => t.team)
+    .filter(team => attendance.some(agent => teamSeats(next, team).has(agent)))
+}
+
+/** The teams excused from the joint Sprint Review: allocated teams, each with a reason. */
+function parseExcused(next, sprint, excused = []) {
+  const allocated = allocatedTeams(next, sprint).map(t => t.team)
+  const valid = e => allocated.includes(e?.team) && filled(e.reason)
+  need(Array.isArray(excused) && excused.every(valid),
+    'an excused team is an allocated team with a reason')
+  return excused.map(e => ({ team: e.team, reason: String(e.reason).trim() }))
+}
+
 /** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
 function review(next, meeting, record) {
   requireBa(meeting, record, 'Sprint Review')
   const attendance = record.attendance ?? meeting.attendees
   need(Array.isArray(attendance) && attendance.every(isAgentId),
     'Sprint Review attendance is a list of agent hashes')
+  const excused = parseExcused(next, meeting.sprint, record.excused)
   need(record.demo === undefined, 'the demos come from the roster; drop record.demo')
   const { roster, demo } = parseRoster(next, meeting, record.roster ?? [])
   const added = record.newGoals ?? []
@@ -408,6 +449,8 @@ function review(next, meeting, record) {
     board,
     record: {
       attendance: [...attendance],
+      teams: attendingTeams(next, meeting.sprint, attendance),
+      excused,
       roster,
       demo,
       questions: parseQuestions(record.questions),
@@ -454,6 +497,8 @@ function retro(next, meeting, record) {
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
   }
+  const row = next.sprints[meeting.sprint]
+  row.team_closed = { ...(row.team_closed ?? {}), [meeting.team]: meeting.held_at }
   if (allRetrosHeld(next, meeting)) closeSprint(next, meeting.sprint, meeting.held_at)
   return { board: next, record: outcome }
 }
@@ -472,7 +517,7 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
 }
 
 /** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
-export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at }) {
+export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at, waivers }) {
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
@@ -481,6 +526,7 @@ export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at
   checkOrder(held(next, meeting.sprint, meeting.team), meeting.kind, {
     board: next, sprint: meeting.sprint,
   })
+  if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
   const done = HOLD[meeting.kind](next, meeting, record)
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
@@ -890,16 +936,25 @@ function checkPeer(next, goal) {
 }
 
 /** The lead step's "done": the team lead. */
-export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint }) {
+export function leadSignOff(board, { sprint, goal, lead, team, members, at, mint, waivers }) {
   const next = normalizeBoard(structuredClone(board))
   need(next.goals[goal]?.sprint === sprint, `${goal} is not in this sprint`)
   const acting = { by: lead, team: team ?? buildingTeam(next, sprint, goal).team, members }
   const { row } = checkSigner(next, goal, 'lead', acting)
   const waived = checkVerdicts(next, sprint, goal)
+  const sendBackWaived = isWaived(waivers, { sprint, teams: row.team, gate: 'sendback' })
+  if (!sendBackWaived) checkSendBacks(next, goal, waiverHint(row.team, sprint, 'sendback'))
   checkPeer(next, goal)
   return fileDone(next, {
     sprint, goal, team: row.team, lead: row.lead, by: lead, at, mint, risk: waived,
   })
+}
+
+/** Refuses done while a send-back on the goal is open (openSendBacks). */
+function checkSendBacks(next, goal, hint) {
+  const open = openSendBacks(next, goal)
+  need(open.length === 0, `${goal} has an open send-back (${open.join(', ')}): the coder `
+    + `resubmits with coder-to-review, or the addressee closes it${hint}`)
 }
 
 /** The allocated team that builds `goal` in an open `sprint`, the goal being in it. */
@@ -1064,14 +1119,15 @@ function demoEntry(next, sprint, { kind, surface, demoer }) {
 
 /** The "done" of the step a goal waits for, run by that step's signer: peer, lead. */
 export function goalDone(board, {
-  goal, by, team, members, kind, surface, demoer, meets, override, at, mint,
+  goal, by, team, members, kind, surface, demoer, meets, override, at, mint, waivers,
 }) {
   const target = normalizeBoard(board).goals[goal]
   need(target !== undefined, `goal is not on the board: ${goal}`)
   const step = nextStep(target)
   if (step === 'peer') return { board: peerVerify(board, { goal, peer: by, team, members, at }) }
   if (step === 'lead') {
-    return leadSignOff(board, { sprint: target.sprint, goal, lead: by, team, members, at, mint })
+    const sprint = target.sprint
+    return leadSignOff(board, { sprint, goal, lead: by, team, members, at, mint, waivers })
   }
   need(step === 'ba' || step === 'ba_final',
     step === 'client' ? "the client's push-ok signs the merge report" : `${goal} is fully signed`)

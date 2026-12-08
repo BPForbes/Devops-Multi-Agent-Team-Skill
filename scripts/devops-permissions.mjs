@@ -1,7 +1,8 @@
-// The one permission table: which role may run which verb. Every write path.
+// The one permission table. Every write path is checked against it.
 import { isExempt, normalizeBoard } from './devops-board.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { isAgentId } from './devops-ids.mjs'
+import { standardRoles } from './devops-roles.mjs'
 import { roleMayUse } from './devops-identity.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { teamOfGoal } from './devops-vision.mjs'
@@ -22,7 +23,6 @@ const open = () => row('none', 'anyone')
 
 /** verb -> { scope, who }. */
 export const VERBS = Object.freeze({
-  // The /devops words (devops-orchestrate WORDS).
   draft: row('none', 'orch', 'ba'), steer: row('none', 'ba'), allocate: row('none', 'ba'),
   status: open(), identity: open(), publication: open(), 'publication.set': row('none', 'client'),
   'push-scope': open(), 'push-scope.set': row('none', 'client'),
@@ -37,13 +37,12 @@ export const VERBS = Object.freeze({
   open: open(),
   vision: row('none', 'client'), answer: row('none', 'client'),
   satisfied: row('none', 'client'), continue: row('none', 'client'),
+  'sprint-waive': row('none', 'client'),
   messages: open(), 'messages.set': row('none', 'client'),
-  // The public work-item words.
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
-  close: row('none', 'orch'), duty: row('none', 'orch'),
-  // The devops-chain words.
+  close: row('none', 'orch'), duty: row('none', 'orch'), roles: row('none', 'orch'),
   'chain.approve': row('none', 'client'), 'chain.deny': row('none', 'client'),
   'chain.bug': row('none', 'client'), 'chain.load': row('none', 'client'),
   'chain.pushed': row('none', 'orch', 'client'),
@@ -92,7 +91,7 @@ export const TOOL_VERB = Object.freeze({
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
-  closure_show: 'closure', goal_close: 'close', duty_run: 'duty',
+  closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
 })
 
 export const SETTERS = Object.freeze({
@@ -166,6 +165,7 @@ export function holdsRole(board, by, role, { ba, mayJudge, goals } = {}) {
   if (role === 'orchestration') return by === 'orchestration'
   if (role === 'client') return by === 'client'
   if (role === 'ba') return by === ba
+  if (!standardRoles().includes(role)) return false
   const normal = normalizeBoard(board)
   const given = worksOn(normal, by).filter(w => w.job === role && HOLDING.has(w.state))
   if (JOB_ROLES.includes(role)) {

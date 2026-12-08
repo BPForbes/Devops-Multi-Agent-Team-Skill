@@ -17,6 +17,7 @@ import {
   emptyBoard,
   inboxFor,
   moveGoal,
+  openSendBacks,
   backlogView,
   markThreadRead,
   openThread,
@@ -29,6 +30,7 @@ import {
   sprintView,
   threadsFor,
 } from './devops-board.mjs'
+import { addWaiver } from './devops-gates.mjs'
 import { makeHandoff } from './devops-handoff.mjs'
 
 const AT = '2026-11-23T10:00:00Z'
@@ -572,7 +574,7 @@ test('a seat is promoted to the next stage when its work is done', () => {
   assert.equal(after.doing, null)
   assert.equal(after.promotions, 1)
   assert.deepEqual(after.history,
-    [{ from: 'coder', to: 'reviewer', goal: GOAL, work: given.id, at: AT }])
+    [{ from: 'coder', to: 'reviewer', goal: GOAL, work: given.id, at: AT, reason: 'next' }])
 })
 
 test('a researcher whose work is done is promoted to coder for that task', () => {
@@ -604,6 +606,56 @@ test('teamSeats counts a seat only while its work on the team stands', async () 
   for (const state of ['released', 'declined', 'carried']) {
     assert.ok(!seats.has(row(state).agent), state)
   }
+})
+
+const SECURITY_SEAT = 'agent-0d0d0d'
+const T_SECURITY = 'team-5e5e5e'
+
+function fromSecurity(board, kind, extra, waivers) {
+  const payload = makeHandoff(kind, {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
+    fromTeam: T_SECURITY, created: AT, ...extra,
+  })
+  const mint = () => (kind === 'security-signoff' ? '666666' : '555555')
+  return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint, waivers })
+}
+
+const BLOCKED = { result: 'blocked' }
+const SEND_BACK = {
+  toAgent: CODER, toTeam: T_CODER, reason: 'Token leaks', blame: { agent: CODER, team: T_CODER },
+}
+
+test('a blocked Security sign-off needs a send-back to the coder first', () => {
+  const { board } = withGoal()
+  assert.throws(() => fromSecurity(board, 'security-signoff', BLOCKED),
+    /needs a security-send-back to the coder first/)
+  assert.doesNotThrow(() => fromSecurity(board, 'security-signoff', { result: 'clear' }))
+  const sent = fromSecurity(board, 'security-send-back', SEND_BACK)
+  assert.deepEqual(openSendBacks(sent.board, GOAL), [sent.id])
+  assert.doesNotThrow(() => fromSecurity(sent.board, 'security-signoff', BLOCKED))
+})
+
+test('a send-back stays open until the coder resubmits or the addressee closes it', () => {
+  const { board } = withGoal()
+  const sent = fromSecurity(board, 'security-send-back', SEND_BACK)
+  assert.deepEqual(openSendBacks(coderToReview(sent.board).board, GOAL), [])
+  const acked = ackHandoff(sent.board, { id: sent.id, agent: CODER, at: AT })
+  assert.deepEqual(openSendBacks(acked, GOAL), [sent.id])
+  const closed = closeHandoff(acked, { id: sent.id, agent: CODER, at: AT })
+  assert.deepEqual(openSendBacks(closed, GOAL), [])
+})
+
+test('the client\'s send-back waiver admits a blocked verdict, for that team and sprint', () => {
+  const { sprint, board } = withGoal()
+  board.allocations[sprint] = { teams: [{ team: T_CODER, goals: [GOAL] }] }
+  const waived = (team, inSprint) => addWaiver({ sprints: [sprint, 'sprint-0000ff'] }, {
+    by: 'client', team, sprint: inSprint, gate: 'sendback', reason: 'known issue', at: AT,
+  }).waivers
+  const blocked = waivers => fromSecurity(board, 'security-signoff', BLOCKED, waivers)
+  assert.throws(() => blocked(), /sprint-waive team-1a2b3c sprint-111111 sendback REASON/)
+  assert.doesNotThrow(() => blocked(waived(T_CODER, sprint)))
+  assert.throws(() => blocked(waived(T_QA, sprint)), /needs a security-send-back/)
+  assert.throws(() => blocked(waived(T_CODER, 'sprint-0000ff')), /needs a security-send-back/)
 })
 
 test('releasing work clears doing or moves it to another open assignment', () => {

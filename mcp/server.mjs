@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// The server's own sandbox: it touches only folders it is allowed
 
 import fs from 'node:fs'
 import { UNFENCED, now, projectPath, readJson, updateJson } from '../scripts/devops-store.mjs'
@@ -39,11 +38,13 @@ import {
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
+import { demandedRole } from '../scripts/devops-duty.mjs'
 import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
+import { knownSeats } from '../scripts/devops-seats.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
@@ -150,7 +151,7 @@ const runAsSeat = (args, word) => orch.runWord(
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
-  'closure_show', 'goal_close', 'duty_run',
+  'closure_show', 'goal_close', 'duty_run', 'roles_balance',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -285,6 +286,8 @@ const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
 const readLedger = args => orch.readLedger(dirOf(args))
 const ledgerChange = (args, change) => orch.ledgerChange(dirOf(args), change)
 const readLoop = args => orch.readLoop(dirOf(args))
+/** The client's sprint-gate waivers, read from the loop for each gate a tool runs. */
+const waiversOf = args => readLoop(args)?.waivers
 const loopChange = (args, change) => orch.loopChange(dirOf(args), change)
 const readDraft = args => orch.readDraft(dirOf(args))
 const draftChange = (args, change) => orch.draftChange(dirOf(args), change)
@@ -1150,7 +1153,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => sendHandoff(board, {
-      payload: args.payload, caller: args.caller, at: now(),
+      payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
     })),
   },
   {
@@ -1357,7 +1360,7 @@ const TOOLS = [
       const held = boardChange(args, board => ({
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
-          record: args.record, at: now(),
+          record: args.record, at: now(), waivers: waiversOf(args),
         }),
       }))
       const report = orch.reportClosed(dirOf(args), args.id)
@@ -1453,7 +1456,7 @@ const TOOLS = [
       const signed = boardChange(args, board => goalDone(board, {
         goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
         kind: args.kind, surface: args.surface, demoer: args.demoer, meets: args.meets,
-        override: args.override, at: now(),
+        override: args.override, at: now(), waivers: waiversOf(args),
       }))
       const final = finalizeGoal(args, args.goal)
       return final === undefined ? signed : { ...signed, final }
@@ -1502,7 +1505,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => leadSignOff(board, {
       sprint: args.sprint, goal: args.goal, lead: args.caller, team: args.team,
-      members: teamMembers(args), at: now(),
+      members: teamMembers(args), at: now(), waivers: waiversOf(args),
     })),
   },
   {
@@ -1788,9 +1791,12 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: completeWork(board, { id: args.id, agent: args.agent, at: now() }),
-    })),
+    run: args => boardChange(args, board => {
+      const known = knownSeats(dirOf(args), board).seats
+      const nextRole = (after, done) => demandedRole(after, { ...done, known })
+      const { id, agent } = args
+      return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
+    }),
   },
   {
     name: 'team_board_open',
@@ -2558,6 +2564,20 @@ const TOOLS = [
       return runAsSeat(args, 'duty')
     },
   },
+  {
+    name: 'roles_balance',
+    description: 'Orchestration only: work wanted against seats acting, per team and role.',
+    inputSchema: {
+      type: 'object',
+      properties: { dest },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('may read the role balance')
+      return runAsSeat(args, 'roles')
+    },
+  },
 ]
 
 function gitAllowed() {
@@ -2758,8 +2778,7 @@ function pushIfChanged(uri, last) {
   send({ method: 'notifications/resources/updated', params: { uri } })
 }
 
-// The board is re-read here: another seat's server process may have written
-// it.
+// Re-read here: another seat's server process may have written the board.
 function checkInboxes() {
   for (const [uri, last] of inboxWatch) pushIfChanged(uri, last)
 }

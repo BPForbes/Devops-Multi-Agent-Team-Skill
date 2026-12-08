@@ -1,4 +1,3 @@
-// Budget, hours log and reassignment of a work row (an assignment on a goal).
 import {
   JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, assignWork, cleanText, need, normalizeBoard,
   ownWork, releaseWork,

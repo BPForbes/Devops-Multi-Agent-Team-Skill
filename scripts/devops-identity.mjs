@@ -1,14 +1,9 @@
-// Identity, sender and path rules (design: section 10 and 10.1). Pure checks.
-// Not built yet: server-issued credentials. Until they exist, a seat's
-// identity is the one the server bound at seat start, and checks against it
-// are advisory.
+// Pure checks. Seat identity is advisory until server-issued credentials exist.
 import crypto from 'node:crypto'
 import path from 'node:path'
 
 const SEATS = Object.freeze(['researcher', 'coder', 'reviewer', 'qa', 'security', 'manager'])
 
-// Which roles may send each envelope kind. Any seat may send the work it
-// reports (checkins, updates, handoffs, help and questions).
 const SENDERS = Object.freeze({
   'server.tick': ['server'],
   'seat.profile': ['server'],
