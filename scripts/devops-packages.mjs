@@ -137,13 +137,17 @@ const USAGE = 'usage: devops-packages report|recommend [--dest DIR] [--json]'
 
 function printReport(report) {
   for (const [tier, { installed, missing }] of Object.entries(report)) {
-    console.log(`${tier}: installed ${installed.join(', ') || '(none)'}; missing ${missing.join(', ') || '(none)'}`)
+    const names = ids => ids.join(', ') || '(none)'
+    console.log(`${tier}: installed ${names(installed)}; missing ${names(missing)}`)
   }
 }
 
 function printRecommend(list) {
   if (list.length === 0) console.log('every recommended package is installed')
-  for (const r of list) console.log(`${r.id} (${r.license}): ${r.purpose}\n  unlocks ${r.unlocks.join(', ')}\n  ${r.install}`)
+  for (const r of list) {
+    console.log(`${r.id} (${r.license}): ${r.purpose}`)
+    console.log(`  unlocks ${r.unlocks.join(', ')}\n  ${r.install}`)
+  }
 }
 
 /** The command line: `report` or `recommend`, as text or --json. */

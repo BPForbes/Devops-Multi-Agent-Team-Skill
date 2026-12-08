@@ -210,7 +210,7 @@ test('check_toolchain reports tools and env vars by name, never values', async (
   } finally { c.close() }
 })
 
-test('packages_report gives the three tiers and detect_project lists recommended installs', async () => {
+test('packages_report gives the tiers; detect_project lists recommended installs', async () => {
   const root = tmp()
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
