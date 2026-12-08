@@ -28,12 +28,12 @@ import {
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
-  need, blameFor, closeHandoff,
+  need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
   completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
-  normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
+  normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
-  mintId,
+  mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -44,6 +44,7 @@ import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
+import { hostOfClient } from '../scripts/devops-roles.mjs'
 import { knownSeats } from '../scripts/devops-seats.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
@@ -64,7 +65,7 @@ import {
   MEETING_KINDS, baScan, bugIssue, commentOn, decideHeldWork, fileBugReport, forwardReports,
   goalDone,
   goalVerdict, holdMeeting, leadSignOff, meetingsFor, newApproach, pingsFor, prepareMerge,
-  raiseToAnalyst, recordIssue, reportsFor, scheduleMeeting, teamSchedule,
+  raiseToAnalyst, recordIssue, reportsFor, resolveOn, scheduleMeeting, teamSchedule,
 } from '../scripts/devops-scrum.mjs'
 import {
   TEAM_DIR, isLead, needsAttention, openBoard, readMembers, recordRefusal, teamIntake, teamMove,
@@ -107,6 +108,16 @@ let clientRoots = []
 
 const BOUND_SEAT = process.env.DEVOPS_SEAT
 const BOUND_TEAM = process.env.DEVOPS_TEAM
+
+/** The calling host: the MCP clientInfo name, else DEVOPS_HOST from seat setup. */
+let clientHost = hostOfClient(undefined, process.env.DEVOPS_HOST)
+
+/**
+ * The host of the seat `caller`: this client's host when the server is bound
+ * to that seat, else undefined (an unbound server's host is not the signer's).
+ */
+const hostOf = caller => (BOUND_SEAT !== undefined && BOUND_SEAT === caller
+  ? clientHost : undefined)
 
 /** Who a new tool acts as: its bound seat, else Orchestration. A typed caller is never read. */
 const seatCaller = () => BOUND_SEAT ?? 'orchestration'
@@ -334,6 +345,11 @@ function teamFile(args) {
 /** The seat hashes listed on the team's own board, when it has one. */
 function teamMembers(args) {
   return isTeamId(args.team) ? readMembers(teamFile(args)) : undefined
+}
+
+/** The member list of the goal's team: the typed team, else the board's building team. */
+function signerMembers(board, args) {
+  return teamMembers({ ...args, team: args.team ?? teamRowOf(board, args.goal)?.team })
 }
 
 function boardOrThrow(current, team) {
@@ -1178,6 +1194,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => sendHandoff(board, {
       payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
+      host: hostOf(args.caller),
     })),
   },
   {
@@ -1193,8 +1210,40 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
-      board: routeHandoff(board, { id: args.id, agent: args.agent, team: args.team, at: now() }),
+      board: routeHandoff(board, {
+        id: args.id, agent: args.agent, team: args.team, at: now(),
+        mayJudge: orch.judgeFor(dirOf(args)),
+      }),
     })),
+  },
+  {
+    name: 'handoff_lead_decide',
+    description: [
+      'The sending team\'s lead approves a review request, or sends it back to the coder',
+      'with feedback (`reason`), before another team routes, reads or reviews it, whether',
+      'it is unrouted or sent to a named seat. When the lead wrote the goal, another',
+      'member of the team decides.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, caller: { type: 'string' }, id: { type: 'string' },
+        decision: { enum: [...LEAD_DECISIONS] },
+        reason: { type: 'string', maxLength: MAX_TASK_TEXT },
+      },
+      required: ['caller', 'id', 'decision'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => boardChange(args, board => {
+      const team = board.handoffs?.[args.id]?.payload?.from?.team
+      return {
+        board: leadReviewDecision(board, {
+          id: args.id, by: claimedCaller(args), members: teamMembers({ ...args, team }),
+          decision: args.decision, reason: args.reason, at: now(),
+        }),
+      }
+    }),
   },
   {
     name: 'handoff_ack',
@@ -1249,11 +1298,10 @@ const TOOLS = [
         dest,
         thread: { type: 'string' },
         agent: { type: 'string' },
-        team: { type: 'string' },
         body: { type: 'string' },
         kind: { enum: COMMENT_KINDS },
       },
-      required: ['thread', 'agent', 'team', 'body'],
+      required: ['thread', 'agent', 'body'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1264,7 +1312,9 @@ const TOOLS = [
   },
   {
     name: 'thread_resolve',
-    description: 'Close a thread. Only the seat that opened it can resolve it.',
+    description: 'Close a thread. The seat that opened it resolves it; a meeting\'s question to '
+      + 'the BA or the client (16.36) may also be resolved by that meeting\'s lead, the BA or '
+      + 'Orchestration.',
     inputSchema: {
       type: 'object',
       properties: { dest, thread: { type: 'string' }, agent: { type: 'string' } },
@@ -1272,8 +1322,8 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: resolveThread(board, { ...args, at: now() }),
+    run: (args, { role }) => boardChange(args, board => ({
+      board: resolveOn(board, { thread: args.thread, agent: args.agent, role, at: now() }),
     })),
   },
   {
@@ -1362,11 +1412,20 @@ const TOOLS = [
     description: [
       'The team lead (`caller`) holds a scheduled meeting: attendees, minutes (within its',
       'timebox) and the record its kind needs (scrum-meetings.md, client-and-agile.md).',
-      'Daily: stress/strain + reallocations (no repro by default). Review: joint demos',
-      'of features/improvements; the roster lists every Done goal. AI↔AI on a',
-      'feature/bug: reproduce live. record.businessAnalyst (an attendee) is required at',
-      'planning, refinement and review, and optional at daily. Daily record.bugs: each bug',
+      'Daily: stress/strain + reallocations (no repro by default). Review: one joint',
+      'review, refused until every goal of the sprint (every team\'s) is done; demos of',
+      'features/improvements; the roster lists every Done goal. The retro follows it.',
+      'AI↔AI on a feature/bug: reproduce live. record.businessAnalyst names the BA when it',
+      'attends. Planning, refinement or review held without it opens a thread to the BA',
+      'when record.openQuestions (text list) has any, else records ba_absent;',
+      'record.askClient true (the BA is busy; needs openQuestions) asks the client there.',
+      'Planning, refinement and review records keep `desires`: the',
+      'client\'s objective, acceptance and vision words per goal. Daily record.bugs: each bug',
       'its finder raised { agent, title, behavior, expected, solutions, snippets, goal? }.',
+      'Daily work done: each seat now on the team with work not yet raised at a daily',
+      '(finished after its last daily or the sprint start) attends, and its `done`',
+      'names the work id;',
+      'otherwise the hold is refused. The record keeps work_done { agent, work, goal }.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1385,6 +1444,7 @@ const TOOLS = [
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
+          loopBa: orch.analystOf(dirOf(args)),
         }),
       }))
       const report = orch.reportClosed(dirOf(args), args.id)
@@ -1415,7 +1475,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
       board: goalVerdict(board, {
-        goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
+        goal: args.goal, by: args.caller, team: args.team, members: signerMembers(board, args),
         decision: args.decision, reason: args.reason, override: args.override, at: now(),
       }),
     })),
@@ -1478,7 +1538,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
       const signed = boardChange(args, board => goalDone(board, {
-        goal: args.goal, by: args.caller, team: args.team, members: teamMembers(args),
+        goal: args.goal, by: args.caller, team: args.team, members: signerMembers(board, args),
         kind: args.kind, surface: args.surface, demoer: args.demoer, meets: args.meets,
         override: args.override, at: now(), waivers: waiversOf(args),
       }))
@@ -1529,7 +1589,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => leadSignOff(board, {
       sprint: args.sprint, goal: args.goal, lead: args.caller, team: args.team,
-      members: teamMembers(args), at: now(), waivers: waiversOf(args),
+      members: signerMembers(board, args), at: now(), waivers: waiversOf(args),
     })),
   },
   {
@@ -2163,8 +2223,12 @@ const TOOLS = [
   {
     name: 'autopilot_status',
     description: 'The autopilot draft: its state, the questions for the BA, the plan, and once '
-      + 'allocated the launch list.',
-    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+      + 'allocated the launch list. For the BA it also lists the Sprint Review candidates: the '
+      + 'sprint\'s done goals whose merge report is with the person (default: the current '
+      + 'sprint).',
+    inputSchema: {
+      type: 'object', properties: { dest, sprint: { type: 'string' } }, additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
       return orch.runWord(projectDir(args), 'status', claimed(args))
@@ -2495,7 +2559,7 @@ const TOOLS = [
     name: 'goal_status',
     description: [
       'The status of a goal in the client\'s words: triaged, open, in-development,',
-      'testing, ready-to-test, qa, ba-review, closed-pending-on-human-check or closed.',
+      'testing, ready-to-test, qa, closed-pending-on-human-check or closed.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2581,11 +2645,17 @@ const TOOLS = [
     name: 'duty_run',
     description: [
       'Orchestration only: list the idle seats, and with assign true give each temporary',
-      'work in another role.',
+      'work in another role. With signer GOAL, lend one idle seat that did not write the',
+      'goal (lend, else the first such idle seat) to its building team, to take the lead',
+      'decision or a done step no author may take.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, assign: { type: 'boolean' } },
+      properties: {
+        dest, assign: { type: 'boolean' },
+        signer: { type: 'string', pattern: '^goal-[0-9a-f]{6}$' },
+        lend: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -2890,6 +2960,7 @@ function initializeMethod(id, params) {
     instructions: INSTRUCTIONS,
   })
   handle.clientHasRoots = params.capabilities?.roots !== undefined
+  clientHost = hostOfClient(params.clientInfo?.name, process.env.DEVOPS_HOST)
 }
 
 // The plugin copy has no node_modules, so ajv is optional: argument checks run

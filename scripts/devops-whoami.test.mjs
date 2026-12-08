@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { HOOK_KEY_ENV, TOKEN_FILE, issueToken, registerHookKey } from './devops-token.mjs'
 import { identityOf, whoami, CLOSURE_CONFIG_KEY } from './devops-whoami.mjs'
 
@@ -12,7 +12,7 @@ const GROUP_WRITE = 0o770
 const git = (dest, ...args) => execFileSync('git', ['-C', dest, ...args], { stdio: 'pipe' })
 
 function repo() {
-  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'whoami-'))
+  const dest = tempDir('whoami-')
   git(dest, 'init', '-q')
   return dest
 }
@@ -69,7 +69,7 @@ test('a config file or .devops writable by group or other raises a warning', {
   fs.mkdirSync(path.join(dest, '.devops'))
   fs.chmodSync(path.join(dest, '.devops'), 0o755)
   fs.chmodSync(path.join(dest, '.git', 'config'), 0o644)
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
+  const home = tempDir('home-')
   assert.deepEqual(whoami({ HOME: home }, dest).warnings, [])
   fs.chmodSync(path.join(dest, '.devops'), GROUP_WRITE)
   fs.chmodSync(path.join(dest, '.git', 'config'), 0o666)
@@ -98,7 +98,7 @@ test('whoami changes nothing', () => {
 })
 
 test('a folder that is not a repository still answers, saying what it cannot know', () => {
-  const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'plain-'))
+  const dest = tempDir('plain-')
   const facts = whoami({}, dest)
   assert.equal(facts.config['devops.publication'].value, null)
   assert.ok(facts.unverified.every(line => line.includes('(unverified)')))

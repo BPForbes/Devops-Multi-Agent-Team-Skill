@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { AGENT_TYPE } from './devops-autopilot.mjs'
 import { roleEntry, standardRoles } from './devops-roles.mjs'
 import {
@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** A copy of the package's agents and commands to sync in. */
 function packageCopy() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-agents-'))
+  const root = tempDir('sync-agents-')
   for (const dir of ['agents', 'commands']) {
     fs.cpSync(path.join(ROOT, dir), path.join(root, dir), { recursive: true })
   }
@@ -39,7 +39,7 @@ test('the Feedback line goes after the opening paragraph', () => {
 })
 
 test('a single-paragraph body gets the Feedback line as its own paragraph', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-body-'))
+  const root = tempDir('sync-body-')
   fs.mkdirSync(path.join(root, 'agents'))
   const file = path.join(root, 'agents/devops-quality-engineer.md')
   fs.writeFileSync(file, '---\nname: devops-quality-engineer\n---\n\nYou are QA.\n')

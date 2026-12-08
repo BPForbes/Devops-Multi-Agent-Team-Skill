@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { emptyBoard } from './devops-board.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { contextOf, holdsRole, verbOf } from './devops-permissions.mjs'
@@ -11,7 +11,7 @@ import { isBranchName, setChoice } from './devops-publication.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { withLock } from './devops-store.mjs'
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'review-'))
+const tmp = () => tempDir('review-')
 
 test('a goal named like an inherited key is not a goal', () => {
   const board = emptyBoard()

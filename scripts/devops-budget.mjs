@@ -1,6 +1,6 @@
 import {
-  JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, assignWork, cleanText, need, normalizeBoard,
-  ownWork, releaseWork,
+  JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, addAuthor, assignWork, cleanText, need,
+  normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
@@ -119,10 +119,7 @@ function checkNewcomer(board, row, agent, mayJudge) {
 
 /** A seat that takes a coding row on a goal is an author of it from then on. */
 function recordAuthor(next, row, agent) {
-  if (row.job !== 'coder') return
-  const goal = next.goals[row.goal]
-  goal.authors = [...new Set([...(goal.authors ?? []), row.team])]
-  goal.author_agents = [...new Set([...(goal.author_agents ?? []), agent])]
+  if (row.job === 'coder') addAuthor(next, row.goal, { agent, team: row.team })
 }
 
 /** The lead's reason, or the gate that allowed the reassignment when none is given. */

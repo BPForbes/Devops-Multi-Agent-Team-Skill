@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { HANDOFF_KINDS, makeHandoff, validateHandoff } from './devops-handoff.mjs'
+import {
+  HANDOFF_KINDS, NO_HOST_COMMAND, makeHandoff, validateHandoff,
+} from './devops-handoff.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
-import { hostReviewCommand } from './devops-roles.mjs'
+import { MAX_HOST_NAME, hostOfClient, hostReviewCommand } from './devops-roles.mjs'
 
 const QA = 'agent-0c0c0c'
 const CODER = 'agent-0a0a0a'
@@ -127,6 +129,47 @@ test('the host security-review command: /security-review on claude, none elsewhe
   assert.equal(hostReviewCommand('claude'), '/security-review')
   assert.equal(hostReviewCommand('cursor'), '')
   assert.equal(hostReviewCommand('codex'), '')
+})
+
+/** The errors of a clear sign-off whose review used `method`, on a host with `reviewCommand`. */
+function methodCheck(method, reviewCommand) {
+  const record = { ...securityReviewOf(BASE.item), method }
+  return validateHandoff(signoffOf('clear', record), { reviewCommand }).errors.join(' ')
+}
+
+test('on claude the review method is /security-review; a host without one says so', () => {
+  const claude = hostReviewCommand('claude')
+  assert.equal(methodCheck('/security-review', claude), '')
+  assert.match(methodCheck('manual read-through', claude), /exactly \/security-review/)
+  const cursor = hostReviewCommand('cursor')
+  assert.equal(methodCheck(NO_HOST_COMMAND, cursor), '')
+  assert.match(methodCheck('/security-review', cursor), /exactly no host command/)
+})
+
+test('with no host at all (an unbound server) the method is free text', () => {
+  assert.equal(methodCheck('manual read-through', undefined), '')
+  assert.match(methodCheck(' ', undefined), /names the host command/)
+})
+
+test('the host is the MCP client name, else the seat setup, as named or as given', () => {
+  assert.equal(hostOfClient('claude-code', 'cursor'), 'claude')
+  assert.equal(hostOfClient('cursor-vscode'), 'cursor')
+  assert.equal(hostOfClient('codex-mcp-client'), 'codex')
+  assert.equal(hostOfClient('test', ' Cursor '), 'cursor')
+  assert.equal(hostOfClient('test', ''), 'test')
+  assert.equal(hostOfClient(' Windsurf ', undefined), 'windsurf')
+  assert.equal(hostReviewCommand(hostOfClient('windsurf')), '')
+  assert.equal(hostOfClient('', ' '), undefined)
+  assert.equal(hostOfClient('Wind Surf <b>!</b>'), 'wind-surf-b-b')
+  assert.equal(hostOfClient('x'.repeat(500)), 'x'.repeat(MAX_HOST_NAME))
+  assert.equal(hostOfClient(`${'a'.repeat(39)}--b`), 'a'.repeat(39))
+  assert.equal(hostOfClient('<>', 'zed'), 'zed')
+  assert.equal(hostOfClient('test', 'claude-code'), 'claude')
+  assert.equal(hostOfClient(undefined, ' Claude-Code '), 'claude')
+  assert.equal(hostOfClient('test', 'zed'), 'test')
+  assert.equal(hostOfClient(undefined, 'zed'), 'zed')
+  assert.equal(hostReviewCommand(hostOfClient(undefined, 'claude-code')), '/security-review')
+  assert.equal(hostOfClient(undefined, undefined), undefined)
 })
 
 test('an unknown kind is refused', () => {

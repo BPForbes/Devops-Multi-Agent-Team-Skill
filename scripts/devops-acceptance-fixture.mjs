@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
+import { main as chainMain } from './devops-chain.mjs'
 import { readLog } from './devops-log.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
@@ -35,10 +36,6 @@ const HANDOFF_COUNT = 3
 const RADIX = 16
 
 const FIRST_ID = 0x500000
-const made = []
-process.on('exit', () => {
-  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true })
-})
 
 const counter = () => {
   let n = FIRST_ID
@@ -116,8 +113,7 @@ function seedBoard(board, mint) {
 
 /** A fresh project folder; returns { dest, work } with work ids by name (main, second, other). */
 export function makeProject() {
-  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acceptance-')))
-  made.push(dest)
+  const dest = tempDir('acceptance-', { real: true })
   const git = args => execFileSync('git', ['-C', dest, ...args], { encoding: 'utf8' })
   git(['init', '-q', '-b', 'main'])
   git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
@@ -215,12 +211,11 @@ export function reachBaFinal(dest, goal, kind = 'feature') {
   patchGoal(dest, goal, { state: 'done', kind, signoffs })
 }
 
-/** Adds the client's signature after the BA's, as clientSignOff leaves it. */
+/** The client's push-ok on the goal's merge report, through `devops-chain approve`. */
 export function clientSigns(dest, goal) {
-  boardChange(dest, board => {
-    board.goals[goal].signoffs.push({ step: 'client' })
-    return { board }
-  })
+  const id = reportOf(goal)
+  if (readBoard(dest).reports[id] === undefined) pushed(dest, goal)
+  chainMain(['approve', id, '--dest', dest], { person: true })
 }
 
 const git = (dest, args) => execFileSync('git', ['-C', dest, '-c', 'user.email=t@t',
@@ -296,9 +291,41 @@ function judged(dest, goal, { security, tree }) {
 }
 
 /** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
+/** The client's denial of the goal's merge report, through `devops-chain deny`. */
+export function clientDenies(dest, goal, reason) {
+  chainMain(['deny', reportOf(goal), '--reason', reason, '--dest', dest], { person: true })
+}
+
+/** A seat's own Done-chain word (`devops-chain merge-deny` and so on) as DEVOPS_SEAT. */
+export function seatChain(dest, seat, args) {
+  const before = process.env.DEVOPS_SEAT
+  process.env.DEVOPS_SEAT = seat
+  try {
+    return chainMain([...args, '--dest', dest])
+  } finally {
+    if (before === undefined) delete process.env.DEVOPS_SEAT
+    else process.env.DEVOPS_SEAT = before
+  }
+}
+
+/** A held Sprint Planning of TEAM that names `ba` as its Business Analyst. */
+export function planningNames(dest, ba) {
+  boardChange(dest, board => {
+    const sprint = board.goals[GOAL].sprint
+    board.meetings['meeting-a0a0a0'] = {
+      team: TEAM, sprint, kind: 'planning', state: 'held', held_at: AT,
+      record: { businessAnalyst: ba },
+    }
+    return { board }
+  })
+}
+
+/** The id of the merge report the fixture files for `goal`. */
+const reportOf = goal => `report-${goal.slice(-6)}`
+
 function pushed(dest, goal, tree) {
   boardChange(dest, board => {
-    board.reports[`report-${goal.slice(-6)}`] = {
+    board.reports[reportOf(goal)] = {
       goal, state: 'to_person', pushed_tree: tree, pushed_at: AT,
     }
     return { board }

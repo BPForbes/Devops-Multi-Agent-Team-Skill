@@ -26,7 +26,8 @@ goal board ([board.md](board.md)):
 | Tool | Who calls it | What it does |
 |------|--------------|--------------|
 | `handoff_send` | the sending seat (`caller` = its agent hash) | checks the payload with the validator and records it on the board |
-| `handoff_route` | Orchestration | picks the receiving seat and its team for an unrouted hand-off |
+| `handoff_lead_decide` | the sending team's lead (a member when the lead wrote the goal) | approves an unrouted `coder-to-review`, or sends it back to the coder with a reason |
+| `handoff_route` | Orchestration | picks the receiving seat and its team for an unrouted hand-off; a review request needs its lead's approval first |
 | `devops://inbox/<agent>` (resource) | the receiving seat | reads its hand-offs, work and unread threads |
 | `handoff_ack` | the addressee | acknowledges a handoff it has read |
 | `handoff_close` | the addressee | marks the handoff done once its work is finished |

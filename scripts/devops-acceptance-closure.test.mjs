@@ -1,13 +1,17 @@
 // Acceptance: found-in, fixed-in, closure levels and auto-close.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
 
 import {
-  CHECK_REF, GOAL, ORCHESTRATION, PERMISSION, PERSON, SEAT, call, clientSigns, closableGoal,
-  makeProject,
-  moveFixOn, patchGoal, personCall, readBoard, refuses,
+  CHECK_REF, GOAL, GOAL_B, ORCHESTRATION, PERMISSION, PERSON, SEAT, call, clientDenies,
+  clientSigns, closableGoal, makeProject, moveFixOn, patchGoal, personCall, planningNames,
+  reachBaFinal, readBoard, refuses, seatChain,
 } from './devops-acceptance-fixture.mjs'
+import { DASHBOARD_FILE } from './devops-dashboard.mjs'
+import { buildMindMap } from './devops-mindmap.mjs'
 
 const SHA_A = 'a'.repeat(40)
 const SHA_B = 'b'.repeat(40)
@@ -24,6 +28,7 @@ const DOCS = ['docs/a.md']
 const SENSITIVE = ['hooks/guard.ts']
 
 const concern = (dest, caller, input) => call(dest, 'concern', caller, { goal: GOAL, ...input })
+const dashboard = dest => fs.readFileSync(path.join(dest, DASHBOARD_FILE), 'utf8')
 const close = (dest, input = {}) => call(dest, 'close', ORCHESTRATION, { goal: GOAL, ...input })
 const level = (dest, value) => personCall(dest, 'closure', { level: value })
 
@@ -273,8 +278,8 @@ test('only orchestration proposes a close', () => {
   const { dest } = makeProject()
   closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
   clientSigns(dest, GOAL)
-  for (const who of ROLES) {
-    refuses(() => call(dest, 'close', SEAT[who], { goal: GOAL }), PERMISSION)
+  for (const seat of Object.values(SEAT)) {
+    refuses(() => call(dest, 'close', seat, { goal: GOAL }), PERMISSION)
   }
   refuses(() => call(dest, 'close', PERSON, { goal: GOAL }), PERMISSION)
   assert.equal(readBoard(dest).goals[GOAL].closed, undefined)
@@ -300,12 +305,58 @@ test('the level in force at the close is recorded, and a later change is not ret
   assert.equal(readBoard(dest).goals[GOAL].closed.by, 'policy')
 })
 
-test('the BA cannot close a goal; the client signature closes it and archives it', () => {
+test('a policy close, client deny and BA reopen: worked again, then closable', () => {
+  const { dest } = makeProject()
+  planningNames(dest, SEAT.ba)
+  level(dest, 'bugs-evidenced')
+  closableGoal(dest, GOAL, { kind: 'bug', files: CODE })
+  close(dest, { evidence: CHECK })
+  const policy = readBoard(dest).goals[GOAL].closed
+  assert.equal(policy.by, 'policy')
+  clientDenies(dest, GOAL, 'Warn on an empty config')
+  seatChain(dest, SEAT.ba, ['merge-deny', GOAL, '--reason', 'Rework: warn on empty'])
+  const goal = readBoard(dest).goals[GOAL]
+  assert.equal(goal.closed, undefined, 'the reopen drops the policy close')
+  assert.deepEqual(goal.history.at(-1).policy_close, policy)
+  assert.equal(call(dest, 'status', SEAT.lead, { goal: GOAL }).status, 'in-development')
+  assert.match(dashboard(dest), new RegExp(`\\| ${GOAL} \\|.*in-development`))
+  // The policy judges the rework again; it is not refused as already closed.
+  refuses(() => close(dest, { evidence: CHECK }), /needs the person: the Done chain/)
+})
+
+test('the status word offers the BA the done goals held by the person for Sprint Review', () => {
+  const { dest } = makeProject()
+  closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
+  reachBaFinal(dest, GOAL_B)
+  const sprint = readBoard(dest).goals[GOAL].sprint
+  const before = JSON.stringify(readBoard(dest))
+  const out = call(dest, 'status', SEAT.ba, { sprint })
+  assert.deepEqual(out.candidates, [GOAL], 'only the goal whose report is with the person')
+  assert.equal(JSON.stringify(readBoard(dest)), before, 'reading candidates changes nothing')
+  assert.equal(call(dest, 'status', SEAT.lead, { sprint }).candidates, undefined)
+  assert.equal(call(dest, 'status', ORCHESTRATION, { sprint }).candidates, undefined)
+})
+
+test('the mind map holds no goal nodes, so a closed goal never shows there', () => {
+  const { dest } = makeProject()
+  closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
+  clientSigns(dest, GOAL)
+  const text = JSON.stringify(buildMindMap(dest).map)
+  for (const goal of Object.keys(readBoard(dest).goals)) assert.ok(!text.includes(goal), goal)
+})
+
+test('the BA cannot close a goal; the client signature archives it, close records it', () => {
   const { dest } = makeProject()
   closableGoal(dest, GOAL, { kind: 'bug', files: CODE })
-  clientSigns(dest, GOAL)
   refuses(() => call(dest, 'close', SEAT.ba, { goal: GOAL }), PERMISSION)
   assert.equal(readBoard(dest).goals[GOAL].archived, undefined, 'a refused close archives nothing')
+  assert.match(dashboard(dest), new RegExp(`\\| ${GOAL} \\|`))
+  clientSigns(dest, GOAL)
+  assert.equal(readBoard(dest).goals[GOAL].archived, true, 'the push-ok archives at once')
+  assert.doesNotMatch(dashboard(dest), new RegExp(`\\| ${GOAL} \\|`),
+    'the approve word rewrites the dashboard')
+  refuses(() => call(dest, 'close', SEAT.ba, { goal: GOAL }), PERMISSION)
+  assert.equal(readBoard(dest).goals[GOAL].closed, undefined, 'a refused close records nothing')
   const out = close(dest)
   assert.equal(out.by, 'client')
   assert.equal(readBoard(dest).goals[GOAL].archived, true)

@@ -1,16 +1,18 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  cleanText, mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
-  teamLead, teamRowOf, teamSeats,
+  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isSendBack,
+  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
+  resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
+import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
-import { checkCheckIn } from './devops-meetings.mjs'
-import { analystFor, leadOf } from './devops-roster.mjs'
-import { statusOf } from './devops-status.mjs'
+import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
+import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
+import { heldByPerson } from './devops-status.mjs'
 
 const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
 const DAILY_MINUTES = 15
@@ -39,29 +41,48 @@ function held(board, sprint, team) {
     .map(m => m.kind)
 }
 
-/** True when any team has held the joint Sprint Review for this sprint. */
-function sprintHasReview(board, sprint) {
-  return Object.values(normalizeBoard(board).meetings)
-    .some(m => m.sprint === sprint && m.kind === 'review' && m.state === 'held')
+/**
+ * The sprint's goals not yet done, every team's: those in the sprint, and the
+ * goals of an allocated team that has not held its Sprint Planning (16.36).
+ */
+function openSprintGoals(next, sprint) {
+  const unplanned = allocatedTeams(next, sprint)
+    .filter(t => !held(next, sprint, t.team).includes('planning'))
+    .flatMap(t => t.goals ?? []).filter(g => next.goals[g]?.sprint === '')
+  const goals = new Set([...next.sprints[sprint].goals, ...unplanned])
+  return [...goals].filter(g => next.goals[g]?.state !== 'done')
 }
 
-/** Refuses a meeting out of order: planning first; one joint review per sprint; retro after it. */
-function checkOrder(kinds, kind, { board, sprint } = {}) {
-  const has = k => kinds.includes(k)
-  if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
-  else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
-  if (kind === 'daily' || kind === 'refinement') {
-    need(!sprintHasReview(board, sprint), 'the sprint is in review')
-  }
-  if (kind === 'review') {
-    need(!sprintHasReview(board, sprint), 'this sprint already held its joint Sprint Review')
-  }
-  if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
+/** Refuses the Sprint Review or a Retrospective while any goal of the sprint is open. */
+function checkSprintDone(next, sprint, refusal) {
+  const open = openSprintGoals(next, sprint)
+  need(open.length === 0, refusal('every goal of the sprint is done first, every '
+    + `team's; ${open.join(', ')} still open, and a finished team offers help on them`))
 }
 
 /** The first held meeting of `kind` in the sprint, of `team` when one is named. */
 const firstHeld = (next, sprint, kind, team) =>
   heldMeetings(next, { sprint, team, kinds: [kind] })[0]
+
+/**
+ * Refuses a meeting out of order: planning first; one joint review per sprint,
+ * once every goal is done; the retro last. Dailies and refinement wait on no
+ * other team (16.36).
+ */
+function checkOrder(kinds, kind, { board, sprint, team } = {}) {
+  const has = k => kinds.includes(k)
+  if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
+  else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
+  if (kind === 'review') {
+    need(firstHeld(board, sprint, 'review') === undefined,
+      'this sprint already held its joint Sprint Review')
+    const way = 'if a goal stays blocked or a team never plans, the client\'s meetings waiver '
+      + 'lets each retro close the sprint early'
+    checkSprintDone(board, sprint,
+      why => `the joint Sprint Review waits: ${why}; ${way}${waiverHint(team, sprint, 'meetings')}`)
+  }
+  if (kind === 'retro') need(!has('retro'), 'this team already held its retrospective')
+}
 
 /** The allocated teams the joint Sprint Review records as neither attending nor excused. */
 function unaccounted(next, sprint, review) {
@@ -77,6 +98,7 @@ function checkClosing(next, { sprint, team }, waivers) {
   const refusal = why => `${team} cannot close ${sprint}: ${why}${hint}`
   const planned = firstHeld(next, sprint, 'planning', team)
   need(planned !== undefined, refusal('hold its Sprint Planning first'))
+  checkSprintDone(next, sprint, refusal)
   const review = firstHeld(next, sprint, 'review')
   need(review !== undefined,
     refusal('its retrospective comes after the joint Sprint Review; hold that first'))
@@ -126,7 +148,7 @@ function checkTasks(tasks, chosen) {
 }
 
 /** Sprint Planning: the sprint goal, the backlog goals chosen, and each goal's tasks. */
-function planning(next, meeting, record) {
+function planning(next, meeting, record, options) {
   requireBa(meeting, record, 'Sprint Planning')
   need(filled(record.sprintGoal), 'Sprint Planning sets a sprint goal')
   const chosen = record.goals
@@ -139,12 +161,7 @@ function planning(next, meeting, record) {
     need(own.includes(g), `${g} is not this team's work; plan the goals it builds or judges`)
   }
   checkTasks(record.tasks, chosen)
-  const judging = new Set(['reviewer', 'qa', 'security'])
-  for (const t of record.tasks) {
-    const judged = !(seat.goals ?? []).includes(t.goal)
-    need(!judged || judging.has(t.job),
-      `${t.goal} is judged by this team: a ${t.job} task does not belong here`)
-  }
+  checkJudgedTasks(seat, record.tasks)
   let board = next
   const { sprint, held_at: at } = meeting
   for (const goal of chosen.filter(g => board.goals[g].sprint !== sprint)) {
@@ -154,16 +171,60 @@ function planning(next, meeting, record) {
   const row = board.sprints[meeting.sprint]
   row.team_goals = { ...(row.team_goals ?? {}), [meeting.team]: sprintGoal }
   const tasks = record.tasks.map(t => ({ goal: t.goal, job: t.job, title: t.title.trim() }))
-  return { board, record: { sprintGoal, goals: [...chosen], tasks, ...baField(record) } }
+  const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen) }
+  return askAnalyst(board, meeting, { record, out, goals: chosen, ...options })
 }
 
-/** Asserts the Business Analyst attends: always when `required` (Planning, Refinement, Review). */
-function requireBa(meeting, record, what, { required = true } = {}) {
+/** Refuses a build task on a goal the team only judges. */
+function checkJudgedTasks(seat, tasks) {
+  const judging = new Set(['reviewer', 'qa', 'security'])
+  for (const t of tasks) {
+    const judged = !(seat.goals ?? []).includes(t.goal)
+    need(!judged || judging.has(t.job),
+      `${t.goal} is judged by this team: a ${t.job} task does not belong here`)
+  }
+}
+
+/** Asserts a named Business Analyst is an attendee; a Daily may leave it out. */
+function requireBa(meeting, record, what) {
   const ba = record.businessAnalyst
-  need(filled(ba) || !required, `${what} needs the Business Analyst (businessAnalyst)`)
   if (!filled(ba)) return
   need(isAgentId(ba), `${what} names a Business Analyst agent hash`)
   need(meeting.attendees.includes(ba), `Business Analyst ${ba} must attend ${what}`)
+}
+
+const MEETING_NAMES = Object.freeze({
+  planning: 'Sprint Planning', refinement: 'Backlog Refinement', review: 'Sprint Review',
+})
+
+/**
+ * Planning, Refinement or Review held without the BA: opens a thread to the
+ * team's BA on the first goal discussed, with the open questions. With
+ * `askClient` (the BA is busy) it asks the client too (16.36).
+ */
+function askAnalyst(board, meeting, { record, out, goals, loopBa, mint, id }) {
+  if (filled(record.businessAnalyst)) return { board, record: { ...out, ...baField(record) } }
+  const questions = texts(record.openQuestions ?? [], 'openQuestions')
+  need(record.askClient === undefined || typeof record.askClient === 'boolean',
+    'askClient is true or false')
+  const askClient = record.askClient === true
+  const row = allocatedTeams(board, meeting.sprint).find(t => t.team === meeting.team)
+  const goal = [...goals, ...(row.goals ?? []), ...(row.judged_goals ?? [])][0]
+  const ba = analystFor(board, meeting.team, { loopBa })
+  need(!askClient || questions.length > 0, 'askClient asks the client the openQuestions; list them')
+  if (questions.length === 0) return { board, record: { ...out, ba_absent: { ba: ba ?? null } } }
+  const ping = { to: ba ?? null, client: askClient, questions }
+  if (goal === undefined) return { board, record: { ...out, ba_ping: ping } }
+  const what = MEETING_NAMES[meeting.kind]
+  const body = [`${what} was held without the BA. Goals discussed: ${goals.join(', ') || goal}.`,
+    'Open questions:', ...questions.map(q => `- ${q}`)].join('\n')
+  const opened = openThread(board, { goal, topic: `${what} held without the BA`,
+    agent: meeting.lead, team: meeting.team, body, at: meeting.held_at, mint })
+  const thread = opened.board.threads[opened.id]
+  if (isAgentId(ba)) thread.participants = [...new Set([...thread.participants, ba])]
+  thread.meeting = id
+  if (askClient) thread.ask_client = true
+  return { board: opened.board, record: { ...out, ba_ping: { ...ping, thread: opened.id } } }
 }
 
 /** Optional businessAnalyst field copied onto a held meeting record. */
@@ -263,16 +324,48 @@ function parseBugs(bugs, attendees) {
   }))
 }
 
-/** Daily Scrum: updates, blockers, stress/strain, raised bugs and lead reallocations. */
+/**
+ * Refuses a daily that leaves out a seat now on the team with work not yet
+ * raised, or an update not naming it. Raised work is listed at a held daily,
+ * finished by the previous sprint's last daily (else this sprint's start),
+ * or by a daily without `work_done` that the seat attended.
+ */
+function workDone(next, meeting, notes) {
+  const dailies = heldMeetings(next, { kinds: ['daily'] })
+  const listed = new Set(dailies.flatMap(m => (m.record?.work_done ?? []).map(w => w.work)))
+  const teamDailies = dailies.filter(m => m.team === meeting.team)
+  const planned = heldMeetings(next, {
+    sprint: meeting.sprint, team: meeting.team, kinds: ['planning'],
+  })
+  const start = teamDailies.filter(m => m.sprint !== meeting.sprint).at(-1)?.held_at
+    ?? planned[0]?.held_at
+  const legacy = dailies.filter(m => m.record?.work_done === undefined)
+  const since = seat => {
+    const own = m => m.team === seatTeam(next, seat) && (m.attendees ?? []).includes(seat)
+    const at = legacy.findLast(own)?.held_at
+    return timeOf(at) > timeOf(start) ? at : start
+  }
+  const onTeam = agent => seatTeam(next, agent) === meeting.team
+  return boardWorkDone(next.assignments, { since, onTeam, listed }).map(({ seat, item }) => {
+    need(meeting.attendees.includes(seat), `${seat} finished ${item}; it attends this daily`)
+    const said = notes.find(n => n.agent === seat)?.done ?? ''
+    need(namesId(said, item), `${seat}'s update must name ${item} as work done`)
+    return { agent: seat, work: item, goal: next.assignments[item].goal }
+  })
+}
+
+/** Daily Scrum: updates, work done, blockers, stress/strain, bugs and reallocations. */
 function daily(next, meeting, record) {
-  requireBa(meeting, record, 'Daily Scrum', { required: false })
+  requireBa(meeting, record, 'Daily Scrum')
   const { notes, blockers } = dailyUpdates(record.updates, meeting.attendees)
+  const finished = workDone(next, meeting, notes)
   const moves = parseReallocations(record.reallocations, meeting.attendees)
   const { board, reallocations } = applyReallocations(next, meeting, moves)
   return {
     board,
     record: {
       updates: notes,
+      work_done: finished,
       blockers,
       stress: parseStress(record.stress),
       strain: parseStrain(record.strain),
@@ -331,8 +424,27 @@ export function clientFields(item, { required = false } = {}) {
   return out
 }
 
+/**
+ * The client's desires on each goal that has any: its objective, acceptance
+ * criteria and the client's own vision notes (16.36).
+ */
+export function clientDesires(board, goals) {
+  const out = {}
+  for (const goal of goals) {
+    const row = board.goals[goal] ?? {}
+    const words = (row.vision ?? []).filter(n => n.source === 'client').map(n => n.text)
+    const desire = {
+      ...(filled(row.objective) ? { objective: row.objective } : {}),
+      ...(nonEmpty(row.acceptance) ? { acceptance: [...row.acceptance] } : {}),
+      ...(words.length > 0 ? { vision: words } : {}),
+    }
+    if (Object.keys(desire).length > 0) out[goal] = desire
+  }
+  return out
+}
+
 /** Backlog Refinement: upcoming goals clarified, sized and ordered for the next sprints. */
-function refinement(next, meeting, record) {
+function refinement(next, meeting, record, options) {
   requireBa(meeting, record, 'Backlog Refinement')
   const items = record.items
   need(nonEmpty(items), 'Backlog Refinement works one upcoming goal or more')
@@ -342,14 +454,13 @@ function refinement(next, meeting, record) {
     if (filled(item.notes)) row.notes = String(item.notes).trim()
   }
   const refined = items.map(i => ({ goal: i.goal, points: i.points, priority: i.priority }))
-  return {
-    board: next,
-    record: {
-      items: refined,
-      ...baField(record),
-      ...(filled(record.costNotes) ? { costNotes: String(record.costNotes).trim() } : {}),
-    },
+  const goals = items.map(i => i.goal)
+  const out = {
+    items: refined,
+    desires: clientDesires(next, goals),
+    ...(filled(record.costNotes) ? { costNotes: String(record.costNotes).trim() } : {}),
   }
+  return askAnalyst(next, meeting, { record, out, goals, ...options })
 }
 
 const DEMO_SURFACES = Object.freeze(['gui', 'browser', 'terminal', 'other'])
@@ -364,18 +475,26 @@ function checkDemoer(goal, meeting, row) {
 }
 
 /**
- * A Done goal the person holds for sign-off. The BA may schedule it on the
- * roster, but it is never required there: only the client's sign-off closes it
- * (closeGoal, 16.35).
+ * The goals the BA may add to a sprint's demo roster: Done goals the person
+ * holds for sign-off (heldByPerson). They are never required there: only the
+ * client's sign-off closes them (closeGoal, 16.35).
  */
-function isDemoCandidate(board, goal) {
-  return statusOf(board, goal) === 'closed-pending-on-human-check'
-}
-
-/** The goals the BA may add to a sprint's demo roster (see isDemoCandidate). */
 export function demoCandidates(board, sprint) {
   return Object.keys(normalizeBoard(board).goals)
-    .filter(goal => board.goals[goal].sprint === sprint && isDemoCandidate(board, goal))
+    .filter(goal => board.goals[goal].sprint === sprint && heldByPerson(board, goal))
+}
+
+/**
+ * The candidates `by` sees: every one for the loop's BA, its teams' goals for a
+ * BA a team named at Planning, and undefined for anyone else.
+ */
+export function candidatesFor(board, { sprint, by, loopBa }) {
+  if (by !== undefined && by === loopBa) return demoCandidates(board, sprint)
+  const teams = (normalizeBoard(board).allocations[sprint]?.teams ?? [])
+    .filter(row => sprintAnalyst(board, sprint, row.team) === by)
+  if (by === undefined || teams.length === 0) return undefined
+  const goals = new Set(teams.flatMap(row => row.goals ?? []))
+  return demoCandidates(board, sprint).filter(goal => goals.has(goal))
 }
 
 /** Demo roster: Done sprint goals; bugs may appear but are not required demos. */
@@ -395,7 +514,7 @@ function parseRoster(next, meeting, roster) {
   const listed = new Set(roster.map(r => r.goal))
   const missing = Object.entries(next.goals)
     .filter(([g, row]) => row.sprint === meeting.sprint && row.state === 'done'
-      && !listed.has(g) && !isDemoCandidate(next, g))
+      && !listed.has(g) && !heldByPerson(next, g))
     .map(([g]) => g)
   need(missing.length === 0,
     `the demo roster lists every Done goal of the sprint (kind bug skips the demo): ${missing}`)
@@ -452,7 +571,7 @@ function parseExcused(next, sprint, excused = []) {
 }
 
 /** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
-function review(next, meeting, record) {
+function review(next, meeting, record, options) {
   requireBa(meeting, record, 'Sprint Review')
   const attendance = record.attendance ?? meeting.attendees
   need(Array.isArray(attendance) && attendance.every(isAgentId),
@@ -462,21 +581,20 @@ function review(next, meeting, record) {
   const { roster, demo } = parseRoster(next, meeting, record.roster ?? [])
   const added = record.newGoals ?? []
   const board = addReviewGoals(next, added, meeting.held_at, { required: true })
-  return {
-    board,
-    record: {
-      attendance: [...attendance],
-      teams: attendingTeams(next, meeting.sprint, attendance),
-      excused,
-      roster,
-      demo,
-      questions: parseQuestions(record.questions),
-      feedback: texts(record.feedback ?? [], 'feedback'),
-      newGoals: added.map(g => g.goal),
-      schedule: teamSchedule(board, meeting),
-      ...baField(record),
-    },
+  const goals = [...new Set([...roster.map(r => r.goal), ...added.map(g => g.goal)])]
+  const out = {
+    attendance: [...attendance],
+    teams: attendingTeams(next, meeting.sprint, attendance),
+    excused,
+    roster,
+    demo,
+    desires: clientDesires(board, goals),
+    questions: parseQuestions(record.questions),
+    feedback: texts(record.feedback ?? [], 'feedback'),
+    newGoals: added.map(g => g.goal),
+    schedule: teamSchedule(board, meeting),
   }
+  return askAnalyst(board, meeting, { record, out, goals, ...options })
 }
 
 /** True when every team in the allocation has held its retrospective (this one counts). */
@@ -534,18 +652,18 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
 }
 
 /** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
-export function holdMeeting(board, { id, by, minutes, attendees, record = {}, at, waivers }) {
+export function holdMeeting(board, args) {
+  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint } = args
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
   openSprint(next, meeting.sprint)
   checkHolding(next, meeting, { by, minutes, attendees })
-  checkOrder(held(next, meeting.sprint, meeting.team), meeting.kind, {
-    board: next, sprint: meeting.sprint,
-  })
+  const { sprint, team } = meeting
+  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
-  const done = HOLD[meeting.kind](next, meeting, record)
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id })
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
   return done.board
 }
@@ -572,8 +690,8 @@ export function meetingsFor(board, { sprint, team }) {
 /** The sprint's joint schedule by team hash: what each team does as a whole. */
 export function teamSchedule(board, { sprint }) {
   const next = normalizeBoard(board)
-  const planned = team => Object.values(next.meetings).find(m => m.sprint === sprint
-    && m.team === team && m.kind === 'planning' && m.state === 'held')?.record?.tasks ?? []
+  const planned = team => heldMeetings(next, { sprint, team, kinds: ['planning'] })
+    .flatMap(m => m.record?.tasks ?? [])
   const demos = goals => goals.flatMap(goal => {
     const demo = next.goals[goal]?.signoffs?.find(sig => sig.step === 'ba')?.demo
     return demo === undefined ? [] : [{ goal, ...demo }]
@@ -588,30 +706,6 @@ export function teamSchedule(board, { sprint }) {
 function lastAt(list, kind, ok, after) {
   const index = list.findLastIndex(h => h.payload.kind === kind && ok(h))
   return index > after ? index : -1
-}
-
-const SEND_BACKS = new Set([
-  'triage', 'review-send-back', 'security-send-back', 'research-send-back',
-])
-
-const AUTHORING = new Set(['coder-to-review', 'research-to-coder'])
-
-/** The seats that wrote a goal's work, in any sprint: the sender of each authoring hand-off and. */
-function goalAuthors(next, goal) {
-  const ever = Object.values(next.handoffs ?? {}).filter(h => h.payload.goal === goal)
-  const named = next.goals[goal]?.author_agents
-  const recorded = Array.isArray(named) ? named : []
-  return new Set([...recorded, ...ever.filter(h => AUTHORING.has(h.payload.kind)).flatMap(h => [
-    h.payload.from?.agent, ...(h.payload.kind === 'research-to-coder' ? [h.payload.to?.agent] : []),
-  ])])
-}
-
-/** Hand-offs for `goal` since its last send-back or return to the backlog. */
-function handoffsSince(next, goal) {
-  const mine = Object.values(next.handoffs ?? {})
-    .slice(next.goals[goal].judged_from ?? 0)
-    .filter(h => h.payload.goal === goal)
-  return mine.slice(mine.findLastIndex(h => SEND_BACKS.has(h.payload.kind)) + 1)
 }
 
 /** True for a hand-off whose sender never authored the goal and is not its lead. */
@@ -667,7 +761,9 @@ export function verdictGaps(next, sprint, goal) {
   if (qa === undefined || security === undefined) {
     return [{ check: 'allocation', detail: allocationDetail(goal) }]
   }
-  return handoffGaps(next, sprint, goal, { qa, security })
+  const gap = reviewGap(next, goal)
+  const review = gap === undefined ? [] : [{ check: 'review', detail: `${goal}: ${gap}` }]
+  return [...review, ...handoffGaps(next, sprint, goal, { qa, security })]
 }
 
 /** True when a client risk record already names every check in `skipped`. */
@@ -764,15 +860,6 @@ function sprintAnalyst(next, sprint, team) {
   return analystFor(next, team, { sprint })
 }
 
-/** A member of the building team acting at the peer or lead step. */
-function checkMember(next, row, goal, { by, team, members }) {
-  need(isAgentId(by) && (team === undefined || team === row.team),
-    `${by} acts here as a seat of ${row.team}`)
-  need(teamSeats(next, row.team).has(by), `${by} holds no assignment on ${row.team}`)
-  need(members === undefined || members.includes(by), `${by} is not a member of ${row.team}`)
-  need(!goalAuthors(next, goal).has(by), `${by} wrote ${goal}; another member looks at it`)
-}
-
 /** Refuses `by` as the signer of `step` on the goal. */
 function checkSigner(next, goal, step, { by, team, members }) {
   const target = next.goals[goal]
@@ -781,11 +868,12 @@ function checkSigner(next, goal, step, { by, team, members }) {
   if (step === 'peer' || step === 'lead') {
     const row = buildingTeam(next, target.sprint, goal)
     need(target.state === 'security', `${goal} must pass security first (it is ${target.state})`)
-    const leadWrote = goalAuthors(next, goal).has(row.lead)
-    const leadSigns = step === 'lead' && !leadWrote
-    if (leadSigns) need(by === row.lead, `only ${row.team}'s lead (${row.lead}) signs ${goal}`)
-    else checkMember(next, row, goal, { by, team, members })
+    const acting = { by, team, members, authors: goalAuthors(next, goal), what: goal }
     const peer = target.signoffs?.find(s => s.step === 'peer')?.by
+    let leadSigns = false
+    if (step === 'lead') {
+      leadSigns = checkLeadOrMember(next, row, { ...acting, verb: 'signs', except: [peer] })
+    } else checkMember(next, row, { ...acting, except: [row.lead] })
     need(step === 'lead' || by !== row.lead, 'the lead signs next; a peer is another member')
     need(leadSigns || step === 'peer' || by !== peer, 'the peer cannot also sign for the lead')
     return { row }
@@ -923,7 +1011,9 @@ function reopenGoal(next, goal, { by, step, reason, at }) {
   })
   delete target.blocked_from
   delete target.raised
-  target.history.push({ at, event: 'reopened', by, step, reason, was })
+  const dropped = target.closed?.by === 'policy' ? { policy_close: target.closed } : {}
+  if (dropped.policy_close !== undefined) delete target.closed
+  target.history.push({ at, event: 'reopened', by, step, reason, was, ...dropped })
   const [, report] = liveReport(next, goal) ?? []
   if (report !== undefined) {
     Object.assign(report, {
@@ -948,7 +1038,7 @@ function checkPeer(next, goal) {
   const peer = (target.signoffs ?? []).findLast(s => s.step === 'peer')
   const later = Object.values(next.handoffs).slice(peer?.seq ?? 0)
   const current = peer !== undefined && peer.seq >= (target.judged_from ?? 0)
-    && !later.some(h => h.payload.goal === goal && SEND_BACKS.has(h.payload.kind))
+    && !later.some(h => h.payload.goal === goal && isSendBack(h))
   need(current, `${goal} needs a team member's peer verification since its last send-back`)
 }
 
@@ -1271,6 +1361,7 @@ function approveOne(next, id, at, client) {
     : dependencyRisk(next, row.goal, { at, client, blocker, report: id })
   recordVerdict(next, row.goal, { step: 'client', by: 'client', verdict: 'ok', at, ...carried })
   sign(next, row.goal, { step: 'client', by: 'client', at, report: id, ...carried })
+  next.goals[row.goal].archived = true
   const current = next.goals[row.goal].concerns?.fixed?.tree
   need(row.presented_tree === undefined || row.presented_tree === current,
     'the fixed tree changed after the report was sent to the person')
@@ -1335,7 +1426,7 @@ function blockingDependency(next, goal) {
     if (row === undefined) return `${dep}, which is not on the board`
     const denied = Object.values(next.reports).some(r => r.goal === dep && r.state === 'denied')
     if (denied) return `${dep}, which the client denied`
-    if (row.signoffs?.at(-1)?.step !== 'client') return `${dep}, which is not signed off yet`
+    if (!clientSigned(row)) return `${dep}, which is not signed off yet`
   }
   return undefined
 }
@@ -1598,16 +1689,29 @@ const ROLE_KINDS = Object.freeze({
 export const COMMENT_ROLES = Object.freeze(Object.keys(ROLE_KINDS))
 
 /** The team a speaker writes under: its own work row's team, else the goal's building team. */
-function speakerTeam(next, goal, agent) {
+function speakerTeam(next, goal, agent, thread) {
   const rows = Object.values(next.assignments).filter(w => w.goal === goal)
-  const own = rows.find(w => w.agent === agent)
-  const team = own?.team ?? teamRowOf(next, goal)?.team ?? rows[0]?.team
+  const own = rows.find(w => w.agent === agent) ?? rows[0]
+  const team = own?.team ?? teamRowOf(next, goal)?.team ?? askingTeam(next, thread)
   need(isTeamId(team), `${goal} is not built by a team; there is no team to comment under`)
   return team
 }
 
 /** The row `id` of a table, or undefined; inherited names such as `__proto__` are not rows. */
 const onBoard = (table, id) => (Object.hasOwn(table, id) ? table[id] : undefined)
+
+const MEETING_ASKERS = new Set(['lead', 'ba', 'orch', 'client'])
+
+/**
+ * Resolves a thread: its opener does. On a meeting's question, the meeting's
+ * lead, the BA, Orchestration and the client may too (16.36).
+ */
+export function resolveOn(board, { thread, agent, role, at }) {
+  const row = onBoard(normalizeBoard(board).threads, thread)
+  need(row !== undefined, `unknown thread: ${thread}`)
+  const asked = askingTeam(board, row) !== undefined && MEETING_ASKERS.has(role)
+  return resolveThread(board, { thread, agent: asked ? row.opened_by.agent : agent, at })
+}
 
 const CHECKIN_KEYS = ['status', 'needs', 'summary']
 
@@ -1643,7 +1747,7 @@ const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, T
 
 /** The one gate in front of openThread and replyThread. */
 export function commentOn(board, args) {
-  const { goal, thread, kind, role, caller, text, checkin, work, at, mint } = args
+  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve } = args
   need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
   const next = normalizeBoard(board)
   need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
@@ -1658,11 +1762,14 @@ export function commentOn(board, args) {
   const clean = cleanText(text ?? sent?.summary, { max: MAX_COMMENT, what: 'a comment' })
   const agent = SYSTEM_SPEAKERS[role] ?? caller
   const stamped = SYSTEM_SPEAKERS[role] ?? role
-  const said = { agent, team: speakerTeam(next, goalId, agent), body: clean, role: stamped,
-    checkin: sent, at }
+  const said = { agent, team: speakerTeam(next, goalId, agent, row), body: clean,
+    role: stamped, checkin: sent, at }
+  need(resolve !== true || thread !== undefined, 'only a reply on a thread resolves it')
   if (thread !== undefined) {
     const replied = replyThread(next, { thread, ...said, kind: asked })
-    return { board: replied, thread, message: replied.threads[thread].messages.at(-1) }
+    const message = replied.threads[thread].messages.at(-1)
+    const out = resolve === true ? resolveOn(replied, { thread, agent, role, at }) : replied
+    return { board: out, thread, message }
   }
   const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
     work, ...said, mint })

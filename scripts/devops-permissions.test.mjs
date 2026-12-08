@@ -82,6 +82,7 @@ const CONTRACT = {
   'client,orch': ['chain.pushed', 'chain.merged', 'seat-move'],
   sender: ['handoff_send.judge'],
   party: ['handoff_ack', 'handoff_close'],
+  'lead,member': ['handoff_lead_decide'],
   seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request'],
@@ -106,7 +107,8 @@ const SCOPES = {
   thread_resolve: 'goal', thread_mark_read: 'goal', goal_scan: 'goal',
   goal_signoff: 'goal', bug_filed: 'goal', hours: 'work', budget: 'work',
   reassign: 'work', work_decide: 'work', work_accept: 'work', work_complete: 'work',
-  handoff_ack: 'handoff', handoff_close: 'handoff', meeting_schedule: 'team',
+  handoff_ack: 'handoff', handoff_close: 'handoff', handoff_lead_decide: 'handoff',
+  meeting_schedule: 'team',
   meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
 }
 
@@ -130,6 +132,40 @@ const CALLERS = {
   reviewer: { caller: REV, roles: ['seat', 'reviewer'] },
   security: { caller: SEC, roles: ['seat', 'security'] },
 }
+
+const MEMBER_VERB = 'handoff_lead_decide'
+
+test('member opens only the lead decision: no other verb lists it or changes with it', () => {
+  const rows = Object.keys(VERBS).filter(verb => VERBS[verb].who.includes('member'))
+  assert.deepEqual(rows, [MEMBER_VERB])
+  for (const verb of Object.keys(VERBS).filter(v => v !== MEMBER_VERB)) {
+    const anyone = VERBS[verb].who.includes('anyone')
+    assert.equal(checkRow(verb, new Set(['seat', 'member'])).ok,
+      anyone || VERBS[verb].who.includes('seat'), verb)
+    for (const [name, who] of Object.entries(CALLERS)) {
+      const base = { ...ctx, person: who.person }
+      const plain = authorize(verb, who.caller, board(), base).ok
+      const sending = authorize(verb, who.caller, board(), { ...base, sendingTeam: TEAM }).ok
+      assert.equal(sending, plain, `${verb} as ${name}`)
+    }
+  }
+})
+
+test('member is read only for the lead decision, from the hand-off on the board', () => {
+  const b = board()
+  b.handoffs['handoff-aaaaaa'].payload.from.team = TEAM
+  const id = 'handoff-aaaaaa'
+  assert.equal(contextOf(b, MEMBER_VERB, { id }).sendingTeam, TEAM)
+  for (const tool of ['handoff_ack', 'handoff_close', 'handoff_route', 'handoff_send']) {
+    assert.equal(contextOf(b, tool, { id }).sendingTeam, undefined, tool)
+  }
+  const forged = contextOf(b, 'handoff_ack', { id, sendingTeam: TEAM, team: TEAM })
+  assert.equal(forged.sendingTeam, undefined)
+  const coder = actorOf(CODER)
+  assert.equal(rolesFor(b, coder, { team: TEAM }).has('member'), false)
+  assert.equal(rolesFor(b, coder, { sendingTeam: TEAM }).has('member'), true)
+  assert.equal(rolesFor(b, actorOf(STRANGER), { sendingTeam: TEAM }).has('member'), false)
+})
 
 test('every row: a caller holding a listed role passes, any other is refused', () => {
   for (const verb of Object.keys(VERBS)) {

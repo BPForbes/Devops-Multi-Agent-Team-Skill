@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   catalogEnvelope, catalogIndex, catalogInbox, decideRequest, emptyLedger, finalize, goalTrail,
   grant, moduleByHash, pendingRequests, pull, release, requestModule, resolveScope, sliceFor,
@@ -21,7 +21,7 @@ const FILES = {
 }
 
 function project(files = FILES) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dmat-catalog-')))
+  const dir = tempDir('dmat-catalog-', { real: true })
   for (const [rel, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
     fs.writeFileSync(path.join(dir, rel), text)

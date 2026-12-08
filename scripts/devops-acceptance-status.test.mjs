@@ -10,7 +10,7 @@ import {
 const WALK = [
   ['ready', 'open'], ['in_progress', 'in-development'], ['review', 'testing'],
   ['qa', 'ready-to-test'],
-  ['security', 'qa'], ['done', 'ba-review'],
+  ['security', 'qa'], ['done', 'closed-pending-on-human-check'],
 ]
 
 const statusOf = (dest, goal) => call(dest, 'status', PERSON, { goal }).status
@@ -39,22 +39,21 @@ test('only a bug goal in the backlog is triaged', () => {
   assert.equal(statusOf(dest, GOAL), 'open')
 })
 
-test('a done goal is in BA review until its report is with the person', () => {
+test('a done goal waits for the person whatever its report state', () => {
   const { dest } = makeProject()
   moveGoalTo(dest, GOAL_C, ['ready', 'in_progress', 'review', 'qa', 'security', 'done'])
-  for (const [state, status] of [['awaiting_ba', 'ba-review'], ['preparing', 'ba-review'],
-    ['to_person', 'closed-pending-on-human-check'], ['denied', 'ba-review']]) {
+  for (const state of ['awaiting_ba', 'preparing', 'to_person', 'denied']) {
     setReport(dest, GOAL_C, state)
-    assert.equal(statusOf(dest, GOAL_C), status, state)
+    assert.equal(statusOf(dest, GOAL_C), 'closed-pending-on-human-check', state)
   }
 })
 
-test('closed is the stored record or the client signature, never done alone', () => {
+test('only the client closes: a policy close waits on the human check', () => {
   const { dest } = makeProject()
   moveGoalTo(dest, GOAL_C, ['ready', 'in_progress', 'review', 'qa', 'security', 'done'])
   assert.notEqual(statusOf(dest, GOAL_C), 'closed')
   patchGoal(dest, GOAL_C, { closed: { by: 'policy', level: 'bugs-evidenced', at: 1 } })
-  assert.equal(statusOf(dest, GOAL_C), 'closed')
+  assert.equal(statusOf(dest, GOAL_C), 'closed-pending-on-human-check')
   reachBaFinal(dest, GOAL)
   clientSigns(dest, GOAL)
   assert.equal(statusOf(dest, GOAL), 'closed')

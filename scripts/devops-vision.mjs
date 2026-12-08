@@ -1,5 +1,6 @@
 // Pure rules; the server and the mod persist the board.
 import { mintId, teamRowOf } from './devops-board.mjs'
+import { timeOf } from './devops-meetings.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
 
@@ -9,7 +10,6 @@ export const SEND_BACKS = 2
 export const VISION_SOURCES = Object.freeze(['client', 'ba', 'lead'])
 
 const filled = text => typeof text === 'string' && text.trim() !== ''
-const timeOf = at => Date.parse(at ?? '') || 0
 
 /** The newest vision note on a goal, or undefined. */
 export const latestVision = goal => (goal?.vision ?? []).at(-1)

@@ -96,6 +96,18 @@ test('an unrelated seat is not a party to a hand-off: ack, close and route are r
   assert.throws(ask('handoff_route', EVIL), /needs orch/)
 })
 
+test('the sending team\'s lead or member decides its review request; a manager may', () => {
+  const b = board()
+  b.handoffs['handoff-dddddd'] = { state: 'unrouted', payload: payload(CODER, 'coder-to-review',
+    ['coder', BUILD], ['reviewer', 'team-eeeeee']) }
+  const ask = caller => () => guard(b, 'handoff_lead_decide',
+    { caller, id: 'handoff-dddddd', decision: 'approve' }, TRUSTED)
+  assert.equal(ask(LEAD)(), 'lead')
+  assert.equal(ask(CODER)(), 'member')
+  assert.throws(ask(QA), /needs lead or member/)
+  assert.throws(ask('agent-0000b1'), /needs lead or member/)
+})
+
 test('a QA seat with an open QA row comes back as qa when mayJudge is true', () => {
   const b = board()
   assert.equal(guard(b, 'comment', { caller: QA, goal: G }, TRUSTED), 'qa')

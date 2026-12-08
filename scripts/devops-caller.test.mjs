@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import { readLog } from './devops-log.mjs'
 import { callerOf, inputFor } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, TOKEN_FLAG, issueToken, registerHookKey } from './devops-token.mjs'
@@ -26,11 +26,11 @@ test('with no seat bound, --as names the seat the person speaks for', () => {
   assert.equal(callerOf(undefined, undefined), undefined)
 })
 
-const projectDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'caller-proj-'))
+const projectDir = () => tempDir('caller-proj-')
 
 test('the command line takes its caller from the seat or --as, not from an input file', () => {
   const dest = projectDir()
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'caller-')), 'input.json')
+  const file = path.join(tempDir('caller-'), 'input.json')
   fs.writeFileSync(file, JSON.stringify({ caller: BA, title: 'x' }))
   const argv = ['allocate', '--dest', dest, '--input', file]
   assert.equal(inputFor(argv, {}).input.caller, undefined, 'a caller in the file is ignored')
@@ -76,7 +76,7 @@ test('a refused command line is written to the recent log with the claimed calle
 
 test('an input file must hold a JSON object', () => {
   const dest = projectDir()
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'caller-'))
+  const dir = tempDir('caller-')
   for (const text of ['null', '"text"', '[1]', '7']) {
     const file = path.join(dir, 'input.json')
     fs.writeFileSync(file, text)
