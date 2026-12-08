@@ -215,3 +215,12 @@ test('feedback routes name standard roles and agree in both directions', () => {
     }
   }
 })
+
+test('an agent file whose role field differs from its name is skipped', () => {
+  const text = agentText('devops-scout').replace(/^name: .*$/m, m => `${m}\nrole: domain-expert`)
+  const dir = agentsDir([['devops-scout.md', text]])
+  const found = discoverRoles(dir)
+  fs.rmSync(dir, { recursive: true })
+  assert.deepEqual(found.roles, [])
+  assert.match(found.skipped[0].reason, /does not match the name's role/)
+})

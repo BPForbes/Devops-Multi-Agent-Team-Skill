@@ -66,13 +66,18 @@ function roleOfName(name) {
 function roleOfFile(file) {
   const stat = fs.lstatSync(file)
   if (!stat.isFile()) return { reason: 'not a regular file' }
-  const name = frontmatterField(readHead(file), 'name')
+  const head = readHead(file)
+  const name = frontmatterField(head, 'name')
   if (name === undefined) return { reason: 'no name in frontmatter' }
   if (!name.startsWith(NAME_PREFIX)) return { reason: `name lacks the ${NAME_PREFIX} prefix` }
   if (name !== path.basename(file, '.md')) return { reason: 'name does not match the file' }
   const role = roleOfName(name)
   if (!ROLE_RE.test(role)) return { reason: `not a role id: ${role}` }
   if (RESERVED_ROLES.has(role)) return { reason: `reserved word: ${role}` }
+  const declared = frontmatterField(head, 'role')
+  if (declared !== undefined && declared !== role) {
+    return { reason: `role ${declared} does not match the name's role ${role}` }
+  }
   return { role }
 }
 
