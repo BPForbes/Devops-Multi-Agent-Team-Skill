@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { freshIndex, readIndex, refreshIndex, symbolFind } from './devops-index.mjs'
 import { isMain } from './devops-main.mjs'
+import { installLine, isInstalled } from './devops-packages.mjs'
 import { rankedFiles } from './devops-rank.mjs'
 import { moduleOf, safeId, safeLabel } from './devops-research.mjs'
 import { resolveDest } from './devops-setup.mjs'
@@ -130,7 +132,43 @@ export function findSymbol(destInput, name, roots) {
   return { dest, ...symbolFind(ensureIndex(dest), name) }
 }
 
-const USAGE = 'usage: devops-project-map map|find [--dest DIR] [--file F]... [--topic T] '
+const DIGEST_FILE = path.join('.devops', 'index', 'digest.txt')
+const DIGEST_TIMEOUT_MS = 120000
+const DEFAULT_DIGEST_FILES = 20
+const MAX_ERROR_CHARS = 300
+
+function runGitingest(dest, files) {
+  const patterns = files.flatMap(f => ['-i', f])
+  const out = path.join(dest, DIGEST_FILE)
+  const env = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '' }
+  const ran = spawnSync('gitingest', [dest, '-o', out, ...patterns], {
+    env, encoding: 'utf8', shell: false, timeout: DIGEST_TIMEOUT_MS,
+  })
+  return { ok: ran.status === 0, out, err: (ran.stderr ?? '').trim().slice(0, MAX_ERROR_CHARS) }
+}
+
+/**
+ * A plain-text digest of the ranked files, made by the local gitingest program when it is
+ * installed; otherwise the install line. Nothing is sent anywhere.
+ */
+export function projectDigest(destInput, query = {}, roots) {
+  const dest = resolveDest(destInput, roots)
+  const run = query.run ?? runGitingest
+  if (query.run === undefined && !isInstalled('gitingest', dest)) {
+    return { dest, installed: false, install: installLine('gitingest'),
+      note: 'gitingest is optional and runs locally; install it to get a digest.' }
+  }
+  const map = projectMap(dest, query, roots)
+  const limit = query.maxFiles ?? DEFAULT_DIGEST_FILES
+  const files = map.files.map(f => f.file).filter(f => !f.startsWith('-')).slice(0, limit)
+  const made = run(dest, files)
+  if (!made.ok) throw new Error(`gitingest failed: ${made.err}`)
+  const bytes = fs.existsSync(made.out) ? fs.statSync(made.out).size : 0
+  return { dest, installed: true, files, digest: path.relative(dest, made.out), bytes,
+    note: 'Written under .devops/index; it stays on this machine.' }
+}
+
+const USAGE = 'usage: devops-project-map map|find|digest [--dest DIR] [--file F]... [--topic T] '
   + '[--symbol S] [--max-tokens N] [--json] | find NAME'
 
 function optionsOf(argv) {
@@ -146,9 +184,11 @@ function optionsOf(argv) {
 function main(argv) {
   const [command, name] = argv
   const { dest, ...query } = optionsOf(argv)
-  if (!['map', 'find'].includes(command)) throw new Error(USAGE)
-  const out = command === 'map' ? projectMap(dest, query) : findSymbol(dest, name)
-  const asJson = argv.includes('--json') || command === 'find'
+  if (!['map', 'find', 'digest'].includes(command)) throw new Error(USAGE)
+  const run = { map: () => projectMap(dest, query), find: () => findSymbol(dest, name),
+    digest: () => projectDigest(dest, query) }
+  const out = run[command]()
+  const asJson = argv.includes('--json') || command !== 'map'
   console.log(asJson ? JSON.stringify(out, null, 2) : out.text)
 }
 

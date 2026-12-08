@@ -174,6 +174,7 @@ and a person word typed through a script.
 | `memory_override_record` | a bound seat, Orchestration | - | - |
 | `mindmap_build` | Orchestration | - | - |
 | `mindmap_note` | a researcher, Orchestration | - | - |
+| `project_digest` | anyone | - | - |
 | `project_map` | anyone | - | - |
 | `release_version` | Orchestration | - | - |
 | `report_forward` | Orchestration | - | - |

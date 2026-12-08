@@ -28,7 +28,7 @@ import {
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
 import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
-import { findSymbol, projectMap } from '../scripts/devops-project-map.mjs'
+import { findSymbol, projectDigest, projectMap } from '../scripts/devops-project-map.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
@@ -171,6 +171,7 @@ const NEW_TOOLS = new Set([
   'packages_report',
   'project_map', 'symbol_find',
   'boundaries_check',
+  'project_digest',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -2663,6 +2664,27 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: true },
     run: args => checkBoundaries(projectDir(args), { base: args.base, roots: allowedRoots() }),
+  },
+  {
+    name: 'project_digest',
+    description: [
+      'Optional: a plain-text digest of the files the project map ranks first, made by the local',
+      'gitingest program when it is installed (otherwise the install line is returned). It runs',
+      'on this machine only, never the gitingest.com site, and writes .devops/index/digest.txt.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        files: { type: 'array', items: { type: 'string', maxLength: MAP_MAX_PATH },
+          maxItems: MAP_MAX_FILES },
+        topic: { type: 'string', maxLength: MAP_MAX_TOPIC },
+        maxFiles: { type: 'integer', minimum: 1, maximum: MAP_MAX_FILES },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => projectDigest(projectDir(args), args, allowedRoots()),
   },
   {
     name: 'symbol_find',

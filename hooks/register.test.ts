@@ -267,7 +267,10 @@ test('commands that are not known checks are left alone, and the monitor can be 
   assert.equal(state.get('checkFailures'), undefined)
 })
 
-function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number; findings: { file: string; line: number; remark: string }[] }) {
+type Finding = { file: string; line: number; remark: string }
+type Audit = { blocking: number; nonBlocking: number; findings: Finding[] }
+
+function engineWithAudit(on: any, audit: Audit, existing: string[] = []) {
   const state = new Map<string, unknown>()
   const calls: string[][] = []
   const devops = { on: false }
@@ -279,6 +282,9 @@ function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number
   on('session.root', () => ({ value: '/work' }))
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.exists', () => ({ value: devops.on }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({
+    value: existing.some(name => e.path.endsWith(name)),
+  }))
   on('fs.read', () => { throw new Error('missing') })
   on('process.run', (_: unknown, e: { argv: string[] }) => {
     calls.push(e.argv)
@@ -299,6 +305,21 @@ test('a commit is audited: the finding is added to the result, and the staged di
   assert.ok(audits()[0].includes('--staged'))
   await $.tool.call({ tool: 'Bash', command: 'git commit -am "x"' })
   assert.ok(!audits()[1].includes('--staged'))
+})
+
+test('a commit re-indexes the changed files, but only where an index exists', async ($, on) => {
+  const clean = { blocking: 0, nonBlocking: 0, findings: [] }
+  const { calls } = engineWithAudit(on, clean, ['index/index.json'])
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
+  const reindex = calls.filter(argv => argv.some(a => a.endsWith('devops-index.mjs')))
+  assert.equal(reindex.length, 1)
+  assert.deepEqual(reindex[0].slice(2, 4), ['refresh', '--commit'])
+})
+
+test('without an index a commit does not run the indexer', async ($, on) => {
+  const { calls } = engineWithAudit(on, { blocking: 0, nonBlocking: 0, findings: [] })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
+  assert.equal(calls.filter(argv => argv.some(a => a.endsWith('devops-index.mjs'))).length, 0)
 })
 
 test('strict mode refuses a commit with blocking findings; off and clean commits pass', async ($, on) => {

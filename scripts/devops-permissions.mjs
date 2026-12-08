@@ -46,7 +46,7 @@ export const VERBS = Object.freeze({
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
   strictness: open(), 'strictness.set': row('none', 'client'),
   packages: open(), project_map: open(), symbol_find: open(),
-  boundaries_check: open(),
+  boundaries_check: open(), project_digest: open(),
   fire: row('none', 'orch', 'ba', 'client'),
   'fire.set': row('none', 'ba', 'client'),
   close: row('none', 'orch'), duty: row('none', 'orch'), roles: row('none', 'orch'),

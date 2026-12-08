@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
 import { MAX_SYMBOLS_PER_FILE, extractAll, regexSymbols, runCtags } from './devops-extract.mjs'
-import { freshIndex, readIndex, refreshIndex } from './devops-index.mjs'
+import { freshIndex, readIndex, refreshCommit, refreshIndex } from './devops-index.mjs'
 import { indexProblems } from './devops-index-schema.mjs'
 import { isInstalled } from './devops-packages.mjs'
 import { SCIP_FILE, parseScip, symbolParts } from './devops-scip.mjs'
@@ -211,4 +211,19 @@ test('map.maxTokens is a standard with a default and a validated shape', () => {
   const problems = map => validateStandards({ schemaVersion: 1, map }, { partial: true }).join()
   assert.match(problems({ maxTokens: 0 }), /map.maxTokens/)
   assert.match(problems({ tokens: 5 }), /map.tokens/)
+})
+
+test('refreshCommit re-reads only what the last commit touched, and only with an index', () => {
+  const dir = project({ 'src/a.js': A, 'src/b.js': B })
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@t']
+  const git = (...args) => execFileSync('git', [...who, ...args], { cwd: dir })
+  git('init', '-q', '-b', 'main')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'one')
+  assert.deepEqual(refreshCommit(dir), { skipped: 'no index yet' })
+  refreshIndex(dir, { tools: NONE })
+  write(dir, { 'src/b.js': `${B}export function deltaFour() {}\n` })
+  git('commit', '-q', '-am', 'two')
+  assert.deepEqual(refreshCommit(dir).reread, ['src/b.js'])
+  assert.ok(readIndex(dir).symbols.some(s => s.name === 'deltaFour'))
 })

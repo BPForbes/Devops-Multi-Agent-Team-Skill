@@ -124,6 +124,12 @@ export function packageReport(dest = process.cwd()) {
   }))
 }
 
+/** The first install line of the package with this id, or undefined. */
+export function installLine(id) {
+  const row = loadPackages().find(r => r.id === id)
+  return row?.install === undefined ? undefined : Object.values(row.install)[0]
+}
+
 /** Missing recommended packages, each with its install line and what it unlocks. */
 export function recommendations(dest = process.cwd()) {
   return detectPackages(dest)

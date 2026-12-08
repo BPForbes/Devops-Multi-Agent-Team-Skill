@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { MAX_SYMBOLS_PER_FILE, extractAll, runCtags, runTreeSitter } from './devops-extract.mjs'
 import { isMain } from './devops-main.mjs'
+import { git } from './devops-tags.mjs'
 import { isInstalled } from './devops-packages.mjs'
 import {
   encodeImport, extensionTable, importsOf, isManifest, languageOf, moduleOf,
@@ -347,13 +348,23 @@ export function refreshIndex(destInput, options = {}) {
   }
 }
 
-const USAGE = 'usage: devops-index refresh [--dest DIR] [--full] [paths...]'
+/** Re-reads the files the last commit touched, but only where an index already exists. */
+export function refreshCommit(destInput) {
+  const dest = resolveDest(destInput)
+  if (readStored(dest) === null) return { skipped: 'no index yet' }
+  const ran = git(dest, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', 'HEAD'])
+  const paths = ran.ok ? ran.out.split('\n').filter(Boolean) : []
+  return refreshIndex(dest, { paths })
+}
+
+const USAGE = 'usage: devops-index refresh [--dest DIR] [--full] [--commit] [paths...]'
 
 function main(argv) {
   const [command] = argv
   const at = argv.indexOf('--dest')
   const dest = at >= 0 ? path.resolve(argv[at + 1]) : process.cwd()
   if (command !== 'refresh') throw new Error(USAGE)
+  if (argv.includes('--commit')) return console.log(JSON.stringify(refreshCommit(dest), null, 2))
   const paths = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--dest')
   const options = { full: argv.includes('--full'), paths: paths.length > 0 ? paths : undefined }
   const result = refreshIndex(dest, options)

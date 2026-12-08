@@ -5,7 +5,8 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { refreshIndex } from './devops-index.mjs'
-import { projectMap, findSymbol } from './devops-project-map.mjs'
+import { findSymbol, projectDigest, projectMap } from './devops-project-map.mjs'
+import { isInstalled } from './devops-packages.mjs'
 import { pageRank, rankedFiles } from './devops-rank.mjs'
 import { moduleMap, reuseSearch } from './devops-research.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
@@ -127,3 +128,30 @@ test('the command line prints the map and finds a symbol', () => {
   assert.equal(JSON.parse(run(['find', 'renderPage']).stdout).definitions[0].file, 'src/ui.js')
   assert.equal(run(['bogus']).status, 2)
 })
+
+test('project_digest hands only the ranked files to the local tool', () => {
+  const dir = project()
+  const seen = []
+  const run = (dest, files) => {
+    seen.push(files)
+    const out = path.join(dest, '.devops/index/digest.txt')
+    fs.writeFileSync(out, 'digest')
+    return { ok: true, out }
+  }
+  const out = projectDigest(dir, { files: ['lib/util.py'], maxFiles: 2, run, tools: NONE })
+  assert.equal(out.installed, true)
+  assert.equal(out.files[0], 'lib/util.py')
+  assert.equal(out.files.length, 2)
+  assert.deepEqual(seen[0], out.files)
+  assert.equal(out.digest, path.join('.devops', 'index', 'digest.txt'))
+  assert.equal(out.bytes, 6)
+})
+
+const HAS_GITINGEST = isInstalled('gitingest')
+
+test('project_digest prints the install line when gitingest is absent',
+  { skip: HAS_GITINGEST }, () => {
+    const out = projectDigest(project(), {})
+    assert.equal(out.installed, false)
+    assert.equal(out.install, 'pip install gitingest')
+  })
