@@ -279,20 +279,25 @@ function updateTeamMembers(dest, updates) {
   }
 }
 
-/** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
-function allocateDraft(dest, roots, by, repo = dest) {
-  const draft = readDraft(dest)
-  if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-  const first = readLoop(dest) === undefined
-  const versions = { node: process.versions.node, schema: '1' }
-  const carry = readLoop(dest)?.carry
-  const mapStale = mapStaleAt(dest, roots)
-  const waivers = readLoop(dest)?.waivers
-  const out = boardChange(dest, board => allocateAutopilot(board, draft, {
-    by, at: now(), versions, carry, mapStale, waivers,
-  }))
-// The first sprint makes the publication branch after acceptance.
-  if (first) ensurePublication(repo, { title: draft.title })
+const MAX_LOGGED_ERROR = 200
+const boundedMessage = error => String(error.message ?? error).slice(0, MAX_LOGGED_ERROR)
+
+/** The log's error text: a parser's quote of the input is never kept. */
+const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
+  : boundedMessage(error))
+
+/** The publication branch, or the failure, so a git error does not stop allocation. */
+function openPublication(repo, title) {
+  try {
+    return ensurePublication(repo, { title })
+  } catch (error) {
+    return { branch: null, created: false, reason: boundedMessage(error) }
+  }
+}
+
+/** Writes the sprint the allocation just opened, while the loop lock is already held. */
+function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }) {
+  const publication = first ? openPublication(repo, draft.title) : undefined
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -322,8 +327,9 @@ function allocateDraft(dest, roots, by, repo = dest) {
     const loop = readJson(loopFile, undefined)
     need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
     const versions = { node: process.versions.node, schema: '1' }
+    const mapStale = mapStaleAt(dest, roots)
     const out = boardChange(dest, board => allocateAutopilot(board, draft, {
-      by, at: now(), versions, carry: loop?.carry,
+      by, at: now(), versions, carry: loop?.carry, mapStale, waivers: loop?.waivers,
     }))
     return saveAllocation(dest, loopFile, {
       draft, loop, out, roots, repo, first: loop === undefined,

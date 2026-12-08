@@ -165,6 +165,7 @@ export function renderDashboard({
     sprintSection(board, loop),
     seatSection(board, known),
     effortSection(board),
+    ...(note === '' ? [] : [note]),
     goalsSection(board),
     '',
     visionSection(board),
