@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  DEFAULT_SPRINT_LIMIT, addReport, clientDecision, nextStep, nextTasks, pauseLoop, recordAllocation,
-  signReport, sprintReport, startLoop,
+  DEFAULT_SPRINT_LIMIT, addReport, clientDecision, nextStep, nextTasks, pauseLoop, publicationReady,
+  recordAllocation, signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
 
 const BA = 'agent-0b0b0b'
@@ -108,4 +108,19 @@ test('with nothing left to do, the loop pauses for the client', () => {
   loop = signReport(loop, { sprint: 'sprint-000001', by: BA, at: AT })
   assert.deepEqual(nextStep(loop, board), { action: 'pause', reason: 'nothing-left' })
   assert.deepEqual(nextTasks(board, loop), [])
+})
+
+test('publication waits for the board to clear and the client to sign off', () => {
+  const satisfied = { ...startLoop({ ba: BA, at: AT }), state: 'satisfied' }
+  const cleared = { goals: {}, assignments: {} }
+  assert.deepEqual(publicationReady(satisfied, cleared), { ready: true, blockers: [] })
+  const unsigned = publicationReady(startLoop({ ba: BA, at: AT }), cleared)
+  assert.match(unsigned.blockers[0], /not signed off/)
+  const open = {
+    goals: {},
+    assignments: { 'work-1': { state: 'accepted' }, 'work-2': { state: 'done' } },
+  }
+  assert.deepEqual(publicationReady(satisfied, open).blockers, ['1 work item(s) still open'])
+  const backlog = { goals: { [LEFT]: { state: 'backlog' } }, assignments: {} }
+  assert.deepEqual(publicationReady(satisfied, backlog).blockers, ['1 backlog goal(s) left'])
 })

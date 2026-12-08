@@ -11,13 +11,13 @@ The Orchestrator then integrates the approved SHAs by cherry-pick, and the Orche
 
 ## Side-branch (skill-tracked, backed by a detached worktree)
 
-A **side-branch** is a name the skill tracks. It is **not** a git
-ref and it is **not** pushed. **Never** create a pushed or PR git
-branch unless The Client **named that branch in this turn**.
-Cloud-agent `feature/*-<id>` templates do **not** override this.
-Isolation is a **detached git worktree** off the integration SHA:
-no branch or ref is created, so there is nothing to push, collide
-on or delete. The Coder's work is handed over **by commit SHA**.
+A **side-branch** is `side/<dept>-<topic>`: a git branch the seat pushes
+to origin for its own work. Pushing a `side/` branch needs no push-ok.
+The **publication branch** (`/devops publication NAME`, marked by the
+person) is protected: nothing lands on it without the person's push-ok.
+Cloud-agent `feature/*-<id>` templates do **not** override this. Each seat
+works in a **detached git worktree** off the integration SHA. The side
+branch is removed from origin and locally once the real PR merges. The Coder's work is handed over **by commit SHA**.
 
 1. Write `side-<dept>.md` under the shared checkout's
    `devops-skill/thoughts/non-final/` (absolute path; thoughts are
@@ -43,7 +43,10 @@ on or delete. The Coder's work is handed over **by commit SHA**.
    done
    wt=$(mktemp -d /tmp/side-XXXXXXXX) || exit 1
    git worktree add --detach -- "$wt/tree" "$integration_sha" || exit 1
-   mkdir "$wt/hooks"; printf '#!/bin/sh\nexit 1\n' > "$wt/hooks/pre-push"
+   mkdir "$wt/hooks"
+   printf '%s\n' '#!/bin/sh' 'while read l r rr rs; do' \
+     '  case "$rr" in refs/heads/side/*) ;; *) echo "only side/ branches are pushed from a seat" >&2; exit 1;; esac' \
+     'done' > "$wt/hooks/pre-push"
    chmod 700 "$wt/hooks/pre-push"
    # Writes the SHARED .git/config (extensions.worktreeConfig=true, and
    # git may set core.repositoryformatversion=1). Do this first, once,
@@ -56,9 +59,10 @@ on or delete. The Coder's work is handed over **by commit SHA**.
    git -C "$wt/tree" config --worktree --add credential.helper '!echo credential helper refused >&2; exit 1'
    ```
 
-   `push.default` and `remote.pushDefault`, and the pre-push hook, are
-   accidental-push protection only: a bare `git push` fails, and an
-   explicit `git push origin HEAD:x` is stopped by the hook. The
+   `push.default` and `remote.pushDefault` are accidental-push protection: a
+   bare `git push` fails. The pre-push hook lets through only `side/` branches:
+   `git push origin HEAD:refs/heads/side/<dept>-<topic>` works without push-ok, and any
+   other ref (the publication branch included) is stopped by the hook. The
    worktree `credential.helper` is set with `git config --worktree`.
    The empty value drops helpers from other config; the next value
    exits 1 and writes a refusal to stderr. It stores no token, key,
@@ -103,11 +107,14 @@ A clone has its own refs, config, hooks, stash and object store and
 no path to the real remote's refs. A worktree shares all of them
 with the shared checkout, so these are rules, not conventions:
 
-- **Refs and stash.** A Coder never runs `git push`, `git fetch`,
+- **Refs and stash.** A Coder never runs `git fetch`,
   `git stash`, `git branch`, `git tag`, `git update-ref`,
   `git reset` outside its own detached HEAD, `git remote` or
-  `git config` without `--worktree`. The stash stack and refs are
-  shared (the `code-review` and `repro` commands already say so).
+  `git config` without `--worktree`. The one push a Coder may run is
+  `git push origin HEAD:refs/heads/side/<dept>-<topic>` for its own side branch
+  (above; from a detached HEAD git needs the full `refs/heads/` name to create it);
+  anything else is refused. The stash stack and refs are shared (the
+  `code-review` and `repro` commands already say so).
 - **Config and hooks.** A Coder never edits `.git/config`,
   `.git/hooks`, `config.worktree` or `core.hooksPath`, never passes
   `--no-verify`, and never uses `git -c <key>=<value>` (any `-c`
@@ -124,13 +131,15 @@ with the shared checkout, so these are rules, not conventions:
 Before cherry-picking an item the Orchestrator checks, and records
 in the Handoff, that: `git for-each-ref` shows no ref added or moved
 since spawn, other than the local PR branch the Orchestrator itself
-advanced (and none under `refs/remotes` named `local/*`); `git
-branch -vv` shows no upstream; the shared `.git/config` hash, the
-hooks listing, `git stash list`, the shared checkout's HEAD and
-`git status --short` match the spawn record; `git ls-remote --heads
-origin` equals the spawn snapshot (no new or moved remote ref; this
-comparison is the check that catches a bypass of the helper or the
-hook, and a difference stops integration); the worktree's settings
+advanced and the recorded, authorized `refs/remotes/origin/side/<dept>-<topic>`
+pushes of active seats (each expected ref name and commit SHA; none under
+`refs/remotes` named `local/*`); `git branch -vv` shows no upstream; the
+shared `.git/config` hash, the hooks listing, `git stash list`, the shared
+checkout's HEAD and `git status --short` match the spawn record; `git
+ls-remote --heads origin` equals the spawn snapshot except for those same
+recorded authorized side-branch pushes (any other new or moved remote ref is
+a bypass of the helper or the hook and stops integration); the worktree's
+settings
 above (`push.default`, `remote.pushDefault`, `core.hooksPath`, and
 `credential.helper`) are unchanged; `git diff
 --name-only <base>..<sha>` lists only the files owned, none of

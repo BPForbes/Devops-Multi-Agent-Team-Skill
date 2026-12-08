@@ -1,10 +1,31 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
-  branchNameOf, chatAuthorizesPush, classify, commitInfo, interpretDevopsIntent,
-  isReadOnlyChain, isSingleCommand, namesPush, shellWords, splitArgs, treeOf,
-  verdictOf,
+  branchNameOf, chatAuthorizesPush, checkoutTargets, classify, commitInfo, interpretDevopsIntent,
+  isMerge, isReadOnlyChain, isSideBranch, isSingleCommand, namesPush, pushTarget, shellWords,
+  splitArgs, treeOf, verdictOf,
 } from './guard'
+
+test('a side branch is a side/ name other than the marked publication branch', () => {
+  expect(isSideBranch('side/dev-login', 'feat/indepen-side-push')).toBe(true)
+  expect(isSideBranch('feat/indepen-side-push', 'feat/indepen-side-push')).toBe(false)
+  expect(isSideBranch('side/dev-login', undefined)).toBe(false)
+  expect(isSideBranch('main', 'feat/indepen-side-push')).toBe(false)
+  expect(pushTarget('git push origin HEAD:side/dev-login')).toBe('side/dev-login')
+  expect(pushTarget('git push origin HEAD:refs/heads/feat/x')).toBe('feat/x')
+  expect(pushTarget('git push origin HEAD')).toBeUndefined()
+})
+
+test('a merge is found as a command, not as text in a message', () => {
+  expect(isMerge('git merge --no-ff side/dev-login')).toBe(true)
+  expect(isMerge('git -C /work merge side/x')).toBe(true)
+  expect(isMerge('git status && git merge side/x')).toBe(true)
+  expect(isMerge('git commit -m "git merge the side branch"')).toBe(false)
+  expect(checkoutTargets('git checkout feat/indepen-side-push && git merge side/x')).toEqual([
+    'feat/indepen-side-push',
+  ])
+  expect(checkoutTargets('git switch -c new')).toEqual(['new'])
+})
 
 test('a chain of plain reads is allowed; a push or a hidden git setting in one is not', () => {
   for (const ok of [

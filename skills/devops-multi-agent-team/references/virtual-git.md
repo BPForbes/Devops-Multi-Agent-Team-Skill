@@ -16,7 +16,7 @@ Work in progress lives in a **virtual PR**, not on the real branch:
 | Research brief, reuse map, module mind map, comment-worthy code | `research-<seat-id>.md` | never |
 | Line remarks, questions and notes between Coder and Reviewer | review thread `## Line remarks` and `## Q&A`, Push JSON `qa` | never (and never in code comments) |
 | QA verdict, triage, check ledger | `qa-…`, `triage-…`, `check-ledger.md` | never |
-| The Coder's code | a **detached git worktree** off the integration SHA (the "skill side-branch") | never |
+| The Coder's code | a `side/<dept>-<topic>` branch, pushed to origin by the seat; no push-ok needed | side branches only, never the publication branch |
 | Team board, seat registry, feedback ledger | fixed-name files in `non-final/` | never |
 
 All of it is gitignored (the installer writes the `.gitignore` block).
@@ -31,17 +31,20 @@ exist; the real branch stays clean until the work is approved.
    human *does* allow a side branch for other work, merge it back with
    `git merge --no-ff` and do **not** delete it first, so history and review
    stay aligned.
-2. **Cut a side-branch**: a name the skill tracks (`side/<dept>-<topic>`),
-   backed by a detached worktree the Orchestrator creates with
-   `git worktree add --detach` ([side-work.md](side-work.md)). No ref, so
-   nothing to push, collide on or delete. The Coder commits only there and
-   hands over **by commit SHA**.
+2. **Cut a side branch**: `side/<dept>-<topic>`, marked by
+   `sideBranchName`, backed by a detached worktree the Orchestrator creates
+   with `git worktree add --detach` ([side-work.md](side-work.md)). The seat
+   pushes its side branch to origin with
+   `git push origin HEAD:refs/heads/side/<dept>-<topic>`; that needs no
+   push-ok. A push to the publication branch always does.
 3. **Virtual review.** The Coder writes Push JSON and a Handoff before the
    first review. Reviewers compare the JSON to the side-branch tree against
    `<integration-base>`. Then Security, then QA
    ([SKILL.md](../SKILL.md), Reviewer entrypoint).
-4. **Nothing reaches the real branch** and no real PR is opened or updated
-   until Security is Clear and QA records `Publish gate: PASS`.
+4. **Nothing reaches the publication branch** and no real PR is opened or
+   updated until Security is Clear, QA records `Publish gate: PASS`, and the
+   person types `/devops push-ok` (or "push") on the tree. The publication
+   branch is protected: no merge lands on it except through that gate.
 5. **Integrate.** The Orchestrator cherry-picks the approved SHAs in the
    declared merge order, re-runs the tests after each, and a QA seat that is
    not an author re-approves the integrated tree
@@ -63,8 +66,9 @@ exist; the real branch stays clean until the work is approved.
    one-release-file-per-PR rule, fold the duplicates into the single PR-owned
    file (the profile's "Release rules").
 8. **Delete the side branches after the merge (IMPORTANT).** The
-   temporary virtual-git branches (`local/` refs and side worktrees) are
-   kept until the person merges the real PR, never deleted before.
+   temporary virtual-git branches (`local/` and `side/` refs, the `side/`
+   ones also on origin, and side worktrees) are kept until the person merges
+   the real PR, never deleted before.
    Orchestration lists them in the merge report's plan (`side`). Once the
    PR is merged, it runs `node scripts/devops-chain.mjs merged --base
    <base> REPORT...`: the command refuses until each report's pushed tree
@@ -78,10 +82,10 @@ a `goal` field ([goal-hashes.md](goal-hashes.md), Virtual git).
 
 ## Invariants (a reviewer or QA seat can check each one)
 
-- No ref was added or moved since spawn except the local PR branch the
-  Orchestrator advanced; no upstream is set on a seat's worktree.
-- `git ls-remote --heads origin` equals the snapshot taken at spawn.
-- A seat never ran `git push`, `fetch`, `stash`, `branch`, `tag`,
+- No ref was added or moved since spawn except a `side/` branch the seat
+  pushes; no upstream is set on a seat's worktree.
+- `git ls-remote --heads origin` changes only for `side/` branches.
+- A seat pushes only `side/` branches, and never ran `fetch`, `stash`, `branch`, `tag`,
   `update-ref`, `gc`, `prune`, `reflog expire`, `worktree remove|prune|move`,
   or `git -c …`, and never used `--no-verify`
   ([side-work.md](side-work.md), What a worktree shares).
@@ -89,11 +93,40 @@ a `goal` field ([goal-hashes.md](goal-hashes.md), Virtual git).
   the profile's "Never stage" paths.
 - Process output (threads, JSON, probes, SARIF, databases) is absent from
   `git diff --stat <integration-base>...HEAD`.
-- Path: QA gave the OK to push, Security is CLEAR on the same tree, the
-  person typed one-shot `/devops push-ok` on that tree, and the push was
-  one. None of the three can stand in for another.
+- Path to the publication branch: QA gave the OK to push, Security is CLEAR on
+  the same tree, the person typed one-shot `/devops push-ok` on that tree, and
+  the push was one. None of the three can stand in for another. A merge into
+  the publication branch needs the same push-ok.
 
 The Claude mod enforces the mechanical part at the tool layer: it refuses
 `git push`, `gh pr create|merge`, and branch creation until QA PASS,
 Security CLEAR and the person's typed `/devops push-ok` all name the
 current tree (while the skill is on; `/devops off` lifts the checks).
+
+## Publication gate, push scope, and BA documents
+
+- **Publication branch.** The first sprint makes one (`feat/<sprint-title>`,
+  created locally and never pushed by that step) unless the person already
+  named a branch with `/devops publication NAME`; a named branch always wins.
+  The person can name or rename it at any time.
+- **Push scope.** `/devops push-scope publication` (the default) asks for the
+  person's push-ok only on pushes to the publication branch. `/devops push-scope
+  all` asks for it on every push, side branches included.
+- **Publication gate.** Work lands on the publication branch in this order:
+  `orchestration` (the proposal), `researcher`, `coder`, `reviewer`, `qa`,
+  `security`, `ba`, then `client`: the person's `/devops publish-approve`, which
+  is the client's signature. After the gate is complete the person's
+  `/devops push-ok` on the tree still authorizes the push. `/devops
+  publish-sign ROLE` records each of the other signatures (`ba_final` belongs
+  to the goal's Done chain, not to this gate); `/devops publication` shows the
+  next signature still waited for and whether the work is ready (loop satisfied,
+  nothing open or in the backlog). A merge or push to the publication branch is
+  refused until the gate is complete and the work is ready; a merge is checked
+  on the tree it would make.
+- **BA documents.** The Business Analyst writes what they saw in meetings with
+  `/devops ba-document KIND TITLE -- BODY`. The person asks for them with
+  `/devops documents request`, and the BA passes the drafted documents on with
+  `/devops ba-pass`.
+- **Who is acting.** A seat acts only as itself: `DEVOPS_SEAT` sets the caller,
+  and the hook drops a seat's typed `--as` and `--dest`. Only the person may
+  speak for a seat with `--as`. A `caller` written in an `--input` file is ignored.

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// The Done chain's typed words, run by the /devops hook for a seat (as
-// DEVOPS_SEAT) or the person, through the server's board functions and lock.
+// The Done chain's typed words, run for a seat or for the person.
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
+import { publicationOf } from './devops-publication.mjs'
 import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
@@ -37,7 +37,6 @@ const USAGE = [
 
 const SEAT_WORDS = new Set(['merge-ok', 'merge-deny', 'done', 'raise'])
 
-/** The client's words on merge and bug reports. */
 const PERSON_WORDS = Object.freeze({
   approve: (board, { ids, goals = [], at, risk }) => {
     const done = clientSignOff(board, { ids, goals, at, risk })
@@ -63,7 +62,7 @@ const PERSON_WORDS = Object.freeze({
   },
 })
 
-/** The client denies the named merge reports, or all waiting when none is named. */
+/** The client denies the named merge reports, or all waiting ones. */
 function denyReports(board, { ids, reason, at }) {
   const named = ids.length > 0 ? ids : reportsFor(board, { state: 'to_person' }).map(r => r.id)
   let next = board
@@ -91,11 +90,7 @@ function statedRisk(risk) {
   return reason
 }
 
-/**
- * Applies one decision to the board. `who` is the seat for a seat word,
- * the pusher for `pushed`. Returns { board, text }. A risk override is the
- * client's alone: a seat's words never grant a push.
- */
+/** Applies one decision to the board, returning { board, text }. */
 export function decide(board, options) {
   const { command, ids, goals = [], tree, who, at, onBase } = options
   const risk = statedRisk(options.risk)
@@ -116,7 +111,7 @@ export function decide(board, options) {
   return seatWord(board, options)
 }
 
-/** A seat's own Done-chain step: merge-ok, merge-deny, done, or a lead's raise. */
+/** Applies a seat's Done-chain step: merge-ok, merge-deny, done or raise. */
 function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   if (!isAgentId(who.seat)) {
     throw new Error('only a seat bound with DEVOPS_SEAT types merge-ok, merge-deny, done or raise')
@@ -134,11 +129,7 @@ function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   return { board: next, text: `${goal}: ${denied}` }
 }
 
-/**
- * Records the merge of the real PR for pushed reports, refused unless each
- * pushed tree is on the base (`onBase`). Returns the temporary virtual-git
- * branches to delete now (`side`).
- */
+/** Records the merge of pushed reports, once each tree is on the base. */
 function merged(board, { ids, who, at, onBase }) {
   for (const id of ids) {
     const tree = board.reports[id]?.pushed_tree
@@ -159,26 +150,102 @@ function treesOn(root, base) {
   return new Set(out.split('\n').filter(Boolean))
 }
 
-/**
- * Deletes the temporary virtual-git branches of a merged PR: local refs
- * (`local/...`) and side worktrees git lists, never the main worktree.
- * Anything else is left alone and named. Returns one line per branch.
- */
-function deleteSide(root, side) {
+const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
+
+/** The tip SHA of name on remote, '' when absent, undefined when it cannot be asked. */
+function remoteTip(git, remote, name) {
+  try {
+    const line = git(['ls-remote', '--heads', remote, name]).trim().split('\n')[0] ?? ''
+    if (line === '') return ''
+    const sha = line.split(/[\t ]/)[0] ?? ''
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether name is a ref git accepts, by its characters and ending. */
+const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
+
+/** Whether the tip of name is already on into; false when git cannot tell. */
+function mergedInto(git, name, into) {
+  if (into === undefined) return false
+  try {
+    git(['merge-base', '--is-ancestor', name, into])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The reason a branch stays, or undefined when it may go. */
+function keepReason(git, name, into) {
+  if (!isCleanRef(name)) return 'not a clean ref name'
+  return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
+}
+
+/** Deletes a side/ branch locally and on origin, and reports it. */
+function deleteSideRef(git, name, into) {
+  if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
+  const tip = remoteTip(git, 'origin', name)
+  if (tip === undefined) {
+    return `deleted ${name} locally; origin could not be asked, so delete it there again later`
+  }
+  if (tip === '') return `deleted ${name}`
+  if (into !== undefined && !mergedInto(git, tip, into)) {
+    return `deleted ${name} locally; left origin/${name}: tip not on the publication branch`
+  }
+  try {
+    git([`push`, `--force-with-lease=refs/heads/${name}:${tip}`,
+      'origin', '--delete', '--', name])
+  } catch {
+    return `deleted ${name} locally; origin/${name} could not be deleted, try again later`
+  }
+  return `deleted ${name} (and on origin)`
+}
+
+/** The report line for one name: deleted, removed, or left with a reason. */
+function deleteOne(git, name, { publication, into, worktrees }) {
+  const isRef = (LOCAL_REF.test(name) || SIDE_REF.test(name)) && name !== publication
+  if (isRef) {
+    const why = keepReason(git, name, into)
+    if (why !== undefined) return `left ${name}: ${why}`
+    if (LOCAL_REF.test(name)) {
+      try {
+        git(['branch', '-D', '--', name])
+        return `deleted ${name}`
+      } catch {
+        return `left ${name}: local delete failed`
+      }
+    }
+    return deleteSideRef(git, name, into)
+  }
+  if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
+    try {
+      git(['worktree', 'remove', '--force', name])
+      return `removed ${name}`
+    } catch {
+      return `left ${name}: worktree remove failed`
+    }
+  }
+  return `left ${name}: not a local/ or side/ ref, a side worktree, `
+    + 'or the publication branch'
+}
+
+/** Deletes the temporary branches and worktrees of a merged PR. */
+function deleteSide(root, side, base) {
   if (side.length === 0) return []
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
   const worktrees = git(['worktree', 'list', '--porcelain']).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
+  const publication = publicationOf(root)
+  const own = { publication, into: publication ?? base, worktrees }
   return side.map(name => {
-    if (LOCAL_REF.test(name)) {
-      git(['branch', '-D', name])
-      return `deleted ${name}`
+    try {
+      return deleteOne(git, name, own)
+    } catch (error) {
+      return `left ${name}: ${String(error.message ?? error).slice(0, 120)}`
     }
-    if (path.isAbsolute(name) && worktrees.slice(1).includes(name)) {
-      git(['worktree', 'remove', '--force', name])
-      return `removed ${name}`
-    }
-    return `left ${name}: not a local/ ref or a side worktree`
   })
 }
 
@@ -246,7 +313,7 @@ function main(argv) {
     })
     return done.board
   }, UNFENCED)
-  console.log([done.text, ...deleteSide(root, done.side ?? [])].join('\n'))
+  console.log([done.text, ...deleteSide(root, done.side ?? [], base)].join('\n'))
   return 0
 }
 
