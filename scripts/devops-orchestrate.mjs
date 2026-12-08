@@ -309,8 +309,11 @@ function replaceMember(dest, { seat, replacement, team }) {
 
 /** A fired Business Analyst's replacement becomes the BA the loop and the draft name. */
 function renameAnalyst(dest, { seat, replacement }) {
-  if (readLoop(dest)?.ba === seat) loopChange(dest, loop => ({ loop: { ...loop, ba: replacement } }))
-  if (readDraft(dest)?.ba === seat) draftChange(dest, draft => ({ draft: { ...draft, ba: replacement } }))
+  const named = file => file?.ba === seat
+  if (named(readLoop(dest))) loopChange(dest, loop => ({ loop: { ...loop, ba: replacement } }))
+  if (named(readDraft(dest))) {
+    draftChange(dest, draft => ({ draft: { ...draft, ba: replacement } }))
+  }
 }
 
 /** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
