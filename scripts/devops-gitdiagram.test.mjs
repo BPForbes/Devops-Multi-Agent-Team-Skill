@@ -13,7 +13,7 @@ test('a public repository is named as owner/repo from either form', () => {
 })
 
 test('anything that is not a GitHub repository name is refused before a request', () => {
-  for (const bad of ['../etc', 'a', '/etc/passwd', 'http://evil.test/a/b', 'a/b c', 42]) {
+  for (const bad of ['../etc', 'a', '/etc/passwd', 'file:///a/b', 'a/b c', 42]) {
     assert.throws(() => repositoryName(bad), /public GitHub repository/, String(bad))
   }
 })

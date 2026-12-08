@@ -169,7 +169,8 @@ const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
-  'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
+  'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
+  'memory_override_record',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -185,6 +186,8 @@ const MAX_TASK_TEXT = 4000
 const MAP_MAX_FILES = 50
 const MAP_MAX_PATH = 300
 const MAP_MAX_TOPIC = 200
+const REPO_MIN_CHARS = 3
+const REPO_MAX_CHARS = 300
 const MAP_MIN_TOKENS = 100
 const MAP_MAX_TOKENS = 20000
 const MAX_CHECKPOINT_ITEMS = 50
@@ -2679,7 +2682,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        repository: { type: 'string', minLength: 3, maxLength: 300 },
+        repository: { type: 'string', minLength: REPO_MIN_CHARS, maxLength: REPO_MAX_CHARS },
         search: { type: 'string', pattern: '^[A-Za-z0-9_./-]{1,100}$' },
       },
       additionalProperties: false,

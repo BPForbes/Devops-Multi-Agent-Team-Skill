@@ -11,7 +11,10 @@ const SEARCH = /^[A-Za-z0-9_./-]{1,100}$/
 /** The "owner/repo" of a public GitHub repository given as owner/repo or a github.com URL. */
 export function repositoryName(input) {
   const hit = typeof input === 'string' ? PUBLIC_REPO.exec(input.trim()) : null
-  if (hit === null || /^\.+$/.test(hit[1]) || /^\.+$/.test(hit[2])) throw new Error('give a public GitHub repository as owner/repo')
+  const dots = part => /^\.+$/.test(part)
+  if (hit === null || dots(hit[1]) || dots(hit[2])) {
+    throw new Error('give a public GitHub repository as owner/repo')
+  }
   return `${hit[1]}/${hit[2].replace(/\.git$/, '')}`
 }
 

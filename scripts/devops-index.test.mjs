@@ -233,8 +233,8 @@ const hasScip = spawnSync('scip', ['--version']).status === 0
 
 test('the scip program and the built-in reader agree on a real index', { skip: !hasScip }, () => {
   const dir = tempDir('scip-')
-  fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'sample.scip'),
-    path.join(dir, SCIP_FILE))
+  const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures')
+  fs.copyFileSync(path.join(fixtures, 'sample.scip'), path.join(dir, SCIP_FILE))
   const viaProgram = readScip(dir)
   const builtIn = parseScip(fs.readFileSync(path.join(dir, SCIP_FILE)))
   assert.ok(viaProgram.get('src/a/a.js').symbols.some(s => s.name === 'alpha'))

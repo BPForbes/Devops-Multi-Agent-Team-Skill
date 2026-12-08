@@ -129,7 +129,7 @@ test('every package in the lockfile has an OSI licence', () => {
   }
 })
 
-test('every tool the project map names is a listed package that is detected by a real command', () => {
+test('every tool the project map names is a listed recommended package', () => {
   const rows = new Map(loadPackages().map(r => [r.id, r]))
   for (const id of ['web-tree-sitter', 'universal-ctags', 'scip', 'gitingest',
     'dependency-cruiser', 'gitdiagram']) {

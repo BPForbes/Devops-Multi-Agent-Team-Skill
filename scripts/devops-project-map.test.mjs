@@ -84,7 +84,8 @@ test('symbol_find gives definitions with their method and the files that use the
   const found = findSymbol(dir, 'coreEngine')
   assert.equal(found.definitions[0].file, 'src/core.js')
   const better = isInstalled('universal-ctags', dir) || isInstalled('web-tree-sitter', dir)
-  assert.ok(better ? found.definitions[0].method !== 'scip' : found.definitions[0].method === 'regex')
+  const method = found.definitions[0].method
+  assert.ok(better ? method !== 'scip' : method === 'regex')
   assert.deepEqual(found.usedBy.map(u => u.file), ['src/api.js'])
   assert.deepEqual(findSymbol(dir, 'nothingLikeThis').definitions, [])
 })

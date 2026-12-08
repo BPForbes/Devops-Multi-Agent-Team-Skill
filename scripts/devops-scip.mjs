@@ -136,6 +136,24 @@ export function parseScip(buf) {
 
 const SCIP_PRINT_TIMEOUT_MS = 120000
 
+function documentOfJson(d) {
+  const doc = { rel: d.relative_path ?? d.relativePath ?? '', symbols: [], uses: {} }
+  for (const o of d.occurrences ?? []) {
+    addOccurrence(doc, { symbol: o.symbol ?? '', roles: o.symbol_roles ?? o.symbolRoles ?? 0,
+      range: o.range ?? [] })
+  }
+  return doc
+}
+
+function documentsOfJson(index) {
+  const docs = new Map()
+  for (const d of index.documents ?? []) {
+    const doc = documentOfJson(d)
+    if (doc.rel !== '') docs.set(doc.rel, { symbols: doc.symbols, uses: doc.uses })
+  }
+  return docs
+}
+
 /**
  * The documents of an index.scip as read by the scip program (`scip print --json`), the
  * reference reader; null when the program fails or prints something else.
@@ -146,17 +164,7 @@ function readScipWithCli(file) {
   })
   if (ran.status !== 0) return null
   try {
-    const docs = new Map()
-    for (const d of JSON.parse(ran.stdout).documents ?? []) {
-      const rel = d.relative_path ?? d.relativePath ?? ''
-      const doc = { rel, symbols: [], uses: {} }
-      for (const o of d.occurrences ?? []) {
-        addOccurrence(doc, { symbol: o.symbol ?? '', roles: o.symbol_roles ?? o.symbolRoles ?? 0,
-          range: o.range ?? [] })
-      }
-      if (rel !== '') docs.set(rel, { symbols: doc.symbols, uses: doc.uses })
-    }
-    return docs
+    return documentsOfJson(JSON.parse(ran.stdout))
   } catch {
     return null
   }
