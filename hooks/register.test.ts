@@ -1778,7 +1778,7 @@ test('the person\'s override is logged with its reason; a seat cannot type it', 
   expect(bare.text).toContain('Usage: /devops override')
 })
 
-test('a person command is never refused for a seat verdict: push-ok passes BLOCKED QA', async ($, on) => {
+test('a person command is never refused for a seat verdict (push-ok, BLOCKED QA)', async ($, on) => {
   const runs: string[][] = []
   const state = engine(on, BLOCKED_NOTE, { security: CLEAR_NOTE, runs, devops: true })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -1816,7 +1816,7 @@ test('a push that passed over a verdict is not learned', async ($, on) => {
   expect(memoryRuns(runs).filter(a => a[0] === 'learn')).toEqual([])
 })
 
-test('a refused commit logs its lint findings; a commit re-indexes what it touched', async ($, on) => {
+test('a refused commit logs its lint findings; a commit re-indexes', async ($, on) => {
   const { state, calls, devops } = engineWithAudit(on, ONE_BLOCKING)
   devops.on = true
   state.set('commentAudit', 'strict')

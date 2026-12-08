@@ -1,7 +1,8 @@
-// The memory_* MCP tools: read and add feedback, read learned entries, record an override.
+// The memory_* MCP tools: read and add feedback, read learned entries,
+// record an override.
 import {
-  CAUSES, OUTCOMES, SOURCES, TEXT_LIMITS, flagsOf, listFeedback, listLearned, recordFeedback, recordOverride,
-  recordHandoff, rejectedFor,
+  CAUSES, OUTCOMES, SOURCES, TEXT_LIMITS, flagsOf, listFeedback, listLearned, recordFeedback,
+  recordHandoff, recordOverride, rejectedFor,
 } from '../scripts/devops-memory-log.mjs'
 import { reindexPaths } from '../scripts/devops-memory-index.mjs'
 
@@ -55,7 +56,8 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
       inputSchema: {
         type: 'object',
         properties: {
-          dest, source: { enum: SOURCES }, rule: line(SHORT), file: line(FINDING), case: line(SHORT),
+          dest, source: { enum: SOURCES }, rule: line(SHORT), file: line(FINDING),
+          case: line(SHORT),
           limit: { type: 'integer', minimum: 1, maximum: MAX_LIST },
         },
         additionalProperties: false,
@@ -92,7 +94,8 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         type: 'object',
         properties: {
           dest, reason: { type: 'string', minLength: 1, maxLength: REASON }, case: line(SHORT),
-          of: { enum: SEAT_SOURCES }, rule: line(SHORT), file: line(FINDING), approach: line(FINDING),
+          of: { enum: SEAT_SOURCES }, rule: line(SHORT), file: line(FINDING),
+          approach: line(FINDING),
         },
         required: ['reason'],
         additionalProperties: false,
