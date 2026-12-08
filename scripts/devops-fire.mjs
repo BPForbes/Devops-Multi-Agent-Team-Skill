@@ -109,6 +109,13 @@ function handOver(board, { seat, replacement, at }) {
   return rows.map(([id, row]) => ({ id, goal: row.goal, job: row.job, team: row.team }))
 }
 
+/** Scheduled meetings the fired seat was to hold go to the seat that now leads in its place. */
+function passMeetings(board, { seat, to }) {
+  for (const meeting of Object.values(board.meetings ?? {})) {
+    if (meeting.lead === seat && meeting.state === 'scheduled') meeting.lead = to
+  }
+}
+
 /** Records the firing on the board: the fired seat's mark, the replacement's role record. */
 function recordFiring(board, fired) {
   const { seat, replacement, role, team, at } = fired
@@ -190,6 +197,7 @@ export function fireSeat(given, args) {
   const replacement = freshSeat(board, mint)
   const role = replacementRole(board, { ...place, lead }, known)
   const work = handOver(board, { seat, replacement, at })
+  passMeetings(board, { seat, to: lead?.promoted ?? replacement })
   const fired = {
     seat, replacement, role, team: place.team, by, reason, at, breach, lead,
     work: work.map(row => row.id),

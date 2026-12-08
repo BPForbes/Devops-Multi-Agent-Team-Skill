@@ -148,3 +148,14 @@ test('a minted id that a seat already holds is never reused', () => {
   })
   assert.equal(out.fired.replacement, 'agent-fffff0')
 })
+
+test('a fired lead\'s scheduled meetings pass to the member who takes the lead', () => {
+  const { dest } = makeProject()
+  const lead = teamLead(readBoard(dest), TEAM)
+  boardChange(dest, board => {
+    board.meetings = { m1: { sprint: 's', team: TEAM, kind: 'daily', lead, state: 'scheduled' } }
+    return { board }
+  })
+  const out = baFires(dest, lead)
+  assert.equal(readBoard(dest).meetings.m1.lead, out.fired.lead.promoted)
+})

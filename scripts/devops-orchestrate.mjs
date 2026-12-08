@@ -307,6 +307,12 @@ function replaceMember(dest, { seat, replacement, team }) {
   }))
 }
 
+/** A fired Business Analyst's replacement becomes the BA the loop and the draft name. */
+function renameAnalyst(dest, { seat, replacement }) {
+  if (readLoop(dest)?.ba === seat) loopChange(dest, loop => ({ loop: { ...loop, ba: replacement } }))
+  if (readDraft(dest)?.ba === seat) draftChange(dest, draft => ({ draft: { ...draft, ba: replacement } }))
+}
+
 /** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
 function allocateDraft(dest, roots, by, repo = dest) {
   const draft = readDraft(dest)
@@ -665,6 +671,7 @@ const WORDS = {
       ...input, by, at: now(), known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
     }))
     replaceMember(dest, out.fired)
+    renameAnalyst(dest, out.fired)
     return { fired: out.fired, work: out.work, brief: out.brief }
   },
   // Showing the closure level is open; setting it is the person's.
