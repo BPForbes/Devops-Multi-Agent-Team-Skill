@@ -204,5 +204,11 @@
     "rules": {},
     "exclude": [],
     "exemptPublic": false
+  },
+  "memory": {
+    "share": false,
+    "maxBytes": 262144,
+    "briefChars": 800,
+    "falsePositiveMin": 3
   }
 }

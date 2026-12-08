@@ -30,8 +30,9 @@ const LEAF_CHECKS = {
   [NUMBERS]: [v => Array.isArray(v) && v.every(Number.isFinite), 'must be a list of numbers'],
   [BOOL]: [v => typeof v === 'boolean', 'must be true or false'],
 }
+const MEMORY_SHAPE = { share: BOOL, maxBytes: INT, briefChars: INT, falsePositiveMin: INT }
 const TOP_LEVEL = [
-  'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint',
+  'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'memory',
 ]
 const LINTER_KEYS = ['tool', 'command', 'configFile', 'options']
 const LINT_KEYS = ['rules', 'exclude', 'exemptPublic']
@@ -174,6 +175,7 @@ export function validateStandards(standards, { languageIds = [], partial = false
     ...languagesProblems(standards.languages, languageIds),
     ...lintersProblems(standards.linters, { languageIds, partial }),
     ...lintProblems(standards.lint),
+    ...checkShape(standards.memory ?? {}, MEMORY_SHAPE, 'memory', mode),
   ]
   return partial ? problems : [...problems, ...orderProblems(standards)]
 }

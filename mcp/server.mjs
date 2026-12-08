@@ -42,6 +42,7 @@ import { demandedRole } from '../scripts/devops-duty.mjs'
 import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
+import { afterHandoff, memoryTools } from './memory-tools.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
 import { hostOfClient } from '../scripts/devops-roles.mjs'
@@ -163,7 +164,7 @@ const runAsSeat = (args, word) => orch.runWord(
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
-  'seat_fire', 'fire_pending',
+  'seat_fire', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -1193,10 +1194,14 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => sendHandoff(board, {
-      payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
-      host: hostOf(args.caller),
-    })),
+    run: args => {
+      const sent = boardChange(args, board => sendHandoff(board, {
+        payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
+        host: hostOf(args.caller),
+      }))
+      afterHandoff(projectDir(args), args.payload)
+      return sent
+    },
   },
   {
     name: 'handoff_route',
@@ -2742,6 +2747,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'fire'),
   },
+  ...memoryTools({ dest, projectDir, seatCaller }),
   {
     name: 'roles_balance',
     description: 'Orchestration only: work wanted against seats acting, per team and role.',
