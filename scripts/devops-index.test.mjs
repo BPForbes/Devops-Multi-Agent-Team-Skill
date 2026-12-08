@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -200,7 +201,7 @@ test('tree-sitter extracts symbols when web-tree-sitter and its grammars are ins
 
 test('the command line refreshes and reports', () => {
   const dir = project({ 'src/a.js': A })
-  const script = path.join(import.meta.dirname, 'devops-index.mjs')
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-index.mjs')
   const ran = spawnSync(process.execPath, [script, 'refresh', '--dest', dir], { encoding: 'utf8' })
   assert.equal(JSON.parse(ran.stdout).files, 1)
 })

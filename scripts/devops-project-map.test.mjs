@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -122,7 +123,7 @@ test('reuse_search is unchanged when there is no index', () => {
 
 test('the command line prints the map and finds a symbol', () => {
   const dir = project()
-  const script = path.join(import.meta.dirname, 'devops-project-map.mjs')
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-project-map.mjs')
   const run = args => spawnSync(process.execPath, [script, ...args, '--dest', dir],
     { encoding: 'utf8' })
   assert.match(run(['map', '--file', 'src/core.js']).stdout, /coreEngine/)
