@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
   BOARD_FILE, emptyBoard, mintId, normalizeBoard,
@@ -37,6 +37,7 @@ import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { leadOf } from './devops-roster.mjs'
 import { commentOn, logHours } from './devops-scrum.mjs'
+import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
@@ -45,6 +46,7 @@ import {
   need, now, projectPath, readJson, updateJson, UNFENCED, withLock, writeAtomic,
 } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
+import { migrateScriptsModule } from './devops-research.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
@@ -312,28 +314,56 @@ function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }
   })
   writeAtomic(loopFile, `${JSON.stringify(next, null, 2)}\n`)
   writeDashboard(dest)
+  const { launch, overflow } = out
+  const team = teamsEnabled() ? { team: teamPlanNow(dest) } : {}
   return {
-    sprint: out.sprint, launch: out.launch, overflow: out.overflow,
-    catalogs: catalogs.length, publication,
+    sprint: out.sprint, launch, overflow, catalogs: catalogs.length, publication, ...team,
   }
+}
+
+/** True when this session may start a team of teammates (16.33). */
+export const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
+
+/** Who to start for the loop's latest sprint: a team plan, or the subagent launch list. */
+function teamPlanNow(dest) {
+  const board = readBoard(dest)
+  const { seats: known } = knownSeats(dest, board)
+  return teamPlan(board, readLoop(dest), {
+    known, enabled: teamsEnabled(), launch: readDraft(dest)?.launch,
+  })
+}
+
+/** Moves state saved under the bare `scripts` module to the area ids and persists what changed. */
+export function migrateLegacyState(dest, { loop, draft }) {
+  const ledger = readLedger(dest)
+  const moved = migrateScriptsModule({ ledger, loop, draft })
+  const changed = (before, after) => JSON.stringify(before) !== JSON.stringify(after)
+  if (changed(ledger, moved.ledger)) {
+    ledgerChange(dest, current => ({ ledger: migrateScriptsModule({ ledger: current }).ledger }))
+  }
+  if (changed(draft, moved.draft)) draftChange(dest, () => ({ draft: moved.draft }))
+  return moved
 }
 
 /** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
 function allocateDraft(dest, roots, by, repo = dest) {
   const loopFile = fileOf(dest, LOOP_FILE)
   return withLock(loopFile, () => {
-    const draft = readDraft(dest)
-    if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-    const loop = readJson(loopFile, undefined)
+    const saved = readDraft(dest)
+    if (saved === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
+    const { draft, loop, report } = migrateLegacyState(dest, {
+      loop: readJson(loopFile, undefined), draft: saved,
+    })
     need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
     const versions = { node: process.versions.node, schema: '1' }
     const mapStale = mapStaleAt(dest, roots)
     const out = boardChange(dest, board => allocateAutopilot(board, draft, {
       by, at: now(), versions, carry: loop?.carry, mapStale, waivers: loop?.waivers,
     }))
-    return saveAllocation(dest, loopFile, {
+    const result = saveAllocation(dest, loopFile, {
       draft, loop, out, roots, repo, first: loop === undefined,
     })
+    return report.length === 0 ? result : { ...result, migrated: report }
   })
 }
 
@@ -606,6 +636,17 @@ const WORDS = {
     logLending(dest, 'duty', out.log)
     return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
   },
+  // A BA seat is the person's to move; seatMove refuses Orchestration for one.
+  'seat-move'({ dest, input }) {
+    const checkpoint = checkCheckpoint(input.checkpoint, input.seat)
+    const committed = committedWork(repoOf(dest, input), checkpoint)
+    const by = input.granted === 'client' ? 'client' : input.caller
+    const out = boardChange(dest, board => seatMove(board, {
+      seat: input.seat, to: input.to, reason: input.reason, checkpoint, by, at: now(),
+      known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
+    }))
+    return { ...out, committed }
+  },
   roles({ dest }) {
     const board = readBoard(dest)
     const { seats: known, skipped: registry } = knownSeats(dest, board)
@@ -659,7 +700,8 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    return { ...shown, next: nextStep(loop, readBoard(dest), seatsNow(dest)) }
+    const next = nextStep(loop, readBoard(dest), seatsNow(dest))
+    return { ...shown, next, team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -882,6 +924,13 @@ function dutyInput(words) {
   return { assign: given('--assign') || rest[0] === 'assign' }
 }
 
+/** `seat-move SEAT TEAM [REASON]`; the checkpoint comes with `--input FILE`. */
+function seatMoveInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const reason = flag('--reason') ?? (rest.slice(2).join(' ') || undefined)
+  return { seat: rest[0], to: rest[1], reason }
+}
+
 /** Inputs of the work-item words typed after /devops; undefined for any other word. */
 function workItemInput(word, words) {
   switch (word) {
@@ -894,6 +943,7 @@ function workItemInput(word, words) {
     case 'close': return { goal: words[0] }
     case 'closure': return { level: words[0] }
     case 'duty': return dutyInput(words)
+    case 'seat-move': return seatMoveInput(words)
     default: return undefined
   }
 }

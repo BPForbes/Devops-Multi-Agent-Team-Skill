@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { hookKeyEnv } from '../scripts/devops-acceptance-fixture.mjs'
+import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
@@ -80,7 +81,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 106)
+    assert.equal(tools.length, 107)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -435,7 +436,7 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
       kind: 'coder-to-review', item: 'item-3c9e41', goal: 'goal-3c9e41', signed_by: coder,
       from: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: '', team: 'team-7a8b9c' },
-      reason: '', blame: null, created: '2026-11-23T10:00:00Z',
+      reason: '', blame: null, created: '2026-11-23T10:00:00Z', review: REVIEW_FIXTURE,
     },
   })
   assert.notEqual(sentReview.isError, true, sentReview.text)
@@ -648,7 +649,7 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   })
   const clear = makeHandoff('security-signoff', {
     ...base, signedBy: sec, fromAgent: sec, fromTeam: 'team-d4d4d4',
-    toAgent: '', toTeam: '', result: 'clear',
+    toAgent: '', toTeam: '', result: 'clear', securityReview: securityReviewOf(base.item),
   })
   const judges = [['reviewer', rev, 'team-b2b2b2'], ['qa', qa, 'team-c3c3c3'],
     ['security', sec, 'team-d4d4d4']]
@@ -884,6 +885,7 @@ function signTwice(root, goal) {
       from: { job: 'coder', agent: CODER, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: 'agent-0e0e0e', team: 'team-2b3c4d' },
       reason: 'ready for review', blame: null, created: '2026-11-01T00:00:00Z',
+      review: REVIEW_FIXTURE,
       artifacts: {
         branch: 'side/core', commit: 'c'.repeat(40), tree: 'd'.repeat(40), files: ['core/util.ts'],
       },

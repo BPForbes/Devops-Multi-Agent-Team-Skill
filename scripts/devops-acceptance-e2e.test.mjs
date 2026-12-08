@@ -18,7 +18,7 @@ const CODE = ['src/parse.test.js']
 const SIGNERS = ['orchestration', 'researcher', 'coder', 'reviewer', 'qa', 'security', 'ba']
 const WALK = [
   [['ready'], 'open'], [['in_progress'], 'in-development'], [['review'], 'testing'],
-  [['qa'], 'qa'], [['security'], 'qa'],
+  [['qa'], 'ready-to-test'], [['security'], 'qa'],
 ]
 
 const ask = (summary, needs = 'manager') => ({ status: 'ok', needs, summary })
@@ -81,7 +81,7 @@ test('3 the BA and QA check in and the answers share one thread', () => {
   assert.ok(unreadThreads(readBoard(dest), SEAT.ba).length > 0, 'the BA has the answers unread')
 })
 
-test('4 status moves from open to human-signoff along the board moves', () => {
+test('4 status moves from open to ready-to-test along the board moves', () => {
   assert.equal(statusOf(dest, GOAL), 'open')
   for (const [states, status] of WALK) {
     moveGoalTo(dest, GOAL, states)
@@ -90,7 +90,7 @@ test('4 status moves from open to human-signoff along the board moves', () => {
   patchGoal(dest, GOAL, { state: 'done' })
   assert.equal(statusOf(dest, GOAL), 'ba-review')
   setReport(dest, GOAL, 'to_person')
-  assert.equal(statusOf(dest, GOAL), 'human-signoff')
+  assert.equal(statusOf(dest, GOAL), 'closed-pending-on-human-check')
 })
 
 test('5 found-in and fixed-in are recorded; an overwrite is logged', () => {

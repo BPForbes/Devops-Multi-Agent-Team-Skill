@@ -41,7 +41,7 @@ const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
-  'identity',
+  'identity', 'seat-move',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -296,7 +296,7 @@ const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
 const REPO_WORDS = new Set([
   'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
-  'advance', 'sign',
+  'advance', 'sign', 'seat-move',
 ])
 
 /** Whether the hook's caller must be treated as a bound seat. */

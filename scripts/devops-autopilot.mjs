@@ -3,8 +3,10 @@ import { RISKS, planAllocation, spinUp } from './devops-allocation.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
+import { goalsOfRole, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
+import { agentNameOf, registryError, roleEntry, standardRoles } from './devops-roles.mjs'
 import {
-  NEXT_SPRINT, describeGaps, isWaived, seatGaps, waiverHint,
+  NEXT_SPRINT, REQUIRED_ROLES, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'
 import { clientFields } from './devops-scrum.mjs'
 import { openBoard } from './devops-teams.mjs'
@@ -14,6 +16,12 @@ export const AUTOPILOT_FILE = '.devops/autopilot.json'
 
 /** At most this many coders on one module's team (the department-pods ceiling). */
 const MAX_CODERS = 3
+/** The most teammates one team plan starts: the client's ceiling (16.33). */
+export const MAX_TEAMMATES = 5
+/** The plugin's name: the prefix of each teammate type it ships. */
+const PLUGIN = 'devops-multi-agent-team'
+/** Held once per loop by its BA, so no team's teammate fills it (seatGaps counts the BA). */
+const LOOP_ROLE = 'business-analyst'
 const MIN_WORD = 3
 const DEFAULT_WEEKS = 2
 
@@ -30,11 +38,9 @@ const RISK_WORDS = Object.freeze({
 })
 
 /** The job each seat of a planned team works as, besides the lead's manager role. */
-const AGENT_TYPE = Object.freeze({
-  coder: 'devops-coder', researcher: 'devops-researcher', reviewer: 'devops-reviewer',
-  qa: 'devops-quality-engineer', security: 'devops-security-engineer',
-  'business-analyst': 'devops-business-analyst',
-})
+export const AGENT_TYPE = Object.freeze(
+  Object.fromEntries(standardRoles().map(role => [role, agentNameOf(role)])),
+)
 
 const need = (ok, message) => {
   if (!ok) throw new Error(message)
@@ -44,14 +50,25 @@ const words = text => uniq(String(text ?? '').toLowerCase().match(/[a-z_][a-z0-9
   .filter(word => word.length >= MIN_WORD)
 const baseName = rel => rel.split('/').pop().replace(/\.[^.]+$/, '').toLowerCase()
 
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * A nested module (`scripts/planning`) is named only by its full id, so a bare
+ * word such as `board` does not scope it; a top-level module is named by its name.
+ */
+const namesModule = (lower, named, id) => (id.includes('/')
+  ? new RegExp(`(^|[^a-z0-9_/-])${escapeRegExp(id.toLowerCase())}($|[^a-z0-9_/-])`).test(lower)
+  : named.has(id))
+
 /**
  * What a task's wording names in the map: files by their base name, modules
- * by their name, and exported symbols by their name.
+ * by their name (or full id when nested), and exported symbols by their name.
  */
 function scopeFromText(map, text) {
   const named = new Set(words(text))
+  const lower = String(text ?? '').toLowerCase()
   const files = Object.keys(map.files).filter(rel => named.has(baseName(rel)))
-  const modules = Object.keys(map.modules).filter(name => named.has(name.split('/').pop()))
+  const modules = Object.keys(map.modules).filter(id => namesModule(lower, named, id))
   const symbols = uniq(Object.values(map.files).flatMap(file => file.symbols)
     .filter(symbol => symbol.exported && named.has(symbol.name.toLowerCase()))
     .map(symbol => symbol.name))
@@ -83,6 +100,18 @@ function mostTouched(map, files, modules) {
 }
 
 /**
+ * The bare `scripts` scope named every devops script before the split. It now
+ * stands for every script area in the map, so an older draft still reaches them.
+ */
+function scopeWithAreas(map, scope) {
+  const areas = Object.keys(map.modules).filter(id => id.startsWith('scripts/'))
+  const expand = name => (name === 'scripts' && areas.length > 0
+    ? [...areas, ...(map.modules.scripts ? [name] : [])]
+    : [name])
+  return { ...scope, modules: (scope.modules ?? []).flatMap(expand) }
+}
+
+/**
  * Measures one task against the map: its scope (given, or matched from its
  * wording), files, modules, languages and risks. A task in one module is
  * owned by that module's team; one that spans several waits for the
@@ -90,7 +119,7 @@ function mostTouched(map, files, modules) {
  */
 export function measureTask(map, task) {
   const text = `${task.title} ${task.description ?? ''}`
-  const given = task.scope ?? {}
+  const given = scopeWithAreas(map, task.scope ?? {})
   const asked = [given.modules, given.files, given.symbols].some(list => (list ?? []).length > 0)
   const scope = asked ? given : scopeFromText(map, text)
   const { modules, unknown } = resolveScope(map, scope)
@@ -487,7 +516,7 @@ export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
   const seats = Object.entries(teams).flatMap(([name, t]) => t.seats.map(seat => ({
     agent: seat.agent, team: t.team, teamName: name, module: t.module, roles: seat.roles,
     carried: seat.carried,
-    subagent: `devops-multi-agent-team:${AGENT_TYPE[seat.job]}`,
+    subagent: `${PLUGIN}:${AGENT_TYPE[seat.job]}`,
     env: { DEVOPS_SEAT: seat.agent, DEVOPS_TEAM: t.team },
     work: given.filter(g => g.agent === seat.agent).map(g => g.work),
   })))
@@ -497,7 +526,7 @@ export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
       .map(task => ({ goal: goals[task.id], spec: specLine(task) })),
   }))
   const analyst = AGENT_TYPE['business-analyst']
-  const ba = { agent: draft.ba, subagent: `devops-multi-agent-team:${analyst}` }
+  const ba = { agent: draft.ba, subagent: `${PLUGIN}:${analyst}` }
   const planned = new Set(draft.plan.teams.map(carryKey))
   const idle = Object.entries(carry).filter(([key]) => !planned.has(key))
     .flatMap(([, t]) => t.seats.map(({ agent, job }) => ({ agent, job, team: t.team })))
@@ -505,4 +534,114 @@ export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
     .flatMap(t => t.retired.map(seat => ({ ...seat, team: t.team })))
   const retired = [...resized, ...idle]
   return { sprint, ba, seats, retired, briefs }
+}
+
+const keyOf = entry => `${entry.team}/${entry.role}`
+const stageOf = role => roleEntry(role)?.flow.stage
+const flowOrder = role => roleEntry(role)?.flow.order ?? Infinity
+
+/** The allocation rows of the loop's latest sprint, of `teams` when given. */
+function sprintRows(board, loop, teams) {
+  const rows = board.allocations?.[loop?.sprints?.at(-1)]?.teams ?? []
+  return teams === undefined ? rows : rows.filter(row => teams.includes(row.team))
+}
+
+/** The first entry of each (team, role), in order. */
+function firstOfEach(entries) {
+  const seen = new Set()
+  return entries.filter(entry => !seen.has(keyOf(entry)) && seen.add(keyOf(entry)))
+}
+
+/** The required roles each row has goals for, earliest stage first; the BA is the loop's. */
+const requiredOf = rows => rows
+  .flatMap(row => REQUIRED_ROLES.filter(role => role !== LOOP_ROLE)
+    .filter(role => goalsOfRole(row, role).length > 0)
+    .map(role => ({ team: row.team, role })))
+  .sort((a, b) => flowOrder(a.role) - flowOrder(b.role))
+
+/** Every (team, role) the rows need: current stages, then demand by gap, then required seats. */
+function rankedNeeds(board, rows, known) {
+  const planned = new Set(rows.map(row => row.team))
+  const fits = entry => planned.has(entry.team) && roleEntry(entry.role) !== undefined
+  const balance = roleBalance(board, { known }).filter(fits)
+  const keys = balance.map(keyOf)
+  const rank = entry => (keys.includes(keyOf(entry)) ? keys.indexOf(keyOf(entry)) : keys.length)
+  const current = stageRoles(board).filter(fits).sort((a, b) => rank(a) - rank(b))
+  const demanded = balance.filter(entry => entry.demand > 0)
+  return firstOfEach([...current, ...demanded, ...requiredOf(rows)])
+    .map(({ team, role }) => ({ team, role }))
+}
+
+/** The goals a teammate works in this sprint, each with its title. */
+const goalLines = (board, row, role) => goalsOfRole(row, role)
+  .map(goal => `${goal} (${board.goals[goal]?.title ?? 'untitled'})`)
+
+const listOf = items => (items.length === 0 ? 'none' : items.join(', '))
+
+/** The teammate's spawn brief, read from the role registry and the sprint's allocation. */
+function teammateBrief(board, { role, team, seat, sprint, row }) {
+  const entry = roleEntry(role)
+  const { meetings, handoffs } = entry.sprint
+  return [
+    `You are the ${entry.title} (${role}) on team ${team}, sprint ${sprint}, `
+      + `seat ${seat ?? 'not yet seated'}.`,
+    entry.description,
+    `Goals: ${listOf(goalLines(board, row, role))}.`,
+    `Meetings: ${listOf(meetings)}.`,
+    `Handoffs: sends ${listOf(handoffs.sends)}; receives ${listOf(handoffs.receives)}.`,
+    `Feedback: to ${listOf(entry.feedbackTo)}; from ${listOf(entry.feedbackFrom)}.`,
+    `Gate: ${entry.gate} at the ${entry.flow.stage} stage. A task stays open while the board `
+      + 'would refuse it: an open send-back, or a missing Review, QA or Security verdict, '
+      + 'unless the client waived that gate.',
+    `Pass caller ${seat ?? 'your seat hash'} on every devops tool call.`,
+  ].join('\n')
+}
+
+/** A teammate's name: `<role>-<team hash without team->`. */
+export const teammateName = (role, team) => `${role}-${team.replace(/^team-/, '')}`
+
+/** The subagent type a role starts as, from the plugin and as installed into `.claude/agents`. */
+export function subagentTypeOf(role) {
+  const installed = agentNameOf(role)
+  return { plugin: `${PLUGIN}:${installed}`, installed }
+}
+
+/** The environment that binds a teammate to its seat and team. */
+export const seatEnv = (seat, team) => ({ DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM: team })
+
+/** One teammate: its name, role, team, seat, type, brief and seat binding. */
+function teammateOf(board, { team, role }, { known, sprint, rows }) {
+  const seat = seatFor(board, { team, role, known })
+  const row = rows.find(each => each.team === team)
+  return {
+    name: teammateName(role, team), role, team, seat: seat ?? null,
+    type: subagentTypeOf(role),
+    prompt: teammateBrief(board, { role, team, seat, sprint, row }),
+    env: seatEnv(seat, team),
+  }
+}
+
+/**
+ * Who to start for the loop's latest sprint. With teams enabled (`enabled`,
+ * read by the caller), at most `cap` teammates chosen by need: every role
+ * whose stage a goal is in, then the largest demand gap, then the required
+ * seats; the rest are `deferred` with the stage that calls them.
+ * Otherwise the subagent launch list (`launch`) as allocation returned it.
+ */
+export function teamPlan(board, loop, options = {}) {
+  const { known = [], cap = MAX_TEAMMATES, teams, enabled = false, launch } = options
+  if (!enabled) return { mode: 'subagents', ...launch }
+  need(registryError() === undefined, `roles/roles.json: ${registryError()}`)
+  need(Number.isInteger(cap) && cap >= 1, `cap is a whole number from 1 to ${MAX_TEAMMATES}`)
+  const limit = Math.min(cap, MAX_TEAMMATES)
+  const rows = sprintRows(board, loop, teams)
+  const ranked = rankedNeeds(board, rows, known)
+  const sprint = loop?.sprints?.at(-1) ?? null
+  const context = { known, sprint, rows }
+  return {
+    mode: 'team', sprint, cap: limit, ba: loop?.ba ?? null,
+    teammates: ranked.slice(0, limit).map(entry => teammateOf(board, entry, context)),
+    deferred: ranked.slice(limit)
+      .map(({ team, role }) => ({ team, role, stage: stageOf(role) })),
+  }
 }

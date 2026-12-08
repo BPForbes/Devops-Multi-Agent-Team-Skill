@@ -24,6 +24,21 @@ function sizeProblem(schema, value, where) {
   return undefined
 }
 
+/** The first enum, pattern or minimum problem, which only a strict check looks for. */
+function valueProblem(schema, value, where) {
+  if (schema.enum !== undefined && !schema.enum.includes(value)) {
+    return `${where} must be one of: ${schema.enum.join(', ')}`
+  }
+  const pattern = typeof value === 'string' && schema.pattern !== undefined
+  if (pattern && !new RegExp(schema.pattern, 'u').test(value)) {
+    return `${where} does not match ${schema.pattern}`
+  }
+  if (typeof value === 'number' && value < (schema.minimum ?? -Infinity)) {
+    return `${where} is below ${schema.minimum}`
+  }
+  return undefined
+}
+
 /** The first problem with an object's keys, or undefined. */
 function keyProblem(schema, value, where) {
   for (const key of schema.required ?? []) {
@@ -35,30 +50,36 @@ function keyProblem(schema, value, where) {
   return extra === undefined ? undefined : `${where} has an unknown property: ${extra}`
 }
 
-/** The first problem anywhere under `value`, or undefined. */
-function problemOf(schema, value, where) {
+const LENIENT = Object.freeze([kindProblem, sizeProblem])
+const STRICT = Object.freeze([...LENIENT, valueProblem])
+
+/** The first problem anywhere under `value` by the given checks, or undefined. */
+function problemOf(schema, value, where, checks) {
   if (schema === null || typeof schema !== 'object') return undefined
-  const own = kindProblem(schema, value, where) ?? sizeProblem(schema, value, where)
+  const own = checks.map(check => check(schema, value, where)).find(Boolean)
   if (own !== undefined) return own
   if (KIND_OF.object(value)) {
     const keys = keyProblem(schema, value, where)
     if (keys !== undefined) return keys
     for (const [key, sub] of Object.entries(schema.properties ?? {})) {
-      const found = value[key] === undefined ? undefined : problemOf(sub, value[key], key)
+      const found = value[key] === undefined ? undefined : problemOf(sub, value[key], key, checks)
       if (found !== undefined) return found
     }
   }
   if (Array.isArray(value) && schema.items !== undefined) {
     for (const [at, item] of value.entries()) {
-      const found = problemOf(schema.items, item, `${where}[${at}]`)
+      const found = problemOf(schema.items, item, `${where}[${at}]`, checks)
       if (found !== undefined) return found
     }
   }
   return undefined
 }
 
-/** Throws, naming the tool and the first problem, when `args` break the schema's limits. */
-export function checkShape(schema, args, tool) {
-  const problem = problemOf(schema, args, 'arguments')
+/**
+ * Throws, naming the tool and the first problem, when `args` break the schema's limits.
+ * `strict` also checks enum, pattern and minimum; tool input stays lenient on those.
+ */
+export function checkShape(schema, args, tool, { strict = false } = {}) {
+  const problem = problemOf(schema, args, 'arguments', strict ? STRICT : LENIENT)
   if (problem !== undefined) throw new Error(`${tool}: ${problem}`)
 }

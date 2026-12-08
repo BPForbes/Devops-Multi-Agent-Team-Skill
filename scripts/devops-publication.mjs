@@ -100,9 +100,10 @@ function isRepository(dest) {
   }
 }
 
-function hasCommit(dest) {
+/** True when `ref` (default HEAD) names a commit in the repository. */
+export function hasCommit(dest, ref = 'HEAD') {
   try {
-    git(dest, ['rev-parse', '--verify', '--quiet', 'HEAD'])
+    git(dest, ['cat-file', '-e', `${refArg(ref)}^{commit}`])
     return true
   } catch {
     return false

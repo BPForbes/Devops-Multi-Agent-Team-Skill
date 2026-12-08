@@ -1,0 +1,259 @@
+{
+  "$schema": "./roles.schema.json",
+  "schemaVersion": 1,
+  "roles": [
+    {
+      "id": "researcher",
+      "stem": "researcher",
+      "title": "Researcher",
+      "description": "Documentation and research specialist. Inventories repo docs and fetches online media to ground architecture and reviewer decisions. After the brief, joins the Coder of the same department.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "research", "order": 1 },
+      "gate": "advisory",
+      "feedbackTo": ["coder", "business-analyst"],
+      "feedbackFrom": ["integrator", "reviewer"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": ["research-to-coder"],
+          "receives": ["research-send-back"]
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "coder",
+      "stem": "coder",
+      "title": "Coder",
+      "description": "Implementation specialist. Works in its own detached git worktree, follows the comment and documentation standards, extends existing code instead of re-implementing it, and writes the Push JSON. Never pushes.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "implement", "order": 2 },
+      "gate": "advisory",
+      "feedbackTo": ["reviewer", "ci"],
+      "feedbackFrom": ["ci", "integrator", "qa", "researcher", "reviewer", "security", "ticket-lead", "verifier"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": ["research-send-back", "coder-to-review"],
+          "receives": ["triage", "review-send-back", "security-send-back", "research-to-coder"]
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "reviewer",
+      "stem": "reviewer",
+      "title": "Reviewer",
+      "description": "Pre-QA code reviewers. Review local diffs like a PR. Satisfied does not authorize a push; the client (human) authorizes pushes (references/client-and-agile.md).",
+      "standard": true,
+      "judging": true,
+      "flow": { "stage": "review", "order": 3 },
+      "gate": "blocking",
+      "feedbackTo": ["coder", "researcher", "security"],
+      "feedbackFrom": ["cleaner", "coder", "qa"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": ["review-send-back", "review-to-qa"],
+          "receives": ["coder-to-review"]
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "security",
+      "stem": "security-engineer",
+      "title": "Security Engineer",
+      "description": "Security-review specialist. Runs the static analysis, dependency and secret scans the project profile lists per language (CodeQL, Snyk, cargo audit, npm audit, ...). Use before merge or on dependency bumps.",
+      "standard": true,
+      "judging": true,
+      "flow": { "stage": "security", "order": 4 },
+      "gate": "blocking",
+      "hostReview": { "claude": "/security-review", "cursor": "", "codex": "" },
+      "feedbackTo": ["coder", "qa"],
+      "feedbackFrom": ["reviewer"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": ["security-send-back", "security-signoff"],
+          "receives": ["qa-to-security"]
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "qa",
+      "stem": "quality-engineer",
+      "title": "QA",
+      "description": "QA publish-gate owner. Records PASS/BLOCKED on the default path; the client (human) authorizes every push (references/client-and-agile.md). Runs fast validation, checks Security's SOC 2 verdict, then a final bug hunt.",
+      "standard": true,
+      "judging": true,
+      "flow": { "stage": "qa", "order": 5 },
+      "gate": "blocking",
+      "feedbackTo": ["coder", "reviewer", "cleaner"],
+      "feedbackFrom": ["security", "verifier"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": ["triage", "qa-to-security"],
+          "receives": ["review-to-qa"]
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "ci",
+      "stem": "ci-engineer",
+      "title": "CI Engineer",
+      "description": "CI specialist (Buildkite, GitHub Actions, or the CI the profile names). Diagnoses failed builds, reads job logs, and proposes minimal fixes. Use when CI is red or before merge.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "qa", "order": 5 },
+      "gate": "advisory",
+      "feedbackTo": ["coder", "integrator"],
+      "feedbackFrom": ["coder"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "verifier",
+      "stem": "verifier",
+      "title": "Verifier",
+      "description": "Browser verification specialist. Smokes critical UI paths after DevOps changes using whatever browser MCP the host has (Cursor, Claude in Chrome, Browserbase).",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "qa", "order": 5 },
+      "gate": "advisory",
+      "feedbackTo": ["coder", "qa"],
+      "feedbackFrom": [],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "integrator",
+      "stem": "integrator",
+      "title": "Integrator",
+      "description": "Composio integration specialist. Connects external apps for DevOps notifications. Use only when the user wants external actions.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "merge", "order": 8 },
+      "gate": "blocking",
+      "feedbackTo": ["coder", "researcher"],
+      "feedbackFrom": ["ci"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "communicator",
+      "stem": "communicator",
+      "title": "Communicator",
+      "description": "Mainframe video handoff specialist. Creates short shareable recap videos of DevOps multi-agent outcomes.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "docs", "order": 6 },
+      "gate": "advisory",
+      "feedbackTo": ["business-analyst"],
+      "feedbackFrom": ["business-analyst"],
+      "sprint": {
+        "meetings": ["review"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "cleaner",
+      "stem": "cleaner",
+      "title": "Cleaner",
+      "description": "Cleanup specialist. Carries out a cleanup plan one small, behavior-preserving step at a time in its own detached worktree: removes noisy comments, replaces duplicated code with calls to one implementation, splits large functions into helpers. Never pushes.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "cleanup", "order": 7 },
+      "gate": "blocking",
+      "feedbackTo": ["reviewer"],
+      "feedbackFrom": ["qa"],
+      "sprint": {
+        "meetings": ["planning", "daily", "review", "retro"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "ticket-lead",
+      "stem": "ticket-lead",
+      "title": "Ticket Lead",
+      "description": "Linear/GitHub ticket specialist. Maps DevOps findings to issue acceptance criteria. Use when coordinating work against a GitHub issue or Linear.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "research", "order": 1 },
+      "gate": "advisory",
+      "feedbackTo": ["business-analyst", "coder"],
+      "feedbackFrom": ["business-analyst"],
+      "sprint": {
+        "meetings": ["planning", "daily", "refinement"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    },
+    {
+      "id": "business-analyst",
+      "stem": "business-analyst",
+      "title": "Business Analyst",
+      "description": "Business Analyst for the DevOps multi-agent team. Tracks the client's (human's) objectives against delivery, evaluates cost, and prepares Sprint Review attendance and demo rosters. Present at Planning, Daily Scrum, Backlog Refinement and the joint Sprint Review.",
+      "standard": true,
+      "judging": false,
+      "flow": { "stage": "merge", "order": 8 },
+      "gate": "blocking",
+      "feedbackTo": ["ticket-lead", "communicator"],
+      "feedbackFrom": ["communicator", "researcher", "ticket-lead"],
+      "sprint": {
+        "meetings": ["planning", "daily", "refinement", "review"],
+        "handoffs": {
+          "sends": [],
+          "receives": []
+        }
+      },
+      "model": "inherit",
+      "background": true
+    }
+  ]
+}

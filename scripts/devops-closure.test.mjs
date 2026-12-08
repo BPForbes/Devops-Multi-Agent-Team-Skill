@@ -10,6 +10,7 @@ import {
   CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, policyCheck, setClosure,
 } from './devops-closure.mjs'
 import { makeHandoff } from './devops-handoff.mjs'
+import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
 import { recordPush } from './devops-scrum.mjs'
 import {
   publicationOf, pushScopeOf, setPushScope, treeOf,
@@ -85,6 +86,18 @@ function board(more = {}, { security = true } = {}) {
 
 const close = (b, level, extra = {}) => closeGoal(b, {
   goal: GOAL, level, evidence: [CHECK], paths: CODE, current: TREE, at: 1, ...extra,
+})
+
+test('a goal the client closes is archived; a policy close is not', () => {
+  const signoffs = ['lead', 'ba', 'ba_final', 'client'].map(step => ({ step }))
+  const signed = board({ signoffs })
+  const archived = closeGoal(signed, { goal: GOAL, level: 'all', at: 1 })
+  assert.equal(archived.goals[GOAL].closed.by, 'client')
+  assert.equal(archived.goals[GOAL].archived, true)
+  assert.equal(signed.goals[GOAL].archived, undefined, 'the input board is not changed')
+  const policy = close(board(), 'bugs-evidenced')
+  assert.equal(policy.goals[GOAL].closed.by, 'policy')
+  assert.equal(policy.goals[GOAL].archived, undefined)
 })
 
 test('the level is stored in git config; missing or unknown reads as all', () => {
@@ -474,6 +487,8 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
     const made = makeHandoff(kind, {
       item: 'item-aaaaaa', goal: GOAL, signedBy: agent, fromAgent: agent, fromTeam: from,
       toTeam: to, created: '2026-11-29T10:00:00Z', tree, ...more,
+      ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
+      ...(kind === 'security-signoff' ? { securityReview: securityReviewOf('item-aaaaaa') } : {}),
     })
     b = sendHandoff(b, { payload: made, caller: agent, at: 't' }).board
   }

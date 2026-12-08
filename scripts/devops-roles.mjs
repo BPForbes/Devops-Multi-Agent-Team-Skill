@@ -1,24 +1,103 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { PACKAGE_ROOT } from './devops-setup.mjs'
+import { fileURLToPath } from 'node:url'
+import { checkShape } from './devops-schema-lite.mjs'
 
-export const AGENTS_DIR = path.join(PACKAGE_ROOT, 'agents')
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const AGENTS_DIR = path.join(ROOT, 'agents')
+const REGISTRY_REL = path.join('roles', 'roles.json')
+const SCHEMA_REL = path.join('roles', 'roles.schema.json')
+
+/** Roles that have a brief only: no seat holds the job, so it is not a job. */
+export const BRIEF_ONLY_ROLES = Object.freeze(['team-lead'])
 
 const FENCE = '---'
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n\n?/
 const NAME_PREFIX = 'devops-'
 const FRONTMATTER_LIMIT = 8192
 const ROLE_RE = /^[a-z][a-z-]*$/
 
-/** The roles every install has. Discovery never removes one of these. */
-const STANDARD_ROLES = Object.freeze([
+/** The roles used when roles/roles.json cannot be read; a test keeps them equal. */
+export const BUILT_IN_ROLES = Object.freeze([
   'researcher', 'coder', 'reviewer', 'security', 'qa', 'ci', 'verifier',
   'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst',
 ])
-
-/** File stems whose role id is not the stem. */
-const ROLE_OF_STEM = new Map([
+const BUILT_IN_STEMS = new Map([
   ['quality-engineer', 'qa'], ['security-engineer', 'security'], ['ci-engineer', 'ci'],
 ])
+
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+
+/** The first id a role's feedback names that is unknown or not routed back, or undefined. */
+function routeProblem(role, byId) {
+  for (const target of role.feedbackTo) {
+    if (!byId.get(target)?.feedbackFrom.includes(role.id)) {
+      return `${role.id} sends feedback to ${target}, which does not receive it`
+    }
+  }
+  const source = role.feedbackFrom.find(from => !byId.get(from)?.feedbackTo.includes(role.id))
+  if (source === undefined) return undefined
+  return `${role.id} receives from ${source}, which does not send`
+}
+
+/** Throws on a duplicate id or stem or a one-way feedback route. */
+function checkRoles(roles) {
+  const byId = new Map(roles.map(role => [role.id, role]))
+  const stems = new Set(roles.map(role => role.stem))
+  if (byId.size !== roles.length || stems.size !== roles.length) {
+    throw new Error('role ids and stems must be unique')
+  }
+  const problem = roles.map(role => routeProblem(role, byId)).find(Boolean)
+  if (problem !== undefined) throw new Error(problem)
+}
+
+/** The registry's roles, or an empty list and the reason it could not be used. */
+export function loadRegistry(root = ROOT) {
+  try {
+    const registry = readJson(path.join(root, REGISTRY_REL))
+    checkShape(readJson(path.join(root, SCHEMA_REL)), registry, REGISTRY_REL, { strict: true })
+    checkRoles(registry.roles)
+    return { roles: Object.freeze(registry.roles.map(Object.freeze)) }
+  } catch (err) {
+    return { roles: [], error: err.message }
+  }
+}
+
+const REGISTRY = loadRegistry()
+const STANDARD_ROLES = REGISTRY.error === undefined
+  ? Object.freeze(REGISTRY.roles.map(role => role.id))
+  : BUILT_IN_ROLES
+/** File stems whose role id is not the stem. */
+const ROLE_OF_STEM = REGISTRY.error === undefined
+  ? new Map(REGISTRY.roles.filter(r => r.stem !== r.id).map(r => [r.stem, r.id]))
+  : BUILT_IN_STEMS
+
+const STEM_OF_ROLE = new Map([...ROLE_OF_STEM].map(([stem, id]) => [id, stem]))
+
+/** The subagent type a role spawns as: `devops-<stem>`. */
+export function agentNameOf(id) {
+  return `${NAME_PREFIX}${STEM_OF_ROLE.get(id) ?? id}`
+}
+
+/** The registry entries, in job order; empty when the registry failed to load. */
+export function registryRoles() {
+  return REGISTRY.roles
+}
+
+/** The reason the registry was refused, or undefined when it loaded. */
+export function registryError() {
+  return REGISTRY.error
+}
+
+/** The security-review command for `host`, or '' when the host has none. */
+export function hostReviewCommand(host) {
+  return roleEntry('security')?.hostReview?.[host] ?? ''
+}
+
+/** The registry entry for a role id, or undefined. */
+export function roleEntry(id) {
+  return REGISTRY.roles.find(role => role.id === id)
+}
 
 /** Words the permission table and the publication chain use as roles. A file may not take one. */
 const RESERVED_ROLES = new Set([
@@ -78,7 +157,7 @@ function roleOfFile(file) {
   if (declared !== undefined && declared !== role) {
     return { reason: `role ${declared} does not match the name's role ${role}` }
   }
-  return { role }
+  return { role, brief: BRIEF_ONLY_ROLES.includes(role) }
 }
 
 /** The file names in a directory, or an error when it cannot be listed. */
@@ -90,13 +169,17 @@ function agentFiles(dir) {
   }
 }
 
-/** The roles declared in `dir` (default: the package's agents/), and the files skipped. */
+/**
+ * The roles declared in `dir` (default: the package's agents/), the briefs
+ * (files that are instructions only, never a seat's job) and the files skipped.
+ */
 export function discoverRoles(dir = AGENTS_DIR) {
   const listed = agentFiles(dir)
   if (listed.error !== undefined) {
-    return { roles: [], skipped: [{ file: dir, reason: listed.error }] }
+    return { roles: [], briefs: [], skipped: [{ file: dir, reason: listed.error }] }
   }
   const roles = []
+  const briefs = []
   const skipped = []
   const seen = new Set()
   for (const name of listed.files) {
@@ -108,10 +191,22 @@ export function discoverRoles(dir = AGENTS_DIR) {
       skipped.push({ file, reason: `duplicate role: ${found.role}` })
     } else {
       seen.add(found.role)
-      roles.push({ role: found.role, file, standard: STANDARD_ROLES.includes(found.role) })
+      if (found.brief) briefs.push({ role: found.role, file })
+      else roles.push({ role: found.role, file, standard: STANDARD_ROLES.includes(found.role) })
     }
   }
-  return { roles, skipped }
+  return { roles, briefs, skipped }
+}
+
+/** The text below the frontmatter of a role file. */
+export function bodyOf(text) {
+  return text.replace(FRONTMATTER, '')
+}
+
+/** A brief-only role's instructions, or undefined when `id` has no brief in `dir`. */
+export function roleBrief(id, dir = AGENTS_DIR) {
+  const brief = discoverRoles(dir).briefs.find(entry => entry.role === id)
+  return brief === undefined ? undefined : bodyOf(fs.readFileSync(brief.file, 'utf8'))
 }
 
 /** `roleOfFile` that reports a read or parse failure as a skip, never a throw. */

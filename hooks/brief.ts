@@ -107,14 +107,21 @@ function partsOf(body: string): string[] {
   return parts
 }
 
-/** The seat file for a role (`coder`, `cleaner`, ...): what that seat does, read once. */
+/** The `role:` id a seat file's frontmatter declares (generated from roles/roles.json). */
+function declaredRole(doc: Doc): string | undefined {
+  return /^role:\s*([a-z][a-z-]*)\s*$/m.exec(doc.text.split('\n---')[0] ?? '')?.[1]
+}
+
+/** The seat file for a role id (`qa`) or file stem (`quality-engineer`), read once. */
 export function roleBrief(docs: Doc[], role: string): string {
   const wanted = role.toLowerCase().replace(/^devops-/, '')
   const agents = docs.filter(d => d.file.startsWith('agents/'))
-  const match = agents.find(d => d.file === `agents/devops-${wanted}.md`)
+  const match = agents.find(d => declaredRole(d) === wanted)
+    ?? agents.find(d => d.file === `agents/devops-${wanted}.md`)
     ?? agents.find(d => d.file.includes(wanted))
   if (!match) {
-    const roles = agents.map(d => d.file.replace(/^agents\/devops-|\.md$/g, '')).join(', ')
+    const stem = (d: Doc) => d.file.replace(/^agents\/devops-|\.md$/g, '')
+    const roles = agents.map(d => declaredRole(d) ?? stem(d)).join(', ')
     return `No role "${role}". Roles: ${roles}.`
   }
   return `Role brief from ${match.file}:\n\n${match.text.trim()}`

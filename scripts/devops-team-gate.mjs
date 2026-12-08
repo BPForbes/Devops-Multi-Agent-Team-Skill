@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// The team hooks (orchestrator-design.md 16.33). The board's words stay
+// the authority; these only stop a teammate from closing, creating or idling
+// past what the board allows. Input it cannot read is allowed (exit 0).
+import fs from 'node:fs'
+
+import { teamPlan } from './devops-autopilot.mjs'
+import { normalizeBoard } from './devops-board.mjs'
+import { seatFor } from './devops-duty.mjs'
+import { isMain } from './devops-main.mjs'
+import { readBoard, readLoop, teamsEnabled } from './devops-orchestrate.mjs'
+import { doneRefusal } from './devops-scrum.mjs'
+import { knownSeats } from './devops-seats.mjs'
+
+/** The exit code that keeps the task open, rolls it back or keeps the teammate working. */
+const BLOCK = 2
+const GOAL_RE = /\bgoal-[0-9a-f]{6}\b/
+const WORK_RE = /\bwork-[0-9a-f]{6}\b/
+const TEAMMATE_RE = /^([a-z][a-z-]*)-([0-9a-f]{6})$/
+const TASK_FIELDS = ['task_subject', 'task_description', 'task_id', 'subject', 'description']
+const DONE_STATES = new Set(['accepted', 'done'])
+
+/** The hook input as an object, or undefined when it is not one. */
+export function parseInput(text) {
+  try {
+    const value = JSON.parse(text)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The first goal and work ids the task's own fields name, flat or under `task`. */
+export function idsOf(input) {
+  const sources = [input, input.task ?? {}]
+  const text = sources.flatMap(source => TASK_FIELDS.map(field => source[field]))
+    .filter(value => typeof value === 'string').join('\n')
+  return { goal: text.match(GOAL_RE)?.[0], work: text.match(WORK_RE)?.[0] }
+}
+
+/** The board's refusal of completing a work row that is not accepted yet. */
+function workRefusal(board, work) {
+  const row = normalizeBoard(board).assignments[work]
+  if (row === undefined || DONE_STATES.has(row.state)) return undefined
+  return `${work} is ${row.state}: its seat accepts it before it is done`
+}
+
+function onTaskCompleted(state, input) {
+  const { goal, work } = idsOf(input)
+  if (work !== undefined && normalizeBoard(state.board).assignments[work] !== undefined) {
+    return workRefusal(state.board, work)
+  }
+  if (goal === undefined) return undefined
+  return doneRefusal(state.board, goal, { waivers: state.loop?.waivers })
+}
+
+function onTaskCreated(state, input) {
+  if (!teamsEnabled()) return undefined
+  const { work } = idsOf(input)
+  const row = work === undefined ? undefined : normalizeBoard(state.board).assignments[work]
+  if (row === undefined) return undefined
+  const plan = teamPlan(state.board, state.loop, { known: state.known, enabled: true })
+  const seated = plan.teammates.some(each => each.role === row.job && each.team === row.team)
+  if (seated) return undefined
+  return `no teammate in this sprint's team plan holds ${row.job} on ${row.team}: `
+    + `leave ${work} on the board until that role's stage comes and it is spawned`
+}
+
+function onTeammateIdle(state, input) {
+  const parts = String(input.teammate_name ?? '').match(TEAMMATE_RE)
+  if (parts === null) return undefined
+  const [, role, short] = parts
+  const seat = seatFor(state.board, { team: `team-${short}`, role, known: state.known })
+  const open = Object.entries(normalizeBoard(state.board).assignments)
+    .filter(([, row]) => seat !== undefined && row.agent === seat && row.state === 'accepted')
+    .map(([id]) => id)
+  if (open.length === 0) return undefined
+  return `${input.teammate_name} (${seat}) still holds accepted work: ${open.join(', ')}; `
+    + 'finish it, or hand it back on the board'
+}
+
+const HANDLERS = Object.freeze({
+  TaskCompleted: onTaskCompleted, TaskCreated: onTaskCreated, TeammateIdle: onTeammateIdle,
+})
+
+/** The board, the loop and the known seats of the project at `dest`. */
+export function projectState(dest) {
+  const board = readBoard(dest)
+  return { board, loop: readLoop(dest), known: knownSeats(dest, board).seats }
+}
+
+/**
+ * The reason to block `event` for the hook input `text`, or undefined to
+ * allow it. `stateOf(dest)` reads the project; any failure allows.
+ */
+export function decide(event, text, stateOf = projectState) {
+  try {
+    const input = parseInput(text)
+    const handler = HANDLERS[event ?? input?.hook_event_name]
+    if (input === undefined || handler === undefined) return undefined
+    const dest = input.cwd ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()
+    const state = stateOf(dest)
+    return state.loop === undefined ? undefined : handler(state, input)
+  } catch {
+    return undefined
+  }
+}
+
+/** The hook input on stdin, or nothing when it cannot be read. */
+function readStdin() {
+  try {
+    return fs.readFileSync(0, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+function main(argv) {
+  const reason = decide(argv[2], readStdin())
+  if (reason === undefined) return
+  process.stderr.write(`${reason}\n`)
+  process.exitCode = BLOCK
+}
+
+if (isMain(import.meta.url)) main(process.argv)

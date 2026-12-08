@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "roles.schema.json",
+  "title": "DevOps team role registry",
+  "description": "The one source of the standard roles' data. Each role's instructions are the hand-written text of agents/devops-<stem>.md; node scripts/sync-agents.mjs generates that file's frontmatter and Feedback line from this registry, and setup renders the same role for Claude Code, Cursor and Codex.",
+  "type": "object",
+  "required": ["schemaVersion", "roles"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "integer", "enum": [1] },
+    "roles": {
+      "description": "The standard roles, in job order. Agent files outside the registry are non-standard and hold no authority.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": [
+          "id", "stem", "title", "description", "standard", "judging", "flow", "gate",
+          "feedbackTo", "feedbackFrom", "sprint", "model", "background"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Role id used by the board, permissions and jobs (qa, ci, ...).",
+            "type": "string", "pattern": "^[a-z][a-z-]*$", "maxLength": 40
+          },
+          "stem": {
+            "description": "File name part: agents/devops-<stem>.md, .codex/agents/devops-<stem>.toml.",
+            "type": "string", "pattern": "^[a-z][a-z-]*$", "maxLength": 40
+          },
+          "title": { "description": "Display name.", "type": "string", "maxLength": 60 },
+          "description": {
+            "description": "What each host shows when choosing the agent.",
+            "type": "string", "maxLength": 1024
+          },
+          "standard": { "description": "Always true in this file.", "type": "boolean" },
+          "judging": {
+            "description": "Reviews, QAs or security-checks other seats' work; the independence rules apply.",
+            "type": "boolean"
+          },
+          "flow": {
+            "description": "Where the role acts in the pipeline.",
+            "type": "object",
+            "required": ["stage", "order"],
+            "additionalProperties": false,
+            "properties": {
+              "stage": {
+                "type": "string",
+                "enum": ["research", "implement", "review", "security", "qa", "docs", "cleanup", "merge"]
+              },
+              "order": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "gate": {
+            "description": "blocking when a gate holds the role's output, else advisory.",
+            "type": "string", "enum": ["advisory", "blocking"]
+          },
+          "hostReview": {
+            "description": "The host's own security-review command per host; empty when the host has none, and the seat then reviews by hand and records \"no host command\".",
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "claude": { "type": "string", "maxLength": 80 },
+              "cursor": { "type": "string", "maxLength": 80 },
+              "codex": { "type": "string", "maxLength": 80 }
+            }
+          },
+          "feedbackTo": {
+            "description": "Role ids this role sends feedback to; each must list this role in feedbackFrom.",
+            "type": "array", "maxItems": 64, "items": { "type": "string" }
+          },
+          "feedbackFrom": {
+            "description": "Role ids this role receives feedback from; each must list this role in feedbackTo.",
+            "type": "array", "maxItems": 64, "items": { "type": "string" }
+          },
+          "sprint": {
+            "description": "Meetings attended and the hand-off kinds sent and received.",
+            "type": "object",
+            "required": ["meetings", "handoffs"],
+            "additionalProperties": false,
+            "properties": {
+              "meetings": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "enum": ["planning", "daily", "refinement", "review", "retro"]
+                }
+              },
+              "handoffs": {
+                "type": "object",
+                "required": ["sends", "receives"],
+                "additionalProperties": false,
+                "properties": {
+                  "sends": { "type": "array", "maxItems": 32, "items": { "type": "string" } },
+                  "receives": { "type": "array", "maxItems": 32, "items": { "type": "string" } }
+                }
+              }
+            }
+          },
+          "tools": {
+            "description": "Claude Code tool list; omit to inherit every tool.",
+            "type": "array", "maxItems": 64, "items": { "type": "string" }
+          },
+          "model": {
+            "description": "inherit (default) or a model name.",
+            "type": "string", "maxLength": 80
+          },
+          "background": { "description": "Written as is_background.", "type": "boolean" }
+        }
+      }
+    }
+  }
+}

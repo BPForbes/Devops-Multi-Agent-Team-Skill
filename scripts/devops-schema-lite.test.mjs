@@ -40,3 +40,20 @@ test('a missing required field, a wrong type and a non-object are refused', () =
   assert.throws(() => check({ note: 'x', inner: { n: 1.5 } }), /n must be integer/)
   assert.throws(() => check([]), /arguments must be object/)
 })
+
+test('a strict check also refuses a value outside its enum, pattern or minimum', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      gate: { type: 'string', enum: ['advisory', 'blocking'] },
+      id: { type: 'string', pattern: '^[a-z]+$' },
+      order: { type: 'integer', minimum: 1 },
+    },
+  }
+  const strict = args => checkShape(schema, args, 'roles', { strict: true })
+  strict({ gate: 'blocking', id: 'qa', order: 1 })
+  checkShape(schema, { gate: 'other' }, 'roles')
+  assert.throws(() => strict({ gate: 'other' }), /gate must be one of: advisory, blocking/)
+  assert.throws(() => strict({ id: 'Q1' }), /id does not match/)
+  assert.throws(() => strict({ order: 0 }), /order is below 1/)
+})
