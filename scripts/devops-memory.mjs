@@ -11,16 +11,19 @@ import {
 } from './devops-memory-log.mjs'
 import { moduleOfFile, reindexPaths } from './devops-memory-index.mjs'
 
+const MAX_LINT_ROWS = 20
 const USAGE = [
   'usage: devops-memory <command> [--dest DIR]',
   '  record --source S --outcome O [--rule R] [--finding T] [--file F] [--cause C] [--who W]',
   '         [--reason T] [--ref R] [--false-positive]',
   '  override --reason T [--case C] [--of SOURCE] [--rule R] [--file F] [--approach A]',
   '         (the person\'s own word: it needs the token the /devops hook issues)',
-  '  learn [--seat S] [--kind K] [--summary T]   record the HEAD commit as accepted',
-  '  touch [--files a,b]                          re-index the files of HEAD, or these',
+  '  record-lint --findings JSON   one declined lint entry per finding of a refused commit',
+  '  learn [--seat S] [--kind K] [--summary T] [--repo DIR]   record the HEAD commit as accepted',
+  '  touch [--files a,b] [--repo DIR]              re-index the files of HEAD, or these',
   '  list [--source S] [--rule R] [--limit N]  |  learned  |  rejected [--case C]  |  flags',
-  '  forget ID  |  brief --role R [--area A]  |  validate',
+  '  forget ID (the person\'s word, with the hook\'s token)  |  brief --role R [--area A]',
+  '  validate',
 ].join('\n')
 
 const FLAG_FIELDS = {
@@ -42,18 +45,19 @@ function fieldsOf(argv) {
   return out
 }
 
-/** The HEAD commit's hash, subject and changed files. */
-function headFacts(dest) {
-  const commit = git(dest, ['rev-parse', 'HEAD'])
+/** The HEAD commit's hash, subject and changed files, read in `--repo` when it is named. */
+function headFacts(dest, argv) {
+  const repo = argOf(argv, '--repo') ?? dest
+  const commit = git(repo, ['rev-parse', 'HEAD'])
   need(commit.ok, 'there is no commit to learn from')
-  const subject = git(dest, ['log', '-1', '--format=%s']).out.trim()
-  const names = git(dest, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD'])
+  const subject = git(repo, ['log', '-1', '--format=%s']).out.trim()
+  const names = git(repo, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD'])
   return { commit: commit.out.trim(), subject, files: names.out.split('\n').filter(Boolean) }
 }
 
 /** The learned entry for HEAD, with the module the index knows for its first file. */
 async function learn(dest, argv) {
-  const head = headFacts(dest)
+  const head = headFacts(dest, argv)
   const module = head.files[0] === undefined ? undefined : await moduleOfFile(dest, head.files[0])
   const row = addLearned(dest, {
     commit: head.commit, seat: argOf(argv, '--seat') ?? seatOf(),
@@ -66,7 +70,32 @@ async function learn(dest, argv) {
 /** Re-indexes the files named, or those of HEAD. */
 function touch(dest, argv) {
   const named = argOf(argv, '--files')
-  return reindexPaths(dest, named === undefined ? headFacts(dest).files : named.split(','))
+  return reindexPaths(dest, named === undefined ? headFacts(dest, argv).files : named.split(','))
+}
+
+/** One declined lint entry per finding of a refused commit; the flags they raised. */
+function recordLint(dest, argv) {
+  const rows = JSON.parse(argOf(argv, '--findings') ?? '[]').slice(0, MAX_LINT_ROWS)
+  const flags = []
+  let recorded = 0
+  for (const row of rows) {
+    try {
+      const done = recordFeedback(dest, {
+        source: 'lint', outcome: 'declined', who: seatOf(), ...row,
+      })
+      recorded += 1
+      if (done.flag !== undefined) flags.push(done.flag)
+    } catch {
+      continue
+    }
+  }
+  return { recorded, flags }
+}
+
+/** Removes a learned entry: the person's word, proved by the hook's token. */
+function forget(dest, argv) {
+  requireProof(personProof(argv, dest), 'forget')
+  return { removed: forgetLearned(dest, argv[1]) }
 }
 
 /** The person's override: it is attested only by the token the hook issued. */
@@ -94,7 +123,8 @@ function run(command, dest, argv) {
     case 'learned': return listLearned(dest, { limit })
     case 'rejected': return rejectedFor(dest, argOf(argv, '--case'))
     case 'flags': return flagsOf(dest)
-    case 'forget': return { removed: forgetLearned(dest, argv[1]) }
+    case 'forget': return forget(dest, argv)
+    case 'record-lint': return recordLint(dest, argv)
     case 'brief': return { text: briefText(dest, briefOf(argv)) }
     case 'validate': return { problems: memoryProblems(dest) }
     default: throw new Error(USAGE)

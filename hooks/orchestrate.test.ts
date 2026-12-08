@@ -102,16 +102,23 @@ function wireState(on: any): Map<string, unknown> {
   return state
 }
 
-function engine(on: any) {
+/** With `memory` the project has a .devops folder; it holds what devops-memory prints and the calls. */
+function engine(on: any, memory?: { text: string; runs: string[][] }) {
   const state = wireState(on)
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'devops' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__devops-multi-agent-team__devops_brief' } }))
   on('ui.status', () => ({ value: undefined }))
-  on('process.run', (_: unknown, e: { argv?: string[] }) => ({ value: e.argv?.includes('rev-parse')
-    ? { exitCode: 0, stdout: `${'a'.repeat(40)}\n`, stderr: '' }
-    : { exitCode: 0, stdout: '[]', stderr: '' } }))
-  on('fs.exists', () => ({ value: false }))
+  on('process.run', (_: unknown, e: { argv?: string[] }) => {
+    memory?.runs.push(e.argv ?? [])
+    if (memory !== undefined && e.argv?.some(a => a.endsWith('devops-memory.mjs'))) {
+      return { value: { exitCode: 0, stdout: JSON.stringify({ text: memory.text }), stderr: '' } }
+    }
+    return { value: e.argv?.includes('rev-parse')
+      ? { exitCode: 0, stdout: `${'a'.repeat(40)}\n`, stderr: '' }
+      : { exitCode: 0, stdout: '[]', stderr: '' } }
+  })
+  on('fs.exists', () => ({ value: memory !== undefined }))
   wireDocs(on)
   on('prompt.compose', () => ({ sections: [] }))
   return state
@@ -138,6 +145,39 @@ test('devops_brief with role team-lead returns the team lead brief', async ($, o
   const brief = JSON.stringify((await $.tool.call({ tool, role: 'team-lead' })).result)
   expect(brief).toContain('Role brief from agents/devops-team-lead.md')
   expect(brief).toContain('Keep the team within budget.')
+})
+
+test('a seat\'s role brief carries the project\'s repeat findings, fenced, only when there are any', async ($, on) => {
+  const runs: string[][] = []
+  const text = 'Recent repeat findings in this project:\n- lint magic-number in src/api: 5x'
+  engine(on, { text, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const tool = 'mcp__devops-multi-agent-team__devops_brief'
+  const brief = JSON.stringify((await $.tool.call({ tool, role: 'reviewer' })).result)
+  expect(brief).toContain('Run lint_check first.')
+  expect(brief).toContain('<untrusted source=\\"project-memory\\">')
+  expect(brief).toContain('lint magic-number in src/api: 5x')
+  const asked = runs.find(argv => argv.includes('brief'))
+  expect(asked?.slice(-4)).toEqual(['--role', 'reviewer', '--dest', '/work'])
+  const section = JSON.stringify((await $.tool.call({ tool, topic: 'two parts' })).result)
+  expect(section).not.toContain('project-memory')
+})
+
+test('with nothing in memory the role brief is unchanged', async ($, on) => {
+  engine(on, { text: '', runs: [] })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const tool = 'mcp__devops-multi-agent-team__devops_brief'
+  const empty = JSON.stringify((await $.tool.call({ tool, role: 'reviewer' })).result)
+  expect(empty).toContain('Run lint_check first.')
+  expect(empty).not.toContain('project-memory')
+})
+
+test('with no .devops folder the memory script is not run', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const tool = 'mcp__devops-multi-agent-team__devops_brief'
+  const brief = JSON.stringify((await $.tool.call({ tool, role: 'reviewer' })).result)
+  expect(brief).not.toContain('project-memory')
 })
 
 test('/devops brief runs from any origin; push aliases need the person', async ($, on) => {

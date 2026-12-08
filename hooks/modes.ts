@@ -287,6 +287,7 @@ export const GATE_WORDS = [
   '', 'status', 'languages', 'setup', 'brief', 'push-ok', 'push-reset',
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'allow-branch', 'comments', 'config', 'monitor', 'gates', 'merge-ok', 'merge-deny', 'done',
+  'override', 'memory',
 ] as const
 
 export function skillWords(): string[] {
@@ -405,6 +406,10 @@ const COMMAND_HELP: string[] = [
   '                     for any seat) fires a seat that did not do what you said; a new hash',
   '                     takes its work, the fired seat can do nothing. Bare /devops fire lists',
   '                     what orchestration has not yet carried out',
+  '/devops override REASON [--case C] [--of SEAT] [--approach A]   (you) your decision wins over any',
+  '                     seat: it is logged with the reason, seats follow it without reopening it',
+  '/devops memory [show|flags|learned|forget ID]   the feedback log, false-positive flags,',
+  '                     what pushes taught; forget (you) removes a learned entry',
   '/devops identity   caller, token file, devops.* config and gate files as the hook sees them',
   '/devops scan | raise GOAL REASON --as LEAD | resolve ID VISION',
   '                     | resolve ID --question TEXT --as BA',

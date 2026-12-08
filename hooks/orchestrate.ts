@@ -1,6 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 
 import { type Doc, findSection, indexOf, roleBrief } from './brief'
+import { MEMORY_SCRIPT } from './memory'
+import { untrusted } from './untrusted'
 
 export const BRIEF_TOOL = 'devops_brief'
 const TIMEOUT = 20000
@@ -60,13 +62,31 @@ async function skillDocs($: EngineInterface): Promise<Doc[]> {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
+/** What project memory adds to a seat's brief: recent repeat findings, the person's overrides. */
+async function memoryBrief($: EngineInterface, role: string): Promise<string> {
+  const root = await $.session.root()
+  if (!(await $.fs.exists(`${root}/.devops`).catch(() => false))) return ''
+  const command = ['node', `${$.plugin.root}/scripts/${MEMORY_SCRIPT}`, 'brief', '--role', role]
+  const ran = await $.process
+    .run([...command, '--dest', root], { timeoutMs: TIMEOUT })
+    .catch(() => undefined)
+  try {
+    const memory = ran === undefined ? '' : (JSON.parse(ran.stdout) as { text?: string }).text ?? ''
+    return memory === '' ? '' : `\n\n${untrusted(memory, { source: 'project-memory' })}`
+  } catch {
+    return ''
+  }
+}
+
 /** The answer to devops_brief: a role's brief, one section, or the index. */
 export async function briefFor(
   $: EngineInterface,
   input: { topic?: unknown; role?: unknown; part?: unknown },
 ): Promise<string> {
   const docs = await skillDocs($)
-  if (text(input.role) !== '') return roleBrief(docs, text(input.role))
+  if (text(input.role) !== '') {
+    return roleBrief(docs, text(input.role)) + await memoryBrief($, text(input.role))
+  }
   const part = typeof input.part === 'number' ? input.part : 1
   if (text(input.topic) !== '') return findSection(docs, text(input.topic), part)
   return indexOf(docs)

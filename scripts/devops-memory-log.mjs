@@ -178,8 +178,8 @@ export function recordOverride(dest, input) {
   return { ...done, rejected }
 }
 
-/** The command a person types to remove a learned entry. */
-export const removalCommand = id => `node scripts/devops-memory.mjs forget ${id} --dest .`
+/** The word the person types to remove a learned entry. */
+export const removalCommand = id => `/devops memory forget ${id}`
 
 /** Records what a real push taught, with where it came from. */
 export function addLearned(dest, input) {
@@ -217,8 +217,13 @@ const ROLE_SOURCES = Object.freeze({
   reviewer: ['reviewer'], qa: ['qa', 'ci'], security: ['security'], ci: ['ci'],
 })
 
+const ROLE_ALIASES = Object.freeze({
+  'quality-engineer': 'qa', 'security-engineer': 'security', 'ci-engineer': 'ci',
+})
+
 /** The sources whose findings a seat of this role reads about. */
-const sourcesFor = role => ROLE_SOURCES[role] ?? SEAT_SOURCES
+const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined)
+const sourcesFor = role => own(ROLE_SOURCES, own(ROLE_ALIASES, role) ?? role) ?? SEAT_SOURCES
 
 /** Findings that came back at least twice for the same source, rule and area, most frequent first. */
 export function repeatFindings(dest, { role, area, min = REPEAT_MIN } = {}) {

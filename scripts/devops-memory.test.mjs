@@ -62,7 +62,15 @@ test('learn records HEAD with its provenance; forget removes it; no index module
   assert.deepEqual(learned.files, ['src/a.js'])
   assert.match(learned.commit, /^[0-9a-f]{40}$/)
   assert.equal(memory(dir, ['learned']).json().length, 1)
-  assert.equal(memory(dir, ['forget', learned.id]).json().removed, true)
+  const refused = memory(dir, ['forget', learned.id])
+  assert.equal(refused.status, 2, 'forgetting is the person\'s word')
+  assert.match(refused.err, /needs the token/)
+  assert.equal(memory(dir, ['learned']).json().length, 1)
+  registerHookKey(dir, KEY, { pid: process.pid })
+  const token = issueToken(dir, {
+    env: { [HOOK_KEY_ENV]: KEY }, word: 'forget', args: [learned.id, '--dest', dir],
+  })
+  assert.equal(memory(dir, ['forget', learned.id, TOKEN_FLAG, token]).json().removed, true)
   assert.deepEqual(memory(dir, ['learned']).json(), [])
   assert.equal(memory(dir, ['touch']).status, 0)
 })
@@ -92,4 +100,28 @@ test('with the token the hook issued, the override is logged as attested', () =>
   assert.equal(memory(dir, ['rejected', '--case', 'cache']).json().length, 1)
   const again = memory(dir, ['override', ...args, TOKEN_FLAG, token])
   assert.equal(again.status, 2, 'a token is spent once')
+})
+
+test('record-lint stores one declined entry per finding and reports raised flags', () => {
+  const dir = repo()
+  fs.mkdirSync(path.join(dir, '.devops'))
+  fs.writeFileSync(path.join(dir, '.devops', 'standards.json'),
+    JSON.stringify({ schemaVersion: 1, memory: { falsePositiveMin: 1 } }))
+  const rows = [{ rule: 'long-line', file: 'a.js', finding: 'too long' }, { file: 'b.js' }]
+  const ran = memory(dir, ['record-lint', '--findings', JSON.stringify(rows)])
+  assert.equal(ran.status, 0, ran.err)
+  assert.equal(ran.json().recorded, 2)
+  assert.deepEqual(memory(dir, ['list']).json().map(e => e.outcome), ['declined', 'declined'])
+  memory(dir, ['record', '--source', 'lint', '--outcome', 'declined', '--rule', 'long-line',
+    '--false-positive'])
+  assert.equal(memory(dir, ['flags']).json()[0].rule, 'long-line')
+})
+
+test('learn and touch read the pushed commit from --repo when the checkout is elsewhere', () => {
+  const project = tempDir('memory-root-', { real: true })
+  const checkout = repo()
+  const ran = memory(project, ['learn', '--repo', checkout])
+  assert.equal(ran.status, 0, ran.err)
+  assert.equal(ran.json().learned.summary, 'add module a')
+  assert.equal(memory(project, ['touch', '--repo', checkout]).status, 0)
 })
