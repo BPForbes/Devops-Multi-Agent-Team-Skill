@@ -296,3 +296,12 @@ test('no seat can be assigned the team-lead job', () => {
     description: 'lead', by: 'orchestration', at: '2026-11-30T00:00:00Z', mint: () => '000001',
   }), /not a job: team-lead/)
 })
+
+test('an agent file whose role field differs from its name is skipped', () => {
+  const text = agentText('devops-scout').replace(/^name: .*$/m, m => `${m}\nrole: domain-expert`)
+  const dir = agentsDir([['devops-scout.md', text]])
+  const found = discoverRoles(dir)
+  fs.rmSync(dir, { recursive: true })
+  assert.deepEqual(found.roles, [])
+  assert.match(found.skipped[0].reason, /does not match the name's role/)
+})

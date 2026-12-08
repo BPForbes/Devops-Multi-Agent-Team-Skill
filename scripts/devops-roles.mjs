@@ -153,6 +153,10 @@ function roleOfFile(file) {
   const role = roleOfName(name)
   if (!ROLE_RE.test(role)) return { reason: `not a role id: ${role}` }
   if (RESERVED_ROLES.has(role)) return { reason: `reserved word: ${role}` }
+  const declared = frontmatterField(head, 'role')
+  if (declared !== undefined && declared !== role) {
+    return { reason: `role ${declared} does not match the name's role ${role}` }
+  }
   return { role, brief: BRIEF_ONLY_ROLES.includes(role) }
 }
 

@@ -308,14 +308,17 @@ function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }
   }))
   const scopes = Object.fromEntries(out.given.map(({ goal, scope }) => [goal, scope]))
   const deferred = draft.tasks.filter(task => task.deferred).map(taskInput)
-  loopChange(dest, loop => ({
-    loop: recordAllocation(loop ?? startLoop({
-      ba: draft.ba, limit: draft.sprintLimit, at: now(),
-    }), { sprint: out.sprint, carry: out.carry, scopes, deferred }),
-  }))
+  const started = loop ?? startLoop({ ba: draft.ba, limit: draft.sprintLimit, at: now() })
+  const next = recordAllocation(started, {
+    sprint: out.sprint, carry: out.carry, scopes, deferred,
+  })
+  writeAtomic(loopFile, `${JSON.stringify(next, null, 2)}\n`)
+  writeDashboard(dest)
   const { launch, overflow } = out
   const team = teamsEnabled() ? { team: teamPlanNow(dest) } : {}
-  return { sprint: out.sprint, launch, overflow, catalogs: catalogs.length, ...team }
+  return {
+    sprint: out.sprint, launch, overflow, catalogs: catalogs.length, publication, ...team,
+  }
 }
 
 /** True when this session may start a team of teammates (16.33). */
