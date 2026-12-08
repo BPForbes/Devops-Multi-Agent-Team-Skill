@@ -43,8 +43,9 @@ export function agentBody(role, root = ROOT) {
   const body = bodyOf(fs.readFileSync(path.join(root, agentRel(role)), 'utf8'))
   const line = feedbackLine(role)
   if (FEEDBACK_LINE.test(body)) return body.replace(FEEDBACK_LINE, line)
-  const cut = body.indexOf('\n\n') + 2
-  return `${body.slice(0, cut)}${line}\n\n${body.slice(cut)}`
+  const split = body.indexOf('\n\n')
+  if (split === -1) return `${body.replace(/\n+$/, '')}\n\n${line}\n`
+  return `${body.slice(0, split + 2)}${line}\n\n${body.slice(split + 2)}`
 }
 
 /** `text` as a YAML folded block under `key`, wrapped at WRAP columns. */

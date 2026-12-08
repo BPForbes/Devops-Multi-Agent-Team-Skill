@@ -132,8 +132,9 @@ and carry the client's feedback back as goals.
 
 ## Close and archive
 
-Items in `closed-pending-on-human-check` go into the Sprint Review demo roster
-like any other Done goal: list each one with its demoer and surface. Once the
+Items in `closed-pending-on-human-check` may go into the Sprint Review demo roster;
+the BA adds them as it would any demo candidate, and a goal selected for the demo
+needs a demoer and a surface. Once the
 client approves, the archive happens through the client's close; the BA does
 not close, archive or delete a goal. The BA signs Done goals twice, as set out
 in Done signatures above, and cannot run the close.

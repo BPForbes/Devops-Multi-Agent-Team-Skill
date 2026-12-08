@@ -151,6 +151,17 @@ test('the team gate keeps a goal task open while a send-back on it is open', () 
   assert.match(refused, /open send-back \(handoff-0000aa\)/)
 })
 
+test('an unknown work id does not hide the goal the task also names', () => {
+  const fixture = planned()
+  const goal = Object.keys(fixture.board.goals)[0]
+  fixture.board.handoffs['handoff-0000cc'] = {
+    state: 'sent', payload: { goal, kind: 'review-send-back' },
+  }
+  const text = `Done ${goal} work-ffffff`
+  assert.match(gate(fixture, 'TaskCompleted', { task_id: '1', task_subject: text }),
+    /open send-back \(handoff-0000cc\)/)
+})
+
 test('the team gate closes a goal before its team held Sprint Planning', () => {
   const fixture = allocated()
   for (const goal of Object.values(fixture.board.goals)) goal.sprint = fixture.sprint
@@ -180,13 +191,17 @@ test('the team gate allows what it cannot read', () => {
     { goal: 'goal-00ef12', work: 'work-00abcd' })
 })
 
-test('the team gate rolls back a task for a role no teammate holds', () => {
+test('the team gate rolls back a task for a role no teammate holds', (t) => {
   const busy = judgeAll(planned(), { job: 'security', team: teamOf(planned(), 'security') })
   const judged = judgeAll(busy, { job: 'qa', team: teamOf(busy, 'qa'), count: 1 })
   const { deferred } = plan(judged)
   assert.ok(deferred.some(entry => entry.role === 'qa'), 'five larger needs push QA out')
   const work = judged.ids[0]
-  const refused = gate(judged, 'TaskCreated', { task_id: '2', task_subject: `${work} qa` })
+  const input = { task_id: '2', task_subject: `${work} qa` }
+  assert.equal(gate(judged, 'TaskCreated', input), undefined, 'agent teams are off')
+  process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = '1'
+  t.after(() => delete process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS)
+  const refused = gate(judged, 'TaskCreated', input)
   assert.match(refused, /no teammate in this sprint's team plan holds qa on team-/)
   const security = busy.ids[0]
   assert.equal(gate(judged, 'TaskCreated', { task_subject: `${security} scan` }), undefined)

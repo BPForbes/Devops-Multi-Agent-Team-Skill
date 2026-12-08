@@ -23,6 +23,7 @@ const afterDone = (board, goal) => (reportOf(board, goal)?.state === 'to_person'
 
 /** True once QA has passed the goal on to Security (the QA PASS handoff). */
 const qaPassed = (board, goal) => Object.values(board.handoffs)
+  .slice(board.goals[goal].judged_from ?? 0)
   .some(h => h.payload?.goal === goal && h.payload?.kind === 'qa-to-security')
 
 /** The client's word for `goal`. */

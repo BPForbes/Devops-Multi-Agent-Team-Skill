@@ -595,6 +595,19 @@ test('a researcher whose work is done is promoted to coder for that task', () =>
   assert.equal(role.current, 'coder')
 })
 
+test('teamSeats leaves a lead that a seat-move put on another team', async () => {
+  const { teamSeats } = await import('./devops-board.mjs')
+  const board = {
+    allocations: {
+      'sprint-1': { teams: [{ team: 'team-aaaaaa', lead: 'agent-lead00', goals: [] }] },
+    },
+    assignments: {},
+    seatRoles: { 'agent-lead00': { team: 'team-bbbbbb', team_at: AT } },
+  }
+  assert.ok(!teamSeats(board, 'team-aaaaaa').has('agent-lead00'))
+  assert.ok(teamSeats(board, 'team-bbbbbb').has('agent-lead00'))
+})
+
 test('teamSeats counts a seat only while its work on the team stands', async () => {
   const { teamSeats } = await import('./devops-board.mjs')
   const board = { allocations: {}, assignments: {} }
@@ -720,6 +733,8 @@ test('only Orchestration may declare a team busy, never covering a seat with wor
   const seat = { reason: BUSY_REASON, by: REVIEWER_SEAT, at: AT, goal: GOAL, team: T_CODER }
   assert.throws(() => allowSameTeam(reviewed, seat), /only Orchestration may declare a team busy/)
   assert.throws(() => allowSameTeam(reviewed, { ...seat, by: undefined }), /only Orchestration/)
+  const padded = { ...seat, reason: ` ${BUSY_REASON} ` }
+  assert.throws(() => allowSameTeam(reviewed, padded), /only Orchestration may declare/)
   const allowed = allowSameTeam(reviewed, { ...seat, by: 'orchestration' })
   assert.equal(allowed.exceptions[0].reason, BUSY_REASON)
   const researching = assignWork(allowed, {

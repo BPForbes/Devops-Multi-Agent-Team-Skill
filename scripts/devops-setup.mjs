@@ -733,6 +733,9 @@ function enableAgentTeams(dest, { opts, report }) {
   const existed = lexists(target)
   try {
     const result = setEnv(dest, { name: AGENT_TEAMS_ENV, value: '1', apply: !opts.dryRun })
+    if (result.problems.length > 0) {
+      return report.warnings.push(`agent teams not turned on: ${result.problems.join('; ')}`)
+    }
     if (!result.changed) return report.same.push(target)
     report[existed ? 'replaced' : 'created'].push(target)
   } catch (err) {
@@ -1131,13 +1134,37 @@ function codexServerTable({ dest, npx }) {
   ].join('\n')
 }
 
-const SERVER_TABLE_RE = new RegExp(`mcp_servers\\.["']?${SERVER_NAME}["']?`)
-const SERVERS_TABLE_RE = /^\s*\[mcp_servers\]\s*$/m
-const SERVER_KEY_RE = new RegExp(`^\\s*["']?${SERVER_NAME}["']?\\s*=`, 'm')
+const TOML_HEADER_RE = /^\[\s*([^\]]+?)\s*\]$/
+const NAME_PART = `(?:"${SERVER_NAME}"|'${SERVER_NAME}'|${SERVER_NAME})`
+const SERVER_PATH_RE = new RegExp(`^mcp_servers\\s*\\.\\s*${NAME_PART}(?:\\s*[.=]|\\s*$)`)
+const SERVER_KEY_RE = new RegExp(`^${NAME_PART}\\s*(?:\\.|=)`)
 
-/** Whether a config.toml already names the server, as its own table or a key of [mcp_servers]. */
-const hasCodexServer = text => SERVER_TABLE_RE.test(text)
-  || (SERVERS_TABLE_RE.test(text) && SERVER_KEY_RE.test(text))
+/** A TOML line without its comment; a `#` inside a quoted string stays. */
+function withoutComment(line) {
+  let quote = ''
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]
+    if (quote !== '') quote = ch === quote && line[i - 1] !== '\\' ? '' : quote
+    else if (ch === '"' || ch === "'") quote = ch
+    else if (ch === '#') return line.slice(0, i)
+  }
+  return line
+}
+
+/** Whether a config.toml has an active server entry: its table, or its key under [mcp_servers]. */
+function hasCodexServer(text) {
+  let table = ''
+  for (const raw of text.split('\n')) {
+    const line = withoutComment(raw).trim()
+    if (line.startsWith('[')) {
+      table = line.match(TOML_HEADER_RE)?.[1] ?? ''
+      if (SERVER_PATH_RE.test(table)) return true
+    } else if (SERVER_PATH_RE.test(line) || (table === 'mcp_servers' && SERVER_KEY_RE.test(line))) {
+      return true
+    }
+  }
+  return false
+}
 
 /** Appends the server to .codex/config.toml; never changes an existing entry or a tracked file. */
 function connectCodex({ dest, npx, dryRun, report }) {
@@ -1145,7 +1172,7 @@ function connectCodex({ dest, npx, dryRun, report }) {
   const table = codexServerTable({ dest, npx })
   if (trackedPaths(dest, [CODEX_CONFIG]).length > 0) {
     report.skipped.push(`${CODEX_CONFIG}: git tracks it, and editing it would commit the server`)
-    return report.commands.push(`add to ~/.codex/config.toml: ${table.replace(/\n/g, '  ')}`)
+    return report.commands.push(`add to ~/.codex/config.toml:\n${table}`)
   }
   const current = lexists(target) ? fs.readFileSync(target, 'utf8') : ''
   report.warnings.push(CODEX_TRUST)

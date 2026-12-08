@@ -8,7 +8,7 @@ import { teamPlan } from './devops-autopilot.mjs'
 import { normalizeBoard } from './devops-board.mjs'
 import { seatFor } from './devops-duty.mjs'
 import { isMain } from './devops-main.mjs'
-import { readBoard, readLoop } from './devops-orchestrate.mjs'
+import { readBoard, readLoop, teamsEnabled } from './devops-orchestrate.mjs'
 import { doneRefusal } from './devops-scrum.mjs'
 import { knownSeats } from './devops-seats.mjs'
 
@@ -47,12 +47,15 @@ function workRefusal(board, work) {
 
 function onTaskCompleted(state, input) {
   const { goal, work } = idsOf(input)
-  if (work !== undefined) return workRefusal(state.board, work)
+  if (work !== undefined && normalizeBoard(state.board).assignments[work] !== undefined) {
+    return workRefusal(state.board, work)
+  }
   if (goal === undefined) return undefined
   return doneRefusal(state.board, goal, { waivers: state.loop?.waivers })
 }
 
 function onTaskCreated(state, input) {
+  if (!teamsEnabled()) return undefined
   const { work } = idsOf(input)
   const row = work === undefined ? undefined : normalizeBoard(state.board).assignments[work]
   if (row === undefined) return undefined

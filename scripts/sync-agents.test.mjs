@@ -38,6 +38,16 @@ test('the Feedback line goes after the opening paragraph', () => {
     + 'receives from `security` and `verifier`.')
 })
 
+test('a single-paragraph body gets the Feedback line as its own paragraph', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-body-'))
+  fs.mkdirSync(path.join(root, 'agents'))
+  const file = path.join(root, 'agents/devops-quality-engineer.md')
+  fs.writeFileSync(file, '---\nname: devops-quality-engineer\n---\n\nYou are QA.\n')
+  const [opening, feedback] = agentBody(roleEntry('qa'), root).split('\n\n')
+  assert.equal(opening, 'You are QA.')
+  assert.match(feedback, /^\*\*Feedback to:\*\*/)
+})
+
 test('the Cursor agent matches its snapshot', () => {
   assert.equal(renderCursorAgent(VERIFIER, BODY), [
     '---',

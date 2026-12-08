@@ -296,7 +296,7 @@ const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
 const REPO_WORDS = new Set([
   'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
-  'advance', 'sign',
+  'advance', 'sign', 'seat-move',
 ])
 
 /** Whether the hook's caller must be treated as a bound seat. */

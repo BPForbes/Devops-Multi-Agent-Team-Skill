@@ -103,7 +103,7 @@ test('a tracked settings.local.json, AGENTS.md or config.toml is never changed',
   assert.ok(report.warnings.some(w => w.startsWith(SETTINGS)))
   assert.ok(report.warnings.some(w => w.startsWith('AGENTS.md')))
   assert.match(codex.skipped[0], /config\.toml: git tracks it/)
-  assert.match(codex.commands[0], /~\/\.codex\/config\.toml/)
+  assert.match(codex.commands[0], /~\/\.codex\/config\.toml:\n\[mcp_servers\.[^\n]+\]\ncommand = /)
   const changed = spawnSync('git', ['diff', '--name-only'], { cwd: dir, encoding: 'utf8' })
   assert.equal(changed.stdout, '')
 })
@@ -117,4 +117,25 @@ test('codex connect appends the server once and keeps the rest of config.toml', 
   assert.match(text, /^command = "npx"$/m)
   assert.equal(text.split('[mcp_servers.').length, 2)
   assert.equal(again.kept.length, 1)
+})
+
+test('codex connect reads the server from the TOML structure, not from comments', () => {
+  const commented = project({ '.codex/config.toml': '# [mcp_servers.devops-multi-agent-team]\n' })
+  const added = connectClients({ dest: commented, clients: 'codex', npx: true })
+  assert.equal(added.kept.length, 0, 'a commented example is not an entry')
+  const spaced = project({
+    '.codex/config.toml': '[ mcp_servers . devops-multi-agent-team ]\ncommand = "x"\n',
+  })
+  assert.equal(connectClients({ dest: spaced, clients: 'codex', npx: true }).kept.length, 1)
+  const keyed = project({
+    '.codex/config.toml': '[mcp_servers]\n"devops-multi-agent-team" = { command = "x" } # mine\n',
+  })
+  assert.equal(connectClients({ dest: keyed, clients: 'codex', npx: true }).kept.length, 1)
+})
+
+test('a settings file that setEnv refuses is a warning, not a replaced file', () => {
+  const dir = project({ [SETTINGS]: '{"env":{"N":1}}\n' })
+  const report = install({ dest: dir, target: 'claude', kit: false })
+  assert.ok(report.warnings.some(w => w.startsWith('agent teams not turned on')))
+  assert.ok(!report.replaced.some(f => f.endsWith('settings.local.json')))
 })

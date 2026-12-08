@@ -161,7 +161,7 @@ function describeSetup(report: SetupReport): string {
       + ` for ${languages.join(', ') || 'no detected language'}.`,
     `${kept} The plugin supplies the skill, agents,`,
     'commands and MCP server, so nothing is copied into .claude/ or .cursor/.',
-    ...(warnings.some(w => TEAMS_WARNING.test(w)) ? [] : [TEAMS_ON]),
+    ...(dryRun || warnings.some(w => TEAMS_WARNING.test(w)) ? [] : [TEAMS_ON]),
     ...warnings.map(w => `Warning: ${w}`),
     ...commands.map(c => `Run yourself if you agree: ${c}`),
     dryRun

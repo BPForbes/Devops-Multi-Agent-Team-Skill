@@ -6,10 +6,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connectClients, hostFolders, initProject, install } from './devops-setup.mjs'
+import { AUTOPILOT_FILE } from './devops-autopilot.mjs'
 import { ghasPlan } from './devops-ghas.mjs'
 import {
   SCRIPT_AREA, migrateScriptsModule, moduleMap, moduleOf, reuseSearch,
 } from './devops-research.mjs'
+import { readDraft, readLedger, migrateLegacyState } from './devops-orchestrate.mjs'
 import { parseSemver, tagCreate, tagHistory, tagPlan } from './devops-tags.mjs'
 
 function project(files) {
@@ -114,6 +116,19 @@ test('state written under the bare scripts module moves to the area ids once', (
   })
   assert.deepEqual(second.report, [{ kind: 'team', team: 'A1', action: 'replan' }],
     'only the plan waits for a new draft')
+})
+
+test('legacy scripts state is migrated and persisted where saved state is loaded', () => {
+  const dir = project({})
+  const draft = { state: 'steering', caps: { scripts: 2, hooks: 1 }, tasks: [], plan: { teams: [] } }
+  fs.mkdirSync(path.join(dir, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dir, AUTOPILOT_FILE), JSON.stringify(draft))
+  const moved = migrateLegacyState(dir, { loop: undefined, draft })
+  assert.deepEqual(moved.report, [{ kind: 'cap', module: 'scripts', action: 'dropped' }])
+  assert.deepEqual(readDraft(dir).caps, { hooks: 1 })
+  assert.deepEqual(readLedger(dir).works, {})
+  const again = migrateLegacyState(dir, { loop: undefined, draft: readDraft(dir) })
+  assert.deepEqual(again.report, [])
 })
 
 test('reuse search finds definitions, docs and variants, skips secrets and redacts values', () => {

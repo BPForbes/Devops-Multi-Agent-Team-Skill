@@ -187,9 +187,11 @@ new subagent for it. In one board change it:
 1. takes the outgoing seat's `checkpoint` (`summary`, `doing`, `files`,
    `branch`, `commit`, `next`, `questions`) and keeps the newest 5 on the seat;
    it is refused without one;
-2. refuses work that is not committed: `commit` must be a full hash in the
+2. checks the checkpoint names a commit: `commit` must be a full hash in the
    repository, and a `side/` branch (local or on origin) must point at it; with
-   no side branch the result says only the commit was checked;
+   no side branch the result says only the commit was checked. It does not
+   check that the commit holds the seat's uncommitted edits or that the
+   checkout is clean, so the seat commits its work before it moves;
 3. holds the seat's open work (`held`, `held.reason: 'seat-move'`), which its
    team's BA approves back to the seat or declines;
 4. puts the seat on `to` with a history step `{ from, to, reason, at, work }`;

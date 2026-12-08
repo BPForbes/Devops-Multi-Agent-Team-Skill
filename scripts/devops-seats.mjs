@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { movedTeam } from './devops-board.mjs'
+import { movedTeam, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
 import { projectPath } from './devops-store.mjs'
 import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.mjs'
@@ -73,11 +73,14 @@ export function knownSeats(dest, board) {
   return { seats: seats.sort((a, b) => a.agent.localeCompare(b.agent)), skipped }
 }
 
-/** The seat on its first team, or on the team a seat-move put it on alone. */
+/** The seat on the team of its latest work row after a move, its move, or its first team. */
 function placed(board, seat) {
-  const moved = movedTeam(board, seat.agent)
-  return moved === undefined ? { ...seat, team: seat.teams[0] }
-    : { ...seat, team: moved, teams: [moved] }
+  const { seatRoles, assignments } = normalizeBoard(board ?? {})
+  const latest = Object.values(assignments).findLast(row => row.agent === seat.agent)?.team
+  const team = movedTeam(board, seat.agent)
+    ?? (seatRoles[seat.agent]?.team === undefined ? undefined : latest)
+  return team === undefined ? { ...seat, team: seat.teams[0] }
+    : { ...seat, team, teams: [team] }
 }
 
 function merge(found, seat) {

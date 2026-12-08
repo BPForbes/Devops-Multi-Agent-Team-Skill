@@ -101,7 +101,8 @@ Write `goal-agent-<hex>.md`. Loop until X; do not stop at a plan.
 
 Spawn the role's agent with the host's subagent tool (Cursor `Task` from `.cursor/agents/`,
 Claude Code `Agent` or a teammate from `agents/`, Codex from `.codex/agents/*.toml`; all
-generated from `roles/roles.json`, and setup turns Claude Code agent teams on),
+generated from `roles/roles.json`; setup turns Claude Code agent teams on unless
+`.claude/settings.local.json` is tracked, when it warns and teams need a manual opt-in),
 asynchronously in pods (`is_background: true` /
 `run_in_background: true`). Rules:
 [department-pods.md](department-pods.md). Do not poll. Subagents
@@ -110,7 +111,8 @@ do not push. Orchestrator pushes only after QA PASS. Agent table:
 
 With agent teams on, the sprint's teammates come from the `team` plan that
 `loop_status` and `autopilot_allocate` return: spawn each with its `name`,
-`type` and `prompt`, at most 5, and mirror the board's work items into the
+`type`, `prompt` and `env`, start it bound to that seat and team (the `env` sets
+`DEVOPS_SEAT` and `DEVOPS_TEAM`), at most 5, and mirror the board's work items into the
 shared task list ([autopilot.md](autopilot.md) section 6). With teams off,
 use the subagent launch list.
 

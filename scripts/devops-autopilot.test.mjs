@@ -82,7 +82,8 @@ test('a bare scripts scope reaches every script area, so an older draft still wo
     'scripts/check-languages.mjs': 'export function check() {\n  return 1\n}\n',
   })
   const measured = measureTask(map, { title: 'Review routing', scope: { modules: ['scripts'] } })
-  assert.deepEqual(measured.modules, ['scripts/board-state', 'scripts/planning'])
+  assert.deepEqual(measured.modules, ['scripts', 'scripts/board-state', 'scripts/planning'])
+  assert.equal(measured.files, 3, 'the file in the bare scripts module is measured too')
   assert.equal(measured.owner, null, 'two areas wait for the BA')
 })
 

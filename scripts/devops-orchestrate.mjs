@@ -46,6 +46,7 @@ import {
   need, now, projectPath, readJson, updateJson, UNFENCED, withLock, writeAtomic,
 } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
+import { migrateScriptsModule } from './devops-research.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
@@ -318,7 +319,7 @@ function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }
 }
 
 /** True when this session may start a team of teammates (16.33). */
-const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
+export const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
 
 /** Who to start for the loop's latest sprint: a team plan, or the subagent launch list. */
 function teamPlanNow(dest) {
@@ -326,6 +327,40 @@ function teamPlanNow(dest) {
   const { seats: known } = knownSeats(dest, board)
   return teamPlan(board, readLoop(dest), {
     known, enabled: teamsEnabled(), launch: readDraft(dest)?.launch,
+  })
+}
+
+/** Moves state saved under the bare `scripts` module to the area ids and persists what changed. */
+export function migrateLegacyState(dest, { loop, draft }) {
+  const ledger = readLedger(dest)
+  const moved = migrateScriptsModule({ ledger, loop, draft })
+  const changed = (before, after) => JSON.stringify(before) !== JSON.stringify(after)
+  if (changed(ledger, moved.ledger)) {
+    ledgerChange(dest, current => ({ ledger: migrateScriptsModule({ ledger: current }).ledger }))
+  }
+  if (changed(draft, moved.draft)) draftChange(dest, () => ({ draft: moved.draft }))
+  return moved
+}
+
+/** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
+function allocateDraft(dest, roots, by, repo = dest) {
+  const loopFile = fileOf(dest, LOOP_FILE)
+  return withLock(loopFile, () => {
+    const saved = readDraft(dest)
+    if (saved === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
+    const { draft, loop, report } = migrateLegacyState(dest, {
+      loop: readJson(loopFile, undefined), draft: saved,
+    })
+    need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
+    const versions = { node: process.versions.node, schema: '1' }
+    const mapStale = mapStaleAt(dest, roots)
+    const out = boardChange(dest, board => allocateAutopilot(board, draft, {
+      by, at: now(), versions, carry: loop?.carry, mapStale, waivers: loop?.waivers,
+    }))
+    const result = saveAllocation(dest, loopFile, {
+      draft, loop, out, roots, repo, first: loop === undefined,
+    })
+    return report.length === 0 ? result : { ...result, migrated: report }
   })
 }
 

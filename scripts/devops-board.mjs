@@ -515,11 +515,12 @@ export function threadsFor(board, { goal } = {}) {
 export function allowSameTeam(board, { goal, team, reason, by, at }) {
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(isTeamId(team), `not a team hash: ${team}`)
-  need(String(reason ?? '').trim() !== '', 'a same-team review needs a reason')
-  need(reason !== BUSY_REASON || by === 'orchestration',
+  const why = String(reason ?? '').trim()
+  need(why !== '', 'a same-team review needs a reason')
+  need(why !== BUSY_REASON || by === 'orchestration',
     'only Orchestration may declare a team busy')
   const next = normalizeBoard(structuredClone(board))
-  next.exceptions.push({ goal, team, reason: reason.trim(), at })
+  next.exceptions.push({ goal, team, reason: why, at })
   return next
 }
 
@@ -665,6 +666,7 @@ export function teamSeats(board, team) {
   const stays = new Set(['assigned', 'accepted', 'held', 'done'])
   const leads = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
     .filter(t => t.team === team).map(t => t.lead)
+    .filter(lead => movedTeam(board, lead) === undefined || movedTeam(board, lead) === team)
   const given = Object.values(board.assignments ?? {})
     .filter(w => w.team === team && stays.has(w.state) && w.held?.reason !== SEAT_MOVE)
     .map(w => w.agent)

@@ -4,7 +4,7 @@ import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-boa
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { goalsOfRole, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
-import { agentNameOf, roleEntry, standardRoles } from './devops-roles.mjs'
+import { agentNameOf, registryError, roleEntry, standardRoles } from './devops-roles.mjs'
 import {
   NEXT_SPRINT, REQUIRED_ROLES, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'
@@ -105,7 +105,9 @@ function mostTouched(map, files, modules) {
  */
 function scopeWithAreas(map, scope) {
   const areas = Object.keys(map.modules).filter(id => id.startsWith('scripts/'))
-  const expand = name => (name === 'scripts' && areas.length > 0 ? areas : [name])
+  const expand = name => (name === 'scripts' && areas.length > 0
+    ? [...areas, ...(map.modules.scripts ? [name] : [])]
+    : [name])
   return { ...scope, modules: (scope.modules ?? []).flatMap(expand) }
 }
 
@@ -629,6 +631,7 @@ function teammateOf(board, { team, role }, { known, sprint, rows }) {
 export function teamPlan(board, loop, options = {}) {
   const { known = [], cap = MAX_TEAMMATES, teams, enabled = false, launch } = options
   if (!enabled) return { mode: 'subagents', ...launch }
+  need(registryError() === undefined, `roles/roles.json: ${registryError()}`)
   need(Number.isInteger(cap) && cap >= 1, `cap is a whole number from 1 to ${MAX_TEAMMATES}`)
   const limit = Math.min(cap, MAX_TEAMMATES)
   const rows = sprintRows(board, loop, teams)
