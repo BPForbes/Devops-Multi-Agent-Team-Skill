@@ -102,7 +102,7 @@ function wireState(on: any): Map<string, unknown> {
   return state
 }
 
-/** With `memory` the project has a .devops folder; it holds what devops-memory prints and the calls. */
+/** With `memory` the project has a .devops folder, and memory prints `text`. */
 function engine(on: any, memory?: { text: string; runs: string[][] }) {
   const state = wireState(on)
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
@@ -147,7 +147,7 @@ test('devops_brief with role team-lead returns the team lead brief', async ($, o
   expect(brief).toContain('Keep the team within budget.')
 })
 
-test('a seat\'s role brief carries the project\'s repeat findings, fenced, only when there are any', async ($, on) => {
+test('a seat\'s role brief carries the project\'s repeat findings, fenced', async ($, on) => {
   const runs: string[][] = []
   const text = 'Recent repeat findings in this project:\n- lint magic-number in src/api: 5x'
   engine(on, { text, runs })

@@ -1,4 +1,5 @@
-// Pure helpers for the memory words and records; the hook runs scripts/devops-memory.mjs.
+// Pure helpers for the memory words and records.
+// The hook runs scripts/devops-memory.mjs.
 
 export const MEMORY_SCRIPT = 'devops-memory.mjs'
 const OVERRIDE_FLAGS = ['--case', '--of', '--rule', '--file', '--approach', '--reason']

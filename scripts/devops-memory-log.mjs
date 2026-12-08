@@ -1,4 +1,5 @@
-// Project memory: the feedback log, learned entries, rejected approaches and what seats read of them.
+// Project memory: the feedback log, learned entries, rejected approaches
+// and what seats read of them.
 import crypto from 'node:crypto'
 import { need, now } from './devops-store.mjs'
 import { checkShape } from './devops-schema-lite.mjs'
@@ -9,15 +10,23 @@ import {
 } from './devops-memory-store.mjs'
 
 export const SOURCES = Object.freeze(['reviewer', 'qa', 'security', 'lint', 'ci', 'human'])
-export const OUTCOMES = Object.freeze(['accepted', 'declined', 'fixed', 'accepted-risk', 'override'])
+export const OUTCOMES = Object.freeze([
+  'accepted', 'declined', 'fixed', 'accepted-risk', 'override',
+])
 export const CAUSES = Object.freeze(['ours', 'existing', 'environment', 'flaky'])
 export const LEARNED_KINDS = Object.freeze(['module', 'convention', 'command', 'change', 'other'])
 const SEAT_SOURCES = SOURCES.filter(source => source !== 'human')
 const ISO_STAMP = '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'
 const SHA = '^([0-9a-f]{40}|[0-9a-f]{64})$'
-const TEXT = { short: 80, line: 200, finding: 300, reason: 500 }
+export const TEXT_LIMITS = Object.freeze({ short: 80, line: 200, finding: 300, reason: 500 })
+const TEXT = TEXT_LIMITS
 const MAX_FILES = 20
 const REPEAT_MIN = 2
+const LIST_LIMIT = 50
+const DAY_CHARS = 10
+const BRIEF_OVERRIDES = 5
+const BRIEF_REJECTED = 5
+const BRIEF_REPEATS = 8
 const ID_BYTES = 4
 const AREA_DEPTH = 2
 const SAFE_AREA = /[^A-Za-z0-9._/-]/g
@@ -94,7 +103,9 @@ export function feedbackProblem(entry) {
   const shape = shapeProblem(FEEDBACK_SCHEMA, entry, 'feedback')
   if (shape !== undefined) return shape
   if (entry.outcome === 'override' && entry.source !== 'human') return 'an override is the human\'s'
-  if (entry.source === 'human' && entry.outcome !== 'override') return 'the human\'s entry is an override'
+  if (entry.source === 'human' && entry.outcome !== 'override') {
+    return 'the human\'s entry is an override'
+  }
   if (entry.cause !== undefined && !['qa', 'ci'].includes(entry.source)) {
     return 'a cause class belongs to a qa or ci entry'
   }
@@ -132,7 +143,7 @@ export function recordFeedback(dest, input) {
 }
 
 /** The feedback entries, newest first, narrowed by source, rule or file. */
-export function listFeedback(dest, { source, rule, file, limit = 50 } = {}) {
+export function listFeedback(dest, { source, rule, file, limit = LIST_LIMIT } = {}) {
   const wanted = e => (source === undefined || e.source === source)
     && (rule === undefined || e.rule === rule) && (file === undefined || e.file === file)
   return readRecords(dest, FEEDBACK_FILE).filter(wanted).reverse().slice(0, limit)
@@ -193,7 +204,7 @@ export function addLearned(dest, input) {
 }
 
 /** The learned entries, newest first. */
-export const listLearned = (dest, { limit = 50 } = {}) => readRecords(dest, LEARNED_FILE)
+export const listLearned = (dest, { limit = LIST_LIMIT } = {}) => readRecords(dest, LEARNED_FILE)
   .reverse().slice(0, limit)
 
 /** Removes one learned entry; false when there is none by that id. */
@@ -234,8 +245,9 @@ export function repeatFindings(dest, { role, area, min = REPEAT_MIN } = {}) {
     const near = area === undefined || area === '' || areaOf(e.file).startsWith(area)
     if (!sent || e.rule === undefined || !near) continue
     const key = [e.source, e.rule, areaOf(e.file)].join('\u0000')
-    const row = groups.get(key) ?? { source: e.source, rule: e.rule, area: areaOf(e.file), count: 0 }
-    groups.set(key, { ...row, count: row.count + 1, last: e.when.slice(0, 10) })
+    const where = areaOf(e.file)
+    const row = groups.get(key) ?? { source: e.source, rule: e.rule, area: where, count: 0 }
+    groups.set(key, { ...row, count: row.count + 1, last: e.when.slice(0, DAY_CHARS) })
   }
   return [...groups.values()].filter(r => r.count >= min)
     .sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
@@ -248,9 +260,9 @@ const findingLine = r => `- ${r.source} ${safe(r.rule)}${r.area ? ` in ${r.area}
 /** The lines a brief shows, each section after its heading, most useful first. */
 function briefLines(dest, { role, area }) {
   const overrides = readRecords(dest, FEEDBACK_FILE).filter(e => e.outcome === 'override')
-    .reverse().slice(0, 5)
-  const rejected = rejectedFor(dest).reverse().slice(0, 5)
-  const repeats = repeatFindings(dest, { role, area }).slice(0, 8)
+    .reverse().slice(0, BRIEF_OVERRIDES)
+  const rejected = rejectedFor(dest).reverse().slice(0, BRIEF_REJECTED)
+  const repeats = repeatFindings(dest, { role, area }).slice(0, BRIEF_REPEATS)
   const section = (title, rows) => (rows.length > 0 ? [title, ...rows] : [])
   return [
     ...section('The person overrode (follow it, do not reopen it):',

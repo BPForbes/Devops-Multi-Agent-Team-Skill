@@ -37,10 +37,11 @@ test('a feedback entry is stored with an id and a time, one line each', () => {
 
 test('an unknown key, a bad enum and a wrong cause class are errors, as in standards.json', () => {
   const dir = project()
-  assert.throws(() => recordFeedback(dir, { ...lint('r', 'f'), colour: 'red' }), /unknown property: colour/)
-  assert.throws(() => recordFeedback(dir, { ...lint('r', 'f'), source: 'robot' }), /one of: reviewer/)
-  assert.throws(() => recordFeedback(dir, { ...lint('r', 'f'), outcome: 'meh' }), /one of: accepted/)
-  assert.throws(() => recordFeedback(dir, { ...lint('r', 'f'), cause: 'ours' }), /qa or ci entry/)
+  const bad = extra => () => recordFeedback(dir, { ...lint('r', 'f'), ...extra })
+  assert.throws(bad({ colour: 'red' }), /unknown property: colour/)
+  assert.throws(bad({ source: 'robot' }), /one of: reviewer/)
+  assert.throws(bad({ outcome: 'meh' }), /one of: accepted/)
+  assert.throws(bad({ cause: 'ours' }), /qa or ci entry/)
   assert.throws(() => recordFeedback(dir, { source: 'qa', outcome: 'declined' }), /needs who/)
   assert.equal(listFeedback(dir).length, 0, 'nothing invalid is stored')
   const ok = recordFeedback(dir, { source: 'qa', outcome: 'declined', who: 'x', cause: 'flaky' })
@@ -51,7 +52,8 @@ test('an override is the human\'s and carries its reason', () => {
   assert.match(feedbackProblem({ ...base(), source: 'qa', outcome: 'override' }), /human's/)
   assert.match(feedbackProblem({ ...base(), source: 'human', outcome: 'accepted' }), /override/)
   assert.match(feedbackProblem({ ...base(), source: 'human', outcome: 'override' }), /reason/)
-  assert.equal(feedbackProblem({ ...base(), source: 'human', outcome: 'override', reason: 'x' }), undefined)
+  const given = { ...base(), source: 'human', outcome: 'override', reason: 'x' }
+  assert.equal(feedbackProblem(given), undefined)
 })
 
 function base() {
@@ -60,7 +62,8 @@ function base() {
 
 test('long text is cut and control characters removed before the check', () => {
   const dir = project()
-  const { entry } = recordFeedback(dir, lint('r', 'f', { finding: `${'x'.repeat(900)}\u001b[31m\nnext` }))
+  const finding = `${'x'.repeat(900)}\u001b[31m\nnext`
+  const { entry } = recordFeedback(dir, lint('r', 'f', { finding }))
   assert.equal(entry.finding.length, FEEDBACK_SCHEMA.properties.finding.maxLength)
   assert.ok(!entry.finding.includes('\u001b'))
 })
@@ -106,7 +109,9 @@ test('repeat findings group by source, rule and area, and need two hits', () => 
 test('a brief shows the repeat findings and stays within the character cap', () => {
   const dir = project({ briefChars: 120 })
   for (let n = 0; n < 6; n += 1) {
-    for (const file of [`src/m${n}/a.js`, `src/m${n}/b.js`]) recordFeedback(dir, lint(`rule-${n}`, file))
+    for (const file of [`src/m${n}/a.js`, `src/m${n}/b.js`]) {
+      recordFeedback(dir, lint(`rule-${n}`, file))
+    }
   }
   const text = briefText(dir, { role: 'coder' })
   assert.ok(text.length > 0 && text.length <= 120, `length ${text.length}`)
@@ -122,10 +127,11 @@ test('an approach the person rejected is stored by case and found again for the 
   assert.equal(isRejected(dir, 'retry logic', 'use a backoff'), false)
   assert.equal(isRejected(dir, 'other case', 'add a sleep loop'), false)
   assert.equal(rejectedFor(dir, 'RETRY LOGIC').length, 1)
-  assert.match(briefText(dir, { role: 'coder' }), /Rejected by the person[\s\S]*retry logic: add a sleep loop/)
+  const brief = briefText(dir, { role: 'coder' })
+  assert.match(brief, /Rejected by the person[\s\S]*retry logic: add a sleep loop/)
 })
 
-test('an override is logged with its reason, marks who attested it and rejects the approach', () => {
+test('an override is logged with its reason and who attested it; its approach is rejected', () => {
   const dir = project()
   const done = recordOverride(dir, {
     case: 'cache layer', reason: 'we ship without it', who: 'person', of: 'security',
@@ -149,8 +155,11 @@ test('learned entries carry their provenance and a removal command, and can be r
   })
   assert.match(row.removal, new RegExp(`forget ${row.id}`))
   assert.deepEqual(listLearned(dir).map(l => l.id), [row.id])
-  assert.throws(() => addLearned(dir, { commit: 'abc', seat: 's', kind: 'module', summary: 'x' }), /commit/)
-  assert.throws(() => addLearned(dir, { commit: SHA, seat: 's', kind: 'odd', summary: 'x' }), /one of/)
+  const entry = extra => () => addLearned(dir, {
+    commit: SHA, seat: 's', kind: 'module', summary: 'x', ...extra,
+  })
+  assert.throws(entry({ commit: 'abc' }), /commit/)
+  assert.throws(entry({ kind: 'odd' }), /one of/)
   assert.equal(forgetLearned(dir, 'ln-00000000'), false)
   assert.equal(forgetLearned(dir, row.id), true)
   assert.deepEqual(listLearned(dir), [])
@@ -171,7 +180,8 @@ test('a handoff carries a verdict for the log: sent back, accepted, signed off o
   recordHandoff(dir, payload('review-send-back', { review: { files: ['src/api/a.js'] } }))
   recordHandoff(dir, payload('coder-to-review'))
   const [row] = listFeedback(dir)
-  assert.deepEqual([row.source, row.rule, row.file], ['reviewer', 'review-send-back', 'src/api/a.js'])
+  const seen = [row.source, row.rule, row.file]
+  assert.deepEqual(seen, ['reviewer', 'review-send-back', 'src/api/a.js'])
   assert.equal(listFeedback(dir).length, 1)
 })
 

@@ -28,7 +28,8 @@ function memory(dir, args, env = {}) {
   const ran = spawnSync('node', [SCRIPT, ...args, '--dest', dir], {
     encoding: 'utf8', env: { ...CLEAN, ...env },
   })
-  return { status: ran.status, out: ran.stdout, err: ran.stderr, json: () => JSON.parse(ran.stdout) }
+  const json = () => JSON.parse(ran.stdout)
+  return { status: ran.status, out: ran.stdout, err: ran.stderr, json }
 }
 
 test('record, list and brief work from the command line', () => {
@@ -40,7 +41,8 @@ test('record, list and brief work from the command line', () => {
     assert.equal(ran.json().entry.who, 'agent-aaaaaa')
   }
   assert.equal(memory(dir, ['list', '--source', 'lint']).json().length, 2)
-  assert.match(memory(dir, ['brief', '--role', 'coder']).json().text, /lint long-line in src\/api: 2x/)
+  const brief = memory(dir, ['brief', '--role', 'coder']).json().text
+  assert.match(brief, /lint long-line in src\/api: 2x/)
   assert.deepEqual(memory(dir, ['validate']).json(), { problems: [] })
 })
 
@@ -52,7 +54,7 @@ test('a bad entry fails with the problem and stores nothing', () => {
   assert.deepEqual(memory(dir, ['list']).json(), [])
 })
 
-test('learn records HEAD with its provenance; forget removes it; no index module is no problem', () => {
+test('learn records HEAD with its provenance; forget removes it; no index is no problem', () => {
   const dir = repo()
   const ran = memory(dir, ['learn', '--seat', 'agent-bbbbbb', '--kind', 'module'])
   assert.equal(ran.status, 0, ran.err)

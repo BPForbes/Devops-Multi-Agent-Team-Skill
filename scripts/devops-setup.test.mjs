@@ -180,7 +180,8 @@ test('project memory stays local: excluded in both modes unless memory.share is 
   assert.ok(!ignored(shared, '.devops/standards.json'))
   const file = path.join(shared, '.devops', 'standards.json')
   const standards = JSON.parse(fs.readFileSync(file, 'utf8'))
-  fs.writeFileSync(file, JSON.stringify({ ...standards, memory: { ...standards.memory, share: true } }))
+  const memory = { ...standards.memory, share: true }
+  fs.writeFileSync(file, JSON.stringify({ ...standards, memory }))
   install({ dest: shared, target: 'claude', shareConfig: true })
   assert.ok(!ignored(shared, '.devops/memory/feedback.jsonl'), 'memory.share commits it')
 })

@@ -267,9 +267,10 @@ test('commands that are not known checks are left alone, and the monitor can be 
   assert.equal(state.get('checkFailures'), undefined)
 })
 
-function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number; findings: { file: string; line: number; remark: string }[] }, devops = false) {
+function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number; findings: { file: string; line: number; remark: string }[] }) {
   const state = new Map<string, unknown>()
   const calls: string[][] = []
+  const devops = { on: false }
   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
     state.set(e.key, e.value)
@@ -277,14 +278,14 @@ function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number
   })
   on('session.root', () => ({ value: '/work' }))
   on('session.cwd', () => ({ value: '/work' }))
-  on('fs.exists', () => ({ value: devops }))
+  on('fs.exists', () => ({ value: devops.on }))
   on('fs.read', () => { throw new Error('missing') })
   on('process.run', (_: unknown, e: { argv: string[] }) => {
     calls.push(e.argv)
     return { value: { exitCode: audit.blocking > 0 ? 1 : 0, stdout: JSON.stringify(audit), stderr: '' } }
   })
   on('tool.call', () => ({ result: {} }))
-  return { state, calls }
+  return { state, calls, devops }
 }
 
 const ONE_BLOCKING = { blocking: 1, nonBlocking: 0, findings: [{ file: 'a.ts', line: 3, remark: 'issue (blocking): this restates what the code does.' }] }
@@ -1749,16 +1750,18 @@ test('a seat that was not fired works as before', async ($, on) => {
   assert.equal(ran.deny, undefined)
 })
 
-const memoryRuns = (runs: string[][]) => runs.filter(a => a.some(x => x.endsWith('devops-memory.mjs')))
-  .map(a => a.slice(a.findIndex(x => x.endsWith('devops-memory.mjs')) + 1))
+const isMemory = (x: string) => x.endsWith('devops-memory.mjs')
+const memoryRuns = (runs: string[][]) => runs.filter(a => a.some(isMemory))
+  .map(a => a.slice(a.findIndex(isMemory) + 1))
 
-test('the person\'s override is logged with its reason, whatever a seat said; a seat cannot type it', async ($, on) => {
+test('the person\'s override is logged with its reason; a seat cannot type it', async ($, on) => {
   const runs: string[][] = []
   engine(on, BLOCKED_NOTE, {
     runs, devops: true, memoryOut: '{"entry":{"id":"fb-0a0a0a0a"}}',
   })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  const seat = await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: 'override ship it' })
+  const asSeat = { command: 'devops', origin: { kind: 'agent' }, args: 'override ship it' }
+  const seat = await $.command.run(asSeat)
   expect(seat.text).toContain('only the person can run it')
   expect(memoryRuns(runs)).toEqual([])
   const done = await $.command.run({
@@ -1771,10 +1774,11 @@ test('the person\'s override is logged with its reason, whatever a seat said; a 
     'override', '--case', 'retry', '--approach', 'sleep loop', '--of', 'qa',
     '--reason', 'ship it anyway', '--person-token', TOKEN, '--dest', '/work',
   ])
-  expect((await $.command.run({ ...PERSON, args: 'override' })).text).toContain('Usage: /devops override')
+  const bare = await $.command.run({ ...PERSON, args: 'override' })
+  expect(bare.text).toContain('Usage: /devops override')
 })
 
-test('a person command is never refused because of a seat verdict: push-ok passes a BLOCKED QA note', async ($, on) => {
+test('a person command is never refused for a seat verdict: push-ok passes BLOCKED QA', async ($, on) => {
   const runs: string[][] = []
   const state = engine(on, BLOCKED_NOTE, { security: CLEAR_NOTE, runs, devops: true })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -1812,8 +1816,9 @@ test('a push that passed over a verdict is not learned', async ($, on) => {
   expect(memoryRuns(runs).filter(a => a[0] === 'learn')).toEqual([])
 })
 
-test('a refused commit logs its lint findings, and a commit re-indexes what it touched', async ($, on) => {
-  const { state, calls } = engineWithAudit(on, ONE_BLOCKING, true)
+test('a refused commit logs its lint findings; a commit re-indexes what it touched', async ($, on) => {
+  const { state, calls, devops } = engineWithAudit(on, ONE_BLOCKING)
+  devops.on = true
   state.set('commentAudit', 'strict')
   const denied = await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
   expect(denied.isError ?? denied.deny).toBeTruthy()

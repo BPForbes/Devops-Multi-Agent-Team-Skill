@@ -352,7 +352,8 @@ async function memoryWord($: EngineInterface, word: string, userArgs: string[]):
   if (proof === undefined) return NO_TOKEN
   const ran = await runPluginScript($, MEMORY_SCRIPT, [word, ...userArgs, ...proof])
   const out = ran.out === undefined ? undefined : redacted(ran.out, proof[1])
-  return word === 'override' ? overrideText(out) : fencedOutput(out ?? `/devops ${word} did nothing`)
+  if (word === 'override') return overrideText(out)
+  return fencedOutput(out ?? `/devops ${word} did nothing`)
 }
 
 /** `/devops override REASON ...`: the person's decision wins; it is logged with the reason. */
@@ -382,7 +383,8 @@ async function recordCheck(
   $: EngineInterface, check: string, outcome: string, attempt: number,
 ): Promise<void> {
   const ref = `${LEDGER_REF} attempt ${attempt}`
-  await memoryRun($, ['record', '--source', 'ci', '--outcome', outcome, '--rule', check, '--ref', ref])
+  const record = ['record', '--source', 'ci', '--outcome', outcome, '--rule', check]
+  await memoryRun($, [...record, '--ref', ref])
 }
 
 /** Re-indexes the files a successful commit touched. */
@@ -406,7 +408,8 @@ async function recordPushOverrides(
   for (const { rule, subject } of rules) {
     const of = rule === 'qa-pass' ? 'qa' : 'security'
     const reason = `push-ok for ${what} over ${rule} (${subject})`
-    await memoryWord($, 'override', ['--of', of, '--rule', rule, '--case', 'push', '--reason', reason])
+    const args = ['--of', of, '--rule', rule, '--case', 'push', '--reason', reason]
+    await memoryWord($, 'override', args)
   }
 }
 const LEDGER_REF = 'devops-skill/thoughts/non-final/check-ledger.md'

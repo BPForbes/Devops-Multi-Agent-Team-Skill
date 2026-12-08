@@ -1,4 +1,5 @@
-// Project memory files: append-only JSON Lines under .devops/memory/, capped with rotation.
+// Project memory files: append-only JSON Lines under .devops/memory/.
+// A log that reaches its size cap is rotated.
 import fs from 'node:fs'
 import path from 'node:path'
 import { projectPath, withLock, writeAtomic } from './devops-store.mjs'
@@ -13,8 +14,12 @@ export const ROTATED_KEEP = 2
 const OWNER_ONLY = 0o600
 
 /** What the standards' `memory` section says when a project does not set it. */
+const DEFAULT_MAX_BYTES = 262144
+const DEFAULT_BRIEF_CHARS = 800
+const DEFAULT_FALSE_POSITIVES = 3
 export const DEFAULT_SETTINGS = Object.freeze({
-  share: false, maxBytes: 262144, briefChars: 800, falsePositiveMin: 3,
+  share: false, maxBytes: DEFAULT_MAX_BYTES, briefChars: DEFAULT_BRIEF_CHARS,
+  falsePositiveMin: DEFAULT_FALSE_POSITIVES,
 })
 
 /** The memory settings in force: the project's standards over the defaults, never a throw. */

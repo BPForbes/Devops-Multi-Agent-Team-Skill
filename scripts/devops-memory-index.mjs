@@ -1,5 +1,6 @@
-// The one seam between project memory and the project index (scripts/devops-index.mjs).
-// The index module may not exist yet, or may fail; memory then goes on without it.
+// The one seam between project memory and the project index.
+// The index is scripts/devops-index.mjs. It may not exist yet, or may
+// fail; memory then goes on without it.
 
 /** Loads the index module; the import is dynamic, so a missing file is an error caught here. */
 const loadIndex = () => import('./devops-index.mjs')

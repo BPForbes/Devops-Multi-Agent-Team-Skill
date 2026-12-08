@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// devops-memory: read and write the project's feedback log and learned entries.
+// The project's feedback log and learned entries, from the command line.
 import { need } from './devops-store.mjs'
 import { argOf, isMain } from './devops-main.mjs'
 import { resolveDest } from './devops-setup.mjs'
@@ -114,7 +114,8 @@ function run(command, dest, argv) {
   const limit = Number(argOf(argv, '--limit') ?? '50')
   switch (command) {
     case 'record': return recordFeedback(dest, {
-      who: seatOf(), ...fieldsOf(argv), falsePositive: argv.includes('--false-positive') || undefined,
+      who: seatOf(), ...fieldsOf(argv),
+      falsePositive: argv.includes('--false-positive') || undefined,
     })
     case 'override': return override(dest, argv)
     case 'learn': return learn(dest, argv)

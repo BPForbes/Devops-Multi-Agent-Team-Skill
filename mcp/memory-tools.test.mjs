@@ -1,4 +1,5 @@
-// The memory_* tools: a seat adds feedback and reports overrides as itself, anyone reads.
+// The memory_* tools: a seat adds feedback and reports overrides as itself,
+// and anyone reads.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,9 +45,10 @@ test('a seat adds feedback as itself; a typed identity is not accepted', async (
 test('a seat cannot write the person\'s voice into the log as a plain feedback entry', async () => {
   const { dest } = makeProject()
   await asSeat(dest, SEAT.coder, async c => {
-    assert.equal(failed(await call(c, 'memory_feedback_add', { source: 'human', outcome: 'fixed' })), true)
-    assert.equal(failed(await call(c, 'memory_feedback_add', { source: 'qa', outcome: 'override' })), true)
-    assert.equal(failed(await call(c, 'memory_feedback_add', { source: 'qa', outcome: 'fixed', x: 1 })), true)
+    const add = args => call(c, 'memory_feedback_add', args)
+    assert.equal(failed(await add({ source: 'human', outcome: 'fixed' })), true)
+    assert.equal(failed(await add({ source: 'qa', outcome: 'override' })), true)
+    assert.equal(failed(await add({ source: 'qa', outcome: 'fixed', x: 1 })), true)
     assert.deepEqual(listFeedback(dest), [])
   })
 })
@@ -65,7 +67,7 @@ test('a seat\'s override report is logged as not typed by the person', async () 
   assert.ok(fs.existsSync(path.join(dest, '.devops', 'memory', 'rejected.jsonl')))
 })
 
-test('the log and the learned entries are read by anyone, with flags and rejected approaches', async () => {
+test('anyone reads the log, its flags, the rejected approaches and what was learned', async () => {
   const { dest } = makeProject()
   addLearned(dest, { commit: 'a'.repeat(40), seat: SEAT.coder, kind: 'module', summary: 'x' })
   await asSeat(dest, SEAT.qa, async c => {
@@ -85,7 +87,8 @@ test('the log and the learned entries are read by anyone, with flags and rejecte
 
 test('a sent handoff puts its verdict in the log; a kind with none adds nothing', () => {
   const { dest } = makeProject()
-  const payload = kind => ({ kind, item: 'item-aaaaaa', reason: 'bad naming', from: { agent: SEAT.coder } })
+  const from = { agent: SEAT.coder }
+  const payload = kind => ({ kind, item: 'item-aaaaaa', reason: 'bad naming', from })
   afterHandoff(dest, payload('review-send-back'))
   afterHandoff(dest, payload('coder-to-review'))
   afterHandoff(dest, undefined)

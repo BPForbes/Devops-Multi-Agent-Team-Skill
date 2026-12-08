@@ -1,15 +1,17 @@
 // The memory_* MCP tools: read and add feedback, read learned entries, record an override.
 import {
-  CAUSES, OUTCOMES, SOURCES, flagsOf, listFeedback, listLearned, recordFeedback, recordOverride,
+  CAUSES, OUTCOMES, SOURCES, TEXT_LIMITS, flagsOf, listFeedback, listLearned, recordFeedback, recordOverride,
   recordHandoff, rejectedFor,
 } from '../scripts/devops-memory-log.mjs'
 import { reindexPaths } from '../scripts/devops-memory-index.mjs'
 
-const MAX_TEXT = 500
+const { short: SHORT, line: LINE, finding: FINDING, reason: REASON } = TEXT_LIMITS
 const MAX_LIST = 200
 const line = max => ({ type: 'string', maxLength: max })
 const SEAT_SOURCES = SOURCES.filter(source => source !== 'human')
 const SEAT_OUTCOMES = OUTCOMES.filter(outcome => outcome !== 'override')
+
+const ENTRY_FIELDS = ['source', 'outcome', 'rule', 'finding', 'file', 'cause', 'reason', 'ref']
 
 /** The fields of a feedback or override call that go into the entry as they are. */
 const pick = (args, keys) => Object.fromEntries(keys.filter(k => args[k] !== undefined)
@@ -32,15 +34,15 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         type: 'object',
         properties: {
           dest, source: { enum: SEAT_SOURCES }, outcome: { enum: SEAT_OUTCOMES },
-          rule: line(80), finding: line(300), file: line(300), cause: { enum: CAUSES },
-          reason: line(MAX_TEXT), ref: line(200), falsePositive: { type: 'boolean' },
+          rule: line(SHORT), finding: line(FINDING), file: line(FINDING), cause: { enum: CAUSES },
+          reason: line(REASON), ref: line(LINE), falsePositive: { type: 'boolean' },
         },
         required: ['source', 'outcome'],
         additionalProperties: false,
       },
       annotations: write,
       run: args => recordFeedback(projectDir(args), {
-        ...pick(args, ['source', 'outcome', 'rule', 'finding', 'file', 'cause', 'reason', 'ref']),
+        ...pick(args, ENTRY_FIELDS),
         falsePositive: args.falsePositive, who: seatCaller(),
       }),
     },
@@ -53,7 +55,7 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
       inputSchema: {
         type: 'object',
         properties: {
-          dest, source: { enum: SOURCES }, rule: line(80), file: line(300), case: line(80),
+          dest, source: { enum: SOURCES }, rule: line(SHORT), file: line(FINDING), case: line(SHORT),
           limit: { type: 'integer', minimum: 1, maximum: MAX_LIST },
         },
         additionalProperties: false,
@@ -89,8 +91,8 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
       inputSchema: {
         type: 'object',
         properties: {
-          dest, reason: { type: 'string', minLength: 1, maxLength: MAX_TEXT }, case: line(80),
-          of: { enum: SEAT_SOURCES }, rule: line(80), file: line(300), approach: line(300),
+          dest, reason: { type: 'string', minLength: 1, maxLength: REASON }, case: line(SHORT),
+          of: { enum: SEAT_SOURCES }, rule: line(SHORT), file: line(FINDING), approach: line(FINDING),
         },
         required: ['reason'],
         additionalProperties: false,
