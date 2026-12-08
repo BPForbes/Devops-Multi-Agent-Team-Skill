@@ -638,7 +638,8 @@ const WORDS = {
     }))
     return { released: out.released, assigned: out.assigned }
   },
-  // Showing strictness is open; setting it is the person's (`all` sets every dimension).
+  // Showing strictness is open; setting it is the person's.
+  // `all` sets every dimension.
   strictness({ dest, input }) {
     const role = input.role
     if (input.level === undefined) return strictnessView(repoOf(dest, input), role)
@@ -646,7 +647,8 @@ const WORDS = {
       dimension: input.dimension ?? 'all', level: input.level, role,
     })
   },
-  // Fires a seat that did not do what the person said; its replacement takes its work.
+  // Fires a seat that did not do what the person said.
+  // Its replacement takes its work.
   fire({ dest, input }) {
     const by = input.granted === 'client' ? 'client' : input.caller
     const out = boardChange(dest, board => fireSeat(board, {

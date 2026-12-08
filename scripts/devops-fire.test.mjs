@@ -1,4 +1,4 @@
-// Acceptance: a seat that did not do what the person said is fired and replaced.
+// Acceptance: a seat that ignores the person is fired and replaced.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

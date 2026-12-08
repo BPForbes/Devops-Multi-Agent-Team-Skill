@@ -1,4 +1,5 @@
-// Fires a seat that did not do what the person said, and hands its work to a replacement seat.
+// Fires a seat that did not do what the person said, and hands its
+// work to a replacement seat.
 import { cleanText, isFired, need, normalizeBoard } from './devops-board.mjs'
 import { seatEnv, subagentTypeOf, teammateName } from './devops-autopilot.mjs'
 import { roleOf, seatTeam, settleLoans } from './devops-duty.mjs'

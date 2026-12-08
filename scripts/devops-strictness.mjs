@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Strictness: how far the team may act on the person's behalf, per dimension and per role.
+// Strictness: how far the team may act on the person's behalf,
+// per dimension and per role.
 import { need } from './devops-board.mjs'
-import { isMain } from './devops-main.mjs'
+import { argOf, isMain } from './devops-main.mjs'
 import { localValues, setLocal, unsetLocal } from './devops-publication.mjs'
 import { standardRoles } from './devops-roles.mjs'
 
@@ -153,12 +154,6 @@ export function impliedSteps(levels) {
 }
 
 const USAGE = 'usage: devops-strictness implied|show --dest DIR [--role ROLE]'
-
-/** The value after `flag` in argv. */
-const argOf = (argv, flag) => {
-  const at = argv.indexOf(flag)
-  return at === -1 ? undefined : argv[at + 1]
-}
 
 /** The command line: `implied` for the hook's chat push, `show` for a role's levels. */
 function main(argv) {

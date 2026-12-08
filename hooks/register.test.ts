@@ -17,9 +17,9 @@ const SEC_FILE = '/work/devops-skill/thoughts/non-final/security-sec-0a0a0a.md'
 const BOARD_FILE = '/work/devops-skill/thoughts/non-final/board.json'
 
 /** The QA and security notes the fake folder holds, and what each one reads as. */
-function noteFiles(
-  on: any, note: string | undefined, security: string | undefined, board?: string,
-) {
+type Notes = { note?: string; security?: string; board?: string }
+
+function noteFiles(on: any, { note, security, board }: Notes) {
   const entry = (name: string) => ({ name, kind: 'file', size: 1, mtimeMs: 1, isLink: false })
   on('fs.list', (_: unknown, e: { path?: string }) => ({
     value: e.path === QA_DIR
@@ -165,7 +165,7 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
       },
     }
   })
-  noteFiles(on, note, security, setup.board)
+  noteFiles(on, { note, security, board: setup.board })
   on('prompt.submit', (_: unknown, e: unknown) => e)
   on('fs.exists', () => ({ value: false }))
   on('tool.call', () => ({ result: {} }))
@@ -1696,7 +1696,7 @@ test('a chat "push" approves the waiting merge reports and grants the push', asy
   assert.ok(String(state.get('impliedNote')).includes('One push is allowed'))
 })
 
-test('at prereqs 100 a chat "push" implies nothing; push-ok is still the person\'s', async ($, on) => {
+test('at prereqs 100 a chat "push" implies nothing', async ($, on) => {
   const state = engine(on, PASS_NOTE, {
     security: CLEAR_NOTE, implied: { ...STEPS, grant: false, approve: false, branch: false },
   })
@@ -1705,7 +1705,7 @@ test('at prereqs 100 a chat "push" implies nothing; push-ok is still the person\
   assert.ok(String(state.get('impliedNote')).includes('implies nothing'))
 })
 
-test('a strict security level keeps a chat "push" from passing over a missing CLEAR', async ($, on) => {
+test('strict security keeps a chat "push" from passing over a missing CLEAR', async ($, on) => {
   const state = engine(on, PASS_NOTE, { implied: { ...STEPS, missingSecurity: false } })
   await $.prompt.submit(CHAT_PUSH)
   const refused = await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
