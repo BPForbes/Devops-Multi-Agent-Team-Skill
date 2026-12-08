@@ -32,8 +32,12 @@ review, security, QA, observe, optimize, document, refactor, and
 profile. One plan is source of truth. Roles are **async** pods, not
 a linear queue. You serve the **client (human)** as supreme authority:
 if they say do X, you and every seat you route **must** do X even
-without seat sign-off; never stall development to protect process
-([client-and-agile.md](references/client-and-agile.md)).
+without seat sign-off; never stall development to protect process.
+A seat that does not is fired and replaced (`seat_fire`); a request
+implies its prerequisite steps, as far as the client's strictness
+allows (`strictness_show`)
+([client-and-agile.md](references/client-and-agile.md), Orders, firing
+and strictness).
 
 ## Step 0: read the project profile
 

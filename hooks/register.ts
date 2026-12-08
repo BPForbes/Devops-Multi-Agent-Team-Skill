@@ -35,13 +35,13 @@ const HUMAN_ONLY_WORDS = new Set([
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'closure', 'sprint-waive',
+  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness',
 ])
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
-  'identity', 'seat-move',
+  'identity', 'seat-move', 'fire',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -72,6 +72,7 @@ function isPersonOnly(word: string, rest: string): boolean {
   if (HUMAN_ONLY_WORDS.has(word)) return true
   if (word === 'config') return CONFIG_WRITES.has(shellWords(rest)[0] ?? '')
   if (word === 'closure') return shellWords(rest).length > 0
+  if (word === 'strictness') return withoutFlags(shellWords(rest), ['--role']).length > 0
   return word === 'setup' && rest.split(/\s+/)[0] === 'claude'
 }
 
@@ -137,6 +138,7 @@ async function grantPush(
   ids: string[] = [],
   risk?: string,
   goals: string[] = [],
+  implied?: Implied,
 ): Promise<string> {
   const tree = await headTree($)
   if (tree === undefined) return `The tree cannot be read; no push is allowed. ${NO_CHECKOUT_HINT}`
@@ -150,12 +152,125 @@ async function grantPush(
   }
   await $.state.set(PUSH_KEY, tree)
   await $.state.set(PUSH_REPORTS, ids)
+  await $.state.set(IMPLIED_REF, implied === undefined ? false : { ...implied, tree })
   const board = ids.length > 0 ? `\n${ran.out ?? ''}`
     : '\nNo merge report waits for you, so this push approves none.'
   return `One push is allowed on tree ${tree.slice(0, 12)} (human word is final; `
     + 'same as saying "push" in chat). A missing QA PASS or Security CLEAR is '
     + 'recorded as an override, not a refusal. A new commit voids the grant. '
     + 'It is consumed by that push. Keep development running.' + board
+}
+
+/** What a chat "push" stands for at the project's strictness (scripts/devops-strictness.mjs). */
+type Implied = {
+  grant: boolean; approve: boolean; branch: boolean; risk: boolean
+  missingQa: boolean; missingSecurity: boolean
+}
+const IMPLIED_REF = { plugin: 'devops-multi-agent-team', key: 'impliedPush' } as const
+const IMPLIED_NOTE = { plugin: 'devops-multi-agent-team', key: 'impliedNote' } as const
+const STRICTNESS_SCRIPT = 'devops-strictness.mjs'
+
+/** The outcome of the person's chat "push", shown once to the model. */
+const impliedSection = (note: string) => ({
+  id: `${PLUGIN}:chat-push`,
+  text: `The person said "push". What it did:\n${untrusted(note, { source: 'chat-push' })}`,
+  scope: 'session' as const,
+})
+const IMPLIED_RISK = 'implied by the person\'s chat "push" at the project\'s strictness'
+/** Today's chat push, when the strictness cannot be read: the grant alone. */
+const GRANT_ONLY: Implied = {
+  grant: true, approve: false, branch: false, risk: false, missingQa: true, missingSecurity: true,
+}
+
+/** The steps a chat "push" implies, read from the checkout's strictness settings. */
+async function impliedSteps($: EngineInterface): Promise<Implied> {
+  const checkout = await checkoutRoot($)
+  const where = checkout === undefined ? [] : ['--dest', checkout]
+  const ran = await runPluginScript($, STRICTNESS_SCRIPT, ['implied', ...where])
+  try {
+    const steps = ran.ok ? (JSON.parse(ran.out ?? '') as { steps?: Implied }).steps : undefined
+    return typeof steps?.grant === 'boolean' ? steps : GRANT_ONLY
+  } catch {
+    return GRANT_ONLY
+  }
+}
+
+/** The merge reports waiting for the person, as the chain lists them. */
+async function waitingIds($: EngineInterface): Promise<string[]> {
+  const ran = await runPluginScript($, CHAIN_SCRIPT, ['waiting'])
+  return reportIds(ran.out ?? '').ids
+}
+
+/**
+ * The person's chat "push" with its prerequisites: the waiting merge reports
+ * approved (with a risk override when the strictness allows one), the branch
+ * the push needs allowed, then the grant. At prereqs 100 it implies nothing.
+ */
+async function chatPush($: EngineInterface): Promise<string> {
+  const steps = await impliedSteps($)
+  if (!steps.grant) {
+    return 'Strictness prereqs is 100, so a chat "push" implies nothing: type /devops push-ok.'
+  }
+  const ids = steps.approve ? await waitingIds($) : []
+  const first = await grantPush($, ids, undefined, [], steps)
+  const granted = typeof (await $.state.get(PUSH_KEY)).value === 'string'
+  if (granted || !steps.risk || ids.length === 0) return first
+  return grantPush($, ids, IMPLIED_RISK, [], steps)
+}
+
+/** The refusal for a missing verdict a chat "push" may not pass over at this strictness. */
+async function impliedVerdictDenial(
+  $: EngineInterface, tree: string, rules: { rule: string }[],
+): Promise<string | undefined> {
+  const implied = (await $.state.get(IMPLIED_REF)).value
+  if (implied === undefined || implied === false || implied.tree !== tree) return undefined
+  const kept = rules.find(({ rule }) => (rule === 'qa-pass' ? !implied.missingQa
+    : rule === 'security-clear' && !implied.missingSecurity))
+  if (kept === undefined) return undefined
+  const name = kept.rule === 'qa-pass' ? 'QA PASS' : 'Security CLEAR'
+  return `${PLUGIN}: the ${name} for this tree is missing, and at the project's strictness a `
+    + 'chat "push" does not pass over it. The person types /devops push-ok to override it, '
+    + 'or the seat finishes its check.'
+}
+
+/**
+ * Whether a branch may be created because the person's chat "push" on this
+ * tree implies it; the branch is then recorded as allowed.
+ */
+async function impliedBranch($: EngineInterface, name: string): Promise<boolean> {
+  const implied = (await $.state.get(IMPLIED_REF)).value
+  if (implied === undefined || implied === false || !implied.branch) return false
+  const tree = await headTree($)
+  if (tree === undefined || implied.tree !== tree) return false
+  if ((await $.state.get(PUSH_KEY)).value !== tree) return false
+  const allowed = (await $.state.get(ALLOWED_BRANCHES)).value ?? []
+  await $.state.set(ALLOWED_BRANCHES, [...new Set([...allowed, name])])
+  return true
+}
+
+const ALLOWED_BRANCHES = { plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const
+const BOARD_PATH = 'devops-skill/thoughts/non-final/board.json'
+
+/**
+ * The refusal for a bound seat that was fired (`/devops fire`): every Bash
+ * and write call it makes is refused, so its session can do nothing more.
+ */
+async function firedDenial($: EngineInterface): Promise<string | undefined> {
+  const probe = await seatProbe($)
+  const seat = probe?.exitCode === 0 ? probe.value : ''
+  if (seat === '' || seat === 'orchestration') return undefined
+  const root = await $.session.root()
+  const text = await $.fs.read(`${root}/${BOARD_PATH}`).catch(() => '')
+  let fired: Record<string, { replacement?: string }> | undefined
+  try {
+    fired = (JSON.parse(typeof text === 'string' ? text : '') as { fired?: typeof fired }).fired
+  } catch {
+    return undefined
+  }
+  const record = fired?.[seat]
+  if (record === undefined) return undefined
+  return `${PLUGIN}: seat ${seat} was fired for not doing what the person said. It may do `
+    + `nothing more; seat ${record.replacement ?? 'its replacement'} holds its work. Stop now.`
 }
 
 /** A push-ok naming no report is refused while merge reports wait for the person. */
@@ -181,7 +296,8 @@ async function consumeGrant(
   const ids = (await $.state.get(PUSH_REPORTS)).value ?? []
   await $.state.set(PUSH_KEY, false)
   await $.state.set(PUSH_REPORTS, [])
-  if (pushed && typeof tree === 'string' && ids.length > 0) {
+  await $.state.set(IMPLIED_REF, false)
+  if (typeof tree === 'string' && ids.length > 0) {
     await personChain($, ['pushed', '--tree', tree, ...ids])
   }
 }
@@ -296,7 +412,7 @@ const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
 const REPO_WORDS = new Set([
   'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
-  'advance', 'sign', 'seat-move',
+  'advance', 'sign', 'strictness',
 ])
 
 /** Whether the hook's caller must be treated as a bound seat. */
@@ -440,6 +556,8 @@ async function publishDenial(
   if (security.verdict !== 'CLEAR' || security.tree !== tree) {
     rules.push({ rule: 'security-clear', subject: security.verdict ?? 'none' })
   }
+  const strict = await impliedVerdictDenial($, tree, rules)
+  if (strict !== undefined) return strict
   if (rules.length > 0) {
     const past = (await $.state.get(OVERRIDES_KEY)).value ?? []
     const stamped = new Date().toISOString()
@@ -991,12 +1109,12 @@ export const register: Register = on => {
     return next(e)
   })
 
-// A chat "push" grants one push, as /devops push-ok does.
+// A chat "push" grants one push with the prerequisites the strictness implies.
   on('prompt.submit', async ($, e, next) => {
     const message = e as { text?: unknown; origin?: { kind?: unknown } }
     const kind = typeof message.origin?.kind === 'string' ? message.origin.kind : undefined
     if (typeof message.text === 'string' && chatAuthorizesPush(message.text, kind)) {
-      await grantPush($)
+      await $.state.set(IMPLIED_NOTE, await chatPush($))
     }
     return next(e)
   })
@@ -1255,9 +1373,12 @@ export const register: Register = on => {
   // Advisory: a same-user process can still write these files.
   for (const tool of PROTECTED_WRITE_TOOLS) {
     on('tool.call', { tool }, async ($, e, next) => {
+      if (!(await skillActive($))) return next(e)
+      const fired = await firedDenial($)
+      if (fired !== undefined) return { deny: fired }
       const target = fileTargetOf(e)
-      const guarded = target === undefined || isProtectedLocation(target)
-      if (!guarded || !(await skillActive($))) return next(e)
+      const guarded = target === undefined || isProtectedPath(target)
+      if (!guarded) return next(e)
       if (!(await seatIsBound($))) return next(e)
       if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }
       return { deny: `${PLUGIN}: ${PROTECTED_REASON}.` }
@@ -1266,6 +1387,8 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
+    const fired = await firedDenial($)
+    if (fired !== undefined) return { deny: fired }
     const named = seatSealDenial(e.command)
     const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
     if (sealed !== undefined) return { deny: `${PLUGIN}: ${sealed}.` }
@@ -1282,6 +1405,7 @@ export const register: Register = on => {
           await $.state.get({ plugin: 'devops-multi-agent-team', key: 'allowedBranches' } as const)
         ).value ?? []
         if (action.name !== undefined && allowed.includes(action.name)) continue
+        if (action.name !== undefined && (await impliedBranch($, action.name))) continue
         return {
           deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. Stay on the current branch and use a detached worktree (git worktree add --detach) for side work; the person can allow a branch with /devops allow-branch NAME.`,
         }
@@ -1396,7 +1520,11 @@ export const register: Register = on => {
   })
 
   on('prompt.compose', async ($, e, next) => {
-    const composed = await next(e)
+    const raw = await next(e)
+    const note = (await $.state.get(IMPLIED_NOTE)).value
+    if (typeof note === 'string' && note !== '') await $.state.set(IMPLIED_NOTE, '')
+    const composed = typeof note === 'string' && note !== ''
+      ? { ...raw, sections: [...raw.sections, impliedSection(note)] } : raw
     if (!(await skillActive($))) return composed
     const root = await $.session.root()
     const languages = (await $.state.get(LANGUAGES_REF)).value ?? []

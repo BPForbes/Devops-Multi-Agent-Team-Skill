@@ -5,7 +5,7 @@ import {
   AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
-  BOARD_FILE, emptyBoard, mintId, normalizeBoard,
+  BOARD_FILE, emptyBoard, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
@@ -27,6 +27,7 @@ import {
   addDocument, documentsView, passDocuments, requestDocuments,
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
+import { fireSeat } from './devops-fire.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
@@ -40,6 +41,7 @@ import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
+import { setStrictness, strictnessView } from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
 import {
@@ -234,7 +236,11 @@ export function deliverModule(dest, roots, { work, module }) {
 }
 
 /** The Business Analyst of the loop, or of the draft before it. */
-export const analystOf = dest => readLoop(dest)?.ba ?? readDraft(dest)?.ba
+/** The loop's Business Analyst, or the seat that replaced it once it was fired. */
+export const analystOf = dest => {
+  const ba = readLoop(dest)?.ba ?? readDraft(dest)?.ba
+  return ba === undefined ? undefined : successorOf(readBoard(dest), ba)
+}
 
 /** `mayJudge` bound to the seats registered on the project's team boards. */
 export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {}) => {
@@ -281,25 +287,32 @@ function updateTeamMembers(dest, updates) {
   }
 }
 
-const MAX_LOGGED_ERROR = 200
-const boundedMessage = error => String(error.message ?? error).slice(0, MAX_LOGGED_ERROR)
-
-/** The log's error text: a parser's quote of the input is never kept. */
-const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
-  : boundedMessage(error))
-
-/** The publication branch, or the failure, so a git error does not stop allocation. */
-function openPublication(repo, title) {
-  try {
-    return ensurePublication(repo, { title })
-  } catch (error) {
-    return { branch: null, created: false, reason: boundedMessage(error) }
-  }
+/** Puts the fired seat's replacement in its place on its team's own board. */
+function replaceMember(dest, { seat, replacement, team }) {
+  if (team === null || !fs.existsSync(teamFile(dest, team))) return
+  teamAction(dest, team, current => ({
+    board: {
+      ...current,
+      members: (current.members ?? []).map(member => (member.agent === seat
+        ? { ...member, agent: replacement } : member)),
+    },
+  }))
 }
 
-/** Writes the sprint the allocation just opened, while the loop lock is already held. */
-function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }) {
-  const publication = first ? openPublication(repo, draft.title) : undefined
+/** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
+function allocateDraft(dest, roots, by, repo = dest) {
+  const draft = readDraft(dest)
+  if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
+  const first = readLoop(dest) === undefined
+  const versions = { node: process.versions.node, schema: '1' }
+  const carry = readLoop(dest)?.carry
+  const mapStale = mapStaleAt(dest, roots)
+  const waivers = readLoop(dest)?.waivers
+  const out = boardChange(dest, board => allocateAutopilot(board, draft, {
+    by, at: now(), versions, carry, mapStale, waivers,
+  }))
+// The first sprint makes the publication branch after acceptance.
+  if (first) ensurePublication(repo, { title: draft.title })
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -625,6 +638,24 @@ const WORDS = {
     }))
     return { released: out.released, assigned: out.assigned }
   },
+  // Showing strictness is open; setting it is the person's (`all` sets every dimension).
+  strictness({ dest, input }) {
+    const role = input.role
+    if (input.level === undefined) return strictnessView(repoOf(dest, input), role)
+    return setStrictness(repoOf(dest, input), {
+      dimension: input.dimension ?? 'all', level: input.level, role,
+    })
+  },
+  // Fires a seat that did not do what the person said; its replacement takes its work.
+  fire({ dest, input }) {
+    const by = input.granted === 'client' ? 'client' : input.caller
+    const out = boardChange(dest, board => fireSeat(board, {
+      seat: input.seat, reason: input.reason, by, at: now(),
+      known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
+    }))
+    replaceMember(dest, out.fired)
+    return { fired: out.fired, work: out.work, brief: out.brief }
+  },
   // Showing the closure level is open; setting it is the person's.
   closure({ dest, input }) {
     if (input.level !== undefined) setClosure(dest, input.level)
@@ -864,18 +895,11 @@ function governanceInput(word, words) {
   }
 }
 
-/** The flags each work-item word reads, and how many words each takes. */
-const WORD_FLAGS = Object.freeze({
-  comment: {
-    '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
-    '--resolve': 0,
-  },
-  hours: { '--points': 1, '--note': Infinity },
-  budget: { '--unit': 1 },
-  concern: { '--tree': 1 },
-  reassign: { '--reason': Infinity },
-  duty: { '--assign': 0, '--signer': 1, '--lend': 1 },
-  seatMove: { '--reason': Infinity },
+/** The flags the work-item words read, and how many words each takes: one for a value. */
+const FLAGS = Object.freeze({
+  '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
+  '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
+  '--assign': 0, '--resolve': 0, '--signer': 1, '--lend': 1, '--role': 1,
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -963,6 +987,20 @@ function seatMoveInput(words) {
   return { seat: rest[0], to: rest[1], reason }
 }
 
+/** `strictness [DIMENSION|all] [LEVEL|default] [--role ROLE]`; a lone level sets every dimension. */
+function strictnessInput(words) {
+  const { rest, flag } = splitFlags(words)
+  const role = flag('--role')
+  if (rest.length === 1) return { dimension: 'all', level: rest[0], role }
+  return { dimension: rest[0], level: rest[1], role }
+}
+
+/** `fire SEAT REASON` or `fire SEAT --reason REASON`. */
+function fireInput(words) {
+  const { rest, flag } = splitFlags(words)
+  return { seat: rest[0], reason: flag('--reason') ?? (rest.slice(1).join(' ') || undefined) }
+}
+
 /** Inputs of the work-item words typed after /devops; undefined for any other word. */
 function workItemInput(word, words) {
   switch (word) {
@@ -974,6 +1012,8 @@ function workItemInput(word, words) {
     case 'concern': return concernInput(words)
     case 'close': return { goal: words[0] }
     case 'closure': return { level: words[0] }
+    case 'strictness': return strictnessInput(words)
+    case 'fire': return fireInput(words)
     case 'duty': return dutyInput(words)
     case 'seat-move': return seatMoveInput(words)
     default: return undefined

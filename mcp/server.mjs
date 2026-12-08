@@ -162,7 +162,8 @@ const runAsSeat = (args, word) => orch.runWord(
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
-  'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move',
+  'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
+  'seat_fire',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -2605,6 +2606,21 @@ const TOOLS = [
     run: args => runAsSeat(args, 'closure'),
   },
   {
+    name: 'strictness_show',
+    description: [
+      'The strictness levels in force (security, review, qa, prereqs; 1 lenient to 100',
+      'strictest) for the team or one role, with what each level asks of a seat. Only the',
+      'person sets them, by typing /devops strictness.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, role: { type: 'string', pattern: '^[a-z][a-z-]{0,39}$' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'strictness'),
+  },
+  {
     name: 'goal_close',
     description: [
       'Orchestration only: propose closing a goal; it closes only when the closure level',
@@ -2686,6 +2702,29 @@ const TOOLS = [
     run: args => {
       onlyOrchestration('moves a seat')
       return runAsSeat(args, 'seat-move')
+    },
+  },
+  {
+    name: 'seat_fire',
+    description: [
+      'Orchestration only: fire a seat that did not do what the person said. Mints a',
+      'replacement seat with the same role and team, hands it the seat\'s open and held',
+      'work, refuses every later call by the fired seat, and returns the brief to stop the',
+      'fired session and start the replacement. A business-analyst seat is the person\'s to fire.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, seat: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+        reason: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
+      },
+      required: ['seat', 'reason'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+    run: args => {
+      onlyOrchestration('fires a seat')
+      return runAsSeat(args, 'fire')
     },
   },
   {

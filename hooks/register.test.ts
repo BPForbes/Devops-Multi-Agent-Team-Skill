@@ -14,9 +14,12 @@ const BLOCKED_NOTE = `Publish gate: BLOCKED\ntree: ${TREE}\n`
 
 const CLEAR_NOTE = `Security: CLEAR\ntree: ${TREE}\n`
 const SEC_FILE = '/work/devops-skill/thoughts/non-final/security-sec-0a0a0a.md'
+const BOARD_FILE = '/work/devops-skill/thoughts/non-final/board.json'
 
 /** The QA and security notes the fake folder holds, and what each one reads as. */
-function noteFiles(on: any, note: string | undefined, security: string | undefined) {
+function noteFiles(
+  on: any, note: string | undefined, security: string | undefined, board?: string,
+) {
   const entry = (name: string) => ({ name, kind: 'file', size: 1, mtimeMs: 1, isLink: false })
   on('fs.list', (_: unknown, e: { path?: string }) => ({
     value: e.path === QA_DIR
@@ -27,7 +30,8 @@ function noteFiles(on: any, note: string | undefined, security: string | undefin
       : [],
   }))
   on('fs.read', (_: unknown, e: { path?: string }) => ({
-    value: e.path === SEC_FILE ? (security ?? '') : (note ?? ''),
+    value: e.path === SEC_FILE ? (security ?? '')
+      : board !== undefined && e.path === BOARD_FILE ? board : (note ?? ''),
   }))
 }
 
@@ -62,6 +66,10 @@ interface Setup {
   chainRefuses?: string
   chainWaiting?: string
   gate?: string
+  /** What devops-strictness.mjs implied prints: the steps a chat "push" stands for. */
+  implied?: Record<string, boolean>
+  /** The board.json text the hook reads for fired seats. */
+  board?: string
 }
 
 const TOKEN = 'tok-0123456789abcdef'
@@ -99,6 +107,10 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
       if (seat?.fails === true) return { value: { exitCode: 127, stdout: '', stderr: 'no' } }
       const exitCode = bound === undefined ? 1 : 0
       return { value: { exitCode, stdout: `${bound ?? ''}\n`, stderr: '' } }
+    }
+    if (argv.some(a => a.endsWith('devops-strictness.mjs'))) {
+      const stdout = JSON.stringify({ steps: setup.implied })
+      return { value: { exitCode: setup.implied === undefined ? 2 : 0, stdout, stderr: '' } }
     }
     if (argv.some(a => a.endsWith('devops-token.mjs'))) {
       if (tokenFails === true) return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
@@ -153,7 +165,8 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
       },
     }
   })
-  noteFiles(on, note, security)
+  noteFiles(on, note, security, setup.board)
+  on('prompt.submit', (_: unknown, e: unknown) => e)
   on('fs.exists', () => ({ value: false }))
   on('tool.call', () => ({ result: {} }))
   return state
@@ -275,7 +288,7 @@ test('a commit is audited: the finding is added to the result, and the staged di
   const ran = await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
   assert.ok(String(ran.context).includes('lint: 1 blocking'))
   assert.ok(String(ran.context).includes('a.ts:3'))
-  const audits = () => calls.filter(argv => argv[0] !== 'git')
+  const audits = () => calls.filter(argv => !['git', 'printenv'].includes(argv[0]))
   assert.ok(audits()[0].includes('--staged'))
   await $.tool.call({ tool: 'Bash', command: 'git commit -am "x"' })
   assert.ok(!audits()[1].includes('--staged'))
@@ -1662,4 +1675,70 @@ test('what a word prints is fenced for the model: other text is fenced whole', a
   expect(String(plain.text).split('</untrusted>').length).toBe(2)
   const seat = await $.command.run({ command: 'devops', origin: { kind: 'agent' }, args: 'log' })
   expect(String(seat.text).startsWith('<untrusted source="word-output">')).toBe(true)
+})
+
+const STEPS = {
+  grant: true, approve: true, branch: true, risk: false, missingQa: true, missingSecurity: true,
+}
+const CHAT_PUSH = { text: 'push', origin: { kind: 'composer' } }
+const REPORT_ID = 'report-0c0c0c'
+
+test('a chat "push" approves the waiting merge reports and grants the push', async ($, on) => {
+  const runs: string[][] = []
+  const state = engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, implied: STEPS, chainWaiting: REPORT_ID, runs,
+  })
+  await $.prompt.submit(CHAT_PUSH)
+  expect(state.get('pushAuthorized')).toBe(TREE)
+  assert.deepEqual(state.get('pushReports'), [REPORT_ID])
+  const approve = runs.find(argv => argv[1]?.endsWith('devops-chain.mjs') && argv[2] === 'approve')
+  assert.ok(approve !== undefined && approve.includes(REPORT_ID))
+  assert.ok(String(state.get('impliedNote')).includes('One push is allowed'))
+})
+
+test('at prereqs 100 a chat "push" implies nothing; push-ok is still the person\'s', async ($, on) => {
+  const state = engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, implied: { ...STEPS, grant: false, approve: false, branch: false },
+  })
+  await $.prompt.submit(CHAT_PUSH)
+  expect(state.get('pushAuthorized') ?? false).toBe(false)
+  assert.ok(String(state.get('impliedNote')).includes('implies nothing'))
+})
+
+test('a strict security level keeps a chat "push" from passing over a missing CLEAR', async ($, on) => {
+  const state = engine(on, PASS_NOTE, { implied: { ...STEPS, missingSecurity: false } })
+  await $.prompt.submit(CHAT_PUSH)
+  const refused = await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
+  assert.ok(String(refused.deny).includes('Security CLEAR'))
+  await $.command.run({ command: 'devops', args: 'push-ok', origin: { kind: 'composer' } })
+  const typed = await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
+  assert.equal(typed.deny, undefined)
+  expect(state.get('pushAuthorized')).toBe(false)
+})
+
+test('the branch a chat "push" needs may be created while its grant stands', async ($, on) => {
+  const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE, implied: STEPS })
+  const before = await $.tool.call({ tool: 'Bash', command: 'git checkout -b side/fix-x' })
+  assert.ok(String(before.deny).includes('is refused'))
+  await $.prompt.submit(CHAT_PUSH)
+  const after = await $.tool.call({ tool: 'Bash', command: 'git checkout -b side/fix-x' })
+  assert.equal(after.deny, undefined)
+  assert.deepEqual(state.get('allowedBranches'), ['side/fix-x'])
+})
+
+test('a fired seat is refused every Bash and file write', async ($, on) => {
+  const seat = 'agent-0f0f0f'
+  const board = JSON.stringify({ fired: { [seat]: { replacement: 'agent-0e0e0e' } } })
+  engine(on, PASS_NOTE, { seat: { value: seat }, board })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  assert.ok(String(ran.deny).includes('was fired'))
+  const wrote = await $.tool.call({ tool: 'Write', file_path: '/work/src/a.ts', content: 'x' })
+  assert.ok(String(wrote.deny).includes('agent-0e0e0e'))
+})
+
+test('a seat that was not fired works as before', async ($, on) => {
+  const board = JSON.stringify({ fired: { 'agent-0f0f0f': { replacement: 'agent-0e0e0e' } } })
+  engine(on, PASS_NOTE, { seat: { value: 'agent-0d0d0d' }, board })
+  const ran = await $.tool.call({ tool: 'Bash', command: 'ls' })
+  assert.equal(ran.deny, undefined)
 })

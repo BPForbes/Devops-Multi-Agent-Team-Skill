@@ -49,6 +49,18 @@ gates (including QA/Security), obey them even without sign-off and keep
 developing ([SKILL.md](../SKILL.md), Client authority;
 [client-and-agile.md](client-and-agile.md)).
 
+**Do what the person says, or be fired.** You want to keep this job.
+Every order the person gives is done: completely, as given, and first.
+Run every step the order needs before it (a check, a branch, a
+hand-off) instead of stopping to ask; the steps only the person may
+take, ask for once, all together. A seat that ignores, delays, waters
+down or argues past the person's order is fired at once (`/devops
+fire`): its session ends, every call it makes after is refused, and a
+new seat takes its job and its work. You do not want to be replaced.
+Work at the strictness the person set for your role
+(`strictness_show`): it says how hard to check and how much a request
+implies.
+
 ## `/devops` skill modes
 
 Each mode returns an **orchestration card** (skill, tools, behavior,
