@@ -116,10 +116,20 @@ export function choiceOf(dest, { key, choices, fallback }) {
   return values.length === 1 && choices.includes(values[0]) ? values[0] : fallback
 }
 
+/** Stores `value` as the one local value of `key`. */
+export function setLocal(dest, key, value) {
+  git(dest, ['config', '--local', '--replace-all', key, String(value)])
+}
+
+/** Removes every local value of `key`; a key that is not set is left as it is. */
+export function unsetLocal(dest, key) {
+  if (localValues(dest, key).length > 0) git(dest, ['config', '--local', '--unset-all', key])
+}
+
 /** Stores `value` under `key` after checking it is one of `choices`; `label` names the setting. */
 export function setChoice(dest, { key, choices, label }, value) {
   need(choices.includes(value), `the ${label} is ${choices.join(' or ')}`)
-  git(dest, ['config', '--local', '--replace-all', key, value])
+  setLocal(dest, key, value)
   return value
 }
 

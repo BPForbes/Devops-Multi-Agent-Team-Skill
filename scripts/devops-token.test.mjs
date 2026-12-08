@@ -120,7 +120,8 @@ test('the hook PERSON_WORDS equal the client-only words of the permission table'
   assert.deepEqual([...hookSet('PERSON_WORDS')].sort(), [...derived].sort())
   const wholeWord = hookSet('HUMAN_ONLY_WORDS')
   for (const word of derived) {
-    if (word !== 'closure') assert.ok(wholeWord.has(word), `${word} is person-only in the hook`)
+    const setterOnly = word === 'closure' || word === 'strictness'
+    if (!setterOnly) assert.ok(wholeWord.has(word), `${word} is person-only in the hook`)
   }
 })
 

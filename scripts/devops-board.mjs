@@ -963,10 +963,26 @@ export function teamRowOf(board, goal) {
     .findLast(t => (t.goals ?? []).includes(goal))
 }
 
-/** The lead the NEWEST allocation naming `team` gives it, or undefined. */
+/** The longest chain of firings `successorOf` follows. */
+const MAX_FIRINGS = 64
+
+/** Whether `seat` was fired (`/devops fire`). */
+export const isFired = (board, seat) => board?.fired?.[seat] !== undefined
+
+/** The seat now standing in for `seat`: its replacement, followed through later firings. */
+export function successorOf(board, seat) {
+  let at = seat
+  for (let step = 0; step < MAX_FIRINGS && isFired(board, at); step += 1) {
+    at = board.fired[at].replacement
+  }
+  return at
+}
+
+/** The lead the NEWEST allocation naming `team` gives it (its replacement once fired), or undefined. */
 export function teamLead(board, team) {
-  return Object.values(board.allocations ?? {}).flatMap(a => a.teams)
+  const lead = Object.values(board.allocations ?? {}).flatMap(a => a.teams)
     .findLast(t => t.team === team)?.lead
+  return lead === undefined ? undefined : successorOf(board, lead)
 }
 
 /** The reason a seat-move records on the work it pauses and on the seat's history. */

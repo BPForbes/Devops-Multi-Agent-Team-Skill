@@ -5,7 +5,7 @@ import {
   AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
-  BOARD_FILE, emptyBoard, mintId, normalizeBoard,
+  BOARD_FILE, emptyBoard, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
@@ -27,6 +27,7 @@ import {
   addDocument, documentsView, passDocuments, requestDocuments,
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
+import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
@@ -40,6 +41,7 @@ import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
+import { setStrictness, strictnessView } from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
 import {
@@ -234,7 +236,11 @@ export function deliverModule(dest, roots, { work, module }) {
 }
 
 /** The Business Analyst of the loop, or of the draft before it. */
-export const analystOf = dest => readLoop(dest)?.ba ?? readDraft(dest)?.ba
+/** The loop's Business Analyst, or the seat that replaced it once it was fired. */
+export const analystOf = dest => {
+  const ba = readLoop(dest)?.ba ?? readDraft(dest)?.ba
+  return ba === undefined ? undefined : successorOf(readBoard(dest), ba)
+}
 
 /** `mayJudge` bound to the seats registered on the project's team boards. */
 export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {}) => {
@@ -278,6 +284,35 @@ function updateTeamMembers(dest, updates) {
         ? { team, members, items: [], refusals: [] }
         : { ...current, members },
     }))
+  }
+}
+
+/** The firings Orchestration has not carried out; Orchestration reading them takes them. */
+function takeFired(dest, input) {
+  const pending = pendingFirings(readBoard(dest))
+  if (input.caller !== 'orchestration' || pending.length === 0) return { pending }
+  boardChange(dest, board => ({ board: takeFirings(board, now()) }))
+  return { pending }
+}
+
+/** Puts the fired seat's replacement in its place on its team's own board. */
+function replaceMember(dest, { seat, replacement, team }) {
+  if (team === null || !fs.existsSync(teamFile(dest, team))) return
+  teamAction(dest, team, current => ({
+    board: {
+      ...current,
+      members: (current.members ?? []).map(member => (member.agent === seat
+        ? { ...member, agent: replacement } : member)),
+    },
+  }))
+}
+
+/** A fired Business Analyst's replacement becomes the BA the loop and the draft name. */
+function renameAnalyst(dest, { seat, replacement }) {
+  const named = file => file?.ba === seat
+  if (named(readLoop(dest))) loopChange(dest, loop => ({ loop: { ...loop, ba: replacement } }))
+  if (named(readDraft(dest))) {
+    draftChange(dest, draft => ({ draft: { ...draft, ba: replacement } }))
   }
 }
 
@@ -625,6 +660,28 @@ const WORDS = {
     }))
     return { released: out.released, assigned: out.assigned }
   },
+  // Showing strictness is open; setting it is the person's.
+  // `all` sets every dimension.
+  strictness({ dest, input }) {
+    const role = input.role
+    if (input.level === undefined) return strictnessView(repoOf(dest, input), role)
+    return setStrictness(repoOf(dest, input), {
+      dimension: input.dimension ?? 'all', level: input.level, role,
+    })
+  },
+  // The Business Analyst's payload fires a seat that did not do what the
+  // person said; its replacement takes its work. Without a seat, Orchestration
+  // takes the firings it has not yet carried out.
+  fire({ dest, input }) {
+    if (input.seat === undefined) return takeFired(dest, input)
+    const by = input.granted === 'client' ? 'client' : input.caller
+    const out = boardChange(dest, board => fireSeat(board, {
+      ...input, by, at: now(), known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
+    }))
+    replaceMember(dest, out.fired)
+    renameAnalyst(dest, out.fired)
+    return { fired: out.fired, work: out.work, brief: out.brief }
+  },
   // Showing the closure level is open; setting it is the person's.
   closure({ dest, input }) {
     if (input.level !== undefined) setClosure(dest, input.level)
@@ -876,6 +933,8 @@ const WORD_FLAGS = Object.freeze({
   reassign: { '--reason': Infinity },
   duty: { '--assign': 0, '--signer': 1, '--lend': 1 },
   seatMove: { '--reason': Infinity },
+  strictness: { '--role': 1 },
+  fire: { '--reason': Infinity, '--kind': 1, '--order': Infinity, '--policy': Infinity },
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -963,6 +1022,23 @@ function seatMoveInput(words) {
   return { seat: rest[0], to: rest[1], reason }
 }
 
+/** `strictness [DIMENSION|all] [LEVEL|default] [--role ROLE]`; a lone level sets every dimension. */
+function strictnessInput(words) {
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.strictness)
+  const role = flag('--role')
+  if (rest.length === 1) return { dimension: 'all', level: rest[0], role }
+  return { dimension: rest[0], level: rest[1], role }
+}
+
+/** `fire` alone lists the pending firings; `fire SEAT REASON [--kind K --order TEXT --policy TEXT]`. */
+function fireInput(words) {
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.fire)
+  const reason = flag('--reason') ?? (rest.slice(1).join(' ') || undefined)
+  return {
+    seat: rest[0], reason, kind: flag('--kind'), order: flag('--order'), policy: flag('--policy'),
+  }
+}
+
 /** Inputs of the work-item words typed after /devops; undefined for any other word. */
 function workItemInput(word, words) {
   switch (word) {
@@ -974,6 +1050,8 @@ function workItemInput(word, words) {
     case 'concern': return concernInput(words)
     case 'close': return { goal: words[0] }
     case 'closure': return { level: words[0] }
+    case 'strictness': return strictnessInput(words)
+    case 'fire': return fireInput(words)
     case 'duty': return dutyInput(words)
     case 'seat-move': return seatMoveInput(words)
     default: return undefined

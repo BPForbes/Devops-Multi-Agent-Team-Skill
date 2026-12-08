@@ -37,6 +37,16 @@ declare module 'claude-code' {
       standardsFile: string
       /** A devops_brief call has run this session; the DevOps card is then shown. */
       briefed: boolean
+      /**
+       * The steps the person's chat "push" implied at the project's strictness, for
+       * the tree it was given on; false after a typed push-ok or once consumed.
+       */
+      impliedPush: false | {
+        tree: string; grant: boolean; approve: boolean; branch: boolean; risk: boolean
+        missingQa: boolean; missingSecurity: boolean
+      }
+      /** What the last chat "push" did, shown once to the model; empty once shown. */
+      impliedNote: string
     }
   }
 }

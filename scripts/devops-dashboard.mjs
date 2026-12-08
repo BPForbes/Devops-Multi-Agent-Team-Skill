@@ -122,6 +122,16 @@ function seatSection(board, known) {
   return `## Seats and duty\n\n${table(head, rows)}\nIdle: ${idle}. ${duty.line}.\n\n`
 }
 
+/** The seats fired for not doing what the person said, and who replaced them; none, no section. */
+function firedSection(board) {
+  const rows = Object.entries(board.fired ?? {}).map(([seat, f]) => [
+    seat, f.role, f.team ?? '-', f.replacement, f.by, f.at, cell(f.reason),
+  ])
+  if (rows.length === 0) return []
+  const head = ['Seat', 'Role', 'Team', 'Replaced by', 'Fired by', 'At', 'Reason']
+  return [`## Fired seats\n\n${table(head, rows)}\n`]
+}
+
 const CENTS = 100
 const toCents = value => Math.round(value * CENTS) / CENTS
 
@@ -170,6 +180,7 @@ export function renderDashboard({
     sprintSection(board, loop),
     meetingsSection(board),
     seatSection(board, known),
+    ...firedSection(board),
     effortSection(board),
     ...(note === '' ? [] : [note]),
     goalsSection(board),

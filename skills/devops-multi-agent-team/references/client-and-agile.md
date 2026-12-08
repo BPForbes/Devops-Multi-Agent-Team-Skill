@@ -72,6 +72,66 @@ Reviewer, QA, Security, Business Analyst, and every other role).
   override exposes). They do not argue again, stall, or reopen the point
   against a clear client order.
 
+## Orders, firing and strictness
+
+- **A seat that does not do what the client said is fired.** Ignoring an
+  order, delaying it, doing part of it or arguing past it all count.
+  Keeping the AI obedient to the client during sprints is the Business
+  Analyst's primary reason to exist. The team's BA sends Orchestration a
+  payload (`seat_fire`, or `/devops fire SEAT REASON --order TEXT [--kind
+  K] [--policy TEXT]`): the seat, why, the client's own order, and the
+  kind of breach (`ignored`, `delayed`, `partial` or `policy-over-order`).
+  The client may fire any seat; a business-analyst seat is the client's
+  alone, and a seat cannot fire itself. One board change mints a
+  replacement seat under a new hash with the same role and team, hands it
+  the fired seat's open and held work (accepted work waits to be accepted
+  again), and records the firing on the board. Orchestration reads what
+  is pending with `fire_pending` and stops and starts the sessions.
+- **Policy never outranks the client.** A seat that sees a rule, gate or
+  policy as the higher priority and does not do what the client said is
+  fired as `policy-over-order`. The payload names the policy, the board
+  records that the client's order outranks it, and the replacement's
+  brief says so. The seat may state the risk once; it still obeys.
+- **A fired lead is succeeded by the most productive member.** Productive
+  means how a seat used its budgets: over its done work rows, the mean of
+  budgeted effort over logged effort (1 is on budget, above 1 is under
+  it), excluding the BA. Members with no budgeted, logged, done row rank
+  below those with one, then by lower seat id. That seat leads from then
+  on; the replacement joins under the lead's working role. With no other
+  member, the replacement leads.
+- **A fired seat can do nothing.** Every call it makes is refused: the
+  permission table refuses it every verb, reads included, and the hook
+  refuses its Bash and file writes. The brief says how to end the fired seat's session (stop its task or
+  teammate) and how to start the replacement. Every seat's prompt says
+  so, so each seat knows it keeps its job only by doing what the client
+  says.
+- **A request implies its prerequisites.** When the client asks for
+  something, the seats run every step it needs first (a check, a
+  hand-off, a branch) without stopping to ask. The steps only the client
+  may take are implied by the client's chat `push` at the project's
+  strictness: the merge reports waiting are approved, the branch the push
+  needs may be created, and the push is granted. What was implied is shown
+  once to the model and recorded like a typed word.
+- **Strictness** (`/devops strictness`, `strictness_show`) is a whole
+  number from 1 (lenient) to 100 (strictest) per dimension, 50 when
+  unset. Only the client sets it; `all` sets every dimension at once, and
+  `--role ROLE` sets one role's own level (for example QA at 100 for
+  security while the rest stays at 50). It is kept in git config
+  (`devops.strictness.*`), which seats cannot write.
+
+  | Dimension | What it sets | 1-33 | 34-66 | 67-99 | 100 |
+  |---|---|---|---|---|---|
+  | `security` | how far code is trusted | changed lines | lines and what they call | anything near input, auth, files, network, dependencies | trust nothing: every change could cause a breach |
+  | `review` | how much is reviewed | changed lines | and the code they touch | every change, its callers, its tests | everything, cross-referenced with callers, tests and docs |
+  | `qa` | how much is tested before PASS | the named checks | and the changed paths | every changed path, error paths too | every reachable path and edge case |
+  | `prereqs` | what a chat `push` implies | approvals, branch, grant, and a risk override for a report that needs one | approvals, branch and grant | the grant only | nothing: type `/devops push-ok` and every step |
+
+  Above 50, `qa` and `security` also stop a chat `push` from passing over
+  a missing QA PASS or Security CLEAR: the client types `/devops push-ok`
+  to override it. A risk override is implied only when `prereqs` is 33 or
+  below and `qa`, `security` and `review` are all 50 or below. The
+  client's own typed words are never limited by strictness.
+
 ## Team lead brief
 
 The team lead is the team's manager seat (`manager` on the board); the brief in
