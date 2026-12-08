@@ -8,6 +8,7 @@ import {
   AGENT_TEAMS_ENV, LOCAL_SETTINGS_REL, readSettings, setEnv,
 } from './devops-claude-settings.mjs'
 import { isMain } from './devops-main.mjs'
+import { memoryExcludes } from './devops-memory-store.mjs'
 import { agentNameOf, registryError, registryRoles } from './devops-roles.mjs'
 import {
   agentBody, renderClaudeAgent, renderCodexAgent, renderCursorAgent, tomlString,
@@ -758,6 +759,7 @@ function ownedPaths(dest, { shareConfig }) {
     const text = fs.readFileSync(target, 'utf8')
     if (text.includes(KIT_SERVER) || text.includes(NPX_PACKAGE)) owned.push(rel)
   }
+  owned.push(...memoryExcludes(dest, shareConfig))
   return owned
 }
 

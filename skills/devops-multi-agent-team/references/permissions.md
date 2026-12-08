@@ -166,6 +166,10 @@ and a person word typed through a script.
 | `install_devops_team` | Orchestration | - | - |
 | `meeting_hold` | the team lead | the named team | - |
 | `meeting_schedule` | the team lead | the named team | - |
+| `memory_feedback_add` | a bound seat, Orchestration | - | - |
+| `memory_feedback_list` | anyone | - | - |
+| `memory_learned_list` | anyone | - | - |
+| `memory_override_record` | a bound seat, Orchestration | - | - |
 | `mindmap_build` | Orchestration | - | - |
 | `mindmap_note` | a researcher, Orchestration | - | - |
 | `release_version` | Orchestration | - | - |

@@ -19,6 +19,10 @@ import {
 } from './modes'
 import { BRIEF_SPEC, BRIEF_TOOL, briefFor, card, readStandards, setupClaude } from './orchestrate'
 import { read, type GitCall, type Reading } from './shell'
+import {
+  MEMORY_SCRIPT, MEMORY_USAGE, OVERRIDE_USAGE, flagNote, lintRows, memoryCommand, overrideArgs,
+  overrideText,
+} from './memory'
 
 const PLUGIN = 'devops-multi-agent-team'
 const SCRIPT_TIMEOUT_MS = 20000
@@ -30,7 +34,7 @@ const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'sprint-waive',
+  'documents', 'publish-approve', 'sprint-waive', 'override',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
@@ -73,6 +77,7 @@ function isPersonOnly(word: string, rest: string): boolean {
   if (word === 'config') return CONFIG_WRITES.has(shellWords(rest)[0] ?? '')
   if (word === 'closure') return shellWords(rest).length > 0
   if (word === 'strictness') return withoutFlags(shellWords(rest), ['--role']).length > 0
+  if (word === 'memory') return shellWords(rest)[0] === 'forget'
   return word === 'setup' && rest.split(/\s+/)[0] === 'claude'
 }
 
@@ -328,6 +333,87 @@ async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
   return ran.out ?? 'the board could not be updated'
 }
 
+/** Runs devops-memory in a project that has a .devops folder; undefined when it has none. */
+async function memoryRun($: EngineInterface, args: string[]) {
+  const root = await $.session.root()
+  if (!(await $.fs.exists(`${root}/.devops`).catch(() => false))) return undefined
+  return runPluginScript($, MEMORY_SCRIPT, args)
+}
+
+/** The checkout flag for a memory call, when the checkout is not the session root. */
+async function repoFlag($: EngineInterface): Promise<string[]> {
+  const checkout = await checkoutRoot($)
+  return checkout === undefined ? [] : ['--repo', checkout]
+}
+
+/** The person's own memory word (override, forget): their token proves it, the script checks it. */
+async function memoryWord($: EngineInterface, word: string, userArgs: string[]): Promise<string> {
+  const proof = await personProof($, word, await boundArgs($, userArgs))
+  if (proof === undefined) return NO_TOKEN
+  const ran = await runPluginScript($, MEMORY_SCRIPT, [word, ...userArgs, ...proof])
+  const out = ran.out === undefined ? undefined : redacted(ran.out, proof[1] ?? '')
+  if (word === 'override') return overrideText(out)
+  return fencedOutput(out ?? `/devops ${word} did nothing`)
+}
+
+/** `/devops override REASON ...`: the person's decision wins; it is logged with the reason. */
+async function overrideWord($: EngineInterface, rest: string): Promise<string> {
+  const typed = withoutFlags(shellWords(rest), PERSON_DROPPED)
+  const args = overrideArgs(typed)
+  return args === undefined ? OVERRIDE_USAGE : memoryWord($, 'override', args)
+}
+
+/** `/devops memory show|flags|learned|forget ID`: the log, and the person's forget. */
+async function memoryText($: EngineInterface, rest: string): Promise<string> {
+  const command = memoryCommand(withoutFlags(shellWords(rest), PERSON_DROPPED))
+  if (command === undefined) return MEMORY_USAGE
+  if (command[0] === 'forget') return memoryWord($, 'forget', command.slice(1))
+  const ran = await memoryRun($, command)
+  return ran?.out === undefined ? 'Project memory is empty.' : fencedOutput(ran.out)
+}
+
+/** Logs the lint findings that refused a commit; the note for the person if a rule is flagged. */
+async function recordLintDenial($: EngineInterface, audit: AuditSummary): Promise<string> {
+  const ran = await memoryRun($, ['record-lint', '--findings', lintRows(audit.findings)])
+  return flagNote(ran?.out)
+}
+
+/** Logs a monitored check's result by reference to the check ledger, not by copying it. */
+async function recordCheck(
+  $: EngineInterface, check: string, outcome: string, attempt: number,
+): Promise<void> {
+  const ref = `${LEDGER_REF} attempt ${attempt}`
+  const record = ['record', '--source', 'ci', '--outcome', outcome, '--rule', check]
+  await memoryRun($, [...record, '--ref', ref])
+}
+
+/** Re-indexes the files a successful commit touched. */
+async function reindexCommit($: EngineInterface): Promise<void> {
+  await memoryRun($, ['touch', ...await repoFlag($)])
+}
+
+/** A real push on a tree that no verdict was overridden for: its HEAD commit is learned. */
+async function learnFromPush($: EngineInterface, tree: unknown): Promise<void> {
+  const overrides = (await $.state.get(OVERRIDES_KEY)).value ?? []
+  if (typeof tree !== 'string' || overrides.some(row => row.tree === tree)) return
+  const probe = await seatProbe($)
+  const seat = probe?.exitCode === 0 && probe.value !== '' ? probe.value : 'orchestration'
+  await memoryRun($, ['learn', '--seat', seat, ...await repoFlag($)])
+}
+
+/** Logs the person's push-ok over a missing or blocking verdict as an override, with its reason. */
+async function recordPushOverrides(
+  $: EngineInterface, rules: { rule: string; subject: string }[], what: string,
+): Promise<void> {
+  for (const { rule, subject } of rules) {
+    const of = rule === 'qa-pass' ? 'qa' : 'security'
+    const reason = `push-ok for ${what} over ${rule} (${subject})`
+    const args = ['--of', of, '--rule', rule, '--case', 'push', '--reason', reason]
+    await memoryWord($, 'override', args)
+  }
+}
+const LEDGER_REF = 'devops-skill/thoughts/non-final/check-ledger.md'
+
 const ORCHESTRATE_SCRIPT = 'devops-orchestrate.mjs'
 const TOKEN_SCRIPT = 'devops-token.mjs'
 const HOOK_KEY_BYTES = 24
@@ -569,6 +655,7 @@ async function publishDenial(
       { plugin: 'devops-multi-agent-team', key: 'lastOverride' } as const,
       recorded[recorded.length - 1],
     )
+    await recordPushOverrides($, rules, what)
   }
   return undefined
 }
@@ -1025,7 +1112,10 @@ async function appendLedger($: EngineInterface, row: string): Promise<void> {
   await $.fs.write(file, (typeof current === 'string' && current !== '' ? current : header) + row + '\n')
 }
 
-type AuditSummary = { blocking: number; nonBlocking: number; findings: { file: string; line: number; remark: string }[] }
+type AuditSummary = {
+  blocking: number; nonBlocking: number
+  findings: { file: string; line: number; remark: string; rule?: string }[]
+}
 
 async function auditCommit($: EngineInterface, stagesAll: boolean): Promise<AuditSummary | undefined> {
   const root = await $.session.root()
@@ -1279,6 +1369,8 @@ export const register: Register = on => {
       }
     }
     if (word === 'bug') return { text: await bugAnswer($, rest) }
+    if (word === 'override') return { text: await overrideWord($, rest) }
+    if (word === 'memory') return { text: await memoryText($, rest) }
     if (word === 'identity') return { text: await identityText($) }
     if (PERSON_WORDS.has(word) || ORCHESTRATION_WORDS.has(word)) {
       if (isHuman(e)) return { text: await personWord($, word, rest) }
@@ -1464,13 +1556,19 @@ export const register: Register = on => {
       await $.state.get({ plugin: 'devops-multi-agent-team', key: 'commentAudit' } as const)
     ).value ?? 'warn'
     const audit = commit.isCommit && auditMode !== 'off' ? await auditCommit($, commit.stagesAll) : undefined
-    if (audit !== undefined && auditMode === 'strict' && audit.blocking > 0) return { deny: auditContext(audit) }
+    if (audit !== undefined && auditMode === 'strict' && audit.blocking > 0) {
+      return { deny: auditContext(audit) + await recordLintDenial($, audit) }
+    }
 
     const ran = await next(e)
     if (audit !== undefined && ran.deny === undefined && audit.blocking + audit.nonBlocking > 0) {
       return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
     }
+    if (commit.isCommit && ran.deny === undefined && ran.isError !== true) {
+      await reindexCommit($)
+    }
     if (consumeAuthorization && ran.deny === undefined && ran.isError !== true) {
+      if (markPushed) await learnFromPush($, (await $.state.get(PUSH_KEY)).value)
       await consumeGrant($, { pushed: markPushed })
     }
     if (ran.deny !== undefined) return ran
@@ -1490,6 +1588,7 @@ export const register: Register = on => {
       const { [check]: _cleared, ...rest } = counts
       await $.state.set({ plugin: 'devops-multi-agent-team', key: 'checkFailures' } as const, rest)
       await appendLedger($, `${stamp} | ${check} | local | 0 | ${counts[check]} | - | - | verified`)
+      await recordCheck($, check, 'fixed', counts[check] ?? 0)
       return ran
     }
     const attempt = (counts[check] ?? 0) + 1
@@ -1499,6 +1598,7 @@ export const register: Register = on => {
       { ...counts, [check]: attempt },
     )
     await appendLedger($, `${stamp} | ${check} | local | non-zero | ${attempt} | unclassified | see tool output | ${attempt >= cap ? 'escalated' : 'open'}`)
+    await recordCheck($, check, 'declined', attempt)
     const context = attempt >= cap
       ? `${PLUGIN} monitor: "${check}" has failed ${attempt} times (cap ${cap}). Stop trying variations. Open triage-<seat-id>.md with the rows in devops-skill/thoughts/non-final/check-ledger.md and ask the person. Never skip, loosen or disable a test, rule or check to get green.`
       : `${PLUGIN} monitor: "${check}" failed (attempt ${attempt} of ${cap}). `

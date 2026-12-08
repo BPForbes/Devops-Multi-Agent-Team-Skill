@@ -169,6 +169,23 @@ test('--share-config keeps .devops/ committable while the tools and copies stay 
   assert.ok(!ignored(dir, '.devops/project.md'), 'the mode is remembered')
 })
 
+test('project memory stays local: excluded in both modes unless memory.share is set', () => {
+  const local = gitProject({ 'a.py': '' })
+  install({ dest: local, target: 'claude' })
+  assert.ok(ignored(local, '.devops/memory/feedback.jsonl'), 'local mode: .devops/ is excluded')
+  const shared = gitProject({ 'a.py': '' })
+  install({ dest: shared, target: 'claude', shareConfig: true })
+  assert.ok(ignored(shared, '.devops/memory/feedback.jsonl'), 'share-config keeps memory local')
+  assert.ok(ignored(shared, '.devops/memory/learned.jsonl'))
+  assert.ok(!ignored(shared, '.devops/standards.json'))
+  const file = path.join(shared, '.devops', 'standards.json')
+  const standards = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const memory = { ...standards.memory, share: true }
+  fs.writeFileSync(file, JSON.stringify({ ...standards, memory }))
+  install({ dest: shared, target: 'claude', shareConfig: true })
+  assert.ok(!ignored(shared, '.devops/memory/feedback.jsonl'), 'memory.share commits it')
+})
+
 test('auto lists suggested languages and installs none of them', () => {
   const dir = project({ 'a.s': '', 'index.html': '' })
   const report = install({ dest: dir, target: 'claude', services: 'none', dryRun: true })

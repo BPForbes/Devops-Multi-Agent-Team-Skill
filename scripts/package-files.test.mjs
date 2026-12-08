@@ -19,7 +19,8 @@ function reachable(start) {
     const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
     for (const m of text.matchAll(RELATIVE_IMPORT)) {
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(rel), m[1] ?? m[2]))
-      if (target.endsWith('.mjs') || target.endsWith('.js')) queue.push(target)
+      const optional = m[2] !== undefined && !fs.existsSync(path.join(ROOT, target))
+      if (!optional && (target.endsWith('.mjs') || target.endsWith('.js'))) queue.push(target)
     }
   }
   return seen

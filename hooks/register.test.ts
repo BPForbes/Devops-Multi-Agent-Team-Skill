@@ -70,6 +70,9 @@ interface Setup {
   implied?: Record<string, boolean>
   /** The board.json text the hook reads for fired seats. */
   board?: string
+  /** Whether the project has a .devops folder, and what devops-memory.mjs prints. */
+  devops?: boolean
+  memoryOut?: string
 }
 
 const TOKEN = 'tok-0123456789abcdef'
@@ -107,6 +110,9 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
       if (seat?.fails === true) return { value: { exitCode: 127, stdout: '', stderr: 'no' } }
       const exitCode = bound === undefined ? 1 : 0
       return { value: { exitCode, stdout: `${bound ?? ''}\n`, stderr: '' } }
+    }
+    if (argv.some(a => a.endsWith('devops-memory.mjs'))) {
+      return { value: { exitCode: 0, stdout: `${setup.memoryOut ?? '{}'}\n`, stderr: '' } }
     }
     if (argv.some(a => a.endsWith('devops-strictness.mjs'))) {
       const stdout = JSON.stringify({ steps: setup.implied })
@@ -167,7 +173,7 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
   })
   noteFiles(on, { note, security, board: setup.board })
   on('prompt.submit', (_: unknown, e: unknown) => e)
-  on('fs.exists', () => ({ value: false }))
+  on('fs.exists', () => ({ value: setup.devops === true }))
   on('tool.call', () => ({ result: {} }))
   return state
 }
@@ -264,6 +270,7 @@ test('commands that are not known checks are left alone, and the monitor can be 
 function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number; findings: { file: string; line: number; remark: string }[] }) {
   const state = new Map<string, unknown>()
   const calls: string[][] = []
+  const devops = { on: false }
   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
     state.set(e.key, e.value)
@@ -271,14 +278,14 @@ function engineWithAudit(on: any, audit: { blocking: number; nonBlocking: number
   })
   on('session.root', () => ({ value: '/work' }))
   on('session.cwd', () => ({ value: '/work' }))
-  on('fs.exists', () => ({ value: false }))
+  on('fs.exists', () => ({ value: devops.on }))
   on('fs.read', () => { throw new Error('missing') })
   on('process.run', (_: unknown, e: { argv: string[] }) => {
     calls.push(e.argv)
     return { value: { exitCode: audit.blocking > 0 ? 1 : 0, stdout: JSON.stringify(audit), stderr: '' } }
   })
   on('tool.call', () => ({ result: {} }))
-  return { state, calls }
+  return { state, calls, devops }
 }
 
 const ONE_BLOCKING = { blocking: 1, nonBlocking: 0, findings: [{ file: 'a.ts', line: 3, remark: 'issue (blocking): this restates what the code does.' }] }
@@ -1741,4 +1748,85 @@ test('a seat that was not fired works as before', async ($, on) => {
   engine(on, PASS_NOTE, { seat: { value: 'agent-0d0d0d' }, board })
   const ran = await $.tool.call({ tool: 'Bash', command: 'ls' })
   assert.equal(ran.deny, undefined)
+})
+
+const isMemory = (x: string) => x.endsWith('devops-memory.mjs')
+const memoryRuns = (runs: string[][]) => runs.filter(a => a.some(isMemory))
+  .map(a => a.slice(a.findIndex(isMemory) + 1))
+
+test('the person\'s override is logged with its reason; a seat cannot type it', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, BLOCKED_NOTE, {
+    runs, devops: true, memoryOut: '{"entry":{"id":"fb-0a0a0a0a"}}',
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const asSeat = { command: 'devops', origin: { kind: 'agent' }, args: 'override ship it' }
+  const seat = await $.command.run(asSeat)
+  expect(seat.text).toContain('only the person can run it')
+  expect(memoryRuns(runs)).toEqual([])
+  const done = await $.command.run({
+    ...PERSON, args: 'override ship it anyway --case retry --approach "sleep loop" --of qa',
+  })
+  expect(done.text).toContain('Override recorded (fb-0a0a0a0a)')
+  expect(done.text).not.toContain(TOKEN)
+  const [run] = memoryRuns(runs)
+  expect(run).toEqual([
+    'override', '--case', 'retry', '--approach', 'sleep loop', '--of', 'qa',
+    '--reason', 'ship it anyway', '--person-token', TOKEN, '--dest', '/work',
+  ])
+  const bare = await $.command.run({ ...PERSON, args: 'override' })
+  expect(bare.text).toContain('Usage: /devops override')
+})
+
+test('a person command is never refused over a seat verdict (push-ok)', async ($, on) => {
+  const runs: string[][] = []
+  const state = engine(on, BLOCKED_NOTE, { security: CLEAR_NOTE, runs, devops: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const granted = await $.command.run({ ...PERSON, args: 'push-ok' })
+  expect(granted.text).toContain('One push is allowed')
+  expect(state.get('pushAuthorized')).toBe(TREE)
+  const pushed = await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
+  expect(pushed.deny).toBe(undefined)
+  const logged = memoryRuns(runs).filter(a => a[0] === 'override')
+  expect(logged.length).toBe(1)
+  expect(logged[0]).toContain('qa-pass')
+  expect(logged[0]).toContain('--of')
+  expect(logged[0]).toContain('--person-token')
+})
+
+test('a real push is learned once, by the seat that pushed', async ($, on) => {
+  const runs: string[][] = []
+  const state = engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, runs, devops: true, seat: { value: 'agent-0a0a0a' },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
+  const learned = memoryRuns(runs).filter(a => a[0] === 'learn')
+  expect(learned.length).toBe(1)
+  expect(learned[0]).toContain('agent-0a0a0a')
+})
+
+test('a push that passed over a verdict is not learned', async ($, on) => {
+  const runs: string[][] = []
+  const state = engine(on, BLOCKED_NOTE, { security: CLEAR_NOTE, runs, devops: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
+  expect(memoryRuns(runs).filter(a => a[0] === 'learn')).toEqual([])
+})
+
+test('a refused commit logs its lint findings; a commit re-indexes', async ($, on) => {
+  const { state, calls, devops } = engineWithAudit(on, ONE_BLOCKING)
+  devops.on = true
+  state.set('commentAudit', 'strict')
+  const denied = await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
+  expect(denied.isError ?? denied.deny).toBeTruthy()
+  const logged = calls.filter(argv => argv.some(x => x.endsWith('devops-memory.mjs')))
+  expect(logged.length).toBe(1)
+  expect(logged[0]).toContain('record-lint')
+  state.set('commentAudit', 'off')
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
+  const touched = calls.filter(argv => argv.includes('touch'))
+  expect(touched.length).toBe(1)
 })
