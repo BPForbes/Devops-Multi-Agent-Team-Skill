@@ -173,6 +173,7 @@ and a person word typed through a script.
 | `memory_override_record` | a bound seat, Orchestration | - | - |
 | `mindmap_build` | Orchestration | - | - |
 | `mindmap_note` | a researcher, Orchestration | - | - |
+| `project_map` | anyone | - | - |
 | `release_version` | Orchestration | - | - |
 | `report_forward` | Orchestration | - | - |
 | `report_new_approach` | the Business Analyst | - | - |
@@ -180,6 +181,7 @@ and a person word typed through a script.
 | `story_guidance` | anyone | - | - |
 | `story_link` | a researcher, Orchestration | - | - |
 | `story_new` | a researcher, Orchestration | - | - |
+| `symbol_find` | anyone | - | - |
 | `tag_create` | Orchestration | - | - |
 | `tag_history` | anyone | - | - |
 | `tag_pr` | Orchestration | - | - |

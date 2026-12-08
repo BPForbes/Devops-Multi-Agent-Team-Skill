@@ -9,7 +9,8 @@ export const MAX_USES_PER_FILE = 300
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-treesitter.mjs')
 const TOOL_TIMEOUT_MS = 30000
 const TOOL_MAX_BUFFER = 64 * 1024 * 1024
-const MIN_USE_LENGTH = 4
+const MIN_USE_LENGTH = 6
+const MIXED_CASE = /.[A-Z_]/
 const MODIFIERS = '(?:export\\s+(?:default\\s+)?|pub(?:\\([^)]*\\))?\\s+|public\\s+|private\\s+'
   + '|protected\\s+|static\\s+|async\\s+|abstract\\s+|final\\s+|unsafe\\s+|extern\\s+)*'
 const KEYWORDS = 'def|fn|func|function|class|struct|interface|trait|enum|type|const|let|var'
@@ -43,6 +44,7 @@ function declarationOf(line, language) {
   const match = DECLARATION.exec(line)
   if (match) {
     const [, modifiers, word, name] = match
+    if (VARIABLE_WORDS.has(word) && /^\s/.test(line)) return null
     return { name, kind: kindOf(word), exported: exportedByRule(language, name, modifiers) }
   }
   const method = language === 'go' ? GO_METHOD.exec(line) : null
@@ -67,7 +69,8 @@ export function regexSymbols(text, language) {
 export function usesOf(text) {
   const counts = new Map()
   for (const [name] of text.matchAll(IDENTIFIER)) {
-    if (name.length < MIN_USE_LENGTH || STOP_WORDS.has(name.toLowerCase())) continue
+    const distinct = name.length >= MIN_USE_LENGTH || MIXED_CASE.test(name)
+    if (!distinct || STOP_WORDS.has(name.toLowerCase())) continue
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
   const ranked = [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)

@@ -27,6 +27,7 @@ import {
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
+import { findSymbol, projectMap } from '../scripts/devops-project-map.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
@@ -167,6 +168,7 @@ const NEW_TOOLS = new Set([
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
   'packages_report',
+  'project_map', 'symbol_find',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -179,6 +181,11 @@ function titledThread({ board, thread }, { topic, item }) {
 }
 
 const MAX_TASK_TEXT = 4000
+const MAP_MAX_FILES = 50
+const MAP_MAX_PATH = 300
+const MAP_MAX_TOPIC = 200
+const MAP_MIN_TOKENS = 100
+const MAP_MAX_TOKENS = 20000
 const MAX_CHECKPOINT_ITEMS = 50
 const MAX_CHECKPOINT_TEXT = 2000
 const CHECKPOINT_TEXT = { type: 'string', minLength: 1, maxLength: MAX_CHECKPOINT_TEXT }
@@ -2615,6 +2622,45 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'closure'),
+  },
+  {
+    name: 'project_map',
+    description: [
+      'The ranked, token-budgeted map of the project from its index (modules, files, key',
+      'symbols), personalized to the files, topic or symbol you give. Use it instead of reading',
+      'folders. Builds or refreshes the index (changed files only) under .devops/index when it is',
+      'stale; refresh=false uses the stored one. The map names the method that read each file.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        files: { type: 'array', items: { type: 'string', maxLength: MAP_MAX_PATH },
+          maxItems: MAP_MAX_FILES },
+        topic: { type: 'string', maxLength: MAP_MAX_TOPIC },
+        symbol: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{2,60}$' },
+        maxTokens: { type: 'integer', minimum: MAP_MIN_TOKENS, maximum: MAP_MAX_TOKENS },
+        refresh: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => projectMap(projectDir(args), args, allowedRoots()),
+  },
+  {
+    name: 'symbol_find',
+    description: [
+      'Where a symbol is defined (file, line, kind, the method that read it) and which files use',
+      'it, from the project index. Refreshes the index first when it is stale. Run it before',
+      'writing a function or class, to reuse or extend what exists.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, name: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{2,60}$' } },
+      required: ['name'], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => findSymbol(projectDir(args), args.name, allowedRoots()),
   },
   {
     name: 'packages_report',

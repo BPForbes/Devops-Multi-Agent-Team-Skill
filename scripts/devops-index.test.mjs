@@ -13,8 +13,8 @@ import { tempDir } from './devops-test-tmp.mjs'
 import { loadStandards, validateStandards } from './devops-standards.mjs'
 
 const NONE = { treeSitter: null, ctags: null, scip: false }
-const A = 'export function alpha() { return beta() }\nexport const gamma = 1\n'
-const B = "import { alpha } from './a.js'\nexport function beta() { return alpha() }\n"
+const A = 'export function alphaOne() { return betaTwo() }\nexport const gammaThree = 1\n'
+const B = "import { alphaOne } from './a.js'\nexport function betaTwo() { return alphaOne() }\n"
 
 function project(files) {
   const dir = tempDir('idx-', { real: true })
@@ -30,11 +30,12 @@ function write(dir, files) {
 }
 
 test('the first refresh reads every file and records symbols, refs and modules', () => {
-  const dir = project({ 'src/a.js': A, 'src/b.js': B, 'lib/h.py': 'def helper():\n  pass\n' })
+  const dir = project({ 'src/a.js': A, 'src/b.js': B, 'lib/h.py': 'def helperFn():\n  pass\n' })
   const out = refreshIndex(dir, { tools: NONE })
   assert.deepEqual(out.reread, ['lib/h.py', 'src/a.js', 'src/b.js'])
   const index = readIndex(dir)
-  assert.deepEqual(index.symbols.map(s => s.name).sort(), ['alpha', 'beta', 'gamma', 'helper'])
+  const names = index.symbols.map(s => s.name).sort()
+  assert.deepEqual(names, ['alphaOne', 'betaTwo', 'gammaThree', 'helperFn'])
   assert.equal(index.files['src/a.js'].method, 'regex')
   assert.ok(index.refs.some(r => r.from === 'src/b.js' && r.to === 'src/a.js'))
   assert.equal(index.modules.src.files, 2)
@@ -47,10 +48,10 @@ test('changing one file re-reads only that file', () => {
   refreshIndex(dir, { tools: NONE })
   assert.deepEqual(refreshIndex(dir, { tools: NONE }).reread, [])
   const before = readIndex(dir).folders
-  write(dir, { 'src/b.js': `${B}export function delta() {}\n` })
+  write(dir, { 'src/b.js': `${B}export function deltaFour() {}\n` })
   const out = refreshIndex(dir, { tools: NONE })
   assert.deepEqual(out.reread, ['src/b.js'])
-  assert.ok(readIndex(dir).symbols.some(s => s.name === 'delta'))
+  assert.ok(readIndex(dir).symbols.some(s => s.name === 'deltaFour'))
   assert.notEqual(readIndex(dir).folders.src, before.src)
 })
 
@@ -60,7 +61,7 @@ test('paths limit a refresh to those files, and a deleted file drops its symbols
   write(dir, { 'src/a.js': `${A}export function extra() {}\n`, 'src/b.js': 'export const x = 1\n' })
   const out = refreshIndex(dir, { tools: NONE, paths: ['src/a.js'] })
   assert.deepEqual(out.reread, ['src/a.js'])
-  assert.ok(readIndex(dir).symbols.some(s => s.name === 'beta'))
+  assert.ok(readIndex(dir).symbols.some(s => s.name === 'betaTwo'))
   fs.rmSync(path.join(dir, 'src/a.js'))
   const gone = refreshIndex(dir, { tools: NONE })
   assert.deepEqual(gone.removed, ['src/a.js'])
