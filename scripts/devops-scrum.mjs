@@ -708,18 +708,6 @@ function lastAt(list, kind, ok, after) {
   return index > after ? index : -1
 }
 
-const SEND_BACKS = new Set([
-  'triage', 'review-send-back', 'security-send-back', 'research-send-back',
-])
-
-/** Hand-offs for `goal` since its last send-back or return to the backlog. */
-function handoffsSince(next, goal) {
-  const mine = Object.values(next.handoffs ?? {})
-    .slice(next.goals[goal].judged_from ?? 0)
-    .filter(h => h.payload.goal === goal)
-  return mine.slice(mine.findLastIndex(h => SEND_BACKS.has(h.payload.kind)) + 1)
-}
-
 /** True for a hand-off whose sender never authored the goal and is not its lead. */
 function seatIndependent(next, sprint, goal) {
   const teams = allocatedTeams(next, sprint)
@@ -1374,7 +1362,10 @@ function approveOne(next, id, at, client) {
   recordVerdict(next, row.goal, { step: 'client', by: 'client', verdict: 'ok', at, ...carried })
   sign(next, row.goal, { step: 'client', by: 'client', at, report: id, ...carried })
   next.goals[row.goal].archived = true
-  const covered = next.goals[row.goal].concerns?.fixed?.tree
+  const current = next.goals[row.goal].concerns?.fixed?.tree
+  need(row.presented_tree === undefined || row.presented_tree === current,
+    'the fixed tree changed after the report was sent to the person')
+  const covered = row.presented_tree ?? current
   const tree = covered ? { approved_tree: covered } : {}
   Object.assign(row, { state: 'approved', decided_at: at, ...tree })
   return blocker === undefined ? 0 : 1

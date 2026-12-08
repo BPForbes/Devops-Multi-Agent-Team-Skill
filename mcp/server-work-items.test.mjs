@@ -85,12 +85,7 @@ function reader(child, waiting) {
   })
 }
 
-function client(env, clientName = 'test') {
-  const child = spawn('node', [SERVER], {
-    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  const waiting = new Map()
-  reader(child, waiting)
+function rpcOf(child, waiting) {
   const send = message => child.stdin.write(`${JSON.stringify(message)}\n`)
   let id = 0
   const rpc = (method, params) => new Promise((resolve, reject) => {
@@ -106,7 +101,7 @@ function client(env, clientName = 'test') {
   return { send, rpc }
 }
 
-function client(env) {
+function client(env, clientName = 'test') {
   const child = spawn('node', [SERVER], {
     cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
   })

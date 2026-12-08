@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { tempDir } from './devops-test-tmp.mjs'
 import {
   acceptWork, assignWork, completeWork, emptyBoard, leadReviewDecision, sendHandoff,
 } from './devops-board.mjs'

@@ -107,7 +107,8 @@ const SCOPES = {
   thread_resolve: 'goal', thread_mark_read: 'goal', goal_scan: 'goal',
   goal_signoff: 'goal', bug_filed: 'goal', hours: 'work', budget: 'work',
   reassign: 'work', work_decide: 'work', work_accept: 'work', work_complete: 'work',
-  handoff_ack: 'handoff', handoff_close: 'handoff', meeting_schedule: 'team',
+  handoff_ack: 'handoff', handoff_close: 'handoff', handoff_lead_decide: 'handoff',
+  meeting_schedule: 'team',
   meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
 }
 

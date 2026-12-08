@@ -331,7 +331,7 @@ test('the status word offers the BA the done goals held by the person for Sprint
   const sprint = readBoard(dest).goals[GOAL].sprint
   const before = JSON.stringify(readBoard(dest))
   const out = call(dest, 'status', SEAT.ba, { sprint })
-  assert.deepEqual(out.candidates, [GOAL], 'a done goal without a report with the person')
+  assert.deepEqual(out.candidates, [GOAL], 'only the goal whose report is with the person')
   assert.equal(JSON.stringify(readBoard(dest)), before, 'reading candidates changes nothing')
   assert.equal(call(dest, 'status', SEAT.lead, { sprint }).candidates, undefined)
   assert.equal(call(dest, 'status', ORCHESTRATION, { sprint }).candidates, undefined)

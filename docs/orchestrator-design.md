@@ -1398,9 +1398,7 @@ after `review-to-qa`. A clear Security sign-off after the latest
 request its lead sent back) live in `devops-board.mjs`; the scrum verdict
 gates, the peer check and `statusOf` share them.
 `knownStatusOf` answers `undefined` for a state the board does not know, so the
-dashboard shows `-` without reading an error message. The client's
-sign-off in `closeGoal` sets `archived: true`; `activeGoals` hides archived goals
-from the dashboard, and nothing is deleted. The mind map holds no goal nodes.
+dashboard shows `-` without reading an error message.
 
 Only the client closes: `isClosed` (devops-board.mjs) is the client's signature
 or a close record with `by: 'client'`. A policy close reads
@@ -1637,10 +1635,12 @@ The minutes live in the board's thought folder,
 `renderMinutes` (`scripts/devops-minutes.mjs`) reads the board only. Its header
 names the kind, sprint, team (hash and the allocation's name), lead,
 attendees, the Business Analyst, the minutes used and the times. The analyst is
-`present` when the record names `businessAnalyst`, `pinged` when the meeting or
-its record carries a field whose name mentions a ping (decision 19), and `not
-present` otherwise; `absent` when the record keeps `ba_absent` (no open
-questions, so no ping). The kind's record follows, one section per field: lists of
+`present` when the record names `businessAnalyst`, `pinged` when the record
+carries `ba_ping` (decisions 19 and 22), `absent` when it keeps `ba_absent` (no
+open questions, so no ping), and `not present` otherwise. For a ping the header
+names who was pinged (the BA in `to`, the client when `client` is set, or
+both), the `thread` and the open `questions`. The kind's record follows, one
+section per field: lists of
 rows become tables over every key the rows use, other lists become bullets.
 Known fields get readable labels (sprint goal, tasks, updates, work done,
 demos, retro actions); a field added later still renders under its own name,

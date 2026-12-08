@@ -864,11 +864,18 @@ function governanceInput(word, words) {
   }
 }
 
-/** The flags the work-item words read, and how many words each takes: one for a value. */
-const FLAGS = Object.freeze({
-  '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
-  '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
-  '--assign': 0, '--resolve': 0, '--signer': 1, '--lend': 1,
+/** The flags each work-item word reads, and how many words each takes. */
+const WORD_FLAGS = Object.freeze({
+  comment: {
+    '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
+    '--resolve': 0,
+  },
+  hours: { '--points': 1, '--note': Infinity },
+  budget: { '--unit': 1 },
+  concern: { '--tree': 1 },
+  reassign: { '--reason': Infinity },
+  duty: { '--assign': 0, '--signer': 1, '--lend': 1 },
+  seatMove: { '--reason': Infinity },
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -898,7 +905,7 @@ const numberOf = text => (text === undefined || text === '' ? undefined : Number
  * [--status S --needs N --summary TEXT]`.
  */
 function commentInput(words) {
-  const { rest, flag, given } = splitFlags(words)
+  const { rest, flag, given } = splitFlags(words, WORD_FLAGS.comment)
   const named = isGoalId(rest[0]) || flag('--thread') === undefined
   const text = (named ? rest.slice(1) : rest).join(' ') || undefined
   const checkin = ['--status', '--needs', '--summary'].some(name => flag(name) !== undefined)
@@ -941,7 +948,7 @@ function reassignInput(words) {
 
 /** `duty [--assign] [--signer GOAL [--lend SEAT]]`; the bare word `assign` still assigns. */
 function dutyInput(words) {
-  const { rest, given, flag } = splitFlags(words)
+  const { rest, given, flag } = splitFlags(words, WORD_FLAGS.duty)
   const signer = flag('--signer')
   return {
     assign: given('--assign') || rest[0] === 'assign',
@@ -951,7 +958,7 @@ function dutyInput(words) {
 
 /** `seat-move SEAT TEAM [REASON]`; the checkpoint comes with `--input FILE`. */
 function seatMoveInput(words) {
-  const { rest, flag } = splitFlags(words)
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.seatMove)
   const reason = flag('--reason') ?? (rest.slice(2).join(' ') || undefined)
   return { seat: rest[0], to: rest[1], reason }
 }

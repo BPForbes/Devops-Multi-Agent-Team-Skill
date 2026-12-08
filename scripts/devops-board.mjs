@@ -521,7 +521,7 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host })
   return { id, board: next }
 }
 
-/** Refuses acting on a review request its team lead has not approved (16.36). */
+/** Refuses acting on a review request its team lead has not approved (16.37). */
 function checkLeadOk(row, id) {
   need(row.state !== LEAD_SENT_BACK,
     `handoff ${id} was sent back by its team lead: the coder sends a new review request`)
@@ -548,7 +548,7 @@ function checkReviewDecided(board, payload) {
 }
 
 /**
- * Refuses a judging seat that may not judge the goal (16.36): `mayJudge` is
+ * Refuses a judging seat that may not judge the goal (16.37): `mayJudge` is
  * the duty predicate the caller passes in, under a same-team allowance too.
  */
 function assertMayJudge(board, payload, judge, mayJudge) {

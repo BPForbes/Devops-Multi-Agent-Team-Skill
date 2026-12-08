@@ -4,7 +4,9 @@ import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-boa
 import { resolveScope } from './devops-catalog.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { goalsOfRole, roleBalance, seatFor, stageRoles } from './devops-duty.mjs'
-import { agentNameOf, leadBriefLine, roleEntry, standardRoles } from './devops-roles.mjs'
+import {
+  agentNameOf, leadBriefLine, registryError, roleEntry, standardRoles,
+} from './devops-roles.mjs'
 import {
   NEXT_SPRINT, REQUIRED_ROLES, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'

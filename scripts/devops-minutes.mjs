@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { BOARD_FILE, normalizeBoard } from './devops-board.mjs'
 import { isGoalId } from './devops-ids.mjs'
-import { cell, table } from './devops-markdown.mjs'
+import { cell, markup, table } from './devops-markdown.mjs'
 import { clientDesires, heldMeetings } from './devops-scrum.mjs'
 import { projectPath, writeAtomic } from './devops-store.mjs'
 

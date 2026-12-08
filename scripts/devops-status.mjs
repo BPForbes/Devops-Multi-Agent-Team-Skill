@@ -14,9 +14,6 @@ const BY_STATE = Object.freeze({
   qa: 'ready-to-test', security: 'qa', done: PENDING,
 })
 
-/** Closed: the stored record, or the client's own sign-off when the record is not written yet. */
-const isClosed = row => row.closed !== undefined || row.signoffs?.at(-1)?.step === 'client'
-
 const reportOf = (board, goal) => Object.values(board.reports)
   .findLast(r => r.goal === goal && r.kind === undefined)
 
