@@ -64,8 +64,20 @@
     {
       "id": "gitingest", "tier": "recommended", "kind": "pip", "license": "MIT",
       "purpose": "A local plain-text digest of a project for a one-off full read",
-      "usedBy": ["project-digest"], "detect": { "command": "gitingest --version" },
+      "usedBy": ["project-digest"], "detect": { "command": "gitingest --help" },
       "install": { "pip": "pip install gitingest" }
+    },
+    {
+      "id": "dependency-cruiser", "tier": "recommended", "kind": "npm", "license": "MIT",
+      "purpose": "Checks .devops/boundaries.json with dependency-cruiser's own import resolver",
+      "usedBy": ["boundaries"], "detect": { "command": "depcruise --version" },
+      "install": { "npm": "npm install --save-dev dependency-cruiser" }
+    },
+    {
+      "id": "gitdiagram", "tier": "recommended", "kind": "remote", "license": "MIT",
+      "purpose": "Reads a stored architecture diagram of a public repository from GitDiagram",
+      "usedBy": ["gitdiagram"], "detect": { "url": "https://gitdiagram.com/mcp" },
+      "note": "Hosted, nothing to install. Public repositories only; never a private one."
     }
   ]
 }

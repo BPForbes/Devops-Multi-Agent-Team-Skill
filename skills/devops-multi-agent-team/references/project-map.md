@@ -25,8 +25,9 @@ a stored index that fails validation is rebuilt.
 
 In this order, per file; each file records its `method`, so the map states its own precision:
 
-1. **SCIP**: an `index.scip` the project already produces (read with our own decoder; no
-   server).
+1. **SCIP**: an `index.scip` the project already produces, read by the `scip` program
+   (`scip print --json`) when it is installed, and by a small built-in decoder otherwise (no
+   server either way).
 2. **Tree-sitter** (`web-tree-sitter` with `tree-sitter-wasms`): JS/TS, Python, Go, Rust,
    Java and C/C++ tag queries. Runs in a child process, only when both are installed.
 3. **Universal Ctags** JSON, only when `ctags` is installed (run as an external program, never
@@ -63,6 +64,12 @@ module graph with `mermaid: true`.
 - `project_digest` (optional) runs the local `gitingest` program on the files the map ranks
   first, or prints its install line. It never uses the gitingest.com site.
 
+- `gitdiagram_read` (optional) reads a stored architecture diagram of a **public** GitHub
+  repository from the hosted GitDiagram MCP (`https://gitdiagram.com/mcp`), or searches its
+  library by name. Use it for a dependency or reference project, never for this project (its
+  own map is `project_map`). Only the repository name or search text is sent; a private
+  repository is never passed. It needs no key and nothing is installed.
+
 ## Module boundaries
 
 `.devops/boundaries.json` holds the dependencies the person allows or forbids between modules,
@@ -70,6 +77,12 @@ in the style of dependency-cruiser `forbidden` rules. See *Module boundaries* in
 [lint-rules.md](lint-rules.md). The lint gate blocks a change that adds a forbidden edge
 (`forbidden-dependency`), and `boundaries_check` lists them. The person sets the rules or
 approves a draft built from `module_map`; a seat never edits the file on its own.
+
+With `engine: "dependency-cruiser"` (the `dependency-cruiser` package, recommended tier),
+`boundaries_check` takes the edges from dependency-cruiser's own import resolver (tsconfig
+paths, aliases, dynamic imports) and applies the same rules to them; without it the built-in
+importer runs and the install line is returned. The lint gate always uses the built-in
+importer, so it never depends on an optional install.
 
 ## Measuring
 

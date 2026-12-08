@@ -154,6 +154,7 @@ and a person word typed through a script.
 | `config_set.set` | the person (verified token) | - | `config_set` with `apply` |
 | `ensure_gitignore` | Orchestration | - | - |
 | `ghas_plan` | Orchestration | - | - |
+| `gitdiagram_read` | anyone | - | - |
 | `goal_done` | a bound seat | - | - |
 | `goal_merge` | a bound seat | - | - |
 | `goal_raise` | a bound seat | - | - |

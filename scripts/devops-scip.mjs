@@ -1,5 +1,7 @@
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { isInstalled } from './devops-packages.mjs'
 
 export const SCIP_FILE = 'index.scip'
 const WIRE_VARINT = 0
@@ -105,16 +107,18 @@ export function symbolParts(symbol) {
   return name === '' ? null : { name, kind }
 }
 
+function addOccurrence(doc, occ) {
+  const parts = symbolParts(occ.symbol)
+  if (parts === null) return
+  if ((occ.roles & DEFINITION_ROLE) === 0) doc.uses[parts.name] = (doc.uses[parts.name] ?? 0) + 1
+  else doc.symbols.push({ ...parts, line: (occ.range[0] ?? 0) + 1, exported: true })
+}
+
 function documentOf(buf) {
   const doc = { rel: '', symbols: [], uses: {} }
   for (const f of fieldsOf(buf)) {
     if (f.num === DOC_PATH) doc.rel = f.value.toString('utf8')
-    if (f.num !== DOC_OCCURRENCES) continue
-    const occ = occurrenceOf(f.value)
-    const parts = symbolParts(occ.symbol)
-    if (parts === null) continue
-    if ((occ.roles & DEFINITION_ROLE) === 0) doc.uses[parts.name] = (doc.uses[parts.name] ?? 0) + 1
-    else doc.symbols.push({ ...parts, line: (occ.range[0] ?? 0) + 1, exported: true })
+    if (f.num === DOC_OCCURRENCES) addOccurrence(doc, occurrenceOf(f.value))
   }
   return doc
 }
@@ -130,12 +134,44 @@ export function parseScip(buf) {
   return docs
 }
 
-/** The project's index.scip as a Map, or null when it is absent, too big or unreadable. */
+const SCIP_PRINT_TIMEOUT_MS = 120000
+
+/**
+ * The documents of an index.scip as read by the scip program (`scip print --json`), the
+ * reference reader; null when the program fails or prints something else.
+ */
+function readScipWithCli(file) {
+  const ran = spawnSync('scip', ['print', '--json', file], {
+    encoding: 'utf8', shell: false, timeout: SCIP_PRINT_TIMEOUT_MS, maxBuffer: MAX_SCIP_BYTES,
+  })
+  if (ran.status !== 0) return null
+  try {
+    const docs = new Map()
+    for (const d of JSON.parse(ran.stdout).documents ?? []) {
+      const rel = d.relative_path ?? d.relativePath ?? ''
+      const doc = { rel, symbols: [], uses: {} }
+      for (const o of d.occurrences ?? []) {
+        addOccurrence(doc, { symbol: o.symbol ?? '', roles: o.symbol_roles ?? o.symbolRoles ?? 0,
+          range: o.range ?? [] })
+      }
+      if (rel !== '') docs.set(rel, { symbols: doc.symbols, uses: doc.uses })
+    }
+    return docs
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The project's index.scip as a Map, or null when it is absent, too big or unreadable. The scip
+ * program reads it when installed; the built-in reader is the fallback.
+ */
 export function readScip(dest) {
   const file = path.join(dest, SCIP_FILE)
   try {
     if (fs.statSync(file).size > MAX_SCIP_BYTES) return null
-    return parseScip(fs.readFileSync(file))
+    const viaCli = isInstalled('scip', dest) ? readScipWithCli(file) : null
+    return viaCli ?? parseScip(fs.readFileSync(file))
   } catch {
     return null
   }

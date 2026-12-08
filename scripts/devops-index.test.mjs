@@ -9,7 +9,7 @@ import { MAX_SYMBOLS_PER_FILE, extractAll, regexSymbols, runCtags } from './devo
 import { freshIndex, readIndex, refreshCommit, refreshIndex } from './devops-index.mjs'
 import { indexProblems } from './devops-index-schema.mjs'
 import { isInstalled } from './devops-packages.mjs'
-import { SCIP_FILE, parseScip, symbolParts } from './devops-scip.mjs'
+import { SCIP_FILE, parseScip, readScip, symbolParts } from './devops-scip.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
 import { loadStandards, validateStandards } from './devops-standards.mjs'
 
@@ -227,4 +227,20 @@ test('refreshCommit re-reads only what the last commit touched, and only with an
   git('commit', '-q', '-am', 'two')
   assert.deepEqual(refreshCommit(dir).reread, ['src/b.js'])
   assert.ok(readIndex(dir).symbols.some(s => s.name === 'deltaFour'))
+})
+
+const hasScip = spawnSync('scip', ['--version']).status === 0
+
+test('the scip program and the built-in reader agree on a real index', { skip: !hasScip }, () => {
+  const dir = tempDir('scip-')
+  fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'sample.scip'),
+    path.join(dir, SCIP_FILE))
+  const viaProgram = readScip(dir)
+  const builtIn = parseScip(fs.readFileSync(path.join(dir, SCIP_FILE)))
+  assert.ok(viaProgram.get('src/a/a.js').symbols.some(s => s.name === 'alpha'))
+  assert.deepEqual([...viaProgram.keys()].sort(), [...builtIn.keys()].sort())
+  for (const [rel, doc] of builtIn) {
+    assert.deepEqual(viaProgram.get(rel).symbols.map(s => s.name),
+      doc.symbols.map(s => s.name), rel)
+  }
 })

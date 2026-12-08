@@ -5,12 +5,12 @@ import { isMain } from './devops-main.mjs'
 import { PACKAGE_ROOT, checkTool, loadServices } from './devops-setup.mjs'
 
 export const TIERS = ['default', 'required', 'recommended']
-export const KINDS = ['npm', 'pip', 'binary', 'builtin']
+export const KINDS = ['npm', 'pip', 'binary', 'builtin', 'remote']
 export const INSTALL_MANAGERS = ['npm', 'pip', 'brew', 'apt', 'go']
 const ROW_KEYS = [
   'id', 'tier', 'kind', 'license', 'purpose', 'usedBy', 'detect', 'install', 'note',
 ]
-const DETECT_KEYS = ['command', 'module', 'service']
+const DETECT_KEYS = ['command', 'module', 'service', 'url']
 const ID = /^[a-z][a-z0-9-]*$/
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -50,7 +50,7 @@ function fieldProblems(row, where) {
 function rowProblems(row, index) {
   const where = `packages[${index}]`
   if (!isObject(row)) return [`${where} must be an object`]
-  const needsInstall = row.tier !== 'default' && row.install === undefined
+  const needsInstall = row.tier !== 'default' && row.kind !== 'remote' && row.install === undefined
   return [...unknown(row, ROW_KEYS, where), ...fieldProblems(row, where),
     ...detectProblems(row.detect, where), ...installProblems(row.install, where),
     ...(needsInstall ? [`${where}.install is needed for a ${row.tier} package`] : [])]
@@ -100,6 +100,7 @@ function verifyOf(detect, dest) {
 /** Whether one package is present, using the setup script's own tool check. */
 export function detectOne(row, dest) {
   if (row.detect.module !== undefined) return moduleInstalled(row.detect.module, dest)
+  if (row.detect.url !== undefined) return true
   return checkTool(verifyOf(row.detect, dest)).installed === true
 }
 

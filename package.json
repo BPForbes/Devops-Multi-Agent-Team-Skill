@@ -66,6 +66,7 @@
     "scripts/devops-strictness.mjs",
     "scripts/devops-packages.mjs",
     "scripts/devops-boundaries.mjs",
+    "scripts/devops-gitdiagram.mjs",
     "scripts/devops-index.mjs",
     "scripts/devops-measure.mjs",
     "scripts/devops-project-map.mjs",

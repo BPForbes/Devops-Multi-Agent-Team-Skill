@@ -46,6 +46,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-compat.test.mjs': 'setup-config',
   'devops-concerns.mjs': 'board-state',
   'devops-concerns.test.mjs': 'board-state',
+  'devops-gitdiagram.mjs': 'mindmap-research',
+  'devops-gitdiagram.test.mjs': 'mindmap-research',
   'devops-boundaries.mjs': 'mindmap-research',
   'devops-boundaries.test.mjs': 'mindmap-research',
   'devops-config.mjs': 'setup-config',

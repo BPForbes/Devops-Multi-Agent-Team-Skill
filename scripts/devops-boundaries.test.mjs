@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -116,4 +116,35 @@ test('a warn rule does not block, and no rules file means no findings', () => {
 
 test('the rule is documented with its fix', () => {
   assert.ok(RULES['forbidden-dependency'][1].includes('boundaries.json'))
+})
+
+const hasDepcruise = spawnSync('depcruise', ['--version']).status === 0
+
+test('dependency-cruiser, when installed, supplies the edges for the same rules', {
+  skip: !hasDepcruise,
+}, () => {
+  const dir = repo()
+  const viaProgram = checkBoundaries(dir, { engine: 'dependency-cruiser' })
+  const builtIn = checkBoundaries(dir)
+  assert.equal(viaProgram.engine, 'dependency-cruiser')
+  assert.deepEqual(viaProgram.violations.map(v => `${v.from}>${v.to}`),
+    builtIn.violations.map(v => `${v.from}>${v.to}`))
+})
+
+test('asking for dependency-cruiser without it falls back and names the install line', () => {
+  const dir = repo()
+  const saved = process.env.PATH
+  process.env.PATH = ''
+  try {
+    const out = checkBoundaries(dir, { engine: 'dependency-cruiser' })
+    assert.equal(out.engine, 'builtin')
+    assert.match(out.install, /dependency-cruiser/)
+    assert.ok(Array.isArray(out.violations))
+  } finally {
+    process.env.PATH = saved
+  }
+})
+
+test('an unknown engine is an error', () => {
+  assert.throws(() => checkBoundaries(repo(), { engine: 'nope' }), /engine must be one of/)
 })

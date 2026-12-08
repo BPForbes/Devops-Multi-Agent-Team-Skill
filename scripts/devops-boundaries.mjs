@@ -1,7 +1,9 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { isMain } from './devops-main.mjs'
+import { installLine, isInstalled } from './devops-packages.mjs'
 import {
   encodeImport, extensionTable, importsOf, languageOf, moduleNames, moduleOf, targetModule,
 } from './devops-research.mjs'
@@ -190,8 +192,53 @@ function changedNames(dest, base) {
   return ran.ok ? ran.out.split('\n').filter(Boolean) : []
 }
 
+const DEPCRUISE_TIMEOUT_MS = 120000
+const DEPCRUISE_MAX_BUFFER = 64 * 1024 * 1024
+const ENGINES = ['builtin', 'dependency-cruiser']
+
+function depcruiseBinary(dest) {
+  const local = path.join(dest, 'node_modules', '.bin', 'depcruise')
+  if (fs.existsSync(local)) return local
+  return isInstalled('dependency-cruiser', dest) ? 'depcruise' : null
+}
+
+/**
+ * The module-to-module edges dependency-cruiser resolves for `rels` (its own resolver follows
+ * aliases, tsconfig paths and dynamic imports); null when the program is not installed or fails.
+ */
+export function depcruiseEdges(dest, rels) {
+  const bin = depcruiseBinary(dest)
+  if (bin === null || rels.length === 0) return null
+  const ran = spawnSync(bin, ['--no-config', '--output-type', 'json', ...rels], {
+    cwd: dest, encoding: 'utf8', shell: false, timeout: DEPCRUISE_TIMEOUT_MS,
+    maxBuffer: DEPCRUISE_MAX_BUFFER,
+  })
+  if (ran.stdout === '' || ran.stdout === undefined) return null
+  try {
+    return JSON.parse(ran.stdout).modules.flatMap(mod => (mod.dependencies ?? [])
+      .filter(dep => !dep.couldNotResolve && dep.resolved && !dep.coreModule
+        && !dep.resolved.startsWith('node_modules/'))
+      .map(dep => ({ from: mod.source, to: dep.resolved, fromModule: moduleOf(mod.source),
+        toModule: moduleOf(dep.resolved) }))
+      .filter(edge => edge.fromModule !== edge.toModule))
+  } catch {
+    return null
+  }
+}
+
+function checkWithDepcruise(dest, rules, files, scope) {
+  const edges = depcruiseEdges(dest, files.map(f => f.rel))
+  if (edges === null) {
+    const install = installLine('dependency-cruiser')
+    return { dest, engine: 'builtin', install,
+      note: 'dependency-cruiser is not installed or failed; the built-in importer ran.' }
+  }
+  return { dest, engine: 'dependency-cruiser', scope, violations: violationsOf(edges, rules) }
+}
+
 /** Every edge in the working tree that breaks the rules, or only the new ones against `base`. */
-export function checkBoundaries(destInput, { base, roots } = {}) {
+export function checkBoundaries(destInput, { base, roots, engine = 'builtin' } = {}) {
+  if (!ENGINES.includes(engine)) throw new Error(`engine must be one of ${ENGINES.join(', ')}`)
   const dest = resolveDest(destInput, roots)
   const rules = loadBoundaries(dest)
   if (rules === null) {
@@ -200,7 +247,15 @@ export function checkBoundaries(destInput, { base, roots } = {}) {
   const read = treeReader(dest)
   const names = base ? changedNames(dest, base) : walk(dest).files.slice(0, MAX_FILES)
   const readBase = base ? baseReader(dest, base) : () => null
-  const violations = newViolations(dest, codeFiles(dest, names), { read, readBase })
+  const code = codeFiles(dest, names)
+  if (engine === 'dependency-cruiser') {
+    const scope = base ? `edges from files changed since ${base}` : 'all'
+    const via = checkWithDepcruise(dest, rules, code, scope)
+    const count = rules.forbidden.length + rules.allowed.length
+    if (via.violations !== undefined) return { ...via, rules: count }
+    return { ...checkBoundaries(dest, { base, roots }), ...via }
+  }
+  const violations = newViolations(dest, code, { read, readBase })
   const count = rules.forbidden.length + rules.allowed.length
   return { dest, rules: count, scope: base ? `new since ${base}` : 'all', violations }
 }
@@ -208,7 +263,7 @@ export function checkBoundaries(destInput, { base, roots } = {}) {
 function main(argv) {
   const value = flag => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
   const dest = path.resolve(value('--dest') ?? process.cwd())
-  const result = checkBoundaries(dest, { base: value('--base') })
+  const result = checkBoundaries(dest, { base: value('--base'), engine: value('--engine') })
   console.log(JSON.stringify(result, null, 2))
   return result.violations.some(v => v.severity === 'error') ? 1 : 0
 }

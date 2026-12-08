@@ -6,7 +6,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  TIERS, detectPackages, loadPackages, packageProblems, packageReport, recommendations,
+  TIERS, detectPackages, isInstalled, loadPackages, packageProblems, packageReport, recommendations,
   requiredProblems,
 } from './devops-packages.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
@@ -34,7 +34,7 @@ test('every non-default package has an OSI licence and needs no account or key',
   for (const r of loadPackages().filter(p => p.tier !== 'default')) {
     assert.ok(OSI.includes(r.license), `${r.id}: ${r.license}`)
     assert.doesNotMatch(Object.keys(r).join(' '), ACCOUNT_WORDS, r.id)
-    assert.doesNotMatch(JSON.stringify(r.install), ACCOUNT_WORDS, r.id)
+    assert.doesNotMatch(JSON.stringify(r.install ?? {}), ACCOUNT_WORDS, r.id)
   }
 })
 
@@ -127,4 +127,20 @@ test('every package in the lockfile has an OSI licence', () => {
   for (const [key, entry] of Object.entries(lock.packages).filter(([k]) => k !== '')) {
     assert.ok(OSI.includes(entry.license), `${key} is ${entry.license}`)
   }
+})
+
+test('every tool the project map names is a listed package that is detected by a real command', () => {
+  const rows = new Map(loadPackages().map(r => [r.id, r]))
+  for (const id of ['web-tree-sitter', 'universal-ctags', 'scip', 'gitingest',
+    'dependency-cruiser', 'gitdiagram']) {
+    assert.equal(rows.get(id)?.tier, 'recommended', id)
+  }
+  assert.equal(rows.get('gitingest').detect.command, 'gitingest --help')
+  assert.equal(rows.get('gitdiagram').kind, 'remote')
+  assert.equal(rows.get('gitdiagram').install, undefined)
+})
+
+test('a hosted package counts as present and is never recommended for install', () => {
+  assert.ok(isInstalled('gitdiagram', tempDir('pkg-')))
+  assert.ok(!recommendations(tempDir('pkg-')).some(r => r.id === 'gitdiagram'))
 })

@@ -29,6 +29,7 @@ import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
 import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
 import { findSymbol, projectDigest, projectMap } from '../scripts/devops-project-map.mjs'
+import { gitdiagram } from '../scripts/devops-gitdiagram.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
@@ -168,7 +169,7 @@ const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
-  'project_digest', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
+  'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -2657,11 +2658,34 @@ const TOOLS = [
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, base: { type: 'string', pattern: '^[A-Za-z0-9._/-]{1,100}$' } },
+      properties: {
+        dest, base: { type: 'string', pattern: '^[A-Za-z0-9._/-]{1,100}$' },
+        engine: { type: 'string', enum: ['builtin', 'dependency-cruiser'] },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
-    run: args => checkBoundaries(projectDir(args), { base: args.base, roots: allowedRoots() }),
+    run: args => checkBoundaries(projectDir(args),
+      { base: args.base, engine: args.engine, roots: allowedRoots() }),
+  },
+  {
+    name: 'gitdiagram_read',
+    description: [
+      'Optional: read a stored architecture diagram (explanation, components, Mermaid) of a PUBLIC',
+      'GitHub repository from the hosted GitDiagram MCP, for a dependency or reference project; or',
+      'search its library by name. Only the repository name or search text is sent. Never pass a',
+      'private repository; the map of this project comes from project_map. Read-only.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repository: { type: 'string', minLength: 3, maxLength: 300 },
+        search: { type: 'string', pattern: '^[A-Za-z0-9_./-]{1,100}$' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: args => gitdiagram(args),
   },
   {
     name: 'project_digest',
