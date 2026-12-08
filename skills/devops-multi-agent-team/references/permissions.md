@@ -140,6 +140,7 @@ and a person word typed through a script.
 | `board_create_sprint` | Orchestration | - | - |
 | `board_move_goal` | Orchestration | - | - |
 | `board_spin_up` | Orchestration | - | - |
+| `boundaries_check` | anyone | - | - |
 | `bug_filed` | the team lead | the goal | - |
 | `bug_issue` | the team lead | the named team | - |
 | `bug_report` | the Business Analyst | - | - |

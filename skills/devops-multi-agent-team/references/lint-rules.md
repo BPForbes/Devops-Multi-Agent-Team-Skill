@@ -90,6 +90,21 @@ before it is written. Read them with `devops-config get` or `config_get`.
   A constant inside a Go `const ( ... )` block is not recognized; write
   `const name = 7` on its own line or use an UPPER_CASE name.
 - Size rules report a function only where the change touches it.
+- **Module boundaries** (`forbidden-dependency`). The person writes
+  `.devops/boundaries.json` (or approves a draft from `module_map`), in the style of
+  dependency-cruiser `forbidden` rules. A rule has a `name`, an optional `comment` and
+  `severity` (`error`, the default, or `warn`, which does not block), and `from` and `to`
+  sides. A side takes `module` and `path` (regular expressions on the module id and on the
+  file or import path) and `moduleNot` and `pathNot`. An `allowed` list works the other way:
+  once a module has an allowed rule, every dependency from it must match one. Only edges a
+  change **adds** are checked (imports in the changed files that the base did not have), at
+  the line that adds the import. An unknown key or a bad pattern in the file is an error.
+  `boundaries_check` lists the violations from a seat's own checkout.
+```json
+{ "schemaVersion": 1,
+  "forbidden": [{ "name": "ui-not-core", "comment": "go through the api",
+    "from": { "module": "^src/ui$" }, "to": { "module": "^src/core$" } }] }
+```
 
 ## Rules
 
@@ -171,6 +186,12 @@ before it is written. Read them with `devops-config get` or `config_get`.
 | Rule | Fix |
 |------|-----|
 | `debug-leftover` | Remove the debugging statement before handoff. |
+
+### Module boundaries
+
+| Rule | Fix |
+|------|-----|
+| `forbidden-dependency` | Depend on the allowed module, or change .devops/boundaries.json with the person's approval. |
 
 ### Open-source linters
 

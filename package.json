@@ -65,6 +65,7 @@
     "scripts/devops-memory-store.mjs",
     "scripts/devops-strictness.mjs",
     "scripts/devops-packages.mjs",
+    "scripts/devops-boundaries.mjs",
     "scripts/devops-index.mjs",
     "scripts/devops-project-map.mjs",
     "scripts/devops-rank.mjs",

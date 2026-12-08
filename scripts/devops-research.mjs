@@ -46,6 +46,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-compat.test.mjs': 'setup-config',
   'devops-concerns.mjs': 'board-state',
   'devops-concerns.test.mjs': 'board-state',
+  'devops-boundaries.mjs': 'mindmap-research',
+  'devops-boundaries.test.mjs': 'mindmap-research',
   'devops-config.mjs': 'setup-config',
   'devops-config.test.mjs': 'setup-config',
   'devops-dashboard.mjs': 'release',
@@ -397,7 +399,8 @@ function moduleTable(entries) {
   return modules
 }
 
-function targetModule(code, names, modules) {
+/** The module an encoded import points at, or undefined when it names none of the modules. */
+export function targetModule(code, names) {
   const at = code.indexOf(':')
   const kind = code.slice(0, at)
   const value = code.slice(at + 1)
@@ -406,16 +409,20 @@ function targetModule(code, names, modules) {
   return value.split('/').map(seg => names.get(seg.toLowerCase())).find(Boolean)
 }
 
-function moduleEdges(entries, modules) {
+/** Module ids by the lower-case name an import may use for them. */
+export function moduleNames(ids) {
   const names = new Map()
-  for (const id of modules.keys()) {
-    names.set(id.split('/').pop().replace(/-/g, '_').toLowerCase(), id)
-  }
+  for (const id of ids) names.set(id.split('/').pop().replace(/-/g, '_').toLowerCase(), id)
+  return names
+}
+
+function moduleEdges(entries, modules) {
+  const names = moduleNames(modules.keys())
   const edges = new Map()
   for (const { rel, imports } of entries) {
     const from = moduleOf(rel)
     for (const code of imports) {
-      const to = targetModule(code, names, modules)
+      const to = targetModule(code, names)
       if (!to || !modules.has(to) || to === from) continue
       const key = `${from}\u0000${to}`
       edges.set(key, (edges.get(key) ?? 0) + 1)

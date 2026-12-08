@@ -5,6 +5,7 @@ import { bareCode, scanProject } from './devops-cleanup.mjs'
 import {
   auditDiff, blockInterior, codeRows, parseAdded, readDiff, snapshotReader, syntaxTable,
 } from './devops-comments.mjs'
+import { baseReader, codeFiles, newViolations } from './devops-boundaries.mjs'
 import { PATTERNS, RULES } from './devops-lint-rules.mjs'
 import { detectLanguages, resolveDest } from './devops-setup.mjs'
 import { loadStandards, magicLimits } from './devops-standards.mjs'
@@ -273,6 +274,22 @@ function commentFindings(dest, diffText, standards, { listed, docs, snapshot }) 
   })
 }
 
+/** Edges a change adds that .devops/boundaries.json forbids, at the line that adds the import. */
+function boundaryFindings(dest, diffText, snapshot) {
+  const rows = parseAdded(diffText)
+  const files = codeFiles(dest, [...new Set(rows.map(r => r.file))])
+  const readBase = baseReader(dest, snapshot.base)
+  const readers = { read: snapshotReader(dest, snapshot), readBase }
+  return newViolations(dest, files, readers).map(v => {
+    const mine = rows.filter(r => r.file === v.from)
+    const tail = v.to.split('/').pop()
+    const at = mine.find(r => r.text.includes(tail)) ?? mine[0]
+    const level = v.severity === 'warn' ? 'non-blocking' : 'blocking'
+    const found = { file: v.from, line: at.line, rule: 'forbidden-dependency', message: v.message }
+    return leveled(found, level)
+  })
+}
+
 function applyConfig(findings, lint) {
   const rules = lint?.rules ?? {}
   const excluded = (lint?.exclude ?? []).map(globToRegExp)
@@ -306,6 +323,7 @@ export function lintCheck(destInput, options = {}) {
   const all = [
     ...commentFindings(dest, diff.text, standards, { listed, docs, snapshot }),
     ...codeFindings(dest, diff.text, { standards, roots, snapshot }),
+    ...boundaryFindings(dest, diff.text, snapshot),
     ...tools,
   ]
   return { dest, source: diff.source, ...summarize(applyConfig(all, standards.lint)) }

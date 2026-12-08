@@ -27,6 +27,7 @@ import {
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
+import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
 import { findSymbol, projectMap } from '../scripts/devops-project-map.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
@@ -169,6 +170,7 @@ const NEW_TOOLS = new Set([
   'seat_fire', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
   'packages_report',
   'project_map', 'symbol_find',
+  'boundaries_check',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -2646,6 +2648,21 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => projectMap(projectDir(args), args, allowedRoots()),
+  },
+  {
+    name: 'boundaries_check',
+    description: [
+      'List the dependencies between modules that break .devops/boundaries.json (forbidden',
+      'rules, and edges outside an allowed list). With base, only the edges added since that',
+      'ref, which is what the lint gate blocks on. Read-only.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, base: { type: 'string', pattern: '^[A-Za-z0-9._/-]{1,100}$' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    run: args => checkBoundaries(projectDir(args), { base: args.base, roots: allowedRoots() }),
   },
   {
     name: 'symbol_find',
