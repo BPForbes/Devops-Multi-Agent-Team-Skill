@@ -351,7 +351,7 @@ async function memoryWord($: EngineInterface, word: string, userArgs: string[]):
   const proof = await personProof($, word, await boundArgs($, userArgs))
   if (proof === undefined) return NO_TOKEN
   const ran = await runPluginScript($, MEMORY_SCRIPT, [word, ...userArgs, ...proof])
-  const out = ran.out === undefined ? undefined : redacted(ran.out, proof[1])
+  const out = ran.out === undefined ? undefined : redacted(ran.out, proof[1] ?? '')
   if (word === 'override') return overrideText(out)
   return fencedOutput(out ?? `/devops ${word} did nothing`)
 }
