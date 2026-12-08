@@ -26,6 +26,7 @@ import {
   requestModule, sliceFor,
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
+import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
@@ -165,6 +166,7 @@ const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
+  'packages_report',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -512,7 +514,11 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => {
       const d = projectDir(args)
-      return { ...status(d, allowedRoots()), languages: detectLanguages(d), services: detectServices(d) }
+      const recommendedPackages = recommendations(d).map(({ id, install }) => ({ id, install }))
+      return {
+        ...status(d, allowedRoots()), languages: detectLanguages(d), services: detectServices(d),
+        recommendedPackages,
+      }
     },
   },
   {
@@ -2609,6 +2615,20 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'closure'),
+  },
+  {
+    name: 'packages_report',
+    description: [
+      'Which packages are installed and missing, per tier (default, required, recommended),',
+      'and the missing recommended ones with their install line and what each unlocks.',
+      'Read-only: it runs only "<tool> --version".',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      const d = projectDir(args)
+      return { tiers: packageReport(d), recommendations: recommendations(d) }
+    },
   },
   {
     name: 'strictness_show',

@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "about": "The packages this project uses, in three tiers. default: ships inside this package. required: a feature refuses to run, and says why, when it is missing. recommended: optional; detected and suggested with the install line. To add a recommended package, add one row.",
+  "packages": [
+    {
+      "id": "ajv", "tier": "default", "kind": "npm", "license": "MIT",
+      "purpose": "JSON schema checks for the MCP tools and the board",
+      "usedBy": ["mcp", "board"], "detect": { "module": "ajv" }
+    },
+    {
+      "id": "ajv-formats", "tier": "default", "kind": "npm", "license": "MIT",
+      "purpose": "Format checks (dates, URIs) for the same schemas",
+      "usedBy": ["mcp", "board"], "detect": { "module": "ajv-formats" }
+    },
+    {
+      "id": "node", "tier": "default", "kind": "builtin", "license": "MIT",
+      "purpose": "The runtime every script and the MCP server run on",
+      "usedBy": ["mcp", "scripts"], "detect": { "command": "node --version" }
+    },
+    {
+      "id": "git", "tier": "required", "kind": "binary", "license": "GPL-2.0-only",
+      "purpose": "Version control: the board, virtual git, lint --base and tags read it",
+      "usedBy": ["lint", "tags", "virtual-git", "strictness"],
+      "detect": { "command": "git --version" },
+      "install": { "apt": "sudo apt-get install -y git", "brew": "brew install git" },
+      "note": "Run as an external program only."
+    },
+    {
+      "id": "docker", "tier": "recommended", "kind": "binary", "license": "Apache-2.0",
+      "purpose": "Runs seat commands in the sandbox with the network off",
+      "usedBy": ["sandbox"], "detect": { "service": "docker" },
+      "install": {
+        "apt": "sudo apt-get install -y docker.io", "brew": "brew install --cask docker"
+      }
+    },
+    {
+      "id": "web-tree-sitter", "tier": "recommended", "kind": "npm", "license": "MIT",
+      "purpose": "Exact symbols and references for the project index",
+      "usedBy": ["project-index"], "detect": { "module": "web-tree-sitter" },
+      "install": { "npm": "npm install web-tree-sitter" }
+    },
+    {
+      "id": "universal-ctags", "tier": "recommended", "kind": "binary",
+      "license": "GPL-2.0-or-later",
+      "purpose": "Symbol tags for about 100 languages where no tree-sitter grammar is installed",
+      "usedBy": ["project-index"], "detect": { "command": "ctags --version" },
+      "install": {
+        "apt": "sudo apt-get install -y universal-ctags", "brew": "brew install universal-ctags"
+      },
+      "note": "Run as an external program only; never bundled."
+    },
+    {
+      "id": "scip", "tier": "recommended", "kind": "binary", "license": "Apache-2.0",
+      "purpose": "Reads an index.scip the project already produces",
+      "usedBy": ["project-index"], "detect": { "command": "scip --version" },
+      "install": { "go": "go install github.com/sourcegraph/scip/cmd/scip@latest" }
+    },
+    {
+      "id": "gitingest", "tier": "recommended", "kind": "pip", "license": "MIT",
+      "purpose": "A local plain-text digest of a project for a one-off full read",
+      "usedBy": ["project-digest"], "detect": { "command": "gitingest --version" },
+      "install": { "pip": "pip install gitingest" }
+    }
+  ]
+}

@@ -16,7 +16,8 @@
     "devops-lint": "scripts/devops-lint.mjs",
     "devops-config": "scripts/devops-config.mjs",
     "devops-claude-settings": "scripts/devops-claude-settings.mjs",
-    "devops-ids": "scripts/devops-ids.mjs"
+    "devops-ids": "scripts/devops-ids.mjs",
+    "devops-packages": "scripts/devops-packages.mjs"
   },
   "scripts": {
     "check": "node scripts/check-languages.mjs",
@@ -62,6 +63,7 @@
     "scripts/devops-memory-log.mjs",
     "scripts/devops-memory-store.mjs",
     "scripts/devops-strictness.mjs",
+    "scripts/devops-packages.mjs",
     "scripts/devops-vision.mjs",
     "scripts/devops-orchestrate.mjs",
     "scripts/devops-publication.mjs",
@@ -97,6 +99,7 @@
     "scripts/devops-team-gate.mjs",
     "scripts/devops-chain.mjs",
     "standards.json",
+    "packages.json",
     "services.json",
     "skills",
     "templates",

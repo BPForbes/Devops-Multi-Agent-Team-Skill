@@ -62,7 +62,7 @@ const CONTRACT = {
   anyone: ['status', 'identity', 'publication', 'push-scope', 'log', 'documents', 'loop-status',
     'deadlock-scan', 'open', 'messages', 'closure', 'chain.waiting', 'tag_history',
     'version_check', 'cleanup_scan', 'story_guidance', 'config_set', 'strictness',
-    'memory_feedback_list', 'memory_learned_list'],
+    'memory_feedback_list', 'memory_learned_list', 'packages'],
   'ba,client': ['fire.set'],
   'ba,client,orch': ['fire'],
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',

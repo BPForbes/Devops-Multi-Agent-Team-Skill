@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import {
+  TIERS, detectPackages, loadPackages, packageProblems, packageReport, recommendations,
+  requiredProblems,
+} from './devops-packages.mjs'
+import { tempDir } from './devops-test-tmp.mjs'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const SCRIPT = path.join(HERE, 'devops-packages.mjs')
+const OSI = [
+  'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'MPL-2.0', 'GPL-2.0-only',
+  'GPL-2.0-or-later', 'GPL-3.0-only', 'GPL-3.0-or-later', 'LGPL-2.1-or-later',
+]
+const ACCOUNT_WORDS = /account|api.?key|token|secret|login|password|sign.?in/i
+
+const row = extra => ({
+  id: 'x', tier: 'recommended', kind: 'npm', license: 'MIT', purpose: 'p', usedBy: ['f'],
+  detect: { module: 'x' }, install: { npm: 'npm i x' }, ...extra,
+})
+const file = packages => ({ schemaVersion: 1, packages })
+
+test('the shipped packages.json is valid and has all three tiers', () => {
+  const rows = loadPackages()
+  for (const tier of TIERS) assert.ok(rows.some(r => r.tier === tier), tier)
+})
+
+test('every non-default package has an OSI licence and needs no account or key', () => {
+  for (const r of loadPackages().filter(p => p.tier !== 'default')) {
+    assert.ok(OSI.includes(r.license), `${r.id}: ${r.license}`)
+    assert.doesNotMatch(Object.keys(r).join(' '), ACCOUNT_WORDS, r.id)
+    assert.doesNotMatch(JSON.stringify(r.install), ACCOUNT_WORDS, r.id)
+  }
+})
+
+test('the first recommended packages are listed', () => {
+  const ids = loadPackages().filter(r => r.tier === 'recommended').map(r => r.id)
+  for (const id of ['web-tree-sitter', 'universal-ctags', 'scip', 'gitingest']) {
+    assert.ok(ids.includes(id), id)
+  }
+})
+
+test('unknown keys, bad tiers, duplicates and a missing install are errors', () => {
+  assert.deepEqual(packageProblems(file([row({})])), [])
+  const bad = [row({ extra: 1 }), row({ tier: 'nope' }), row({ install: undefined }),
+    row({ detect: { module: 'a', command: 'b --version' } }), row({}), row({ license: '' })]
+  const text = packageProblems(file(bad)).join('\n')
+  for (const part of ['extra is not a known key', 'tier must be', 'install is needed',
+    'exactly one of', 'duplicate id', 'license must be']) assert.match(text, new RegExp(part))
+  assert.match(packageProblems({ ...file([]), key: 1 }).join(), /key is not a known key/)
+})
+
+test('a default package needs no install line', () => {
+  assert.deepEqual(packageProblems(file([row({ tier: 'default', install: undefined })])), [])
+})
+
+test('detection finds the bundled module and the runtime', () => {
+  const found = new Map(detectPackages(tempDir('pkg-')).map(r => [r.id, r.installed]))
+  assert.equal(found.get('ajv'), true)
+  assert.equal(found.get('node'), true)
+})
+
+test('the report groups installed and missing by tier', () => {
+  const report = packageReport(tempDir('pkg-'))
+  assert.deepEqual(Object.keys(report), TIERS)
+  assert.ok(report.default.installed.includes('ajv'))
+  for (const tier of TIERS) assert.ok(Array.isArray(report[tier].missing))
+})
+
+test('recommendations name the install line and what is unlocked', () => {
+  const list = recommendations(tempDir('pkg-'))
+  for (const r of list) {
+    assert.ok(r.install && r.unlocks.length > 0 && r.license, r.id)
+  }
+  assert.ok(!list.some(r => r.id === 'ajv'))
+})
+
+test('requiredProblems is empty for a feature whose required packages are present', () => {
+  assert.deepEqual(requiredProblems('no-such-feature', tempDir('pkg-')), [])
+  assert.deepEqual(requiredProblems('lint', tempDir('pkg-')), [])
+})
+
+test('requiredProblems names a missing required package and how to install it', () => {
+  const empty = tempDir('pkg-')
+  const bin = path.join(empty, 'bin')
+  fs.mkdirSync(bin)
+  const ran = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { requiredProblems } from ${JSON.stringify(SCRIPT)}
+    console.log(JSON.stringify(requiredProblems('lint', ${JSON.stringify(empty)})))`],
+  { env: { PATH: bin }, encoding: 'utf8' })
+  const [first] = JSON.parse(ran.stdout)
+  assert.equal(first.id, 'git')
+  assert.ok(first.install.apt)
+})
+
+test('the command line prints the report and the recommendations as JSON', () => {
+  const run = word => JSON.parse(spawnSync(process.execPath, [SCRIPT, word, '--json'],
+    { encoding: 'utf8' }).stdout)
+  assert.deepEqual(Object.keys(run('report')), TIERS)
+  assert.ok(Array.isArray(run('recommend')))
+  assert.equal(spawnSync(process.execPath, [SCRIPT, 'bogus']).status, 2)
+})

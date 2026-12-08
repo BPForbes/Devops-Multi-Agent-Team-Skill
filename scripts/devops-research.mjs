@@ -111,6 +111,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-memory-store.mjs': 'permissions-handoff',
   'devops-memory.mjs': 'permissions-handoff',
   'devops-memory.test.mjs': 'permissions-handoff',
+  'devops-packages.mjs': 'setup-config',
+  'devops-packages.test.mjs': 'setup-config',
   'devops-strictness.mjs': 'permissions-handoff',
   'devops-strictness.test.mjs': 'permissions-handoff',
   'devops-publication-words.test.mjs': 'release',

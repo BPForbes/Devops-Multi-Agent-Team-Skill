@@ -244,6 +244,37 @@ and `git status`.
   with your OK). `.devops/sandbox.md` has the commands.
   Cloud and Kubernetes: seats plan, the human applies.
 
+## Packages: default, required, recommended (`packages.json`)
+
+The package has no paid or account-bound dependency. `packages.json` lists what it
+uses in three tiers, and `devops-packages report` (or the `packages_report` tool) shows
+which are installed:
+
+- `default`: ships inside this package and is always there (`ajv`, the Node runtime).
+- `required`: a feature needs it and says so when it is missing (`git` for lint, tags and
+  virtual git). `requiredProblems(feature)` lists what is missing and how to install it.
+- `recommended`: optional. The system detects whether each is installed and, when not,
+  recommends it with the install line and what it unlocks (`devops-packages recommend`).
+  `detect_project` carries the short list as `recommendedPackages`.
+
+Every non-default package must carry an OSI-approved licence and need no account or key.
+Programs under the GPL (`universal-ctags`) are only run as external programs, never bundled.
+
+To add a recommended package, add one row to `packages.json`:
+
+```json
+{
+  "id": "name", "tier": "recommended", "kind": "npm", "license": "MIT",
+  "purpose": "what it gives", "usedBy": ["feature-id"],
+  "detect": { "command": "tool --version" },
+  "install": { "npm": "npm install name" }
+}
+```
+
+`detect` takes one of `command` (a `<tool> --version` check, run the same way as
+`check_toolchain`), `module` (an installed npm module) or `service` (an id in
+`services.json`). Unknown keys are errors, as in `standards.json`.
+
 ## Standards (`standards.json`)
 
 One JSON file sets the limits the audit and the cleanup scan use. The package
