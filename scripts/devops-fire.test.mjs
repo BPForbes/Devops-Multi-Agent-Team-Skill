@@ -128,9 +128,10 @@ test('with no budget history the lowest seat id leads, and every member is still
   const { dest } = makeProject()
   const lead = teamLead(readBoard(dest), TEAM)
   const out = baFires(dest, lead)
-  const ranked = rankSeats(readBoard(dest), TEAM, new Set([lead]))
+  const ranked = rankSeats(readBoard(dest), TEAM, new Set([lead, SEAT.ba]))
   assert.ok(ranked.every(entry => entry.rows === 0))
-  assert.equal(out.fired.lead.promoted, ranked.map(entry => entry.seat).sort()[0])
+  const lowest = ranked.map(entry => entry.seat).sort((a, b) => a.localeCompare(b))[0]
+  assert.equal(out.fired.lead.promoted, lowest)
 })
 
 test('a BA seat the person fires is replaced wherever the team asks who analyses', () => {
