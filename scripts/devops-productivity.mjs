@@ -1,4 +1,5 @@
-// Who on a team stays within its budgets: the next lead of a team whose lead is fired.
+// Who on a team stays within its budgets: the next lead when a lead
+// is fired.
 import { isFired, teamSeats } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 
