@@ -281,9 +281,8 @@ function engineWithAudit(on: any, audit: Audit, existing: string[] = []) {
   })
   on('session.root', () => ({ value: '/work' }))
   on('session.cwd', () => ({ value: '/work' }))
-  on('fs.exists', () => ({ value: devops.on }))
   on('fs.exists', (_: unknown, e: { path: string }) => ({
-    value: existing.some(name => e.path.endsWith(name)),
+    value: devops.on || existing.some(name => e.path.endsWith(name)),
   }))
   on('fs.read', () => { throw new Error('missing') })
   on('process.run', (_: unknown, e: { argv: string[] }) => {

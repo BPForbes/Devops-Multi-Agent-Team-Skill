@@ -167,11 +167,8 @@ const runAsSeat = (args, word) => orch.runWord(
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
-  'seat_fire', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
-  'packages_report',
-  'project_map', 'symbol_find',
-  'boundaries_check',
-  'project_digest',
+  'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
+  'project_digest', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */

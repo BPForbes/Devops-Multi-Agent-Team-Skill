@@ -33,8 +33,7 @@ const LEAF_CHECKS = {
 }
 const MEMORY_SHAPE = { share: BOOL, maxBytes: INT, briefChars: INT, falsePositiveMin: INT }
 const TOP_LEVEL = [
-  'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'memory',
-  'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'map',
+  'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'map', 'memory',
 ]
 const LINTER_KEYS = ['tool', 'command', 'configFile', 'options']
 const LINT_KEYS = ['rules', 'exclude', 'exemptPublic']
