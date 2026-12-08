@@ -112,6 +112,15 @@ Reviewer, QA, Security, Business Analyst, and every other role).
   strictness: the merge reports waiting are approved, the branch the push
   needs may be created, and the push is granted. What was implied is shown
   once to the model and recorded like a typed word.
+- **The client's decision overrides every seat's.** Coder, Reviewer, QA,
+  Security, Verifier, Integrator and every other seat yield to it. A seat
+  states a risk once (Security says what the override exposes); the
+  client's call stands. The seat records the override with the client's
+  reason in the feedback log (`memory_override_record`; the client's own
+  typed `/devops override` is the attested form) and follows it, without
+  arguing or reopening the point. A `/devops` command is never refused
+  because of a seat's verdict. Details:
+  [project-memory.md](project-memory.md).
 - **Strictness** (`/devops strictness`, `strictness_show`) is a whole
   number from 1 (lenient) to 100 (strictest) per dimension, 50 when
   unset. Only the client sets it; `all` sets every dimension at once, and

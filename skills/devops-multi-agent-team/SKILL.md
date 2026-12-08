@@ -37,7 +37,10 @@ A seat that does not is fired and replaced (`seat_fire`); a request
 implies its prerequisite steps, as far as the client's strictness
 allows (`strictness_show`)
 ([client-and-agile.md](references/client-and-agile.md), Orders, firing
-and strictness).
+and strictness). The person's decision overrides every seat's: a seat
+states a risk once, records the override with its reason, and follows
+it without reopening it; the log it goes in is the project's memory
+([project-memory.md](references/project-memory.md)).
 
 ## Step 0: read the project profile
 
