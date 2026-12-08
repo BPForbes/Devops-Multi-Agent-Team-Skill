@@ -1082,9 +1082,12 @@ test('a bound seat cannot run the scripts or write devops git config', async ($,
   for (const command of [script, config]) {
     seat.value = 'agent-0b0b0b'
     expect((await $.tool.call({ tool: 'Bash', command })).deny).toContain('a seat does not')
+    // Orchestration and an unbound caller are refused too: the person's words
+    // and the devops settings are typed by the person, never through Bash.
     for (const other of ['orchestration', undefined]) {
       seat.value = other
-      expect((await $.tool.call({ tool: 'Bash', command })).deny).toBeUndefined()
+      expect((await $.tool.call({ tool: 'Bash', command })).deny, `${other}: ${command}`)
+        .toMatch(/the person's|devops\./)
     }
   }
   seat.value = 'agent-0b0b0b'

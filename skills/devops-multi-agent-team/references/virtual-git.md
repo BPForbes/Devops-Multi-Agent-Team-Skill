@@ -113,12 +113,15 @@ current tree (while the skill is on; `/devops off` lifts the checks).
   person's push-ok only on pushes to the publication branch. `/devops push-scope
   all` asks for it on every push, side branches included.
 - **Publication gate.** Work lands on the publication branch in this order:
-  `orchestration`, `researcher`, `coder`, `reviewer`, `qa`, `security` and
-  `ba` (one Business Analyst step), then the person's `/devops
-  publish-approve` on the tree. `/devops publish-sign STEP` records each
-  signature; `/devops publication` shows the next one still waited for. A
-  merge or push to the publication branch is refused until the gate is
-  complete. `/devops push-ok` is a different grant: it authorizes the push.
+  `orchestration` (the proposal), `researcher`, `coder`, `reviewer`, `qa`,
+  `security`, `ba`, then `client`: the person's `/devops publish-approve`, which
+  is the client's signature. After the gate is complete the person's
+  `/devops push-ok` on the tree still authorizes the push. `/devops
+  publish-sign ROLE` records each of the other signatures; `/devops publication` shows the
+  next signature still waited for and whether the work is ready (loop satisfied,
+  nothing open or in the backlog). A merge or push to the publication branch is
+  refused until the gate is complete and the work is ready; a merge is checked
+  on the tree it would make.
   The goal's Done chain is separate: it has `ba` and `ba_final`, and its
   client step is `push-ok` on the merge report
   ([scrum-meetings.md](scrum-meetings.md), Done). A goal is closed only as

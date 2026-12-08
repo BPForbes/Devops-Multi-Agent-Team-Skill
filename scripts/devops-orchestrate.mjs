@@ -276,9 +276,25 @@ function updateTeamMembers(dest, updates) {
   }
 }
 
+const MAX_LOGGED_ERROR = 200
+const boundedMessage = error => String(error.message ?? error).slice(0, MAX_LOGGED_ERROR)
+
+/** The log's error text: a parser's quote of the input is never kept. */
+const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
+  : boundedMessage(error))
+
+/** The publication branch, or the failure, so a git error does not stop allocation. */
+function openPublication(repo, title) {
+  try {
+    return ensurePublication(repo, { title })
+  } catch (error) {
+    return { branch: null, created: false, reason: boundedMessage(error) }
+  }
+}
+
 /** Writes the sprint the allocation just opened, while the loop lock is already held. */
 function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }) {
-  if (first) ensurePublication(repo, { title: draft.title })
+  const publication = first ? openPublication(repo, draft.title) : undefined
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -295,7 +311,7 @@ function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }
   writeDashboard(dest)
   return {
     sprint: out.sprint, launch: out.launch, overflow: out.overflow,
-    catalogs: catalogs.length,
+    catalogs: catalogs.length, publication,
   }
 }
 
@@ -396,14 +412,14 @@ function advanceLoop(dest, roots, repo = dest) {
 }
 
 /** One advance: a steering draft with no question is allocated at once, else the loop's next step. */
-function stepLoop(dest, roots) {
+function stepLoop(dest, roots, repo = dest) {
   const draft = readDraft(dest)
   const loop = readLoop(dest)
   const open = loop !== undefined && nextStep(loop, readBoard(dest)).action === 'draft'
   if (draft?.state === 'steering' && draft.questions.length === 0 && open) {
-    return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba) }
+    return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
   }
-  return advanceLoop(dest, roots)
+  return advanceLoop(dest, roots, repo)
 }
 
 export const reportClosed = (dest, meeting) => {
@@ -940,7 +956,7 @@ const isPlainObject = value => value !== null && typeof value === 'object' && !A
 
 /** The JSON object an `--input FILE` holds; anything else is refused. */
 function inputFile(file) {
-  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const parsed = readInput(file)
   need(isPlainObject(parsed), `--input ${file} must hold a JSON object`)
   return parsed
 }
@@ -953,15 +969,22 @@ export function inputFor(argv, env = process.env) {
   const dest = argOf(options, '--dest')
   const usage = 'usage: devops-orchestrate WORD --dest DIR [--as AGENT] [--input FILE] [args]'
   need(word !== undefined && dest !== undefined, usage)
-  const file = argOf(argv, '--input')
-  const flags = ['--dest', '--as', '--input', '--meeting', TOKEN_FLAG]
-  const typed = rest.filter((w, i) => !flags.includes(w) && !flags.includes(rest[i - 1]))
+  const file = argOf(options, '--input')
+  const head = stop === -1 ? rest : rest.slice(0, stop - 1)
+  const body = stop === -1 ? [] : argv.slice(stop)
+  const flags = [...GLOBAL_OPTIONS, TOKEN_FLAG]
+  const kept = head.filter((w, i) => !flags.includes(w) && !flags.includes(head[i - 1]))
+  const typed = [...kept, ...body]
   const input = file === undefined ? wordInput(word, typed) : inputFile(file)
   const person = !env.DEVOPS_SEAT && personProof(options, dest, process.env, body)
   input.caller = callerFor(options, env, person)
   requireProof(person || !needsPerson(word, input), word)
-  const meeting = argOf(argv, '--meeting')
+  const meeting = argOf(options, '--meeting')
   if (meeting !== undefined) input.meeting = meeting
+  for (const key of ['repo', 'tree']) {
+    const value = argOf(options, `--${key}`)
+    if (value !== undefined) input[key] = value
+  }
   return { word, dest, input, person }
 }
 
@@ -997,7 +1020,7 @@ if (isMain(import.meta.url)) {
 }
 
 
-/** Runs one /devops word on the project at `dest`. */
+/** Runs one /devops word on the project at `dest`, logging the outcome. */
 export function runWord(dest, word, input = {}, { roots, person = false } = {}) {
   const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)

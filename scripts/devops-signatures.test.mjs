@@ -102,7 +102,7 @@ test('a seat holds a role when it was given that job or promoted into it', () =>
       'agent-777777': { primary: 'researcher', current: 'coder', doing: null, history: [] },
     },
   }
-  assert.equal(holdsRole(board, 'agent-777777', 'coder'), true)
+  assert.equal(holdsRole(board, 'agent-777777', 'coder', { mayJudge: ALLOW }), true)
   assert.equal(holdsRole(board, 'agent-777777', 'researcher'), true)
   assert.equal(holdsRole(board, 'agent-777777', 'qa'), false)
 })

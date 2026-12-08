@@ -910,7 +910,8 @@ skill protocol, seats and the mod obey the human.
   has no `process`). It fails closed: an unset variable is the person or
   orchestrator, any other outcome is a seat. Not verified on a real host.
 - Friction, not a boundary: the bound-seat text check reads text, so a disguised
-  run can pass it. `scripts/devops-token.mjs` states the limit.
+  run can pass it. Real separation needs a separate OS user (or a later
+  person-proof token); a same-user shell can still set `DEVOPS_SEAT`.
 - Profiles and paths: a repo-controlled path is never followed or read unchecked.
   A sensitive-path profile that is a symlink, oversized, malformed or backtracking
   makes every path sensitive, so it cannot loosen the floor. A pattern scan allows

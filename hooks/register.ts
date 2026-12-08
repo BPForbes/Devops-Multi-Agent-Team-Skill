@@ -173,13 +173,18 @@ async function waitingRefusal($: EngineInterface): Promise<{ out?: string; ok: b
   }
 }
 
-/** Consumes the push grant; the merge reports it named are recorded as pushed. */
-async function consumeGrant($: EngineInterface): Promise<void> {
+/**
+ * Consumes the push grant. With `pushed`, also records the reports as pushed
+ * (only after a successful remote push, never after a local merge).
+ */
+async function consumeGrant(
+  $: EngineInterface, { pushed = false }: { pushed?: boolean } = {},
+): Promise<void> {
   const tree = (await $.state.get(PUSH_KEY)).value
   const ids = (await $.state.get(PUSH_REPORTS)).value ?? []
   await $.state.set(PUSH_KEY, false)
   await $.state.set(PUSH_REPORTS, [])
-  if (typeof tree === 'string' && ids.length > 0) {
+  if (pushed && typeof tree === 'string' && ids.length > 0) {
     await personChain($, ['pushed', '--tree', tree, ...ids])
   }
 }
@@ -289,7 +294,7 @@ async function personChain($: EngineInterface, args: string[]) {
 }
 
 /** Typed flags dropped for the person: the hook sets the folder and the token itself. */
-const PERSON_DROPPED = ['--dest', TOKEN_FLAG] as const
+const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 /** Typed flags dropped for anyone else: only the person may speak for a seat with `--as`. */
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
 const REPO_WORDS = new Set([
@@ -327,7 +332,7 @@ async function identityText($: EngineInterface): Promise<string> {
     + `the Bash seal treats this caller as ${bound ? 'a bound seat' : 'unbound or orchestration'}`
 }
 
-/** Drops the named flags and their values; a body after -- is kept. */
+/** The words without the named flags and their values; a body after `--` is kept as typed. */
 function withoutFlags(words: string[], names: readonly string[]): string[] {
   const stop = words.indexOf('--')
   const head = stop === -1 ? words : words.slice(0, stop)
@@ -404,9 +409,22 @@ async function detect($: EngineInterface): Promise<Found[]> {
 const PUSH_KEY = { plugin: 'devops-multi-agent-team', key: 'pushAuthorized' } as const
 const OVERRIDES_KEY = { plugin: 'devops-multi-agent-team', key: 'overrides' } as const
 
+/** The HEAD tree of a git call's worktree, or of the session checkout. */
+async function headTreeFor(
+  $: EngineInterface, call?: GitCall,
+): Promise<string | undefined> {
+  if (call !== undefined) {
+    const hash = await gitAs($, call, ['rev-parse', 'HEAD^{tree}']) ?? ''
+    return /^[0-9a-f]{40}$/.test(hash) ? hash : undefined
+  }
+  return headTree($)
+}
+
 /** The publish check shared by every path that publishes (git push, GitHub write tools). */
-async function publishDenial($: EngineInterface, what: string): Promise<string | undefined> {
-  const tree = await headTree($)
+async function publishDenial(
+  $: EngineInterface, what: string, call?: GitCall,
+): Promise<string | undefined> {
+  const tree = await headTreeFor($, call)
   if (tree === undefined) {
     return `${PLUGIN}: ${what} is refused: the tree cannot be read. ${NO_CHECKOUT_HINT}`
   }
@@ -1331,7 +1349,9 @@ export const register: Register = on => {
     if (audit !== undefined && ran.deny === undefined && audit.blocking + audit.nonBlocking > 0) {
       return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
     }
-    if (consumeAuthorization && ran.deny === undefined) await consumeGrant($)
+    if (consumeAuthorization && ran.deny === undefined && ran.isError !== true) {
+      await consumeGrant($, { pushed: markPushed })
+    }
     if (ran.deny !== undefined) return ran
     const monitorEnabled = (
       await $.state.get({ plugin: 'devops-multi-agent-team', key: 'monitor' } as const)

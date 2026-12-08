@@ -294,7 +294,7 @@ function mergeSetup(publication, side, { origin = true } = {}) {
 
 test('a local/ name that is the publication branch is never deleted', () => {
   const { root, git } = mergeSetup('local/keep', ['local/keep', 'local/gone'])
-  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
   assert.match(out, /left local\/keep/)
   assert.match(out, /deleted local\/gone/)
   assert.match(git(root, ['branch', '--list', 'local/keep']), /local\/keep/)
@@ -302,7 +302,7 @@ test('a local/ name that is the publication branch is never deleted', () => {
 
 test('a failed origin lookup is reported, not counted as a finished cleanup', () => {
   const { root } = mergeSetup('feat/p', ['side/dev-login'], { origin: false })
-  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
   assert.match(out, /deleted side\/dev-login locally; origin could not be asked/)
 })
 
@@ -315,7 +315,7 @@ test('a side branch with work the publication branch lacks is left, not force-de
   const board = JSON.parse(fs.readFileSync(path.join(root, BOARD_FILE), 'utf8'))
   board.reports['report-aaaaa0'].merge.side.push('side/a..b')
   boardAt(root, board)
-  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root])
+  const out = run(['merged', '--base', 'main', 'report-aaaaa0', '--dest', root], ORCH)
   assert.match(out, /left side\/dev-login: not merged into the publication branch/)
   assert.match(out, /deleted local\/gone-1/)
   assert.match(out, /left side\/a\.\.b: not a clean ref name/)

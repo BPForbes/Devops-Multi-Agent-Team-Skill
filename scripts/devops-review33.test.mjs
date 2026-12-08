@@ -113,9 +113,10 @@ test('the publication and scope words configure the nested checkout', () => {
   fs.mkdirSync(nested)
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: nested })
   const who = { caller: ORCH, repo: nested }
-  const named = runWord(dest, 'publication', { ...who, branch: 'feat/nested' })
+  const person = { person: true }
+  const named = runWord(dest, 'publication', { ...who, branch: 'feat/nested' }, person)
   assert.equal(named.branch, 'feat/nested')
-  assert.equal(runWord(dest, 'push-scope', { ...who, scope: 'all' }).scope, 'all')
+  assert.equal(runWord(dest, 'push-scope', { ...who, scope: 'all' }, person).scope, 'all')
   const read = key => execFileSync('git', ['config', '--get', key],
     { cwd: nested, encoding: 'utf8' }).trim()
   assert.equal(read('devops.publication'), 'feat/nested')

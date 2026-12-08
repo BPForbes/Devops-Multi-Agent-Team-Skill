@@ -167,7 +167,7 @@ export function holdsRole(board, by, role, { ba, mayJudge, goals } = {}) {
   if (role === 'client') return by === 'client'
   if (role === 'ba') return by === ba
   const normal = normalizeBoard(board)
-  const given = worksOn(normal, by).filter(w => w.job === role)
+  const given = worksOn(normal, by).filter(w => w.job === role && HOLDING.has(w.state))
   if (JOB_ROLES.includes(role)) {
     const seat = normal.seatRoles[by]
     if (seat?.current !== role || seat.temporary || given.length === 0) return false

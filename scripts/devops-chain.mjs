@@ -158,10 +158,13 @@ function treesOn(root, base) {
 
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
-/** Whether `name` exists as a branch of `remote`; undefined when the remote cannot be asked. */
-function onRemote(git, remote, name) {
+/** The tip SHA of `name` on `remote`, '' when absent, undefined when it cannot be asked. */
+function remoteTip(git, remote, name) {
   try {
-    return git(['ls-remote', '--heads', remote, name]).trim() !== ''
+    const line = git(['ls-remote', '--heads', remote, name]).trim().split('\n')[0] ?? ''
+    if (line === '') return ''
+    const sha = line.split(/[\t ]/)[0] ?? ''
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : undefined
   } catch {
     return undefined
   }
@@ -187,8 +190,8 @@ function keepReason(git, name, into) {
   return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
 }
 
-/** Deletes the local copy and the origin copy of a `side/` branch; one line about it. */
-function deleteSideRef(git, name) {
+/** Deletes a `side/` branch locally and on origin (only a tip already merged); one line about it. */
+function deleteSideRef(git, name, into) {
   if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
   const tip = remoteTip(git, 'origin', name)
   if (tip === undefined) {

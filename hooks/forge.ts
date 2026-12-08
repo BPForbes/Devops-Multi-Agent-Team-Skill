@@ -30,8 +30,10 @@ const SCRIPT_NAME = /devops-[\w-]*\.(?:mjs|js|ts)/
 const MAX_BRACES = 64
 const UNCLASSIFIED = Symbol('unclassified')
 
-/** Shell brace expansion of one word: `a.{b,c}` gives `a.b`, `a.c` (bounded). */
-function braces(word: string): string[] {
+/** Expands one word's braces; each visit spends one, undefined when spent. */
+function braces(word: string, budget = { left: MAX_BRACES }): string[] | undefined {
+  if (budget.left <= 0) return undefined
+  budget.left -= 1
   const open = /\{([^{}]*,[^{}]*)\}/.exec(word)
   if (open === null) return [word]
   const head = word.slice(0, open.index)
@@ -59,9 +61,13 @@ function globOf(pattern: string): RegExp {
   }
 }
 
-/** The script a word names or could name (a glob, a brace set, a path), or undefined. */
-function scriptNamed(word: string, names: string[]): string | undefined {
-  for (const form of braces(word)) {
+/** The script a word names or could name (a glob, a brace set, a path); undefined when none or unclassifiable. */
+function scriptNamed(
+  word: string, names: string[],
+): string | undefined | typeof UNCLASSIFIED {
+  const forms = braces(word)
+  if (forms === undefined) return UNCLASSIFIED
+  for (const form of forms) {
     const last = form.split('/').pop() ?? ''
     const globs = /[*?[]/.test(last)
     const found = names.find(name => name === last || (globs && globOf(last).test(name)))
@@ -71,6 +77,7 @@ function scriptNamed(word: string, names: string[]): string | undefined {
 }
 
 const SCRIPTS = ['devops-orchestrate.mjs', 'devops-chain.mjs']
+const TOKEN_SCRIPTS = ['devops-token.mjs']
 
 /** The words after the script, up to a `--` body. */
 const optionsOf = (args: string[]): string[] => {
@@ -144,9 +151,10 @@ function canonicalProblem(simple: Simple, orchestrate: ReadonlySet<string>): str
     return 'a seat cannot speak for another seat through the script with --as; '
       + 'the person types /devops WORD --as SEAT.'
   }
-  const word = own.find(each => personWordsOf(name, orchestrate).has(each))
-  return word === undefined ? undefined
-    : `${word} is the person's: type /devops ${word}, not the script.`
+  const word = own[0]
+  return word !== undefined && personWordsOf(name, orchestrate).has(word)
+    ? `${word} is the person's: type /devops ${word}, not the script.`
+    : undefined
 }
 
 /** The refusal for a simple command on a line that names a devops script, or undefined. */
@@ -181,7 +189,9 @@ const SERVER_REFUSAL = 'a command may not start the MCP server (mcp/server.mjs):
 
 /** True when a word names, or globs to, mcp/server.mjs (a bare server.mjs counts beside `mcp`). */
 function namesServer(word: string, line: string): boolean {
-  return braces(word).some(form => {
+  const forms = braces(word)
+  if (forms === undefined) return true
+  return forms.some(form => {
     const [last = '', dir = ''] = form.split('/').reverse()
     const matches = (part: string, name: string): boolean =>
       part === name || (/[*?[]/.test(part) && globOf(part).test(name))
@@ -225,7 +235,7 @@ function loadProblem(command: string): string | undefined {
     : undefined
 }
 
-/** True when a word names a script, or its braces cannot be classified. */
+/** True when a word is, globs to, or names a devops script file. */
 const namesScript = (word: string): boolean => SCRIPT_NAME.test(word)
   || scriptNamed(word, SCRIPTS) !== undefined
 
@@ -233,16 +243,33 @@ const CONTENT_READERS = new Set([
   'cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl',
 ])
 
-/** True when the command is a copy or write whose source or text is a devops script. */
+/** True when a write target is a real file, not /dev/null or an fd. */
+const realWrite = (target: string): boolean => !/^(?:\d+|\/dev\/null)$/.test(target)
+
+const COPY_REFUSAL = 'copying, linking or writing a copy of a devops script is refused: a copy '
+  + "under another name would run the person's words."
+
+/** True when a later stage of this pipeline copies or redirects the text. */
+function pipeCopies(cmds: Cmd[], from: number): boolean {
+  let at = from
+  while (cmds[at]?.pipeNext === true) {
+    const next = cmds[at + 1]
+    if (next === undefined) return false
+    if (COPIERS.has(next.head) || next.writes.some(realWrite)) return true
+    at += 1
+  }
+  return false
+}
+
+/** The refusal for a copy, link or write of a devops script. */
 function copyProblem(cmds: Cmd[]): string | undefined {
-  const sources = cmds.filter(cmd => cmd.args.some(namesScript) && copyable(cmd))
-  const writing = cmds.some(cmd => COPIERS.has(cmd.head) && !cmd.args.some(namesScript))
-    || cmds.some(cmd => cmd.writes.some(target => !/^(?:\d+|\/dev\/null)$/.test(target)))
-  const copied = sources.some(cmd => COPIERS.has(cmd.head) && !toScriptName(cmd))
-  return copied || (sources.length > 0 && writing)
-    ? 'copying, linking or writing a copy of a devops script is refused: a copy under another '
-      + "name would run the person's words."
-    : undefined
+  for (let i = 0; i < cmds.length; i += 1) {
+    const cmd = cmds[i]
+    if (!copyable(cmd) || !cmd.args.some(namesScript)) continue
+    const renamed = COPIERS.has(cmd.head) && !toScriptName(cmd)
+    if (renamed || cmd.writes.some(realWrite) || pipeCopies(cmds, i)) return COPY_REFUSAL
+  }
+  return undefined
 }
 
 /** True when a command reads file text out (so a redirect or tee after it makes a copy). */

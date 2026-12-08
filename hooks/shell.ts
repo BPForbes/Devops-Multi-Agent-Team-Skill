@@ -8,6 +8,7 @@ export const LITERAL_HEREDOCS = [
 /** One simple command as the shell sees its words. */
 export type Simple = {
   words: string[]; dyn: boolean[]; writes: string[]; reads: string[]; redirects: boolean
+  join?: string
 }
 
 const ESCAPED_IN_DOUBLE = new Set(['$', '`', '"', '\\', '\n'])
@@ -162,7 +163,10 @@ export function tokenize(text: string): Simple[] {
 /** One command that runs: its program, arguments, assignments and what the text hid. */
 export type Cmd = {
   head: string; args: string[]; env: string[]; opaque: boolean; writes: string[]; reads: string[]
-  redirects: boolean; dynamic: boolean
+  redirects: boolean
+  /** True when the next command is joined by `|` (same pipeline). */
+  pipeNext?: boolean
+  dynamic: boolean
 }
 
 const MAX_DEPTH = 4
