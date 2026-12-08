@@ -1778,7 +1778,7 @@ test('the person\'s override is logged with its reason; a seat cannot type it', 
   expect(bare.text).toContain('Usage: /devops override')
 })
 
-test('a person command is never refused for a seat verdict (push-ok, BLOCKED QA)', async ($, on) => {
+test('a person command is never refused over a seat verdict (push-ok)', async ($, on) => {
   const runs: string[][] = []
   const state = engine(on, BLOCKED_NOTE, { security: CLEAR_NOTE, runs, devops: true })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
