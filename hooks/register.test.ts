@@ -1312,6 +1312,25 @@ test('a merge in another worktree is judged by that worktree\'s branch', async (
   expect(merged.deny).toContain('publication branch')
 })
 
+test('a merge grant for another worktree HEAD tree is refused', async ($, on) => {
+  const other = 'b'.repeat(40)
+  const state = engine(on, PASS_NOTE, {
+    security: CLEAR_NOTE, gate: GATE_DONE,
+    git: {
+      '-C /work/publication rev-parse --abbrev-ref HEAD': PUBLICATION,
+      '-C /work/publication rev-parse HEAD^{tree}': other,
+      ...publicationGit('side/dev-login'),
+    },
+  })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  const merged = await $.tool.call({
+    tool: 'Bash', command: 'git -C /work/publication merge side/dev-ui',
+  })
+  expect(merged.deny).toContain('current tree')
+  expect(state.get('pushAuthorized')).toBe(TREE)
+})
+
 test('the side-branch exception covers a git push only, not opening a PR', async ($, on) => {
   engine(on, undefined, { git: publicationGit('side/dev-login') })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })

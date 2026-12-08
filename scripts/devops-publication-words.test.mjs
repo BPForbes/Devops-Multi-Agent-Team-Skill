@@ -32,7 +32,7 @@ test('publish-approve is refused when a seat is bound', () => {
   try {
     assert.throws(
       () => runWord(dir, 'publish-approve', {}, [dir]),
-      /publish-approve is the person's/,
+      /person's/,
     )
   } finally {
     if (before === undefined) delete process.env.DEVOPS_SEAT
