@@ -105,3 +105,26 @@ test('the command line prints the report and the recommendations as JSON', () =>
   assert.ok(Array.isArray(run('recommend')))
   assert.equal(spawnSync(process.execPath, [SCRIPT, 'bogus']).status, 2)
 })
+
+const ROOT = path.resolve(HERE, '..')
+const readRoot = name => JSON.parse(fs.readFileSync(path.join(ROOT, name), 'utf8'))
+
+test('every npm dependency has an OSI licence in the lockfile and a row in packages.json', () => {
+  const manifest = readRoot('package.json')
+  const lock = readRoot('package-lock.json')
+  const listed = new Set(loadPackages().map(r => r.id))
+  const names = ['dependencies', 'devDependencies', 'optionalDependencies']
+    .flatMap(key => Object.keys(manifest[key] ?? {}))
+  for (const name of names) {
+    assert.ok(listed.has(name), `${name} needs a row in packages.json`)
+    const license = lock.packages[`node_modules/${name}`]?.license
+    assert.ok(OSI.includes(license), `${name} is ${license}, which is not an OSI-approved licence`)
+  }
+})
+
+test('every package in the lockfile has an OSI licence', () => {
+  const lock = readRoot('package-lock.json')
+  for (const [key, entry] of Object.entries(lock.packages).filter(([k]) => k !== '')) {
+    assert.ok(OSI.includes(entry.license), `${key} is ${entry.license}`)
+  }
+})

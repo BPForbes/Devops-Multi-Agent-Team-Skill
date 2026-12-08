@@ -49,6 +49,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-boundaries.mjs': 'mindmap-research',
   'devops-boundaries.test.mjs': 'mindmap-research',
   'devops-config.mjs': 'setup-config',
+  'devops-measure.mjs': 'mindmap-research',
+  'devops-measure.test.mjs': 'mindmap-research',
   'devops-config.test.mjs': 'setup-config',
   'devops-dashboard.mjs': 'release',
   'devops-dashboard.test.mjs': 'release',

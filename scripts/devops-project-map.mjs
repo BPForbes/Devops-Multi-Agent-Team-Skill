@@ -83,7 +83,7 @@ function fitBudget(index, order, { budget, focus }) {
       used += tokensOf(symbolText(s)) + 1
     }
     lines.push(chosen.length > 0 ? `${head}\n  ${chosen.map(symbolText).join('; ')}` : head)
-    shown.push({ file, rank: Number(rank.toFixed(RANK_DIGITS)), symbols: chosen.map(s => s.name) })
+    shown.push({ file, rank: Number(rank.toFixed(RANK_DIGITS)) })
   }
   return { text: lines.join('\n'), files: shown, tokens: used }
 }
@@ -119,7 +119,7 @@ export function projectMap(destInput, query = {}, roots) {
   const methods = [...new Set(fit.files.map(f => index.files[f.file].method).filter(Boolean))]
   return {
     dest, budget, tokens: fit.tokens, focus: [...focus].sort(), files: fit.files, text: fit.text,
-    mermaid: mermaidFor(index, fit.files), methods,
+    ...(query.mermaid ? { mermaid: mermaidFor(index, fit.files) } : {}), methods,
     truncated: fit.files.length < order.length,
     note: `Precision by method: ${methods.join(', ') || 'none'}. Ranked by PageRank over file `
       + 'references, personalized to the focus files.',
@@ -176,7 +176,7 @@ function optionsOf(argv) {
   const [tokens] = values('--max-tokens')
   return {
     dest: path.resolve(values('--dest')[0] ?? process.cwd()), files: values('--file'),
-    topic: values('--topic')[0], symbol: values('--symbol')[0],
+    topic: values('--topic')[0], symbol: values('--symbol')[0], mermaid: argv.includes('--mermaid'),
     maxTokens: tokens === undefined ? undefined : Number(tokens),
   }
 }

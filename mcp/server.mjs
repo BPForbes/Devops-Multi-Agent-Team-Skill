@@ -2632,7 +2632,8 @@ const TOOLS = [
       'The ranked, token-budgeted map of the project from its index (modules, files, key',
       'symbols), personalized to the files, topic or symbol you give. Use it instead of reading',
       'folders. Builds or refreshes the index (changed files only) under .devops/index when it is',
-      'stale; refresh=false uses the stored one. The map names the method that read each file.',
+      'stale; refresh=false uses the stored one; mermaid=true adds the module graph. The map',
+      'names the method that read each file.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2643,7 +2644,7 @@ const TOOLS = [
         topic: { type: 'string', maxLength: MAP_MAX_TOPIC },
         symbol: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{2,60}$' },
         maxTokens: { type: 'integer', minimum: MAP_MIN_TOKENS, maximum: MAP_MAX_TOKENS },
-        refresh: { type: 'boolean' },
+        refresh: { type: 'boolean' }, mermaid: { type: 'boolean' },
       },
       additionalProperties: false,
     },

@@ -51,7 +51,8 @@ test('without focus a heavily referenced file ranks high', () => {
 
 test('project_map puts the task files first and stays inside the token budget', () => {
   const dir = project()
-  const map = projectMap(dir, { files: ['lib/util.py'], maxTokens: 120, tools: NONE })
+  const query = { files: ['lib/util.py'], maxTokens: 120, tools: NONE, mermaid: true }
+  const map = projectMap(dir, query)
   assert.equal(map.files[0].file, 'lib/util.py')
   assert.ok(map.tokens <= 120, `${map.tokens} tokens`)
   assert.match(map.text, /utilityBelt/)

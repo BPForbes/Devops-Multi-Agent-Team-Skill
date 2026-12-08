@@ -67,6 +67,7 @@
     "scripts/devops-packages.mjs",
     "scripts/devops-boundaries.mjs",
     "scripts/devops-index.mjs",
+    "scripts/devops-measure.mjs",
     "scripts/devops-project-map.mjs",
     "scripts/devops-rank.mjs",
     "scripts/devops-index-schema.mjs",
