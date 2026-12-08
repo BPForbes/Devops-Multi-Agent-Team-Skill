@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { isMain } from './devops-main.mjs'
 import { PACKAGE_ROOT, checkTool, loadServices } from './devops-setup.mjs'
@@ -79,16 +78,19 @@ export function loadPackages() {
   return data.packages
 }
 
-const resolvesFrom = (base, name) => {
-  try {
-    createRequire(path.join(base, 'noop.js')).resolve(name)
-    return true
-  } catch {
-    return false
+/** The folder of an installed npm module, found under dest or this package; null if absent. */
+export function moduleDir(name, dest) {
+  for (const base of [dest, PACKAGE_ROOT]) {
+    for (let dir = path.resolve(base); ; dir = path.dirname(dir)) {
+      const found = path.join(dir, 'node_modules', name)
+      if (fs.existsSync(path.join(found, 'package.json'))) return found
+      if (dir === path.dirname(dir)) break
+    }
   }
+  return null
 }
 
-const moduleInstalled = (name, dest) => [dest, PACKAGE_ROOT].some(b => resolvesFrom(b, name))
+const moduleInstalled = (name, dest) => moduleDir(name, dest) !== null
 
 function verifyOf(detect, dest) {
   if (detect.command !== undefined) return detect.command
@@ -99,6 +101,12 @@ function verifyOf(detect, dest) {
 export function detectOne(row, dest) {
   if (row.detect.module !== undefined) return moduleInstalled(row.detect.module, dest)
   return checkTool(verifyOf(row.detect, dest)).installed === true
+}
+
+/** Whether the package with this id is installed; false for an id that is not listed. */
+export function isInstalled(id, dest = process.cwd()) {
+  const row = loadPackages().find(r => r.id === id)
+  return row !== undefined && detectOne(row, dest)
 }
 
 /** Each package with `installed` true or false. */

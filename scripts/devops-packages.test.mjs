@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SCRIPT = path.join(HERE, 'devops-packages.mjs')
 const OSI = [
   'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'MPL-2.0', 'GPL-2.0-only',
-  'GPL-2.0-or-later', 'GPL-3.0-only', 'GPL-3.0-or-later', 'LGPL-2.1-or-later',
+  'GPL-2.0-or-later', 'Unlicense', 'GPL-3.0-only', 'GPL-3.0-or-later', 'LGPL-2.1-or-later',
 ]
 const ACCOUNT_WORDS = /account|api.?key|token|secret|login|password|sign.?in/i
 

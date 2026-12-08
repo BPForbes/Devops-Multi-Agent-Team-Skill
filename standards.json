@@ -35,6 +35,9 @@
       "maxFileBytes": 307200
     }
   },
+  "map": {
+    "maxTokens": 1024
+  },
   "interface": {
     "comments": {
       "densityWarn": 0.6,

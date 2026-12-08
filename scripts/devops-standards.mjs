@@ -18,6 +18,7 @@ const DEFAULTS_SHAPE = {
   },
   scan: { maxFiles: INT, maxFileBytes: INT },
 }
+const MAP_SHAPE = { maxTokens: INT }
 const INTERFACE_SHAPE = {
   comments: { densityWarn: RATIO, densityBlock: RATIO, maxProseLines: INT },
 }
@@ -33,6 +34,7 @@ const LEAF_CHECKS = {
 const MEMORY_SHAPE = { share: BOOL, maxBytes: INT, briefChars: INT, falsePositiveMin: INT }
 const TOP_LEVEL = [
   'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'memory',
+  'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'map',
 ]
 const LINTER_KEYS = ['tool', 'command', 'configFile', 'options']
 const LINT_KEYS = ['rules', 'exclude', 'exemptPublic']
@@ -172,6 +174,7 @@ export function validateStandards(standards, { languageIds = [], partial = false
     ...topLevelProblems(standards),
     ...checkShape(standards.defaults ?? {}, DEFAULTS_SHAPE, 'defaults', mode),
     ...checkShape(standards.interface ?? {}, INTERFACE_SHAPE, 'interface'),
+    ...checkShape(standards.map ?? {}, MAP_SHAPE, 'map', mode),
     ...languagesProblems(standards.languages, languageIds),
     ...lintersProblems(standards.linters, { languageIds, partial }),
     ...lintProblems(standards.lint),

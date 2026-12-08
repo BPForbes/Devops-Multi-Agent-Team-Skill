@@ -35,9 +35,15 @@
     },
     {
       "id": "web-tree-sitter", "tier": "recommended", "kind": "npm", "license": "MIT",
-      "purpose": "Exact symbols and references for the project index",
+      "purpose": "Exact symbols and references for the project index (needs tree-sitter-wasms)",
       "usedBy": ["project-index"], "detect": { "module": "web-tree-sitter" },
-      "install": { "npm": "npm install web-tree-sitter" }
+      "install": { "npm": "npm install web-tree-sitter@0.25 tree-sitter-wasms" }
+    },
+    {
+      "id": "tree-sitter-wasms", "tier": "recommended", "kind": "npm", "license": "Unlicense",
+      "purpose": "Prebuilt grammars (JS/TS, Python, Go, Rust, Java, C/C++) for web-tree-sitter",
+      "usedBy": ["project-index"], "detect": { "module": "tree-sitter-wasms" },
+      "install": { "npm": "npm install web-tree-sitter@0.25 tree-sitter-wasms" }
     },
     {
       "id": "universal-ctags", "tier": "recommended", "kind": "binary",

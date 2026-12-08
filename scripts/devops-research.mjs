@@ -86,7 +86,13 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-loop.test.mjs': 'planning',
   'devops-lru.mjs': 'board-state',
   'devops-lru.test.mjs': 'board-state',
+  'devops-extract.mjs': 'mindmap-research',
+  'devops-index-schema.mjs': 'mindmap-research',
+  'devops-index.mjs': 'mindmap-research',
+  'devops-index.test.mjs': 'mindmap-research',
   'devops-main.mjs': 'shared-misc',
+  'devops-scip.mjs': 'mindmap-research',
+  'devops-treesitter.mjs': 'mindmap-research',
   'devops-markdown.mjs': 'release',
   'devops-meetings.mjs': 'words-comms',
   'devops-meetings.test.mjs': 'words-comms',
@@ -299,7 +305,8 @@ export function migrateScriptsModule({ ledger, loop, draft }) {
 export const safeId = id => 'm_' + id.replace(/[^A-Za-z0-9]/g, '_')
 export const safeLabel = text => text.replace(/["\[\]()]/g, '')
 
-function importsOf(rel, text, language) {
+/** The imports a file declares: relative paths, includes, package names and module segments. */
+export function importsOf(rel, text, language) {
   const dir = path.posix.dirname(rel)
   const out = []
   const relative = spec => path.posix.normalize(path.posix.join(dir, spec))
@@ -321,6 +328,14 @@ function importsOf(rel, text, language) {
     for (const m of text.matchAll(/<ProjectReference\s+Include="([^"]+)"/g)) add(path.posix.dirname(relative(m[1].replace(/\\/g, '/'))))
   }
   return out
+}
+
+/** One import as a tagged string, the form the index stores. */
+export function encodeImport(imp) {
+  if (typeof imp === 'string') return `path:${imp}`
+  if (imp.rootRelative) return `root:${imp.rootRelative}`
+  if (imp.name) return `name:${imp.name}`
+  return `seg:${imp.segments.join('/')}`
 }
 
 export function moduleMap(destInput, roots) {
