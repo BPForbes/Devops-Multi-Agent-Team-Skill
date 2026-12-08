@@ -1,0 +1,413 @@
+// Acceptance: the nine MCP tools of the work-item words.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import {
+  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject, readBoard,
+} from '../scripts/devops-acceptance-fixture.mjs'
+import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
+
+const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
+const TOOL = Object.freeze({
+  comment: 'work_comment', hours: 'work_hours', budget: 'work_budget', reassign: 'work_reassign',
+  status: 'goal_status', concern: 'goal_concern', closure: 'closure_show', close: 'goal_close',
+  duty: 'duty_run',
+})
+const NAMES = Object.values(TOOL)
+const READ_ONLY = [TOOL.status, TOOL.closure]
+const ORCHESTRATION_ONLY = [TOOL.concern, TOOL.close, TOOL.duty]
+const SPOOF_FIELDS = [
+  'caller', 'role', 'as', 'personToken', 'token', 'seat', 'person', 'by', 'agent', 'level',
+]
+const KINDS = ['discussion', 'checkin', 'bug', 'repro', 'review']
+const MAX_HOURS = 24
+const MAX_TEXT = 10000
+const MAX_NOTE = 500
+const SHA = 'a'.repeat(40)
+const REQUEST_MS = 8000
+const ARGS_OF = {
+  goal_concern: { goal: GOAL, kind: 'found', branch: 'b', commit: SHA },
+  goal_close: { goal: GOAL },
+  duty_run: {},
+}
+/** Placeholder arguments that satisfy a tool's schema, so a call reaches authorization. */
+function validArgs(schema) {
+  const sample = spec => {
+    if (spec.enum) return spec.enum[0]
+    if (spec.type === 'array') return Array(spec.minItems ?? 0).fill(sample(spec.items ?? {}))
+    if (spec.type === 'object') return validArgs(spec)
+    if (spec.type === 'integer' || spec.type === 'number') return spec.minimum ?? 1
+    if (spec.type === 'boolean') return false
+    return 'x'
+  }
+  return Object.fromEntries((schema.required ?? [])
+    .map(key => [key, sample(schema.properties[key] ?? {})]))
+}
+/** What each tool's own body says to the placeholder arguments, once the guard let the call in. */
+const EXISTING_ORCHESTRATION_ONLY = {
+  board_spin_up: /needs a goal hash/,
+  report_prepare: /unknown report: x/,
+  report_forward: /unknown sprint: x/,
+  board_allow_same_team: /goal is not on the board: x/,
+  work_assign: /goal is not on the board: x/,
+  autopilot_draft: /is an agent hash: x/,
+  loop_advance: /Cannot read properties of undefined/,
+  catalog_finalize: /x is not final/,
+}
+
+function reader(child, waiting) {
+  let buffer = ''
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data', chunk => {
+    buffer += chunk
+    for (let i = buffer.indexOf('\n'); i !== -1; i = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, i)
+      buffer = buffer.slice(i + 1)
+      try {
+        const message = JSON.parse(line)
+        if (message.id !== undefined && !message.method) waiting.get(message.id)?.(message)
+      } catch {
+        waiting.get('noise')?.(line)
+      }
+    }
+  })
+}
+
+function rpcOf(child, waiting) {
+  const send = message => child.stdin.write(`${JSON.stringify(message)}\n`)
+  let id = 0
+  const rpc = (method, params) => new Promise((resolve, reject) => {
+    id += 1
+    const mine = id
+    const timer = setTimeout(() => reject(new Error(`${method} timed out`)), REQUEST_MS)
+    waiting.set(mine, message => {
+      clearTimeout(timer)
+      resolve(message)
+    })
+    send({ jsonrpc: '2.0', id: mine, method, params })
+  })
+  return { send, rpc }
+}
+
+function client(env) {
+  const child = spawn('node', [SERVER], {
+    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const waiting = new Map()
+  reader(child, waiting)
+  const { send, rpc } = rpcOf(child, waiting)
+  const call = async (name, args = {}) => {
+    const response = await rpc('tools/call', { name, arguments: args })
+    const text = response.result?.content?.[0]?.text ?? response.error?.message ?? ''
+    return { isError: response.result?.isError === true || response.error !== undefined, text }
+  }
+  const info = { name: 'test', version: '0' }
+  const params = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: info }
+  const close = () => child.kill()
+  return rpc('initialize', params).then(() => {
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    return { rpc, call, close }
+  }, error => {
+    close()
+    throw error
+  })
+}
+
+async function listed(env) {
+  const c = await client(env)
+  try {
+    const tools = (await c.rpc('tools/list')).result.tools
+    return { c, tools }
+  } catch (error) {
+    c.close()
+    throw error
+  }
+}
+
+const toolOf = (tools, name) => {
+  const found = tools.find(t => t.name === name)
+  assert.ok(found, `tool ${name} is listed`)
+  return found
+}
+
+async function withServer(env, body) {
+  const server = await listed(env)
+  try {
+    await body(server)
+  } finally {
+    server.c.close()
+  }
+}
+
+test('each word has its named tool and no other tool answers to it', async () => {
+  await withServer({}, ({ tools }) => {
+    for (const name of NAMES) toolOf(tools, name)
+    assert.equal(new Set(tools.map(t => t.name)).size, tools.length, 'tool names are unique')
+  })
+})
+
+test('every schema is closed and offers no field a caller could spoof', async () => {
+  await withServer({}, ({ tools }) => {
+    for (const name of NAMES) {
+      const { inputSchema: schema } = toolOf(tools, name)
+      assert.equal(schema.type, 'object')
+      assert.equal(schema.additionalProperties, false, `${name} schema is closed`)
+      for (const field of SPOOF_FIELDS) {
+        assert.equal(schema.properties?.[field], undefined, `${name} has no ${field}`)
+      }
+    }
+  })
+})
+
+test('only the two read tools are read-only, none is destructive', async () => {
+  await withServer({}, ({ tools }) => {
+    for (const name of NAMES) {
+      const { annotations } = toolOf(tools, name)
+      assert.equal(annotations.destructiveHint, false, name)
+      assert.equal(annotations.readOnlyHint, READ_ONLY.includes(name), name)
+    }
+    assert.ok(!tools.some(t => /closure/.test(t.name) && t.annotations?.readOnlyHint === false),
+      'no tool writes the closure level')
+  })
+})
+
+test('the schemas carry the exact limits', async () => {
+  await withServer({}, ({ tools }) => {
+    const props = name => toolOf(tools, name).inputSchema.properties
+    assert.equal(props(TOOL.hours).hours.maximum, MAX_HOURS)
+    assert.ok(props(TOOL.hours).hours.exclusiveMinimum === 0 || props(TOOL.hours).hours.minimum > 0)
+    assert.equal(props(TOOL.hours).note.maxLength, MAX_NOTE)
+    assert.equal(props(TOOL.comment).text.maxLength, MAX_TEXT)
+    assert.deepEqual([...props(TOOL.comment).kind.enum].sort(), [...KINDS].sort())
+    assert.deepEqual([...props(TOOL.budget).unit.enum].sort(), ['hours', 'points'])
+    assert.deepEqual([...props(TOOL.concern).kind.enum].sort(), ['fixed', 'found'])
+    assert.ok(props(TOOL.concern).commit.pattern, 'a commit has a pattern')
+  })
+})
+
+test('a typed caller is refused by the closed schema', async () => {
+  const { dest, work } = makeProject()
+  for (const env of [{ DEVOPS_SEAT: SEAT.coder }, {}]) {
+    await withServer({ DEVOPS_MCP_ROOTS: dest, ...env }, async ({ c }) => {
+      const out = await c.call(TOOL.hours, { dest, work: work.main, hours: 1, caller: SEAT.lead })
+      assert.equal(out.isError, true)
+      assert.match(out.text, /caller|additional|not allowed|unknown|cannot act as/i)
+    })
+  }
+})
+
+test('a server bound to a seat acts as that seat', async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const own = await c.call(TOOL.hours, { dest, work: work.main, hours: 1 })
+    assert.equal(own.isError, false, own.text)
+    assert.equal(JSON.parse(own.text).logged, 1)
+  })
+})
+
+test('an unbound server acts as orchestration, which may not log hours', async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    const out = await c.call(TOOL.hours, { dest, work: work.main, hours: 1 })
+    assert.equal(out.isError, true)
+    assert.match(out.text, /assign|only|may not/i)
+    assert.deepEqual(JSON.stringify(readBoard(dest).assignments[work.main]).includes('"hours":1'),
+      false)
+  })
+})
+
+test('orchestration-only tools refuse a seat and accept orchestration', async () => {
+  const input = { goal: GOAL, kind: 'found', branch: 'b', commit: SHA }
+  for (const env of [{ DEVOPS_SEAT: ORCHESTRATION }, {}]) {
+    const { dest } = makeProject()
+    await withServer({ DEVOPS_MCP_ROOTS: dest, ...env }, async ({ c }) => {
+      const done = await c.call(TOOL.concern, { dest, ...input })
+      assert.equal(done.isError, false, done.text)
+      assert.equal(readBoard(dest).goals[GOAL].concerns.found.commit, SHA)
+      for (const name of [TOOL.duty]) {
+        assert.equal((await c.call(name, { dest })).isError, false, name)
+      }
+    })
+  }
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    for (const name of ORCHESTRATION_ONLY) {
+      const out = await c.call(name, { dest, ...ARGS_OF[name] })
+      assert.equal(out.isError, true, name)
+      assert.match(out.text, /only Orchestration|orch/i, name)
+    }
+    assert.equal(readBoard(dest).goals[GOAL].concerns, undefined)
+  })
+})
+
+test('the orchestrator bound as orchestration is not refused by the existing tools', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c, tools }) => {
+    for (const [name, expected] of Object.entries(EXISTING_ORCHESTRATION_ONLY)) {
+      const schema = tools.find(t => t.name === name).inputSchema
+      const out = await c.call(name, { ...validArgs(schema), dest })
+      assert.match(out.text, expected, `${name}: the tool body did not answer the call`)
+      assert.doesNotMatch(out.text, /only Orchestration/, `${name} refused the orchestrator`)
+      assert.doesNotMatch(out.text, /must have required|must be (string|array)|must NOT/,
+        `${name}: schema validation stopped the call before authorization`)
+      assert.doesNotMatch(out.text, /unknown verb|bound to|cannot act as|may not use/,
+        `${name}: refused by the guard instead of reaching the tool`)
+      assert.ok((TOOL_VERB[name] ?? name) in VERBS, `${name} has a permission row`)
+    }
+  })
+})
+
+test('no tool sets the closure level, and closure_show ignores a level argument', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
+    assert.ok(!tools.some(t => /closure/.test(t.name) && t.name !== TOOL.closure))
+    const out = await c.call(TOOL.closure, { dest, level: 'bugs-evidenced' })
+    assert.equal(out.isError, true, 'a level argument is outside the closed schema')
+    assert.equal(JSON.parse((await c.call(TOOL.closure, { dest })).text).level, 'all')
+  })
+})
+
+test('an argument outside the schema is refused by the server', async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const extra = await c.call(TOOL.hours, { dest, work: work.main, hours: 1, role: 'lead' })
+    assert.equal(extra.isError, true)
+    const high = await c.call(TOOL.hours, { dest, work: work.main, hours: MAX_HOURS + 1 })
+    assert.equal(high.isError, true)
+    const low = await c.call(TOOL.hours, { dest, work: work.main, hours: -1 })
+    assert.equal(low.isError, true)
+  })
+})
+
+test('a stranger or the wrong role is refused on each role-checked tool', async () => {
+  const { dest, work } = makeProject()
+  const denials = [
+    [TOOL.comment, 'outsider', { goal: GOAL, text: 'x' }],
+    [TOOL.hours, 'lead', { work: work.main, hours: 1 }],
+    [TOOL.budget, 'coder', { work: work.main, amount: 3 }],
+    [TOOL.reassign, 'coder', { work: work.main, agents: [SEAT.coder2] }],
+  ]
+  for (const [name, who, input] of denials) {
+    await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT[who] }, async ({ c }) => {
+      const out = await c.call(name, { dest, ...input })
+      assert.equal(out.isError, true, `${name} as ${who}`)
+      assert.match(out.text, /needs|may not|only|refus/i, `${name} as ${who}: ${out.text}`)
+    })
+  }
+})
+
+test('goal_status answers any seat; an unknown or odd goal is refused', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.outsider }, async ({ c }) => {
+    const out = await c.call(TOOL.status, { dest, goal: GOAL })
+    assert.equal(out.isError, false, out.text)
+    assert.equal(JSON.parse(out.text).goal, GOAL)
+    for (const goal of ['goal-ffffff', '__proto__']) {
+      assert.equal((await c.call(TOOL.status, { dest, goal })).isError, true, goal)
+    }
+  })
+})
+
+test('onlyOrchestration admits a server bound to orchestration, not another seat', async () => {
+  const { dest } = makeProject()
+  const draft = { dest, ba: SEAT.lead, tasks: [{ title: 'Make slugify safe' }] }
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const done = await c.call('autopilot_draft', draft)
+    assert.equal(done.isError, false, done.text)
+    assert.equal((await c.call(TOOL.duty, { dest })).isError, false)
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const refused = await c.call('autopilot_draft', draft)
+    assert.equal(refused.isError, true)
+    assert.match(refused.text, /needs orch or ba|only Orchestration/)
+    assert.match((await c.call(TOOL.duty, { dest })).text, /only Orchestration/)
+  })
+})
+
+test('a seat that is not on a goal cannot comment on it through thread_open', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.outsider }, async ({ c }) => {
+    const out = await c.call('thread_open', {
+      dest, goal: GOAL, topic: 'x', agent: SEAT.outsider, team: 'team-aaaaaa', body: 'hello',
+    })
+    assert.equal(out.isError, true)
+    assert.match(out.text, /thread_open|needs/)
+  })
+})
+
+test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
+  const { dest } = makeProject()
+  const review = tree => makeHandoff('coder-to-review', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z', tree,
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const send = tree => c.call('handoff_send', { dest, caller: SEAT.coder, payload: review(tree) })
+    const bad = await send('not-a-tree')
+    assert.equal(bad.isError, true)
+    assert.match(bad.text, /tree must be a full git tree id/)
+    const sent = await send(SHA)
+    assert.equal(sent.isError, false, sent.text)
+    const kept = Object.values(readBoard(dest).handoffs).map(h => h.payload.tree)
+    assert.ok(kept.includes(SHA))
+  })
+})
+
+test('no listed tool advertises a root anyOf, oneOf or allOf', async () => {
+  await withServer({}, ({ tools }) => {
+    for (const tool of tools) {
+      for (const key of ['anyOf', 'oneOf', 'allOf']) {
+        assert.equal(tool.inputSchema[key], undefined, `${tool.name} lists a root ${key}`)
+      }
+      assert.equal(tool.argumentRules, undefined, `${tool.name} does not list its rules`)
+    }
+  })
+})
+
+test('a server bound as orchestration may assign work to another seat', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const out = await c.call('work_assign', {
+      dest, goal: GOAL, job: 'coder', agent: SEAT.idle, team: TEAM, description: 'more',
+    })
+    assert.equal(out.isError, false, out.text)
+    const { id } = JSON.parse(out.text)
+    const row = Object.values(readBoard(dest)).map(part => part?.[id]).find(Boolean)
+    assert.equal(row?.agent, SEAT.idle, 'the assignment records the intended seat')
+    assert.equal(row?.job, 'coder')
+  })
+})
+
+test('a server bound as orchestration routes a handoff to another seat', async () => {
+  const { dest } = makeProject()
+  const payload = makeHandoff('coder-to-review', {
+    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+    toAgent: '', toTeam: 'team-7a8b9c', created: '2026-11-23T10:00:00Z',
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const sent = await c.call('handoff_send', { dest, caller: SEAT.coder, payload })
+    assert.equal(sent.isError, false, sent.text)
+  })
+  const [id] = Object.keys(readBoard(dest).handoffs)
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: ORCHESTRATION }, async ({ c }) => {
+    const out = await c.call('handoff_route', { dest, id, agent: SEAT.idle, team: 'team-7a8b9c' })
+    assert.doesNotMatch(out.text, /bound to|cannot act as/, out.text)
+    const routed = readBoard(dest).handoffs[id]
+    assert.equal(routed.payload.to.agent, SEAT.idle, out.text)
+  })
+})
+
+test('a server bound to a seat refuses a typed agent that is another seat', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const asked = { dest, thread: 'thread-000001', agent: SEAT.idle }
+    const out = await c.call('thread_mark_read', asked)
+    assert.equal(out.isError, true)
+    assert.match(out.text, /cannot act as/)
+  })
+})

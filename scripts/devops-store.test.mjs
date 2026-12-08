@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
 import {
-  appendEvent, readEvents, replay, UNFENCED, updateJson, writeAtomic,
+  appendEvent, guardPath, readEvents, replay, UNFENCED, updateJson, withLock, writeAtomic,
 } from './devops-store.mjs'
 
 const STORE = fileURLToPath(new URL('./devops-store.mjs', import.meta.url))
@@ -144,4 +144,85 @@ test('replaying the same events always gives the same state', () => {
   const second = replay(events, reduce, { total: 0 })
   assert.deepEqual(first, second)
   assert.deepEqual(first, { total: 6 })
+})
+
+test('withLock takes over a stale lock of a dead writer when given staleMs', () => {
+  const dir = scratch()
+  const file = path.join(dir, 'state.json')
+  const DEAD_PID = 2 ** 22 + 54321
+  const STALE_MS = 1000
+  const OLD_MS = 60000
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
+  assert.equal(withLock(file, () => 'ran', { staleMs: STALE_MS }), 'ran')
+  assert.equal(fs.existsSync(`${file}.lock`), false)
+})
+
+const DEAD_PID = 2 ** 22 + 54321
+const OLD_MS = 60000
+
+function staleLock(file, guardPid) {
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
+  if (guardPid === undefined) return
+  const guard = { pid: guardPid, at: Date.now() - OLD_MS }
+  fs.writeFileSync(`${file}.lock.takeover`, JSON.stringify(guard))
+}
+
+test('a takeover file left by a dead contender does not block recovery', () => {
+  const file = path.join(scratch(), 'state.json')
+  staleLock(file, DEAD_PID)
+  assert.equal(withLock(file, () => 'ran', { staleMs: 1000 }), 'ran')
+})
+
+test('contenders racing for a dead writer lock never overlap and none is lost', async () => {
+  const file = path.join(scratch(), 'state.json')
+  fs.writeFileSync(`${file}.lock`, JSON.stringify({ pid: DEAD_PID, at: Date.now() - OLD_MS }))
+  fs.writeFileSync(file, '0')
+  const script = `
+    import fs from 'node:fs'
+    import { withLock } from ${JSON.stringify(STORE)}
+    const [file] = process.argv.slice(1)
+    for (let n = 0; n < 5; n += 1) {
+      withLock(file, () => {
+        const before = Number(fs.readFileSync(file, 'utf8'))
+        const until = Date.now() + 5
+        while (Date.now() < until) { /* hold the lock a moment */ }
+        fs.writeFileSync(file, String(before + 1))
+      }, { staleMs: 1 })
+    }`
+  await Promise.all([1, 2, 3, 4].map(() => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script, file])
+    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`child exited ${code}`))))
+  })))
+  const total = fs.readFileSync(file, 'utf8')
+  assert.equal(total, '20', 'every increment survived: no two holders overlapped')
+})
+
+test('a dead claim on a stale lock is passed over; a live one holds everyone back', () => {
+  const file = path.join(scratch(), 'x.json')
+  const lock = `${file}.lock`
+  const stale = JSON.stringify({ pid: 2 ** 22 + 7, at: 0, id: 'old' })
+  fs.writeFileSync(lock, stale)
+  fs.writeFileSync(guardPath(lock, stale, 0), JSON.stringify({ pid: 2 ** 22 + 8, at: 0 }))
+  let ran = 0
+  withLock(file, () => ran++, { staleMs: 1 })
+  assert.equal(ran, 1, 'a dead claim does not block recovery')
+
+  fs.writeFileSync(lock, stale)
+  fs.writeFileSync(guardPath(lock, stale, 0), JSON.stringify({ pid: process.pid, at: Date.now() }))
+  const before = Date.now()
+  assert.throws(() => withLock(file, () => ran++, { staleMs: 1 }), /is held/)
+  assert.equal(ran, 1, 'a live claim keeps every other contender out')
+  assert.equal(fs.readFileSync(lock, 'utf8'), stale, 'the stale lock is untouched')
+  assert.ok(Date.now() - before >= 1000)
+})
+
+test('a lock that replaced the stale one is not taken by a contender holding an old claim', () => {
+  const file = path.join(scratch(), 'y.json')
+  const lock = `${file}.lock`
+  const stale = JSON.stringify({ pid: 2 ** 22 + 7, at: 0, id: 'old' })
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now(), id: 'fresh' }))
+  // A claim for the old content is free: it must not reach the fresh lock.
+  assert.notEqual(guardPath(lock, stale, 0), guardPath(lock, fs.readFileSync(lock, 'utf8'), 0))
+  assert.throws(() => withLock(file, () => {}, { staleMs: 1 }), /is held/)
+  assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).id, 'fresh')
 })

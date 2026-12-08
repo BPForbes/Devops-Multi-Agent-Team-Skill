@@ -49,6 +49,11 @@ const SEC_SEAT = 'agent-9c9c9c'
 function passedSecurity(board, options = {}) {
   const { result = 'clear', from = SEC_TEAM, qa = JUDGE_TEAM, signer = SEC_SEAT } = options
   const next = structuredClone(board)
+  for (const agent of [DEV, 'agent-c1c1c1']) {
+    next.assignments[`work-${agent.slice(-6)}`] = {
+      goal: GOAL, job: 'researcher', agent, team: TEAM, state: 'accepted',
+    }
+  }
   const done = payload => ({ payload: { goal: GOAL, ...payload }, state: 'done' })
   const count = Object.keys(next.handoffs).length
   const id = n => `handoff-${(count + n).toString(16).padStart(6, '0')}`
@@ -501,6 +506,9 @@ test('merge-ok comes before done; a member verifies the goal before its lead sig
   assert.throws(() => ok(board, LEAD), /the lead signs next/)
   assert.throws(() => ok(board, DEV, JUDGE_TEAM), /acts here as a seat of team-a1a1a1/)
   assert.throws(() => ok(board, DEV, TEAM, { members: [LEAD, MATE] }), /not a member/)
+  const stranger = 'agent-0f0f0f'
+  assert.throws(() => ok(board, stranger, TEAM), /holds no assignment on team-a1a1a1/)
+  assert.throws(() => ok(board, stranger, TEAM, { members: [stranger] }), /holds no assignment/)
   const verified = step(board, DEV).board
   assert.throws(() => done(verified, LEAD), /runs merge-ok on the lead step before done/)
   assert.throws(() => ok(verified, DEV), /only team-a1a1a1's lead/)

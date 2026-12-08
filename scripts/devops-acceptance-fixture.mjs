@@ -1,0 +1,354 @@
+// A project folder with a sprint, goals, a lead, a BA and assigned seats,
+// built through the board's exported functions.
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
+import { readLog } from './devops-log.mjs'
+import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
+import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
+
+export { readBoard, readLog }
+
+
+export const SEAT = Object.freeze({
+  lead: 'agent-100001', coder: 'agent-100002', coder2: 'agent-100003',
+  coder3: 'agent-100004', ba: 'agent-100005', qa: 'agent-100006',
+  reviewer: 'agent-100007', security: 'agent-100008', outsider: 'agent-100009',
+  otherLead: 'agent-10000a', idle: 'agent-10000b',
+})
+export const TEAM = 'team-000001'
+export const OTHER_TEAM = 'team-000002'
+export const GOAL = 'goal-a00001'
+export const GOAL_B = 'goal-a00002'
+export const GOAL_C = 'goal-a00003'
+export const ORCHESTRATION = 'orchestration'
+export const PERSON = undefined
+const AT = '2026-01-01T00:00:00.000Z'
+const UNKNOWN_WORD = /unknown \/devops word/
+const HEX_WIDTH = 6
+const HANDOFF_SPAN = 10
+const HANDOFF_COUNT = 3
+const RADIX = 16
+
+const FIRST_ID = 0x500000
+const made = []
+process.on('exit', () => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true })
+})
+
+const counter = () => {
+  let n = FIRST_ID
+  return () => (n += 1).toString(RADIX).padStart(HEX_WIDTH, '0')
+}
+
+function seatRole(board, agent, role) {
+  board.seatRoles[agent] = { primary: role, current: role, history: [] }
+}
+
+function seedAllocation(board, sprint) {
+  board.allocations[sprint] = {
+    teams: [
+      { team: TEAM, lead: SEAT.lead, goals: [GOAL, GOAL_B], judged_goals: [] },
+      { team: OTHER_TEAM, lead: SEAT.otherLead, goals: [], judged_goals: [] },
+    ],
+  }
+}
+
+function seedWork(board, mint) {
+  const work = {}
+  const give = (name, agent, goal) => {
+    const made = assignWork(board, {
+      goal, job: 'coder', agent, team: TEAM, description: `work ${name}`,
+      by: ORCHESTRATION, at: AT, mint,
+    })
+    work[name] = made.id
+    board = acceptWork(made.board, { id: made.id, agent, at: AT })
+  }
+  give('main', SEAT.coder, GOAL)
+  give('second', SEAT.coder2, GOAL)
+  give('other', SEAT.coder3, GOAL_B)
+  return { board, work }
+}
+
+/** The idle seat has finished one researcher piece for another team, so it has a team. */
+function seatIdle(board, mint) {
+  const made = assignWork(board, {
+    goal: GOAL_B, job: 'researcher', agent: SEAT.idle, team: OTHER_TEAM,
+    description: 'earlier research', by: ORCHESTRATION, at: AT, mint,
+  })
+  Object.assign(board.assignments, made.board.assignments)
+  board.assignments[made.id].state = 'done'
+  seatRole(board, SEAT.idle, 'researcher')
+}
+
+const JUDGE_TEAM = Object.freeze({
+  qa: 'team-b2b2b2', reviewer: 'team-b9b9b9', security: 'team-b3b3b3',
+})
+
+/** A judge holds its role on a goal only through a work row on it. */
+function seatJudges(board, mint) {
+  for (const job of Object.keys(JUDGE_TEAM)) {
+    const made = assignWork(board, {
+      goal: GOAL, job, agent: SEAT[job], team: JUDGE_TEAM[job], description: `${job} of goal`,
+      by: ORCHESTRATION, at: AT, mint,
+    })
+    Object.assign(board.assignments, made.board.assignments)
+    board.assignments[made.id].state = 'accepted'
+    seatRole(board, SEAT[job], job)
+  }
+}
+
+function seedBoard(board, mint) {
+  const sprint = createSprint(board, { name: 'acceptance', at: AT, mint })
+  let next = addGoal(sprint.board, { goal: GOAL, title: 'first', sprint: sprint.id, at: AT })
+  next = addGoal(next, { goal: GOAL_B, title: 'second', sprint: sprint.id, at: AT })
+  next = addGoal(next, { goal: GOAL_C, title: 'unallocated', at: AT })
+  seedAllocation(next, sprint.id)
+  const seeded = seedWork(next, mint)
+  seatJudges(seeded.board, mint)
+  seatIdle(seeded.board, mint)
+  return seeded
+}
+
+/** A fresh project folder; returns { dest, work } with work ids by name (main, second, other). */
+export function makeProject() {
+  const dest = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'acceptance-')))
+  made.push(dest)
+  const git = args => execFileSync('git', ['-C', dest, ...args], { encoding: 'utf8' })
+  git(['init', '-q', '-b', 'main'])
+  git(['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'x'])
+  git(['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'),
+    JSON.stringify({ state: 'running', sprints: [], ba: SEAT.ba, client: null }))
+  const mint = counter()
+  const out = {}
+  boardChange(dest, board => {
+    const seeded = seedBoard(board, mint)
+    out.work = seeded.work
+    return { board: seeded.board }
+  })
+  return { dest, work: out.work }
+}
+
+/** Runs a word as `caller` (undefined is the unbound person at a terminal). */
+export const call = (dest, word, caller, input = {}) => runWord(dest, word, { ...input, caller })
+
+const HERE = process.env.ACCEPTANCE_SCRIPTS ?? path.dirname(fileURLToPath(import.meta.url))
+const scriptOf = name => path.join(HERE, name)
+
+export const TEST_HOOK_KEY = 'k'.repeat(48)
+
+/** Registers the test hook key for `dest` (once) and returns the env that carries it. */
+export function hookKeyEnv(dest) {
+  try {
+    registerHookKey(dest, TEST_HOOK_KEY, { pid: process.pid })
+  } catch (error) {
+    if (!/already registered/.test(error.message)) throw error
+  }
+  return { [HOOK_KEY_ENV]: TEST_HOOK_KEY }
+}
+
+/** Runs a word as the person, the way the hook does: the real command line with a fresh person token. */
+export function personCall(dest, word, input = {}) {
+  const hook = hookKeyEnv(dest)
+  const issueArgs = [scriptOf('devops-token.mjs'), 'issue', '--word', word, '--dest', dest]
+  const env = { ...process.env, ...hook }
+  const issued = spawnSync('node', issueArgs, { encoding: 'utf8', env })
+  assert.equal(issued.status, 0, `no person token: ${issued.stderr}`)
+  const file = path.join(dest, `person-${Math.random().toString(16).slice(2)}.json`)
+  fs.writeFileSync(file, JSON.stringify(input))
+  const ran = spawnSync('node', [scriptOf('devops-orchestrate.mjs'), word, '--input', file,
+    '--dest', dest, '--person-token', issued.stdout.trim()],
+  { encoding: 'utf8', env: { PATH: process.env.PATH } })
+  if (ran.status !== 0) throw new Error(ran.stderr.trim())
+  return JSON.parse(ran.stdout)
+}
+
+const CRASH = /Cannot read|is not a function|is not iterable|TypeError/
+const DENIAL_WORDS = [
+  'only', 'may not', 'cannot', 'not allowed', 'needs', 'not on', 'not the', 'refus', 'bound',
+  'token', 'person', 'must', 'is not', 'unknown', 'already', 'over budget', 'stalled', 'not a ',
+  'hash', 'number', 'counted', 'says why', 'closure level', 'one of', 'does not', 'at most',
+  'above zero', 'listed twice',
+]
+const DENIAL = new RegExp(DENIAL_WORDS.join('|'), 'i')
+/** A refusal about who may act, for the tests that check a role boundary. */
+const ROLE_NAMES = 'orch|lead|client|assignee|ba|qa|reviewer|security|party|sender|seat'
+export const PERMISSION = new RegExp(`needs (?:${ROLE_NAMES})|may not use|only Orchestration`
+  + "|the person's|bound to|cannot act as", 'i')
+
+/** Asserts the call is refused for a reason of its own. */
+export function refuses(run, reason = DENIAL) {
+  let failure
+  try {
+    run()
+  } catch (error) {
+    failure = error
+  }
+  assert.ok(failure, 'the call was refused')
+  assert.doesNotMatch(failure.message, UNKNOWN_WORD, 'refused because the word is missing')
+  assert.ok(!(failure instanceof TypeError), `crashed: ${failure.message}`)
+  assert.doesNotMatch(failure.message, CRASH, `crashed: ${failure.message}`)
+  assert.match(failure.message, reason)
+}
+
+/** Edits one goal on the stored board (for states the public words reach only late). */
+export function patchGoal(dest, goal, patch) {
+  boardChange(dest, board => {
+    Object.assign(board.goals[goal], patch)
+    return { board }
+  })
+}
+
+const SIGNOFFS = ['lead', 'ba', 'ba_final']
+const FIX_BRANCH = 'side/fix'
+
+/** The goal as the Done chain leaves it at the BA's final signature (devops-closure reads it). */
+export function reachBaFinal(dest, goal, kind = 'feature') {
+  const signoffs = SIGNOFFS.map(step => ({ step }))
+  patchGoal(dest, goal, { state: 'done', kind, signoffs })
+}
+
+/** Adds the client's signature after the BA's, as clientSignOff leaves it. */
+export function clientSigns(dest, goal) {
+  boardChange(dest, board => {
+    board.goals[goal].signoffs.push({ step: 'client' })
+    return { board }
+  })
+}
+
+const git = (dest, args) => execFileSync('git', ['-C', dest, '-c', 'user.email=t@t',
+  '-c', 'user.name=t', ...args], { encoding: 'utf8' }).trim()
+
+/** A side branch with one commit that touches `files`; returns the place for `concern`. */
+export function sideFix(dest, files) {
+  const branch = `${FIX_BRANCH}-${Math.random().toString(16).slice(2, 8)}`
+  git(dest, ['checkout', '-q', '-b', branch])
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(path.join(dest, file)), { recursive: true })
+    fs.writeFileSync(path.join(dest, file), `${Math.random()}`)
+  }
+  git(dest, ['add', ...files])
+  git(dest, ['commit', '-q', '-m', 'fix'])
+  const place = { branch, commit: git(dest, ['rev-parse', 'HEAD']),
+    tree: git(dest, ['rev-parse', 'HEAD^{tree}']) }
+  git(dest, ['checkout', '-q', 'main'])
+  return place
+}
+
+export const CHECK_REF = 'handoff-000002'
+const QA_TEAM = 'team-b2b2b2'
+const SECURITY_TEAM = 'team-b3b3b3'
+const REVIEW_TEAM = 'team-b9b9b9'
+
+const JOB_OF = {
+  'review-to-qa': 'reviewer', 'qa-to-security': 'qa', 'security-signoff': 'security',
+}
+
+const handoff = (goal, kind, agent, team, to, more = {}) => ({
+  state: 'done',
+  payload: { kind, goal, from: { job: JOB_OF[kind], agent, team }, to: { team: to }, ...more },
+})
+
+/** The hand-off ids of one goal's review, QA and Security records (GOAL keeps 1 to 3). */
+export function handoffIds(goal) {
+  const base = goal === GOAL ? 0 : HANDOFF_SPAN
+  return [1, 2, HANDOFF_COUNT].map(n => `handoff-${String(base + n).padStart(HEX_WIDTH, '0')}`)
+}
+
+function addJudgeTeam(teams, team, job, goal) {
+  const row = teams.find(t => t.team === team)
+  if (row === undefined) teams.push({ team, goals: [], [`${job}_goals`]: [goal] })
+  else row[`${job}_goals`] = [...(row[`${job}_goals`] ?? []), goal]
+}
+
+/** The accepted work row each judge holds on the goal: a hand-off is only a claim without it. */
+function judgeRow(goal, job, agent, team) {
+  return { goal, job, agent, team, description: `${job} of ${goal}`, state: 'accepted' }
+}
+
+/** The judging teams, their work rows and the hand-offs a policy close reads: review, QA. */
+function judged(dest, goal, { security, tree }) {
+  const [review, qa, clear] = handoffIds(goal)
+  boardChange(dest, board => {
+    const teams = board.allocations[board.goals[goal].sprint].teams
+    addJudgeTeam(teams, QA_TEAM, 'qa', goal)
+    addJudgeTeam(teams, SECURITY_TEAM, 'security', goal)
+    const on = { tree }
+    const rows = [judgeRow(goal, 'reviewer', SEAT.reviewer, REVIEW_TEAM),
+      judgeRow(goal, 'qa', SEAT.qa, QA_TEAM),
+      judgeRow(goal, 'security', SEAT.security, SECURITY_TEAM)]
+    rows.forEach((row, n) => { board.assignments[`work-judge-${goal}-${n}`] = row })
+    board.handoffs[review] = handoff(goal, 'review-to-qa', SEAT.reviewer, REVIEW_TEAM, QA_TEAM, on)
+    board.handoffs[qa] = handoff(goal, 'qa-to-security', SEAT.qa, QA_TEAM, SECURITY_TEAM, on)
+    if (security) {
+      board.handoffs[clear] = handoff(
+        goal, 'security-signoff', SEAT.security, SECURITY_TEAM, '', { result: 'clear', ...on })
+    }
+    return { board }
+  })
+}
+
+/** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
+function pushed(dest, goal, tree) {
+  boardChange(dest, board => {
+    board.reports[`report-${goal.slice(-6)}`] = {
+      goal, state: 'to_person', pushed_tree: tree, pushed_at: AT,
+    }
+    return { board }
+  })
+}
+
+/** A goal ready to close: the BA's final signature, review, QA and Security hand-offs. */
+export function closableGoal(dest, goal, { kind, files, security = true }) {
+  reachBaFinal(dest, goal, kind)
+  const found = { branch: 'main', commit: git(dest, ['rev-parse', 'HEAD']),
+    tree: git(dest, ['rev-parse', 'HEAD^{tree}']) }
+  const fixed = sideFix(dest, files)
+  judged(dest, goal, { security, tree: fixed.tree })
+  pushed(dest, goal, fixed.tree)
+  call(dest, 'concern', ORCHESTRATION, { goal, kind: 'found', ...found })
+  call(dest, 'concern', ORCHESTRATION, { goal, kind: 'fixed', ...fixed })
+  return { found, fixed, check: handoffIds(goal)[1] }
+}
+
+/** Moves the side branch on by a commit that changes its tree. */
+export function moveFixOn(dest, fixBranch) {
+  git(dest, ['checkout', '-q', fixBranch])
+  fs.writeFileSync(path.join(dest, 'later.txt'), `${Math.random()}`)
+  git(dest, ['add', 'later.txt'])
+  git(dest, ['commit', '-q', '-m', 'later'])
+  git(dest, ['checkout', '-q', 'main'])
+}
+
+/** Moves a goal along the board's own states with the board's moveGoal. */
+export function moveGoalTo(dest, goal, states) {
+  boardChange(dest, board => {
+    let next = board
+    for (const state of states) next = moveGoal(next, { goal, state, at: AT })
+    return { board: next }
+  })
+}
+
+/** Puts a merge report for the goal in `state` (the shape the Done chain files). */
+export function setReport(dest, goal, state) {
+  boardChange(dest, board => {
+    board.reports['report-aaaaaa'] = { goal, state }
+    return { board }
+  })
+}
+
+/** Adds `count` send-backs to a goal's history, which makes it stalled. */
+export function stall(dest, goal, count = 2) {
+  const entries = Array.from({ length: count }, () => ({ at: AT, event: 'returned' }))
+  boardChange(dest, board => {
+    board.goals[goal].history.push(...entries)
+    return { board }
+  })
+}

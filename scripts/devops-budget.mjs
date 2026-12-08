@@ -1,0 +1,163 @@
+// Budget, hours log and reassignment of a work row (an assignment on a goal).
+import {
+  JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, assignWork, cleanText, need, normalizeBoard,
+  ownWork, releaseWork,
+} from './devops-board.mjs'
+import { isAgentId } from './devops-ids.mjs'
+
+export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
+export const MAX_LOG_HOURS = 24
+export const MAX_LOG_POINTS = 1000
+export const MAX_BUDGET = 100000
+export const MAX_NOTE = 500
+export const MAX_LOG_ENTRIES = 500
+
+const SCALE = 100
+const SCALE_TOLERANCE = 1e-6
+const filled = value => String(value ?? '').trim() !== ''
+
+/** `value` (above zero, at most `max`) in hundredths, so sums are exact integers. */
+function hundredths(value, { what, max }) {
+  need(Number.isFinite(value) && value > 0, `${what} is a number above zero`)
+  need(value <= max, `${what} is at most ${max}`)
+  const scaled = Math.round(value * SCALE)
+  need(Math.abs(value * SCALE - scaled) < SCALE_TOLERANCE, `${what} has at most two decimals`)
+  return scaled
+}
+
+function workRow(board, id) {
+  const rows = normalizeBoard(board).assignments
+  need(Object.hasOwn(rows, id), `unknown work: ${id}`)
+  return rows[id]
+}
+
+/** Sets a work row's budget: `amount` in `unit`. */
+export function setBudget(board, { work, amount, unit = 'points', by, at }) {
+  workRow(board, work)
+  need(BUDGET_UNITS.includes(unit), `a budget is counted in ${BUDGET_UNITS.join(' or ')}`)
+  hundredths(amount, { what: 'a budget', max: MAX_BUDGET })
+  const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
+  need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
+  const next = normalizeBoard(structuredClone(board))
+  next.assignments[work].budget = { unit, amount, set_by: by, set_at: at }
+  return next
+}
+
+/** A log entry's amounts: hours in (0, MAX_LOG_HOURS], points in (0, MAX_LOG_POINTS]. */
+function logAmounts({ hours, points }) {
+  const one = (hours === undefined) !== (points === undefined)
+  need(one, 'a log entry carries hours or points, one of them')
+  if (hours !== undefined) hundredths(hours, { what: 'hours', max: MAX_LOG_HOURS })
+  if (points !== undefined) hundredths(points, { what: 'points', max: MAX_LOG_POINTS })
+  return {
+    ...(hours === undefined ? {} : { hours }), ...(points === undefined ? {} : { points }),
+  }
+}
+
+/** The unit a row counts in: its budget's, or with no budget the unit of its first log entry. */
+function unitOf(row) {
+  if (row.budget !== undefined) return row.budget.unit
+  const first = (row.log ?? [])[0]
+  if (first === undefined) return undefined
+  return first.hours === undefined ? 'points' : 'hours'
+}
+
+/** The assigned seat appends one entry to its work's log. The log is never edited. */
+export function logWork(board, { work, agent, hours, points, note, at }) {
+  const row = ownWork(board, work, agent)
+  const open = OPEN_WORK_STATES.has(row.state)
+  need(open, `work ${work} is ${row.state}; only open work takes a log entry`)
+  const held = (row.log ?? []).length
+  need(held < MAX_LOG_ENTRIES, `a work row's log holds ${MAX_LOG_ENTRIES} entries`)
+  const amounts = logAmounts({ hours, points })
+  const unit = unitOf(row)
+  need(unit === undefined || amounts[unit] !== undefined,
+    `work ${work} counts in ${unit}; log ${unit}, not the other unit`)
+  const text = cleanText(note, { max: MAX_NOTE, what: 'a note' })
+  const entry = { at, by: agent, ...amounts, note: text }
+  const next = normalizeBoard(structuredClone(board))
+  next.assignments[work].log = [...(row.log ?? []), entry]
+  return next
+}
+
+/** The exact sum of a row's log in one unit, in hundredths. */
+const centsIn = (row, unit) => (row.log ?? [])
+  .reduce((sum, entry) => sum + Math.round((entry[unit] ?? 0) * SCALE), 0)
+
+/** What a work row has logged in its unit (see unitOf) against its budget; the sums are exact. */
+export function budgetOf(board, work) {
+  const row = workRow(board, work)
+  const unit = unitOf(row)
+  const cents = unit === undefined ? 0 : centsIn(row, unit)
+  const over = OPEN_WORK_STATES.has(row.state) && row.budget !== undefined
+    && cents > Math.round(row.budget.amount * SCALE)
+  const totals = { hours: centsIn(row, 'hours') / SCALE, points: centsIn(row, 'points') / SCALE }
+  const budget = row.budget ?? null
+  return { work, logged: cents / SCALE, unit: unit ?? null, totals, budget, over }
+}
+
+export const overBudget = (board, work) => budgetOf(board, work).over
+
+/** A reassignment lists its seats: a non-empty set of distinct hashes. */
+function checkSeats(agents) {
+  const ok = Array.isArray(agents) && agents.length > 0 && agents.every(isAgentId)
+  need(ok, 'name the seats as agent hashes')
+  const dup = agents.find((agent, index) => agents.indexOf(agent) !== index)
+  need(dup === undefined, `an agent is listed twice: ${dup}`)
+}
+
+/** A newcomer judges only if the duty check allows it; any other job, only if it never judged the goal. */
+function checkNewcomer(board, row, agent, mayJudge) {
+  if (JUDGING_JOBS.has(row.job)) {
+    need(typeof mayJudge === 'function' && mayJudge(board, agent, row.goal) === true,
+      `${agent} may not judge ${row.goal}: it wrote or judged it, or shares an authoring team`)
+    return
+  }
+  const judged = Object.values(board.assignments)
+    .some(w => w.goal === row.goal && w.agent === agent && JUDGING_JOBS.has(w.job))
+  need(!judged, `${agent} judged ${row.goal}; it cannot also write it`)
+}
+
+/** A seat that takes a coding row on a goal is an author of it from then on. */
+function recordAuthor(next, row, agent) {
+  if (row.job !== 'coder') return
+  const goal = next.goals[row.goal]
+  goal.authors = [...new Set([...(goal.authors ?? []), row.team])]
+  goal.author_agents = [...new Set([...(goal.author_agents ?? []), agent])]
+}
+
+/** The lead's reason, or the gate that allowed the reassignment when none is given. */
+function whyOf(board, work, reason) {
+  if (filled(reason)) return String(reason).trim()
+  return overBudget(board, work) ? 'over budget' : 'stalled'
+}
+
+/** Hands an open work row to `agents`, the full set that holds it afterwards. */
+export function reassignWork(board, args) {
+  const { work, agents, by, reason, stalled = [], mayJudge, at, mint } = args
+  const row = workRow(board, work)
+  const open = OPEN_WORK_STATES.has(row.state)
+  need(open, `work ${work} is ${row.state}; only open work is reassigned`)
+  need(overBudget(board, work) || stalled.includes(row.goal),
+    `work ${work} is neither over budget nor stalled; it is not reassigned`)
+  checkSeats(agents)
+  const why = whyOf(board, work, reason)
+  const newcomers = agents.filter(a => a !== row.agent)
+  for (const agent of newcomers) checkNewcomer(board, row, agent, mayJudge)
+  const keeps = agents.includes(row.agent)
+  let next = keeps ? board
+    : releaseWork(board, { id: work, agent: row.agent, team: row.team, by, at })
+  const assigned = []
+  for (const agent of newcomers) {
+    const description = `Reassigned from ${work}: ${why}`
+    const made = assignWork(next, { goal: row.goal, job: row.job, agent, team: row.team,
+      description, by, at, mint })
+    need(!made.held, `${agent} already holds ${OPEN_WORK_LIMIT} open pieces of work; the row stays`)
+    next = made.board
+    assigned.push(made.id)
+  }
+  next = normalizeBoard(structuredClone(next))
+  for (const agent of newcomers) recordAuthor(next, row, agent)
+  if (!keeps) next.assignments[work].released_reason = why
+  return { board: next, released: keeps ? [] : [work], assigned }
+}

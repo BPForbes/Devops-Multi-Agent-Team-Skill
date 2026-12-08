@@ -88,6 +88,9 @@ Every payload has these fields, in this order:
   ([virtual-git.md](virtual-git.md)).
 - `created`: UTC timestamp.
 - `result` (only `security-signoff`): `clear` or `blocked`.
+- `tree` (optional): the git tree the sender reviewed (`git rev-parse HEAD^{tree}` of the side
+  branch), 40 or 64 hex digits. A closure by policy needs it on the review, QA and security hand-offs
+  and equal to the tree the person's push covered; without it the person closes.
 
 ## Triage resend
 

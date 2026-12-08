@@ -4,15 +4,17 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import fs from 'node:fs'
 import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
-import { isAgentId, isGoalId } from './devops-ids.mjs'
+import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
 import { isMain } from './devops-main.mjs'
-import { publicationOf } from './devops-publication.mjs'
+import { assertAllowed } from './devops-permissions.mjs'
+import { placeAt, publicationOf } from './devops-publication.mjs'
 import {
   clientSignOff, decideBug, decideLoad, goalDone, goalVerdict, raiseToAnalyst, recordMerged,
   recordPush, reportsFor,
 } from './devops-scrum.mjs'
 import { UNFENCED, projectPath, updateJson } from './devops-store.mjs'
 import { TEAM_DIR, readMembers } from './devops-teams.mjs'
+import { TOKEN_FLAG, personProof } from './devops-token.mjs'
 
 const USAGE = [
   'usage: devops-chain <command> [--dest DIR]',
@@ -62,7 +64,7 @@ const PERSON_WORDS = Object.freeze({
   },
 })
 
-/** The client denies the named merge reports, or all waiting ones. */
+/** The client denies the named merge reports, or all waiting when none is named. */
 function denyReports(board, { ids, reason, at }) {
   const named = ids.length > 0 ? ids : reportsFor(board, { state: 'to_person' }).map(r => r.id)
   let next = board
@@ -90,9 +92,9 @@ function statedRisk(risk) {
   return reason
 }
 
-/** Applies one decision to the board, returning { board, text }. */
+/** Applies one decision to the board. */
 export function decide(board, options) {
-  const { command, ids, goals = [], tree, who, at, onBase } = options
+  const { command, ids, goals = [], tree, place, who, at, onBase } = options
   const risk = statedRisk(options.risk)
   if ((risk !== undefined || goals.length > 0) && seatActor(who) !== undefined) {
     throw new Error('only the client records a risk override; a seat\'s words never grant a push')
@@ -100,10 +102,17 @@ export function decide(board, options) {
   for (const goal of goals) {
     if (!isGoalId(goal)) throw new Error(`a risk override names a goal hash: ${goal}`)
   }
+  const caller = typeof who === 'object' && who !== null ? who.seat : who
+  assertAllowed(`chain.${command}`, caller, board, { goal: goals[0], person: options.person })
   const acting = { ...options, risk, goals }
   if (Object.hasOwn(PERSON_WORDS, command)) return PERSON_WORDS[command](board, acting)
   if (command === 'pushed') {
-    const next = recordPush(board, { ids, by: who, tree, at })
+    if (tree !== undefined && place?.tree !== undefined && place.tree !== tree) {
+      throw new Error('the checkout tree is not the tree named by --tree')
+    }
+    const next = recordPush(board, {
+      ids, by: who, tree, branch: place?.branch, commit: place?.commit, at,
+    })
     return { board: next, text: `Push recorded on ${ids.join(', ')} by ${who}` }
   }
   if (command === 'merged') return merged(board, { ids, who, at, onBase })
@@ -111,11 +120,8 @@ export function decide(board, options) {
   return seatWord(board, options)
 }
 
-/** Applies a seat's Done-chain step: merge-ok, merge-deny, done or raise. */
+/** A seat's own Done-chain step: merge-ok, merge-deny, done, or a lead's raise. */
 function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
-  if (!isAgentId(who.seat)) {
-    throw new Error('only a seat bound with DEVOPS_SEAT types merge-ok, merge-deny, done or raise')
-  }
   if (command === 'raise') {
     const next = raiseToAnalyst(board, { goal, lead: who.seat, reason, at })
     return { board: next, text: `${goal}: raised to the Business Analyst` }
@@ -129,7 +135,7 @@ function seatWord(board, { command, goal, reason, who, extra = {}, at }) {
   return { board: next, text: `${goal}: ${denied}` }
 }
 
-/** Records the merge of pushed reports, once each tree is on the base. */
+/** Records the merge of the real PR for pushed reports. */
 function merged(board, { ids, who, at, onBase }) {
   for (const id of ids) {
     const tree = board.reports[id]?.pushed_tree
@@ -152,7 +158,7 @@ function treesOn(root, base) {
 
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
-/** The tip SHA of name on remote, '' when absent, undefined when it cannot be asked. */
+/** The tip SHA of `name` on `remote`, '' when absent, undefined when it cannot be asked. */
 function remoteTip(git, remote, name) {
   try {
     const line = git(['ls-remote', '--heads', remote, name]).trim().split('\n')[0] ?? ''
@@ -164,10 +170,10 @@ function remoteTip(git, remote, name) {
   }
 }
 
-/** Whether name is a ref git accepts, by its characters and ending. */
+/** Whether `name` is a ref git accepts: no `..`, no `.lock` ending, no trailing dot or slash. */
 const isCleanRef = name => !name.includes('..') && !/(?:\.lock|[./])$/.test(name)
 
-/** Whether the tip of name is already on into; false when git cannot tell. */
+/** Whether the tip of `name` is already on `into`; false when git cannot tell. */
 function mergedInto(git, name, into) {
   if (into === undefined) return false
   try {
@@ -178,13 +184,13 @@ function mergedInto(git, name, into) {
   }
 }
 
-/** The reason a branch stays, or undefined when it may go. */
+/** The reason a branch stays, or undefined when it may go (merged, with a clean ref name). */
 function keepReason(git, name, into) {
   if (!isCleanRef(name)) return 'not a clean ref name'
   return mergedInto(git, name, into) ? undefined : 'not merged into the publication branch'
 }
 
-/** Deletes a side/ branch locally and on origin, and reports it. */
+/** Deletes a `side/` branch locally and on origin (only a tip already merged); one line about it. */
 function deleteSideRef(git, name, into) {
   if (git(['branch', '--list', '--', name]).trim() !== '') git(['branch', '-D', '--', name])
   const tip = remoteTip(git, 'origin', name)
@@ -204,7 +210,7 @@ function deleteSideRef(git, name, into) {
   return `deleted ${name} (and on origin)`
 }
 
-/** The report line for one name: deleted, removed, or left with a reason. */
+/** The line for one name: deleted, removed (a side worktree) or left with the reason. */
 function deleteOne(git, name, { publication, into, worktrees }) {
   const isRef = (LOCAL_REF.test(name) || SIDE_REF.test(name)) && name !== publication
   if (isRef) {
@@ -232,7 +238,7 @@ function deleteOne(git, name, { publication, into, worktrees }) {
     + 'or the publication branch'
 }
 
-/** Deletes the temporary branches and worktrees of a merged PR. */
+/** Deletes the temporary virtual-git branches of a merged PR: local refs (`local/...`), side branches. */
 function deleteSide(root, side, base) {
   if (side.length === 0) return []
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
@@ -252,7 +258,7 @@ function deleteSide(root, side, base) {
 function parse(argv) {
   const values = name => argv.flatMap((a, i) => (a === name ? [argv[i + 1]] : []))
   const valued = new Set(['--dest', '--reason', '--tree', '--kind', '--surface', '--demoer',
-    '--base', '--override', '--proposal', '--alternative', '--risk', '--goal'])
+    '--base', '--override', '--proposal', '--alternative', '--risk', '--goal', TOKEN_FLAG])
   const positional = argv.slice(1)
     .filter((a, i) => !valued.has(a) && !valued.has(argv[i]) && a !== '--meets')
   const one = name => values(name)[0]
@@ -269,11 +275,12 @@ function waitingText(file) {
   return ids.length === 0 ? 'No merge report waits for you.' : `waiting: ${ids.join(' ')}`
 }
 
-/** Who acts: the bound seat for a seat word, else the seat or Orchestration. */
-function actor(root, command) {
+/** Who acts: the bound seat (a hash, or `orchestration`); the person's name. */
+function actor(root, command, proven) {
   const team = process.env.DEVOPS_TEAM
   const seat = process.env.DEVOPS_SEAT
-  if (!SEAT_WORDS.has(command)) return seat || 'orchestration'
+  if (!SEAT_WORDS.has(command)) return seat || (proven ? 'client' : undefined)
+  if (team && !isTeamId(team)) throw new Error('DEVOPS_TEAM is not a team hash')
   const members = team ? readMembers(projectPath(root, path.join(TEAM_DIR, `${team}.json`)))
     : undefined
   return { seat, team, members }
@@ -287,11 +294,13 @@ function riskText(present, value) {
   return value
 }
 
-function main(argv) {
+/** Runs one command line. */
+export function main(argv, { person = false } = {}) {
   const { command, positional, one, all, flag } = parse(argv)
   const known = [...Object.keys(PERSON_WORDS), 'pushed', 'waiting', 'merged', ...SEAT_WORDS]
   if (!known.includes(command)) return console.log(USAGE) ?? 2
   const root = path.resolve(one('--dest') ?? process.cwd())
+  const proven = person || personProof(argv, root)
   const file = projectPath(root, BOARD_FILE)
   if (!fs.existsSync(file)) return console.log('There is no board yet.') ?? 0
   if (command === 'waiting') return console.log(waitingText(file)) ?? 0
@@ -306,9 +315,11 @@ function main(argv) {
   let done
   updateJson(file, emptyBoard(), current => {
     done = decide(normalizeBoard(current), {
+      person: proven,
       command, ids: positional, words: positional.slice(1), goal: positional[0],
       goals: all('--goal'), reason: one('--reason'), risk: riskValue, tree: one('--tree'),
-      who: actor(root, command), extra, at: new Date().toISOString(),
+      who: actor(root, command, proven), extra,
+      place: command === 'pushed' ? placeAt(root) : undefined, at: new Date().toISOString(),
       onBase: tree => base !== undefined && treesOn(root, base).has(tree),
     })
     return done.board

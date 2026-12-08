@@ -1,13 +1,27 @@
 import { isReadOnlyChain, isSingleCommand, MESSAGE_COMMAND } from './guard'
-import { gitCallOf, read, type Cmd } from './shell'
+import { gitCallOf, read, tokenize, type Cmd, type Simple } from './shell'
 
+/** The scripts that carry the person's words, and the words only the person types. */
 const CHAIN_PERSON_WORDS = new Set(['approve', 'deny', 'load', 'bug', 'pushed'])
 
-const INTERPRETERS = new Set(['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node'])
-const LOADER_FLAGS = ['-r', '--require', '--import', '--loader', '--experimental-loader']
-const EVAL_OWN = '-e|--eval|-p|--print|--input-type(?:=.*)?'
-const EVAL_FLAGS = new RegExp(`^(?:${EVAL_OWN}|${LOADER_FLAGS.join('|')})$`)
-const FLAG_VALUES = [...LOADER_FLAGS, '-C', '--cwd']
+const NODE_HEAD = /^(?:node|nodejs)\d*$/i
+const RUNNER_HEAD = new RegExp('^(?:bun|deno|tsx|ts-node|npx|python[\\d.]*|ruby|perl|php|awk|gawk'
+  + '|mawk|nawk|lua[\\d.]*|luajit|osascript|pwsh|powershell|sh|bash|zsh|dash|ksh|ash|fish|csh|tcsh'
+  + '|eval|exec|source|xargs|env|sudo|doas|command|builtin|time|nohup|setsid|stdbuf|nice|ionice'
+  + '|timeout|unbuffer|chronic|find|make|npm|pnpm|yarn)$', 'i')
+/** Programs whose script operand is looked up for a person's word handed to a copy. */
+const SCRIPT_RUNNERS = /^(?:node|nodejs|bun|deno|tsx|ts-node)\d*$/i
+const EVAL_FLAG = new RegExp('^(?:-e|--eval|-p|--print|-r|--require|--import|--loader'
+  + '|--experimental-loader|-)$|^--(?:eval|print|input-type|require|import|loader'
+  + '|experimental-loader)=?')
+const BENIGN = new Set([
+  'git', 'cat', 'head', 'tail', 'grep', 'rg', 'ls', 'wc', 'stat', 'diff', 'cp', 'mv', 'ln',
+  'install', 'rsync', 'ditto', 'dd', 'tee', 'sed', 'echo', 'printf', 'cd', 'pwd', 'mkdir', 'touch',
+  'rm', 'sort', 'uniq', 'cut', 'tr', 'less', 'more', 'file', 'basename', 'dirname', 'realpath',
+  'test', '[', 'true', 'false', 'xxd', 'base64',
+])
+const CANONICAL_SCRIPT = /^devops-(?:orchestrate|chain)\.mjs$/
+const GLOB_CHARS = /[*?[\]{},]/
 
 const COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'ditto', 'dd', 'tee'])
 const GIT_READERS = new Set(['show', 'cat-file', 'archive'])
@@ -47,7 +61,7 @@ function globOf(pattern: string): RegExp {
   }
 }
 
-/** The named script, undefined if none, UNCLASSIFIED if braces run out. */
+/** The script a word names or could name (a glob, a brace set, a path); undefined when none or unclassifiable. */
 function scriptNamed(
   word: string, names: string[],
 ): string | undefined | typeof UNCLASSIFIED {
@@ -63,6 +77,7 @@ function scriptNamed(
 }
 
 const SCRIPTS = ['devops-orchestrate.mjs', 'devops-chain.mjs']
+const TOKEN_SCRIPTS = ['devops-token.mjs']
 
 /** The words after the script, up to a `--` body. */
 const optionsOf = (args: string[]): string[] => {
@@ -70,63 +85,149 @@ const optionsOf = (args: string[]): string[] => {
   return stop === -1 ? args : args.slice(0, stop)
 }
 
-/** The script file an interpreter runs: its first non-option word. */
-function scriptArgOf(cmd: Cmd): { at: number; word: string } | undefined {
-  for (let i = 0; i < cmd.args.length; i += 1) {
-    const word = cmd.args[i]
-    if (FLAG_VALUES.includes(word)) i += 1
-    else if (!word.startsWith('-')) return { at: i, word }
-  }
-  return undefined
-}
-
 const personWordsOf = (name: string, orchestrate: ReadonlySet<string>): ReadonlySet<string> =>
   (name === 'devops-chain.mjs' ? CHAIN_PERSON_WORDS : orchestrate)
 
-/** The refusal for a person's word passed to a script not in SCRIPTS. */
-function copyRunProblem(
-  cmd: Cmd, at: number, orchestrate: ReadonlySet<string>,
-): string | undefined {
-  const word = optionsOf(cmd.args.slice(at + 1))[0]
+/** A word's program name: its last path segment. */
+const baseOf = (word: string | undefined): string => (word ?? '').split('/').pop() ?? ''
+
+const ALL_SCRIPTS = [...SCRIPTS, ...TOKEN_SCRIPTS]
+const SCRIPT_TEXT = /devops-(?:orchestrate|chain|token)\.m?js/
+
+/** True when a word, or a piece of a program text it holds, names or could name a devops script. */
+function mentions(text: string): boolean {
+  if (SCRIPT_TEXT.test(text)) return true
+  const pieces = text.split(/[\s;&|()<>`'"=:]+/)
+  return pieces.some(piece => scriptNamed(piece, ALL_SCRIPTS) !== undefined)
+}
+
+const simpleMentions = (simple: Simple): boolean =>
+  [...simple.words, ...simple.writes, ...simple.reads].some(mentions)
+
+/** What a simple command runs: its first word past leading assignments. */
+function headOf(simple: Simple): { at: number; name: string } {
+  const at = simple.words.findIndex(word => !/^[A-Za-z_]\w*\+?=/.test(word))
+  return { at, name: at === -1 ? '' : baseOf(simple.words[at]) }
+}
+
+/** The refusal for a node command that runs text, reads its program from stdin or is unreadable. */
+function nodeProblem(cmd: Cmd): string | undefined {
+  if (cmd.args.some(word => EVAL_FLAG.test(word)) || cmd.reads.length > 0) {
+    return 'node -e, --eval, -p, --print, -r, --import, --loader, --input-type, `node -` and a '
+      + 'program on stdin are refused: run a script file by name.'
+  }
+  return cmd.dynamic
+    ? 'node with an expansion in its command is refused: the script it would run cannot be read.'
+    : undefined
+}
+
+/** A person's word handed to any script the interpreter runs: a copy of the orchestrator keeps its words. */
+function copyRunProblem(cmd: Cmd, orchestrate: ReadonlySet<string>): string | undefined {
+  const at = cmd.args.findIndex(word => /\.(?:mjs|cjs|js|ts)$/.test(word))
+  const word = at === -1 ? undefined : optionsOf(cmd.args.slice(at + 1))[0]
   return word !== undefined && orchestrate.has(word)
     ? `${word} is the person's: type /devops ${word}; a script of another name does not run it.`
     : undefined
 }
 
-/** The refusal for a script run with a person's word or with --as. */
-function runProblem(cmd: Cmd, orchestrate: ReadonlySet<string>): string | undefined {
-  const script = scriptArgOf(cmd)
-  if (script === undefined) return undefined
-  const name = scriptNamed(script.word, SCRIPTS)
-  if (name === UNCLASSIFIED) return UNCLASSIFIED_RUN
-  if (name === undefined) return copyRunProblem(cmd, script.at, orchestrate)
-  // A word built by an expansion cannot be read from the text: refuse it.
-  if (cmd.dynamic) {
-    return 'the orchestrator script is refused with an expansion in the command: the word it '
-      + "would run cannot be read, and the person's words are typed as /devops WORD."
+const NOT_CANONICAL = 'a command that names a devops script must be exactly `node '
+  + 'PATH/devops-orchestrate.mjs WORD args` (or devops-chain.mjs): no node options, wrapper, '
+  + 'pipe, expansion, glob or other program may carry it.'
+
+/** The refusal when a node command naming a devops script is not the canonical form. */
+function canonicalProblem(simple: Simple, orchestrate: ReadonlySet<string>): string | undefined {
+  const [program, script, ...args] = simple.words
+  const name = baseOf(script)
+  const plain = headOf(simple).at === 0 && !simple.dyn.some(Boolean) && !simple.redirects
+  const shaped = plain && /^(?:node|nodejs)$/.test(baseOf(program)) && script !== undefined
+    && !GLOB_CHARS.test(script)
+  if (shaped && name === TOKEN_SCRIPTS[0]) {
+    return 'the person token is issued by the /devops hook only: a command may not run the '
+      + "token script, so nothing but the person's typed word can mint one."
   }
-  const rest = optionsOf(cmd.args.slice(script.at + 1))
-  if (rest.includes('--as')) {
+  if (!shaped || !CANONICAL_SCRIPT.test(name)) return NOT_CANONICAL
+  const own = optionsOf(args)
+  if (own.includes('--as')) {
     return 'a seat cannot speak for another seat through the script with --as; '
       + 'the person types /devops WORD --as SEAT.'
   }
-  const word = rest.find(each => !each.startsWith('-'))
+  const word = own[0]
   return word !== undefined && personWordsOf(name, orchestrate).has(word)
     ? `${word} is the person's: type /devops ${word}, not the script.`
+    : undefined
+}
+
+/** The refusal for a simple command on a line that names a devops script, or undefined. */
+function simpleProblem(simple: Simple, orchestrate: ReadonlySet<string>): string | undefined {
+  const { name } = headOf(simple)
+  if (NODE_HEAD.test(name)) return canonicalProblem(simple, orchestrate)
+  const risky = RUNNER_HEAD.test(name) || (simpleMentions(simple) && !BENIGN.has(name))
+  return risky ? NOT_CANONICAL : undefined
+}
+
+/** The allow-list: on a line that names a devops script, only the canonical command runs it. */
+function allowListProblem(command: string, orchestrate: ReadonlySet<string>): string | undefined {
+  const simples = tokenize(command)
+  const named = SCRIPT_TEXT.test(command) || simples.some(simpleMentions)
+  if (!named) return undefined
+  for (const simple of simples) {
+    const problem = simpleProblem(simple, orchestrate)
+    if (problem !== undefined) return problem
+  }
+  const canonical = simples.some(simple => NODE_HEAD.test(headOf(simple).name))
+  return canonical && /[|<`]|\$\(/.test(command)
+    ? 'a devops script is not fed by a pipe, a redirect or a substitution: type the word itself.'
     : undefined
 }
 
 const LOADS_CALL = /\b(?:import|require)\s*\(/
 const NEAR_SCRIPTS = /devops-|\bscripts\//
 
-/** The refusal for code that loads a devops script instead of running it. */
-function loadProblem(command: string, cmds: Cmd[]): string | undefined {
-  const evaluating = cmds.some(cmd => INTERPRETERS.has(cmd.head)
-    && cmd.args.some(word => EVAL_FLAGS.test(word)))
-  if (evaluating && /devops|\bscripts\b/i.test(command)) {
-    return 'node -e, --eval, --import and -r may not load the devops scripts: run a script '
-      + 'by name with a word the seat may type.'
-  }
+const SERVER_NAME = 'server.mjs'
+const SERVER_REFUSAL = 'a command may not start the MCP server (mcp/server.mjs): a server of '
+  + 'its own has no seat bound and would trust any caller it is told.'
+
+/** True when a word names, or globs to, mcp/server.mjs (a bare server.mjs counts beside `mcp`). */
+function namesServer(word: string, line: string): boolean {
+  const forms = braces(word)
+  if (forms === undefined) return true
+  return forms.some(form => {
+    const [last = '', dir = ''] = form.split('/').reverse()
+    const matches = (part: string, name: string): boolean =>
+      part === name || (/[*?[]/.test(part) && globOf(part).test(name))
+    return matches(last, SERVER_NAME) && (matches(dir, 'mcp') || /\bmcp\b/.test(line))
+  })
+}
+
+const SERVER_COPIERS = new Set(['cp', 'mv', 'ln', 'install', 'rsync', 'ditto'])
+
+/** Operands a copier reads: everything except the destination (`-t` or the last operand). */
+function copySources(args: string[]): string[] {
+  const at = args.findIndex(word => word === '-t' || word === '--target-directory')
+  if (at !== -1) return args.filter((word, i) => i !== at && i !== at + 1 && !word.startsWith('-'))
+  const joined = args.findIndex(word => word.startsWith('--target-directory='))
+  if (joined !== -1) return args.filter((word, i) => i !== joined && !word.startsWith('-'))
+  return args.filter(word => !word.startsWith('-')).slice(0, -1)
+}
+
+/** True when a copier reads mcp/server.mjs. A copy under another name would start unbound. */
+function copiesServer(simple: Simple, command: string): boolean {
+  const head = headOf(simple)
+  if (!SERVER_COPIERS.has(head.name)) return false
+  return copySources(simple.words.slice(head.at + 1)).some(word => namesServer(word, command))
+}
+
+/** The refusal for any program other than a reader that is handed the MCP server file. */
+function serverProblem(command: string): string | undefined {
+  const named = (simple: Simple): boolean => [...simple.words, ...simple.reads]
+    .some(word => word.split(/[\s;&|()<>`'"=:]+/).some(piece => namesServer(piece, command)))
+  const runs = tokenize(command).filter(simple => copiesServer(simple, command)
+    || (named(simple) && !BENIGN.has(headOf(simple).name)))
+  return runs.length > 0 ? SERVER_REFUSAL : undefined
+}
+
+/** The refusal for code that loads a devops script instead of running it by name. */
+function loadProblem(command: string): string | undefined {
   const loads = LOADS_CALL.test(command) && NEAR_SCRIPTS.test(command)
   return loads && !isReadOnlyChain(command)
     ? 'code that imports or requires a devops script is refused: it would run the '
@@ -134,12 +235,9 @@ function loadProblem(command: string, cmds: Cmd[]): string | undefined {
     : undefined
 }
 
-/** True when a word names a script, or its braces cannot be classified. */
+/** True when a word is, globs to, or names a devops script file. */
 const namesScript = (word: string): boolean => SCRIPT_NAME.test(word)
   || scriptNamed(word, SCRIPTS) !== undefined
-
-const UNCLASSIFIED_RUN = 'a script name whose braces cannot be classified is refused: '
-  + 'the expansion is too large to tell which file would run.'
 
 const CONTENT_READERS = new Set([
   'cat', 'head', 'tail', 'sed', 'awk', 'tr', 'base64', 'xxd', 'perl',
@@ -169,19 +267,18 @@ function copyProblem(cmds: Cmd[]): string | undefined {
     const cmd = cmds[i]
     if (!copyable(cmd) || !cmd.args.some(namesScript)) continue
     const renamed = COPIERS.has(cmd.head) && !toScriptName(cmd)
-    const wrote = cmd.writes.some(realWrite)
-    if (renamed || wrote || pipeCopies(cmds, i)) return COPY_REFUSAL
+    if (renamed || cmd.writes.some(realWrite) || pipeCopies(cmds, i)) return COPY_REFUSAL
   }
   return undefined
 }
 
-/** True when the command reads file text out, so a redirect copies. */
+/** True when a command reads file text out (so a redirect or tee after it makes a copy). */
 function copyable(cmd: Cmd): boolean {
   if (cmd.head === 'git') return GIT_READERS.has(gitCallOf(cmd)?.sub ?? '')
   return COPIERS.has(cmd.head) || CONTENT_READERS.has(cmd.head)
 }
 
-/** True when a copy keeps a devops script name or goes into a folder. */
+/** True when a copy keeps a devops script name (the last word), or goes into a folder. */
 const toScriptName = (cmd: Cmd): boolean => {
   const last = cmd.args.at(-1) ?? ''
   return last.endsWith('/') || SCRIPT_NAME.test(last.split('/').pop() ?? '')
@@ -192,7 +289,7 @@ const SEAT_NAME = /^DEVOPS_(?:SEAT|TEAM)(?:=|$)/
 const SEAT_UNSET = /(?:-u|--unset)[\s=]+DEVOPS_(?:SEAT|TEAM)/
 const SEAT_BUILTINS = new Set(['unset', 'export', 'readonly', 'declare', 'typeset', 'local'])
 
-/** The refusal for a command that sets, unsets or overrides the seat. */
+/** The refusal for a command that sets, unsets or overrides the seat the shell is bound to. */
 function seatProblem(command: string, cmds: Cmd[]): string | undefined {
   const sets = cmds.some(cmd => cmd.env.some(word => SEAT_ASSIGN.test(word))
     || (SEAT_BUILTINS.has(cmd.head) && cmd.args.some(word => SEAT_NAME.test(word))))
@@ -202,20 +299,21 @@ function seatProblem(command: string, cmds: Cmd[]): string | undefined {
     : undefined
 }
 
-/** True for a git message command, whose quoted text runs nothing. */
+/** A git message command (`git commit -m "…"`) is data: what its text mentions runs nothing. */
 const isMessageData = (command: string): boolean =>
   MESSAGE_COMMAND.test(command.trim()) && isSingleCommand(command)
 
-/** The refusal for a command that could run a person's word, or undefined. */
+/** The refusal for a command that could run a person's word through the scripts or forge who is runn... */
 export function scriptProblem(
   command: string, orchestrate: ReadonlySet<string>,
 ): string | undefined {
   if (isMessageData(command)) return undefined
   const { cmds } = read(command)
-  const runs = cmds.filter(cmd => INTERPRETERS.has(cmd.head))
-  for (const cmd of runs) {
-    const problem = runProblem(cmd, orchestrate)
+  for (const cmd of cmds.filter(each => SCRIPT_RUNNERS.test(each.head))) {
+    const problem = (NODE_HEAD.test(cmd.head) ? nodeProblem(cmd) : undefined)
+      ?? copyRunProblem(cmd, orchestrate)
     if (problem !== undefined) return problem
   }
-  return loadProblem(command, cmds) ?? copyProblem(cmds) ?? seatProblem(command, cmds)
+  return allowListProblem(command, orchestrate) ?? serverProblem(command)
+    ?? loadProblem(command) ?? copyProblem(cmds) ?? seatProblem(command, cmds)
 }

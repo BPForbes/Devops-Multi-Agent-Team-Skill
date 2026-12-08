@@ -74,3 +74,13 @@ test('checkout shorthand is refused instead of stored as written', () => {
   assert.throws(() => setPublication(dir, '@{-1}'), /not a valid branch name/)
   assert.equal(publicationOf(dir), undefined)
 })
+
+test('an include file cannot supply the publication branch', () => {
+  const dir = repo()
+  const evil = path.join(os.tmpdir(), `evil-${process.pid}.cfg`)
+  fs.writeFileSync(evil, '[devops]\n\tpublication = feat/evil\n')
+  execFileSync('git', ['-C', dir, 'config', 'include.path', evil])
+  assert.equal(execFileSync('git', ['-C', dir, 'config', '--get', 'devops.publication'],
+    { encoding: 'utf8' }).trim(), 'feat/evil', 'git itself follows the include')
+  assert.equal(publicationOf(dir), undefined)
+})

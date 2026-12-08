@@ -1,13 +1,8 @@
 #!/usr/bin/env node
 // The server's own sandbox: it touches only folders it is allowed
-// (DEVOPS_MCP_ROOTS, else the client's roots, else its working directory),
-// writes only what a tool names and only after a plan, runs only fixed
-// `<tool> --version` and read-only `git` lists (no shell, bare environment;
-// DEVOPS_MCP_NO_GIT=1 disables git), makes no network request, returns no
-// secret.
 
 import fs from 'node:fs'
-import { UNFENCED, projectPath, readJson, updateJson } from '../scripts/devops-store.mjs'
+import { UNFENCED, now, projectPath, readJson, updateJson } from '../scripts/devops-store.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -33,17 +28,25 @@ import {
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import {
-  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, blameFor, closeHandoff,
-  completeWork, createSprint, emptyBoard, GOAL_STATES, inboxFor, markThreadRead, moveGoal,
+  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, isExempt,
+  need, blameFor, closeHandoff,
+  completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
+  moveGoal,
   normalizeBoard, openThread, replyThread, resolveThread, routeHandoff, sendHandoff, sprintView,
-  threadsFor, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS, mintId,
+  threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
+  mintId,
 } from '../scripts/devops-board.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
-import { isTeamId } from '../scripts/devops-ids.mjs'
+import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
+import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
+import { checkShape } from '../scripts/devops-schema-lite.mjs'
+import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
+import { baseCommitOf } from '../scripts/devops-closure.mjs'
+import { placeAt } from '../scripts/devops-publication.mjs'
 import {
   AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
 } from '../scripts/devops-autopilot.mjs'
@@ -57,7 +60,8 @@ import {
   sprintReport, startLoop,
 } from '../scripts/devops-loop.mjs'
 import {
-  MEETING_KINDS, baScan, bugIssue, decideHeldWork, fileBugReport, forwardReports, goalDone,
+  MEETING_KINDS, baScan, bugIssue, commentOn, decideHeldWork, fileBugReport, forwardReports,
+  goalDone,
   goalVerdict, holdMeeting, leadSignOff, meetingsFor, newApproach, pingsFor, prepareMerge,
   raiseToAnalyst, recordIssue, reportsFor, scheduleMeeting, teamSchedule,
 } from '../scripts/devops-scrum.mjs'
@@ -71,10 +75,9 @@ const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
 const ID = /^[a-z][a-z0-9-]*$/
 
-/** Mind map wording lives in mindmap-text.json; tool lists are sent before a project is known, so the package defaults apply here. */
 const MINDMAP_TEXT = loadText()
-/** The longest text a mind-map reply carries inline; the saved files hold the rest. */
 const MAX_REPLY_CHARS = 6000
+const MAX_ENTRY_JSON = 64 * 1024
 /** Cuts long text to the reply limit and says where the rest is. */
 const capReply = (text = '') => {
   if (text.length <= MAX_REPLY_CHARS) return text
@@ -101,16 +104,67 @@ const INSTRUCTIONS = [
 
 let clientRoots = []
 
-// When DEVOPS_SEAT is set, this server acts only for that seat; with
-// DEVOPS_TEAM too, only under that team hash.
 const BOUND_SEAT = process.env.DEVOPS_SEAT
 const BOUND_TEAM = process.env.DEVOPS_TEAM
 
-/** Limits on what allocation research and meetings may send: a task, not a document. */
+/** Who a new tool acts as: its bound seat, else Orchestration. A typed caller is never read. */
+const seatCaller = () => BOUND_SEAT ?? 'orchestration'
+
+/** The seat a tool call acts as: the bound seat, else the caller it names. */
+const claimedCaller = (args, orchOnly = false) =>
+  BOUND_SEAT ?? args.caller ?? (orchOnly ? undefined : args.agent) ?? 'orchestration'
+
+/** The arguments with the caller an older word runs as (a claim on an unbound server). */
+const claimed = args => ({ ...args, caller: claimedCaller(args) })
+
+/** Refuses a bound seat other than Orchestration itself; an unbound server is Orchestration. */
+function onlyOrchestration(what) {
+  if (BOUND_SEAT && BOUND_SEAT !== 'orchestration') {
+    throw new Error(`only Orchestration ${what}`)
+  }
+}
+
+const MAX_COMMENT_TEXT = 10000
+const MAX_HOURS_ENTRY = 24
+const MAX_POINTS_ENTRY = 1000
+const MAX_LOG_NOTE = 500
+const MAX_BUDGET = 100000
+const MAX_REASSIGN_SEATS = 8
+const MAX_BRANCH_NAME = 200
+const MAX_EVIDENCE = 20
+const MAX_EVIDENCE_REF = 100
+const MAX_CLOSE_PATHS = 500
+const MAX_PATH_TEXT = 500
+/** A full git object id: 40 hex digits (sha1) or 64 (sha256). */
+const AMOUNT = { type: 'number', exclusiveMinimum: 0, multipleOf: 0.01 }
+const FULL_HASH = '^([0-9a-f]{40}|[0-9a-f]{64})$'
+
+const COMMENT_KINDS = ['discussion', 'checkin', 'bug', 'repro', 'review']
+
+/** Runs a work-item word as the server's seat; the schema has no caller to type. */
+const runAsSeat = (args, word) => orch.runWord(
+  projectDir(args), word, { ...args, caller: seatCaller() },
+  { roots: allowedRoots() },
+)
+
+/** The tools that never take a typed caller: their identity is the server's binding alone. */
+const NEW_TOOLS = new Set([
+  'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
+  'closure_show', 'goal_close', 'duty_run',
+])
+
+/** The thread `commentOn` opened, with the topic and item the caller named. */
+function titledThread({ board, thread }, { topic, item }) {
+  need(item === undefined || isItemId(item), `not an item hash: ${item}`)
+  const row = board.threads[thread]
+  row.topic = String(topic).trim()
+  if (item !== undefined) row.item = item
+  return board
+}
+
 const MAX_TASK_TEXT = 4000
 /** The longest tag message the tag tools take (the tag module refuses more). */
 const TAG_MESSAGE_MAX = 500
-/** The BA's reason for signing over an open reported bug (a big matter). */
 const OVERRIDE = {
   type: 'string', maxLength: MAX_TASK_TEXT,
   description: 'BA only: sign over an open reported bug for a big matter; the reason.',
@@ -120,7 +174,6 @@ const MAX_STREAM_NAME = 80
 const MAX_ATTENDEES = 64
 const WEEKS = { type: 'integer', minimum: 1, maximum: MAX_SPRINT_WEEKS }
 
-/** Allocation research: the task, split into the streams a research seat measured. */
 const RESEARCH_SCHEMA = {
   type: 'object',
   properties: {
@@ -150,18 +203,32 @@ const RESEARCH_SCHEMA = {
   additionalProperties: false,
 }
 
+/** Tools whose seat argument is the seat acted on, never the caller. */
+const TARGET_SEAT_TOOLS = new Set(['work_assign', 'handoff_route'])
+/** Tools whose `team` is the team receiving the work, not the caller's team. */
+const TARGET_TEAM_TOOLS = new Set(['work_assign', 'handoff_route'])
+
+/** An error message as fenced data: it can echo what the caller typed or what the board holds. */
+function errorText(message) {
+  return untrusted(message, { source: 'error' })
+}
+
 /** Refuses a tool call that names another seat. Returns true when it refused. */
 function refuseForeignSeat(message) {
   if (message.method !== 'tools/call') return false
   const args = message.params?.arguments ?? {}
-  const claimed = args.caller ?? args.agent
-  const seatOk = !BOUND_SEAT || claimed === undefined || claimed === BOUND_SEAT
-  const teamOk = !BOUND_SEAT || !BOUND_TEAM || args.team === undefined || args.team === BOUND_TEAM
+  const acting = TARGET_SEAT_TOOLS.has(message.params?.name) ? [] : [args.agent]
+  const named = [args.caller, ...acting]
+  const claimed = named.find(name => name !== undefined && name !== BOUND_SEAT)
+  const seatOk = !BOUND_SEAT || claimed === undefined
+  const namedTeam = TARGET_TEAM_TOOLS.has(message.params?.name)
+  const teamOk = !BOUND_SEAT || !BOUND_TEAM || namedTeam || args.team === undefined
+    || args.team === BOUND_TEAM
   if (seatOk && teamOk) return false
   const error = seatOk
     ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${args.team}`
     : `this server is bound to ${BOUND_SEAT}; it cannot act as ${claimed}`
-  reply(message.id, { isError: true, content: [{ type: 'text', text: error }] })
+  reply(message.id, { isError: true, content: [{ type: 'text', text: errorText(error) }] })
   return true
 }
 
@@ -206,7 +273,6 @@ const dest = { type: 'string', description: 'Project folder. Defaults to the fir
 const langs = { description: '"auto" (detect) or a list of language ids from list_languages. Layers do not restrict: any id works anywhere.', anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string' } }] }
 const svcs = { description: '"auto" (detect), "none", or a list of service ids from list_services (docker, ollama, aws, ...).', anyOf: [{ type: 'string', enum: ['auto', 'none'] }, { type: 'array', items: { type: 'string' } }] }
 
-const now = () => new Date().toISOString()
 const GOAL_STATE = {
   type: 'string', enum: ['backlog', 'ready', 'in_progress', 'review', 'qa', 'security', 'done'],
 }
@@ -281,10 +347,7 @@ function readTeam(args) {
 
 
 
-/**
- * The modules an item touched: those of the files its hand-offs changed (in
- * the new map, or the saved one for a deleted file) and those its works held.
- */
+/** The modules an item touched: those of the files its hand-offs changed (in the new map. */
 function touchedModules(trail, works, { built, before, ledger }) {
   const ofFile = rel => built.files[rel]?.module ?? before?.files?.[rel]?.module
   const fromFiles = trail.files.map(ofFile).filter(Boolean)
@@ -292,13 +355,7 @@ function touchedModules(trail, works, { built, before, ledger }) {
   return [...new Set([...fromFiles, ...fromWorks])].filter(name => built.modules[name]).sort()
 }
 
-/**
- * Finalizes an item once the Business Analyst signed it a second time (after
- * QA): the map is updated and saved first, then the modules the item changed
- * are rehashed, the other seats holding them are told an update is
- * available, and the item's seats drop what they held. Undefined when the
- * item is not final yet or was finalized before.
- */
+/** Finalizes an item once the Business Analyst signed it a second time (after QA). */
 function finalizeGoal(args, goal) {
   const board = readBoard(args)
   const trail = goalTrail(board, goal)
@@ -511,8 +568,13 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => {
-      if (typeof args.entry !== 'object' || args.entry === null || JSON.stringify(args.entry).length > 65536) throw new Error('entry must be an object under 64 KB')
-      return addLocalLanguage(projectDir(args), args.entry, { apply: optionalBool(args, 'apply', false) })
+      const entry = args.entry
+      if (typeof entry !== 'object' || entry === null
+        || JSON.stringify(entry).length > MAX_ENTRY_JSON) {
+        throw new Error('entry must be an object under 64 KB')
+      }
+      const apply = optionalBool(args, 'apply', false)
+      return addLocalLanguage(projectDir(args), entry, { apply })
     },
   },
   {
@@ -1123,7 +1185,10 @@ const TOOLS = [
   },
   {
     name: 'thread_open',
-    description: 'Open a virtual PR thread on a goal item: a question or review point.',
+    description: [
+      'Open a virtual PR thread on a goal (and optionally one of its items): a question,',
+      'review point or check-in. The server stamps your role.',
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
@@ -1134,12 +1199,19 @@ const TOOLS = [
         agent: { type: 'string' },
         team: { type: 'string' },
         body: { type: 'string' },
+        kind: { enum: COMMENT_KINDS },
       },
-      required: ['goal', 'item', 'topic', 'agent', 'team', 'body'],
+      required: ['goal', 'topic', 'agent', 'team', 'body'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => openThread(board, { ...args, at: now() })),
+    run: (args, { role }) => boardChange(args, board => {
+      const done = commentOn(board, {
+        goal: args.goal, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
+        at: now(),
+      })
+      return { ...done, board: titledThread(done, args) }
+    }),
   },
   {
     name: 'thread_reply',
@@ -1152,13 +1224,15 @@ const TOOLS = [
         agent: { type: 'string' },
         team: { type: 'string' },
         body: { type: 'string' },
+        kind: { enum: COMMENT_KINDS },
       },
       required: ['thread', 'agent', 'team', 'body'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: replyThread(board, { ...args, at: now() }),
+    run: (args, { role }) => boardChange(args, board => commentOn(board, {
+      thread: args.thread, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
+      at: now(),
     })),
   },
   {
@@ -1227,7 +1301,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration may spin up the board')
+      onlyOrchestration('may spin up the board')
       const plan = planAllocation(args.research)
       const versions = {
         node: process.versions.node, plugin: PKG.version, mcp_server: PKG.version, schema: '1',
@@ -1446,7 +1520,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration prepares the merge presentation')
+      onlyOrchestration('prepares the merge presentation')
       return boardChange(args, board => ({
         board: prepareMerge(board, { ids: args.ids, at: now() }),
       }))
@@ -1520,7 +1594,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => bugIssue(board, {
       id: args.report, lead: args.caller, goal: args.goal, title: args.title,
-      assign: args.assign, at: now(),
+      assign: args.assign, found: placeAt(dirOf(args)), at: now(),
     })),
   },
   {
@@ -1608,7 +1682,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration reports to the person')
+      onlyOrchestration('reports to the person')
       return boardChange(args, board => ({
         board: forwardReports(board, {
           sprint: args.sprint, ids: args.ids, summary: args.summary, merge: args.merge,
@@ -1633,7 +1707,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration may allow a same-team review')
+      onlyOrchestration('may allow a same-team review')
       return boardChange(args, board => ({
         board: allowSameTeam(board, {
           goal: args.goal, team: args.team, reason: args.reason, at: now(),
@@ -1667,11 +1741,19 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration may assign work')
-      const assigned = boardChange(args, board => assignWork(board, {
-        goal: args.goal, job: args.job, agent: args.agent, team: args.team,
-        description: args.description, by: 'orchestration', at: now(),
-      }))
+      onlyOrchestration('may assign work')
+      const assigned = boardChange(args, board => {
+        const judging = JUDGING_JOBS.has(args.job)
+        const who = { team: args.team, agent: args.agent, job: args.job }
+        const exempt = judging && isExempt(board, args.goal, who)
+        const options = { exempt, team: args.team }
+        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, options),
+          `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
+        return assignWork(board, {
+          goal: args.goal, job: args.job, agent: args.agent, team: args.team,
+          description: args.description, by: 'orchestration', at: now(),
+        })
+      })
       if (args.scope === undefined || assigned.held) return assigned
       const row = workRow(args, assigned.id)
       const slice = sliceFor(currentMap(args), {
@@ -1691,7 +1773,9 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => boardChange(args, board => ({
-      board: acceptWork(board, { id: args.id, agent: args.agent, at: now() }),
+      board: acceptWork(board, {
+        id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
+      }),
     })),
   },
   {
@@ -1977,8 +2061,8 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration starts autopilot')
-      return orch.runWord(projectDir(args), 'draft', args, allowedRoots())
+      onlyOrchestration('starts autopilot')
+      return orch.runWord(projectDir(args), 'draft', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2017,7 +2101,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'steer', args, allowedRoots())
+      return orch.runWord(projectDir(args), 'steer', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2039,7 +2123,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'allocate', args, allowedRoots())
+      return orch.runWord(projectDir(args), 'allocate', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2049,7 +2133,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'status', args)
+      return orch.runWord(projectDir(args), 'status', claimed(args))
     },
   },
   {
@@ -2072,7 +2156,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'goal-vision', args)
+      return orch.runWord(projectDir(args), 'goal-vision', claimed(args))
     },
   },
   {
@@ -2084,7 +2168,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'deadlock-scan', args)
+      return orch.runWord(projectDir(args), 'deadlock-scan', claimed(args))
     },
   },
   {
@@ -2105,7 +2189,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'deadlock-raise', args)
+      return orch.runWord(projectDir(args), 'deadlock-raise', claimed(args))
     },
   },
   {
@@ -2127,7 +2211,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'deadlock-resolve', args)
+      return orch.runWord(projectDir(args), 'deadlock-resolve', claimed(args))
     },
   },
   {
@@ -2146,7 +2230,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'deadlock-forward', args)
+      return orch.runWord(projectDir(args), 'deadlock-forward', claimed(args))
     },
   },
   {
@@ -2159,7 +2243,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'loop-status', args)
+      return orch.runWord(projectDir(args), 'loop-status', claimed(args))
     },
   },
   {
@@ -2183,7 +2267,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      return orch.runWord(projectDir(args), 'loop-sign', args, allowedRoots())
+      return orch.runWord(projectDir(args), 'loop-sign', claimed(args), { roots: allowedRoots() })
     },
   },
   {
@@ -2196,8 +2280,9 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration moves the loop on')
-      return orch.runWord(projectDir(args), 'loop-advance', args, allowedRoots())
+      onlyOrchestration('moves the loop on')
+      const options = { roots: allowedRoots() }
+      return orch.runWord(projectDir(args), 'loop-advance', claimed(args), options)
     },
   },
   {
@@ -2234,7 +2319,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => {
-      if (BOUND_SEAT) throw new Error('only Orchestration may finalize an item')
+      onlyOrchestration('may finalize an item')
       if (!goalTrail(readBoard(args), args.goal).final) {
         throw new Error(`${args.goal} is not final: the Business Analyst has not signed it twice`)
       }
@@ -2275,6 +2360,204 @@ const TOOLS = [
       return { id: args.id, state: 'approved', context }
     },
   },
+  {
+    name: 'work_comment',
+    description: [
+      'Comment on a goal, or reply on its thread: a check-in, question or note from an',
+      'assignee, the lead, the BA or QA; the server stamps your role. Acts as the',
+      'server\'s bound seat.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, goal: { type: 'string' }, thread: { type: 'string' },
+        text: {
+          type: 'string', minLength: 1, maxLength: MAX_COMMENT_TEXT,
+          description: 'Optional with a checkin: the text then defaults to its summary.',
+        },
+        kind: { enum: COMMENT_KINDS },
+        checkin: {
+          type: 'object',
+          properties: {
+            status: { enum: ['ok', 'blocked', 'failed', 'done'] },
+            needs: { enum: ['none', 'seat', 'manager', 'orchestrator', 'human'] },
+            summary: { type: 'string', minLength: 1, maxLength: MAX_COMMENT_TEXT },
+          },
+          required: ['status', 'needs', 'summary'],
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    argumentRules: { anyOf: [{ required: ['text'] }, { required: ['checkin'] }] },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'comment'),
+  },
+  {
+    name: 'work_hours',
+    description: [
+      'Log your own time on work assigned to you: hours (up to 24 per entry) or points,',
+      'with a short note; the total and the over-budget verdict come back.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, work: { type: 'string' },
+        hours: { ...AMOUNT, maximum: MAX_HOURS_ENTRY },
+        points: { ...AMOUNT, maximum: MAX_POINTS_ENTRY },
+        note: { type: 'string', maxLength: MAX_LOG_NOTE },
+      },
+      required: ['work'],
+      additionalProperties: false,
+    },
+    argumentRules: { oneOf: [{ required: ['hours'] }, { required: ['points'] }] },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'hours'),
+  },
+  {
+    name: 'work_budget',
+    description: [
+      'Set the budget of one assignment row in points (default) or hours; the lead of its',
+      'team or Orchestration only.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, work: { type: 'string' },
+        amount: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+        unit: { enum: ['points', 'hours'] },
+      },
+      required: ['work', 'amount'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'budget'),
+  },
+  {
+    name: 'work_reassign',
+    description: [
+      'Give work that is over budget, or whose goal is stalled, to one or several other',
+      'seats; the lead of its team only.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, work: { type: 'string' },
+        agents: {
+          type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_REASSIGN_SEATS,
+          uniqueItems: true,
+        },
+        reason: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
+      },
+      required: ['work', 'agents'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'reassign'),
+  },
+  {
+    name: 'goal_status',
+    description: [
+      'The status of a goal in the client\'s words: triaged, open, in-development,',
+      'testing, qa, ba-review, human-signoff or closed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, goal: { type: 'string' } },
+      required: ['goal'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'status'),
+  },
+  {
+    name: 'goal_concern',
+    description: [
+      'Orchestration only: record where a goal\'s bug was found or fixed (branch, commit,',
+      'tree); each kind is overwritten and the old value is kept in the log.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, goal: { type: 'string' }, kind: { enum: ['found', 'fixed'] },
+        branch: { type: 'string', minLength: 1, maxLength: MAX_BRANCH_NAME },
+        commit: { type: 'string', pattern: FULL_HASH },
+        tree: { type: 'string', pattern: FULL_HASH },
+      },
+      required: ['goal', 'kind', 'branch', 'commit'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('records where a goal was found or fixed')
+      return runAsSeat(args, 'concern')
+    },
+  },
+  {
+    name: 'closure_show',
+    description: [
+      'The closure level now in force and the ladder of levels (all, bugs-evidenced,',
+      'basic-evidenced, all-but-risky); only the person sets it, by typing /devops',
+      'closure.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'closure'),
+  },
+  {
+    name: 'goal_close',
+    description: [
+      'Orchestration only: propose closing a goal; it closes only when the closure level',
+      'allows it with evidence the board can check, or the client has signed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, goal: { type: 'string' },
+        evidence: {
+          type: 'array', maxItems: MAX_EVIDENCE,
+          items: {
+            type: 'object',
+            properties: {
+              type: { enum: ['check', 'repro'] },
+              ref: { type: 'string', maxLength: MAX_EVIDENCE_REF },
+              note: { type: 'string', maxLength: MAX_LOG_NOTE },
+            },
+            required: ['type'],
+            additionalProperties: false,
+          },
+        },
+        paths: {
+          type: 'array', maxItems: MAX_CLOSE_PATHS,
+          items: { type: 'string', maxLength: MAX_PATH_TEXT },
+        },
+      },
+      required: ['goal'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('proposes a close')
+      return runAsSeat(args, 'close')
+    },
+  },
+  {
+    name: 'duty_run',
+    description: [
+      'Orchestration only: list the idle seats, and with assign true give each temporary',
+      'work in another role.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, assign: { type: 'boolean' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      onlyOrchestration('may run duty')
+      return runAsSeat(args, 'duty')
+    },
+  },
 ]
 
 function gitAllowed() {
@@ -2302,7 +2585,10 @@ const RESOURCES = [
 const PROMPTS = [
   {
     name: 'setup_project',
-    description: 'Set up the DevOps multi-agent team in this project, step by step, asking before anything is written.',
+    description: [
+      'Set up the DevOps multi-agent team in this project, step by step, asking before',
+      'anything is written.',
+    ].join(' '),
     arguments: [{ name: 'languages', description: 'Optional: comma-separated language ids; default is to detect.', required: false }, { name: 'services', description: 'Optional: comma-separated service ids, e.g. docker,ollama.', required: false }],
     build: a => `${SETUP_SCRIPT}\n\nStart now.${a.languages ? ` Use these languages: ${a.languages}.` : ''}${a.services ? ` Also set up these services: ${a.services}.` : ''}`,
   },
@@ -2316,11 +2602,8 @@ const PROMPTS = [
 
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
 const reply = (id, result) => send({ id, result })
-const fail = (id, code, message) => send({ id, error: { code, message } })
+const fail = (id, code, message) => send({ id, error: { code, message: errorText(message) } })
 
-// A seat's inbox is a resource. A subscribed seat is pushed a
-// notifications/resources/updated message when its inbox changes. The check
-// re-reads the board, because another seat's server may have written it.
 const INBOX_URI = /^devops:\/\/inbox\/(agent-[0-9a-f]{6})$/
 const INBOX_POLL_MS = 2000
 const INVALID_PARAMS = -32602
@@ -2373,6 +2656,27 @@ const INBOX_TEMPLATES = [
 ]
 const inboxWatch = new Map()
 let inboxTimer = null
+
+const OWNED_RESOURCE = /^devops:\/\/(?:inbox|work)\/(agent-[0-9a-f]{6})$/
+const GOAL_RESOURCE = /^devops:\/\/(?:threads|blame)\/(goal-[0-9a-f]{6})$/
+
+/** True when this server is bound to a seat that is not Orchestration. */
+const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
+
+/** The refusal for a bound seat that may not read this resource, or undefined when it may. */
+function resourceRefusal(uri) {
+  if (!boundToSeat()) return undefined
+  const owner = OWNED_RESOURCE.exec(uri ?? '')?.[1]
+  if (owner !== undefined && owner !== BOUND_SEAT) {
+    return `${uri} belongs to ${owner}; this server is bound to ${BOUND_SEAT}`
+  }
+  const goal = GOAL_RESOURCE.exec(uri ?? '')?.[1]
+  if (goal === undefined) return undefined
+  const dir = dirOf({})
+  const ctx = { goal, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
+  const verdict = authorize('comment', BOUND_SEAT, orch.readBoard(dir), ctx)
+  return verdict.ok ? undefined : `${BOUND_SEAT} has no part in ${goal}: ${uri} is refused`
+}
 
 function inboxOf(agent) {
   const board = readBoard({})
@@ -2431,7 +2735,7 @@ function dynamicResource(uri) {
   for (const [pattern, read] of RESOURCE_PATTERNS) {
     const match = pattern.exec(uri ?? '')
     if (match) {
-      const text = JSON.stringify(read(match[1]), null, 2)
+      const text = JSON.stringify(fenceFields(read(match[1])), null, 2)
       return { uri, mimeType: 'application/json', text }
     }
   }
@@ -2454,7 +2758,8 @@ function pushIfChanged(uri, last) {
   send({ method: 'notifications/resources/updated', params: { uri } })
 }
 
-// The board is re-read here: another seat's server process may have written it.
+// The board is re-read here: another seat's server process may have written
+// it.
 function checkInboxes() {
   for (const [uri, last] of inboxWatch) pushIfChanged(uri, last)
 }
@@ -2474,6 +2779,8 @@ function stopInboxPolling() {
 
 function subscribeInbox(id, uri) {
   if (!INBOX_URI.test(uri ?? '')) return fail(id, INVALID_PARAMS, `unknown resource: ${uri}`)
+  const refused = resourceRefusal(uri)
+  if (refused !== undefined) return fail(id, INVALID_PARAMS, refused)
   inboxWatch.set(uri, inboxSnapshot(uri))
   startInboxPolling()
   return reply(id, {})
@@ -2512,6 +2819,86 @@ function initializeMethod(id, params) {
   handle.clientHasRoots = params.capabilities?.roots !== undefined
 }
 
+// The plugin copy has no node_modules, so ajv is optional: argument checks run
+// when it is installed. The permission guard never depends on it.
+const Ajv2020 = await import('ajv/dist/2020.js').then(m => m.default, () => null)
+const ajv = Ajv2020 && new Ajv2020({ strict: false, multipleOfPrecision: 2 })
+const validators = new Map()
+
+/** The rules a tool keeps off its advertised schema. */
+function checkRules(tool, args) {
+  const { anyOf, oneOf } = tool.argumentRules ?? {}
+  const has = rule => rule.required.every(key => args[key] !== undefined)
+  if (anyOf !== undefined && !anyOf.some(has)) {
+    const names = anyOf.map(r => r.required[0]).join(', ')
+    throw new Error(`${tool.name}: arguments need one of ${names}`)
+  }
+  if (oneOf !== undefined && oneOf.filter(has).length !== 1) {
+    const names = oneOf.map(r => r.required[0]).join(', ')
+    throw new Error(`${tool.name}: arguments need exactly one of ${names}`)
+  }
+}
+
+/** Refuses arguments that do not fit the tool's schema, naming the first problem. */
+function checkArguments(tool, args) {
+  if (!ajv) {
+    checkShape(tool.inputSchema, args, tool.name)
+    return checkRules(tool, args)
+  }
+  if (!validators.has(tool.name)) {
+    validators.set(tool.name, ajv.compile({ ...tool.inputSchema, ...tool.argumentRules }))
+  }
+  const validate = validators.get(tool.name)
+  if (validate(args)) return
+  const [first] = validate.errors
+  const extra = first.params?.additionalProperty
+  const where = first.instancePath === '' ? 'arguments' : first.instancePath.slice(1)
+  const named = extra === undefined ? '' : `: ${extra}`
+  throw new Error(`${tool.name}: ${where} ${first.message}${named}`)
+}
+
+/** True when the tool's permission row lists Orchestration alone. */
+function onlyOrch(tool) {
+  const who = VERBS[TOOL_VERB[tool.name] ?? tool.name]?.who
+  return who?.length === 1 && who[0] === 'orch'
+}
+
+/** Refuses a bound seat that names a team the board's allocation does not put it on, or. */
+function refuseOutOfScope(tool, args, board, ctx) {
+  if (!boundToSeat() || onlyOrch(tool)) return
+  if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
+    throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${args.team} by the board's allocation`)
+  }
+  const open = VERBS[TOOL_VERB[tool.name] ?? tool.name]?.who.includes('anyone')
+  if (!tool.annotations?.readOnlyHint || args.goal === undefined || open) return
+  const verdict = authorize('comment', BOUND_SEAT, board, { ...ctx, goal: args.goal })
+  if (!verdict.ok) throw new Error(`${tool.name}: ${BOUND_SEAT} has no part in ${args.goal}`)
+}
+
+/** Asks the permission table whether the caller may run this tool; returns the role that allowed it. */
+function authorizeCall(tool, args) {
+  if (tool.annotations?.readOnlyHint && !boundToSeat()) return {}
+  const dir = dirOf(args)
+  const board = orch.readBoard(dir)
+  const trusted = { person: false, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
+  refuseOutOfScope(tool, args, board, trusted)
+  if (tool.annotations?.readOnlyHint) return {}
+  const caller = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  try {
+    return { role: guard(board, tool.name, { ...args, caller }, trusted) }
+  } catch (error) {
+    if (!onlyOrch(tool)) throw error
+    throw new Error(`only Orchestration may use ${tool.name} (${error.message})`)
+  }
+}
+
+/** The tools whose results are structure the plugin itself computes (language and service tables. */
+const STRUCTURAL_RESULT_TOOLS = new Set([
+  'list_languages', 'get_language', 'list_services', 'get_service', 'detect_project',
+  'check_toolchain', 'sandbox_plan', 'lint_commands', 'allocation_plan', 'install_devops_team',
+  'ensure_gitignore', 'setup_project',
+])
+
 function callTool(id, params) {
   const tool = TOOLS.find(t => t.name === params.name)
   if (!tool) return fail(id, INVALID_PARAMS, `unknown tool: ${params.name}`)
@@ -2520,15 +2907,17 @@ function callTool(id, params) {
     if (typeof args !== 'object' || Array.isArray(args)) {
       throw new Error('arguments must be an object')
     }
-    reply(id, text(tool.run(args)))
+    checkArguments(tool, args)
+    const result = tool.run(args, authorizeCall(tool, args))
+    reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
   } catch (error) {
-    reply(id, { isError: true, content: [{ type: 'text', text: error.message }] })
+    reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })
   }
 }
 
 function toolMethod(id, method, params) {
   if (method === 'tools/list') {
-    reply(id, { tools: TOOLS.map(({ run, ...tool }) => tool) })
+    reply(id, { tools: TOOLS.map(({ run, argumentRules, ...tool }) => tool) })
     return true
   }
   if (method !== 'tools/call') return false
@@ -2537,6 +2926,8 @@ function toolMethod(id, method, params) {
 }
 
 function readResource(id, params) {
+  const refused = resourceRefusal(params.uri)
+  if (refused !== undefined) return fail(id, INVALID_PARAMS, refused)
   const dynamic = dynamicResource(params.uri)
   if (dynamic) return reply(id, { contents: [dynamic] })
   const resource = RESOURCES.find(r => r.uri === params.uri)

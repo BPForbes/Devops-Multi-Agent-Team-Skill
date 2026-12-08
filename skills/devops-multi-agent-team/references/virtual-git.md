@@ -117,12 +117,15 @@ current tree (while the skill is on; `/devops off` lifts the checks).
   `security`, `ba`, then `client`: the person's `/devops publish-approve`, which
   is the client's signature. After the gate is complete the person's
   `/devops push-ok` on the tree still authorizes the push. `/devops
-  publish-sign ROLE` records each of the other signatures (`ba_final` belongs
-  to the goal's Done chain, not to this gate); `/devops publication` shows the
+  publish-sign ROLE` records each of the other signatures; `/devops publication` shows the
   next signature still waited for and whether the work is ready (loop satisfied,
   nothing open or in the backlog). A merge or push to the publication branch is
   refused until the gate is complete and the work is ready; a merge is checked
   on the tree it would make.
+  The goal's Done chain is separate: it has `ba` and `ba_final`, and its
+  client step is `push-ok` on the merge report
+  ([scrum-meetings.md](scrum-meetings.md), Done). A goal is closed only as
+  [work-items.md](work-items.md) says; by default the person closes it.
 - **BA documents.** The Business Analyst writes what they saw in meetings with
   `/devops ba-document KIND TITLE -- BODY`. The person asks for them with
   `/devops documents request`, and the BA passes the drafted documents on with
@@ -130,3 +133,4 @@ current tree (while the skill is on; `/devops off` lifts the checks).
 - **Who is acting.** A seat acts only as itself: `DEVOPS_SEAT` sets the caller,
   and the hook drops a seat's typed `--as` and `--dest`. Only the person may
   speak for a seat with `--as`. A `caller` written in an `--input` file is ignored.
+  The limit of this guard is in [board.md](board.md), Identity.

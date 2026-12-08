@@ -13,8 +13,9 @@ function project() {
 
 test('a word run is recorded with how it ended, whether it succeeded or failed', () => {
   const dest = project()
-  runWord(dest, 'log', {}, [dest])
-  assert.throws(() => runWord(dest, 'publication', { branch: 'bad..name' }, [dest]))
+  runWord(dest, 'log', {}, { roots: [dest] })
+  const asPerson = { roots: [dest], person: true }
+  assert.throws(() => runWord(dest, 'publication', { branch: 'bad..name' }, asPerson))
   const [first, second] = readLog(dest)
   assert.equal(first.word, 'log')
   assert.equal(first.ok, true)

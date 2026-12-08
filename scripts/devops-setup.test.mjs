@@ -57,7 +57,8 @@ test('install writes both hosts, the profile, the tools and the ignore block, on
     '.devops/languages.local.json', 'devops-skill/thoughts/non-final',
     'devops-skill/thoughts/final',
     'devops-skill/kit/mcp/server.mjs', 'devops-skill/kit/scripts/devops-lint.mjs',
-    'devops-skill/kit/standards.json',
+    'devops-skill/kit/standards.json', 'devops-skill/kit/node_modules/ajv/package.json',
+    'devops-skill/kit/node_modules/fast-uri/package.json',
   ]) assert.ok(fs.existsSync(path.join(dir, rel)), rel)
   const absent = rel => !fs.existsSync(path.join(dir, rel))
   assert.ok(absent('.devops/languages.json'), 'package data lives in the kit')

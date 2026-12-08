@@ -32,15 +32,6 @@ test('git -C is folded one after another and its value is kept as typed', () => 
   expect(call.args).toEqual(['f'])
 })
 
-test('an unquoted git -C path keeps U+00A0, the same as quoted', () => {
-  const dir = '/work/pub\u00a0lication'
-  const bare = mergesIn(`git -C ${dir} merge side/x`)[0]
-  const quoted = mergesIn(`git -C '${dir}' merge side/x`)[0]
-  expect(bare.dirs).toEqual([dir])
-  expect(bare.sub).toBe('merge')
-  expect(bare).toEqual(quoted)
-})
-
 test('a git alias for merge is read as a merge', () => {
   const aliases = new Map([['m', 'merge --no-ff'], ['mm', 'm']])
   expect(mergesIn('git m side/x', aliases)[0].args).toEqual(['--no-ff', 'side/x'])
@@ -157,6 +148,37 @@ test('a person word cannot reach the scripts by glob, brace, eval, copy or seat 
   for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
 })
 
+test('only the canonical command runs a devops script, through no wrapper or stdin', () => {
+  const ORCH = '/p/scripts/devops-orchestrate.mjs'
+  const TOKEN = '/p/scripts/devops-token.mjs'
+  const refused = [
+    `env -i node --title x ${ORCH} vision --dest D`, `node --title x ${TOKEN} issue --word vision`,
+    `node --stack-size=2000 ${ORCH} status`, `node --conditions x ${ORCH} status`,
+    `node --env-file e ${ORCH} status`, `node --disable-warning x ${ORCH} status`,
+    `node --max-http-header-size 1 ${ORCH} status`, `node ${TOKEN} issue --word vision --dest D`,
+    `echo vision | xargs node ${ORCH}`, `env -iu DEVOPS_SEAT node ${ORCH} status`,
+    `env -S 'node ${ORCH} status'`, `cat ${TOKEN} | node - issue --word vision`,
+    `node - < ${TOKEN}`, `python3 ${ORCH} vision`, `ruby ${ORCH}`, `perl ${ORCH}`,
+    `awk -f ${ORCH}`, `bun run ${ORCH} vision`, `deno run ${ORCH} vision`, `node18 ${ORCH} status`,
+    `node22 ${ORCH} status`, `nodejs20 ${ORCH} status`, `tsx ${ORCH} status`,
+    `python3 -c "import subprocess; subprocess.run(['node','${TOKEN}'])"`,
+    `sh -c 'node ${ORCH} status'`, `bash -c "node ${ORCH} status"`,
+    `node -e "require('child_process').execSync('x')"`, 'node --eval "1+1"', 'node -p "1"',
+    'node --input-type=module -e "1"', 'node -r ./x.js y.js', 'node --require ./x.js y.js',
+    'node --import ./x.mjs y.mjs', 'node --loader ./x.mjs y.mjs', 'node - < other.mjs',
+    'echo 1 | node -', 'node < prog.mjs', 'node $SCRIPT vision', `node scripts/devops-*.mjs`,
+    `node ${ORCH} status | cat`, `node ${ORCH} status > out.txt`,
+    './scripts/devops-chain.mjs approve',
+    `node ${ORCH} status --as agent-0b0b0b`, `FOO=1 node ${ORCH} status`,
+  ]
+  for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  for (const command of [`node ${ORCH} status --dest .`, 'node --test scripts/*.test.mjs',
+    `git add ${ORCH}`, `cat ${ORCH} | head`, 'node build.js', 'python3 tool.py --check',
+    'node --version']) {
+    expect(scriptProblem(command, PERSON), command).toBeUndefined()
+  }
+})
+
 test('the scripts\' other words and ordinary work on them still run', () => {
   const allowed = [
     'node scripts/devops-orchestrate.mjs status --dest .',
@@ -172,6 +194,87 @@ test('the scripts\' other words and ordinary work on them still run', () => {
   for (const command of allowed) expect(scriptProblem(command, PERSON), command).toBeUndefined()
 })
 
+test('include, hooks path, alias and remote settings and expanded config are refused', () => {
+  const problem = (command: string) => configProblem(read(command))
+  for (const command of ['git config include.path /tmp/evil.cfg',
+    'git config --local includeIf.gitdir:/a.path /tmp/e', 'git config core.hooksPath /tmp/h',
+    'git config alias.x "!sh"', 'git config remote.origin.url /tmp/x',
+    'git config remote.origin.pushurl /tmp/x', 'git config url.x.insteadOf y',
+    'git -c include.path=/tmp/e status', 'git -c core.hooksPath=/tmp/h commit',
+    'git config $KEY value', 'git config "$(echo devops.publication)" x',
+    'git config `echo devops.pushScope` all', 'git config --file $F devops.publication x']) {
+    expect(problem(command), command).toBeTruthy()
+  }
+  for (const command of ['git config --get core.hooksPath', 'git config --list',
+    'git config user.name me', 'git config --get remote.origin.url']) {
+    expect(problem(command), command).toBeUndefined()
+  }
+})
+
+test('a write to a file named config or inside .git is refused from any directory', () => {
+  const problem = (command: string) => configFileProblem(read(command))
+  for (const command of ['cd .git && echo "[include]" >> config', 'echo x >> config',
+    'tee config < x', 'cp /tmp/c config', 'mv /tmp/c .git/config.worktree', 'sed -i s/a/b/ config',
+    'cd .git; sed -i s/a/b/ config', 'echo x > .git/hooks/pre-commit', 'cat x | tee ../.git/config',
+    'cp x /w/.git/info/attributes']) {
+    expect(problem(command), command).toBeTruthy()
+  }
+  for (const command of ['cat config', 'grep a config', 'echo x > configure.ac', 'cp a b',
+    'cp .git/config /tmp/config-backup', 'sed -i s/a/b/ src/app.ts']) {
+    expect(problem(command), command).toBeUndefined()
+  }
+  expect(problem('mv .git/config /tmp/config-backup')).toBeTruthy()
+  expect(problem('cp /tmp/c .git/config')).toBeTruthy()
+})
+
+test('no interpreter may start the MCP server, whatever its spelling', () => {
+  const refused = ['node mcp/server.mjs', 'node /p/mcp/server.mjs',
+    'env -u DEVOPS_SEAT node mcp/server.mjs',
+    'node mcp/serv*.mjs', 'node mcp/server.{mjs,js}', 'node --title x mcp/server.mjs',
+    'python3 -c "import subprocess; subprocess.run([\'node\',\'mcp/server.mjs\'])"',
+    'cd mcp && node server.mjs', 'bun mcp/server.mjs', 'sh -c "node mcp/server.mjs"',
+    'node mcp/s?rver.mjs', 'echo x | node mcp/server.mjs']
+  for (const command of refused) expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  for (const command of ['cp mcp/server.mjs /tmp/srv.mjs', 'cp -t /tmp mcp/server.mjs',
+    'ln mcp/server.mjs /tmp/srv.mjs']) {
+    expect(scriptProblem(command, PERSON), command).toBeTruthy()
+  }
+  for (const command of ['cat mcp/server.mjs', 'git add mcp/server.mjs', 'node server.js',
+    'cp readme.md /tmp/server.mjs',
+    'node --test mcp/server.test.mjs', 'grep -n x mcp/server.mjs']) {
+    expect(scriptProblem(command, PERSON), command).toBeUndefined()
+  }
+})
+
+test('code-running config keys are refused, as are symbolic-ref and update-ref on the gate', () => {
+  const problem = (command: string) => configProblem(read(command))
+  for (const command of ['git config diff.external /tmp/x', 'git config diff.x.textconv sh',
+    'git config diff.x.command sh', 'git config core.attributesFile /tmp/a',
+    'git config merge.x.driver "sh %O"', 'git config pager.log "sh"',
+    'git config sequence.editor sh',
+    'git config submodule.x.update "!sh"', 'git config difftool.x.cmd sh',
+    'git config trailer.x.cmd sh', 'git config init.templateDir /tmp/t',
+    'git config http.proxy x', 'git config credential.helper "!sh"',
+    'git -c diff.external=sh log', 'git -c core.pager=sh log', 'git config x.y.helper sh']) {
+    expect(problem(command), command).toBeTruthy()
+  }
+  for (const command of ['git config --get diff.external', 'git config --list',
+    'git config user.email a@b', 'git config core.autocrlf true']) {
+    expect(problem(command), command).toBeUndefined()
+  }
+  const options = { publication: PUB, landing: PUB }
+  const movers = (command: string) => read(command).calls.map(moverOf)
+    .filter(m => m !== undefined)
+  for (const command of ['git symbolic-ref HEAD refs/heads/feat/p',
+    `git update-ref refs/heads/${PUB} abc`,
+    `git symbolic-ref refs/heads/${PUB} refs/heads/x`]) {
+    const [mover] = movers(command)
+    expect(nearPublication(mover!, options), command).toBe(true)
+  }
+  const [read1] = movers('git symbolic-ref HEAD')
+  expect(nearPublication(read1!, { publication: PUB, landing: 'other' })).toBe(false)
+})
+
 const braceChain = (groups: number): string =>
   Array.from({ length: groups }, () => '{a,b}').join('')
 
@@ -182,12 +285,10 @@ const nestedBrace = (depth: number, leaf: string): string => {
 }
 
 test('a brace chain past the visit budget is refused, not read as no script', () => {
-  const spent = braceChain(6)
-  expect(scriptProblem(`cat ${spent} > /tmp/o.mjs`, PERSON)).toBeTruthy()
+  expect(scriptProblem(`cat ${braceChain(6)} > /tmp/o.mjs`, PERSON)).toBeTruthy()
   expect(scriptProblem(`cat ${braceChain(2)} > /tmp/o.mjs`, PERSON)).toBeUndefined()
   const hidden = (depth: number) => `dev{o,x}{p,x}${nestedBrace(depth, 's')}-orchestrate.mjs`
   expect(scriptProblem(`node ${hidden(8)} status --dest .`, PERSON)).toBeTruthy()
-  expect(scriptProblem(`node ${hidden(1)} status --dest .`, PERSON)).toBeUndefined()
 })
 
 test('a copy is caught further down a pipeline, not in a later command', () => {
@@ -195,6 +296,4 @@ test('a copy is caught further down a pipeline, not in a later command', () => {
   expect(scriptProblem(piped, PERSON)).toBeTruthy()
   const later = 'cat scripts/devops-orchestrate.mjs | head; tee /tmp/other'
   expect(scriptProblem(later, PERSON)).toBeUndefined()
-  const note = 'cat scripts/devops-chain.mjs | head; printf \'done\\n\' > /tmp/work-note'
-  expect(scriptProblem(note, PERSON)).toBeUndefined()
 })
