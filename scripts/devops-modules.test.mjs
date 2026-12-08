@@ -120,7 +120,8 @@ test('state written under the bare scripts module moves to the area ids once', (
 
 test('legacy scripts state is migrated and persisted where saved state is loaded', () => {
   const dir = project({})
-  const draft = { state: 'steering', caps: { scripts: 2, hooks: 1 }, tasks: [], plan: { teams: [] } }
+  const caps = { scripts: 2, hooks: 1 }
+  const draft = { state: 'steering', caps, tasks: [], plan: { teams: [] } }
   fs.mkdirSync(path.join(dir, '.devops'), { recursive: true })
   fs.writeFileSync(path.join(dir, AUTOPILOT_FILE), JSON.stringify(draft))
   const moved = migrateLegacyState(dir, { loop: undefined, draft })
