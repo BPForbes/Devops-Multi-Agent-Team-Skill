@@ -297,7 +297,7 @@ async function consumeGrant(
   await $.state.set(PUSH_KEY, false)
   await $.state.set(PUSH_REPORTS, [])
   await $.state.set(IMPLIED_REF, false)
-  if (typeof tree === 'string' && ids.length > 0) {
+  if (pushed && typeof tree === 'string' && ids.length > 0) {
     await personChain($, ['pushed', '--tree', tree, ...ids])
   }
 }
@@ -412,7 +412,7 @@ const PERSON_DROPPED = ['--dest', '--repo', '--tree', TOKEN_FLAG] as const
 const OTHER_DROPPED = ['--dest', '--as', '--repo', '--tree', TOKEN_FLAG] as const
 const REPO_WORDS = new Set([
   'publication', 'publish-sign', 'publish-deny', 'publish-approve', 'push-scope', 'allocate',
-  'advance', 'sign', 'strictness',
+  'advance', 'sign', 'strictness', 'seat-move',
 ])
 
 /** Whether the hook's caller must be treated as a bound seat. */
@@ -1377,7 +1377,7 @@ export const register: Register = on => {
       const fired = await firedDenial($)
       if (fired !== undefined) return { deny: fired }
       const target = fileTargetOf(e)
-      const guarded = target === undefined || isProtectedPath(target)
+      const guarded = target === undefined || isProtectedLocation(target)
       if (!guarded) return next(e)
       if (!(await seatIsBound($))) return next(e)
       if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }

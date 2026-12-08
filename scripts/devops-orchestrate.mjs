@@ -316,20 +316,25 @@ function renameAnalyst(dest, { seat, replacement }) {
   }
 }
 
-/** Allocates the saved draft as `by` (its Business Analyst), then records the sprint in the loop. */
-function allocateDraft(dest, roots, by, repo = dest) {
-  const draft = readDraft(dest)
-  if (draft === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-  const first = readLoop(dest) === undefined
-  const versions = { node: process.versions.node, schema: '1' }
-  const carry = readLoop(dest)?.carry
-  const mapStale = mapStaleAt(dest, roots)
-  const waivers = readLoop(dest)?.waivers
-  const out = boardChange(dest, board => allocateAutopilot(board, draft, {
-    by, at: now(), versions, carry, mapStale, waivers,
-  }))
-// The first sprint makes the publication branch after acceptance.
-  if (first) ensurePublication(repo, { title: draft.title })
+const MAX_LOGGED_ERROR = 200
+const boundedMessage = error => String(error.message ?? error).slice(0, MAX_LOGGED_ERROR)
+
+/** The log's error text: a parser's quote of the input is never kept. */
+const loggable = error => (error instanceof SyntaxError ? 'the input could not be parsed'
+  : boundedMessage(error))
+
+/** The publication branch, or the failure, so a git error does not stop allocation. */
+function openPublication(repo, title) {
+  try {
+    return ensurePublication(repo, { title })
+  } catch (error) {
+    return { branch: null, created: false, reason: boundedMessage(error) }
+  }
+}
+
+/** Writes the sprint the allocation just opened, while the loop lock is already held. */
+function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }) {
+  const publication = first ? openPublication(repo, draft.title) : undefined
   openTeamBoards(dest, out.teamBoards)
   updateTeamMembers(dest, out.teamUpdates)
   const catalogs = deliverAllocated(dest, roots, out.given)
@@ -916,12 +921,20 @@ function governanceInput(word, words) {
   }
 }
 
-/** The flags the work-item words read, and how many words each takes: one for a value. */
-const FLAGS = Object.freeze({
-  '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
-  '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
-  '--assign': 0, '--resolve': 0, '--signer': 1, '--lend': 1, '--role': 1,
-  '--order': Infinity, '--policy': Infinity,
+/** The flags each work-item word reads, and how many words each takes. */
+const WORD_FLAGS = Object.freeze({
+  comment: {
+    '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
+    '--resolve': 0,
+  },
+  hours: { '--points': 1, '--note': Infinity },
+  budget: { '--unit': 1 },
+  concern: { '--tree': 1 },
+  reassign: { '--reason': Infinity },
+  duty: { '--assign': 0, '--signer': 1, '--lend': 1 },
+  seatMove: { '--reason': Infinity },
+  strictness: { '--role': 1 },
+  fire: { '--reason': Infinity, '--kind': 1, '--order': Infinity, '--policy': Infinity },
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -1011,7 +1024,7 @@ function seatMoveInput(words) {
 
 /** `strictness [DIMENSION|all] [LEVEL|default] [--role ROLE]`; a lone level sets every dimension. */
 function strictnessInput(words) {
-  const { rest, flag } = splitFlags(words)
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.strictness)
   const role = flag('--role')
   if (rest.length === 1) return { dimension: 'all', level: rest[0], role }
   return { dimension: rest[0], level: rest[1], role }
@@ -1019,7 +1032,7 @@ function strictnessInput(words) {
 
 /** `fire` alone lists the pending firings; `fire SEAT REASON [--kind K --order TEXT --policy TEXT]`. */
 function fireInput(words) {
-  const { rest, flag } = splitFlags(words)
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.fire)
   const reason = flag('--reason') ?? (rest.slice(1).join(' ') || undefined)
   return {
     seat: rest[0], reason, kind: flag('--kind'), order: flag('--order'), policy: flag('--policy'),
