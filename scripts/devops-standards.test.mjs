@@ -89,3 +89,15 @@ test('the code line limit is per language and applies to added lines only', () =
   assert.equal(flagged[0].line, 2)
   assert.equal(flagged[0].blocking, true)
 })
+
+test('the memory section is validated: unknown keys and bad values are errors', () => {
+  const problems = validateStandards({ schemaVersion: 1, memory: { share: 'yes', extra: 1 } },
+    { partial: true })
+  assert.ok(problems.includes('memory.share must be true or false'))
+  assert.ok(problems.includes('memory.extra is not a known setting'))
+  assert.deepEqual(validateStandards({ schemaVersion: 1, memory: { briefChars: 500 } },
+    { partial: true }), [])
+  const merged = loadStandards(withStandards({ memory: { briefChars: 500 } }))
+  assert.equal(merged.memory.briefChars, 500)
+  assert.equal(merged.memory.share, false, 'the default stays for keys the project leaves out')
+})
