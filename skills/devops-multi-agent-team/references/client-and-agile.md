@@ -76,15 +76,32 @@ Reviewer, QA, Security, Business Analyst, and every other role).
 
 - **A seat that does not do what the client said is fired.** Ignoring an
   order, delaying it, doing part of it or arguing past it all count.
-  Orchestration (`seat_fire`, `/devops fire SEAT REASON`) or the client
-  fires the seat at once; a business-analyst seat is the client's to
-  fire. One board change mints a replacement seat with the same role and
-  team, hands it the fired seat's open and held work (accepted work waits
-  to be accepted again), and records the firing on the board. Who leads a
-  team and who is its BA follow the replacement. From then on every call
-  the fired seat makes is refused: the permission table refuses it every
-  verb, reads included, and the hook refuses its Bash and file writes.
-  The brief says how to end the fired seat's session (stop its task or
+  Keeping the AI obedient to the client during sprints is the Business
+  Analyst's primary reason to exist. The team's BA sends Orchestration a
+  payload (`seat_fire`, or `/devops fire SEAT REASON --order TEXT [--kind
+  K] [--policy TEXT]`): the seat, why, the client's own order, and the
+  kind of breach (`ignored`, `delayed`, `partial` or `policy-over-order`).
+  The client may fire any seat; a business-analyst seat is the client's
+  alone, and a seat cannot fire itself. One board change mints a
+  replacement seat under a new hash with the same role and team, hands it
+  the fired seat's open and held work (accepted work waits to be accepted
+  again), and records the firing on the board. Orchestration reads what
+  is pending with `fire_pending` and stops and starts the sessions.
+- **Policy never outranks the client.** A seat that sees a rule, gate or
+  policy as the higher priority and does not do what the client said is
+  fired as `policy-over-order`. The payload names the policy, the board
+  records that the client's order outranks it, and the replacement's
+  brief says so. The seat may state the risk once; it still obeys.
+- **A fired lead is succeeded by the most productive member.** Productive
+  means how a seat used its budgets: over its done work rows, the mean of
+  budgeted effort over logged effort (1 is on budget, above 1 is under
+  it), excluding the BA. Members with no budgeted, logged, done row rank
+  below those with one, then by lower seat id. That seat leads from then
+  on; the replacement joins under the lead's working role. With no other
+  member, the replacement leads.
+- **A fired seat can do nothing.** Every call it makes is refused: the
+  permission table refuses it every verb, reads included, and the hook
+  refuses its Bash and file writes. The brief says how to end the fired seat's session (stop its task or
   teammate) and how to start the replacement. Every seat's prompt says
   so, so each seat knows it keeps its job only by doing what the client
   says.

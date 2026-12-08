@@ -163,7 +163,7 @@ const runAsSeat = (args, word) => orch.runWord(
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
-  'seat_fire',
+  'seat_fire', 'fire_pending',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -2707,25 +2707,40 @@ const TOOLS = [
   {
     name: 'seat_fire',
     description: [
-      'Orchestration only: fire a seat that did not do what the person said. Mints a',
-      'replacement seat with the same role and team, hands it the seat\'s open and held',
-      'work, refuses every later call by the fired seat, and returns the brief to stop the',
-      'fired session and start the replacement. A business-analyst seat is the person\'s to fire.',
+      'Business Analyst only: send Orchestration the payload that fires a seat of your team',
+      'that did not do what the person said (kind: ignored, delayed, partial or',
+      'policy-over-order, with the person\'s order and, for policy-over-order, the policy the',
+      'seat put first; the person\'s order always outranks policy). Mints a replacement seat',
+      'under a new hash with the same role and team, hands it the seat\'s open and held work,',
+      'makes the most productive member (budgeted against logged effort) the lead when the',
+      'seat led, and refuses every later call by the fired seat. A business-analyst seat is',
+      'the person\'s to fire.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
         dest, seat: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
         reason: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
+        kind: { enum: ['ignored', 'delayed', 'partial', 'policy-over-order'] },
+        order: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
+        policy: { type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT },
       },
-      required: ['seat', 'reason'],
+      required: ['seat', 'reason', 'order'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
-    run: args => {
-      onlyOrchestration('fires a seat')
-      return runAsSeat(args, 'fire')
-    },
+    run: args => runAsSeat(args, 'fire'),
+  },
+  {
+    name: 'fire_pending',
+    description: [
+      'Orchestration: the firings a Business Analyst sent that you have not carried out yet,',
+      'each with the brief to stop the fired seat\'s session and start its replacement.',
+      'Reading them marks them taken.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'fire'),
   },
   {
     name: 'roles_balance',

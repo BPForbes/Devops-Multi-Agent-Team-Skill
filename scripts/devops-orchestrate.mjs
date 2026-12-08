@@ -27,7 +27,7 @@ import {
   addDocument, documentsView, passDocuments, requestDocuments,
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
-import { fireSeat } from './devops-fire.mjs'
+import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
@@ -285,6 +285,14 @@ function updateTeamMembers(dest, updates) {
         : { ...current, members },
     }))
   }
+}
+
+/** The firings Orchestration has not carried out; Orchestration reading them takes them. */
+function takeFired(dest, input) {
+  const pending = pendingFirings(readBoard(dest))
+  if (input.caller !== 'orchestration' || pending.length === 0) return { pending }
+  boardChange(dest, board => ({ board: takeFirings(board, now()) }))
+  return { pending }
 }
 
 /** Puts the fired seat's replacement in its place on its team's own board. */
@@ -647,13 +655,14 @@ const WORDS = {
       dimension: input.dimension ?? 'all', level: input.level, role,
     })
   },
-  // Fires a seat that did not do what the person said.
-  // Its replacement takes its work.
+  // The Business Analyst's payload fires a seat that did not do what the
+  // person said; its replacement takes its work. Without a seat, Orchestration
+  // takes the firings it has not yet carried out.
   fire({ dest, input }) {
+    if (input.seat === undefined) return takeFired(dest, input)
     const by = input.granted === 'client' ? 'client' : input.caller
     const out = boardChange(dest, board => fireSeat(board, {
-      seat: input.seat, reason: input.reason, by, at: now(),
-      known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
+      ...input, by, at: now(), known: knownSeats(dest, board).seats, loopBa: analystOf(dest),
     }))
     replaceMember(dest, out.fired)
     return { fired: out.fired, work: out.work, brief: out.brief }
@@ -902,6 +911,7 @@ const FLAGS = Object.freeze({
   '--kind': 1, '--thread': 1, '--status': 1, '--needs': 1, '--summary': Infinity,
   '--points': 1, '--note': Infinity, '--unit': 1, '--reason': Infinity, '--tree': 1,
   '--assign': 0, '--resolve': 0, '--signer': 1, '--lend': 1, '--role': 1,
+  '--order': Infinity, '--policy': Infinity,
 })
 
 /** `words` as { rest, flag, given }: the plain words, each flag's words joined (`flag(name)`. */
@@ -997,10 +1007,13 @@ function strictnessInput(words) {
   return { dimension: rest[0], level: rest[1], role }
 }
 
-/** `fire SEAT REASON` or `fire SEAT --reason REASON`. */
+/** `fire` alone lists the pending firings; `fire SEAT REASON [--kind K --order TEXT --policy TEXT]`. */
 function fireInput(words) {
   const { rest, flag } = splitFlags(words)
-  return { seat: rest[0], reason: flag('--reason') ?? (rest.slice(1).join(' ') || undefined) }
+  const reason = flag('--reason') ?? (rest.slice(1).join(' ') || undefined)
+  return {
+    seat: rest[0], reason, kind: flag('--kind'), order: flag('--order'), policy: flag('--policy'),
+  }
 }
 
 /** Inputs of the work-item words typed after /devops; undefined for any other word. */

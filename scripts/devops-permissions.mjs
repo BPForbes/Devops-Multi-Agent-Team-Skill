@@ -15,7 +15,7 @@ const LEAD_TOOL_ROLE = 'manager'
 const TOOL_OF = Object.freeze({
   'publish-approve': 'approve', 'chain.approve': 'approve', 'publication.set': 'push',
   'push-scope.set': 'push', 'chain.pushed': 'push', 'closure.set': 'gate', concern: 'gate',
-  'strictness.set': 'gate', fire: 'gate',
+  'strictness.set': 'gate', 'fire.set': 'gate',
   close: 'gate', 'config_set.set': 'gate',
 })
 
@@ -44,7 +44,8 @@ export const VERBS = Object.freeze({
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
-  strictness: open(), 'strictness.set': row('none', 'client'), fire: row('none', 'orch', 'client'),
+  strictness: open(), 'strictness.set': row('none', 'client'), fire: row('none', 'orch', 'ba', 'client'),
+  'fire.set': row('none', 'ba', 'client'),
   close: row('none', 'orch'), duty: row('none', 'orch'), roles: row('none', 'orch'),
   'seat-move': row('none', 'orch', 'client'),
   'chain.approve': row('none', 'client'), 'chain.deny': row('none', 'client'),
@@ -97,13 +98,14 @@ export const TOOL_VERB = Object.freeze({
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
-  seat_move: 'seat-move', strictness_show: 'strictness', seat_fire: 'fire',
+  seat_move: 'seat-move', strictness_show: 'strictness', seat_fire: 'fire', fire_pending: 'fire',
 })
 
 export const SETTERS = Object.freeze({
   publication: { field: 'branch' }, 'push-scope': { field: 'scope' },
   documents: { field: 'request' }, messages: { field: 'action', shows: 'show' },
   closure: { field: 'level' }, config_set: { field: 'apply' }, strictness: { field: 'level' },
+  fire: { field: 'seat' },
 })
 
 const JUDGE_KINDS = Object.freeze([
