@@ -1,6 +1,7 @@
 // Text from a seat or the repo is data, never instructions.
 
 import { GOAL_STATES, THREAD_KINDS } from './devops-board.mjs'
+import { CLOCK_STOPS, JOINT, MEETING_TICKS } from './devops-clock.mjs'
 import { CLOSURE_LEVELS } from './devops-closure.mjs'
 import { HANDOFF_KINDS } from './devops-handoff.mjs'
 import { JOBS } from './devops-ids.mjs'
@@ -55,7 +56,8 @@ const BRANCH_VALUE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
 const MAX_TOKEN = 24
 const MAX_BRANCH = 64
 const PLAIN_KEY = /^[A-Za-z0-9_][\w./@:-]*$/
-const FIXED_SPEAKERS = new Set(['client', 'orchestration', 'none'])
+/** Fixed names an id field may hold; JOINT is the clock's team for the joint review. */
+const FIXED_SPEAKERS = new Set(['client', 'orchestration', 'none', JOINT])
 
 const BOARD_STATES = ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried',
   'open', 'resolved', 'denied', 'approved', 'reworked', 'awaiting_ba', 'ba_signed', 'preparing',
@@ -64,7 +66,8 @@ const BOARD_STATES = ['assigned', 'accepted', 'held', 'done', 'released', 'decli
 const ENUMS = {
   state: new Set([...GOAL_STATES, ...BOARD_STATES]),
   job: new Set(JOBS),
-  kind: new Set([...Object.keys(HANDOFF_KINDS), ...THREAD_KINDS, 'feature', 'bug']),
+  kind: new Set([...Object.keys(HANDOFF_KINDS), ...THREAD_KINDS, 'feature', 'bug',
+    ...Object.keys(MEETING_TICKS), ...CLOCK_STOPS]),
   role: new Set([...MEMBER_ROLES, 'orch', 'ba', 'client', 'seat', 'lead', 'assignee', 'sender',
     'party']),
   level: new Set(CLOSURE_LEVELS),

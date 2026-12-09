@@ -41,6 +41,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-claude-settings.test.mjs': 'setup-config',
   'devops-cleanup.mjs': 'acceptance-closure',
   'devops-cleanup.test.mjs': 'acceptance-closure',
+  'devops-clock-words.test.mjs': 'board-state',
   'devops-clock.mjs': 'board-state',
   'devops-clock.test.mjs': 'board-state',
   'devops-closure.mjs': 'acceptance-closure',

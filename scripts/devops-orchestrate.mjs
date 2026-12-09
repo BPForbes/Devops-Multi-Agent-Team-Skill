@@ -5,8 +5,12 @@ import {
   AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
-  BOARD_FILE, emptyBoard, mintId, normalizeBoard, successorOf,
+  BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
+import {
+  CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
+  report, ticksForPoints, waive,
+} from './devops-clock.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
@@ -128,6 +132,71 @@ export const boardChange = (dest, change) => stateChange(
     return { value: board, ...rest }
   },
 )
+export const readClock = dest => readState(dest, CLOCK_FILE, initialClock())
+const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(), change)
+
+/** The teams the clock holds meetings for: every allocated team of a sprint not closed. */
+export function clockTeams(board) {
+  const open = Object.entries(board.sprints ?? {}).filter(([, s]) => s.status !== 'closed')
+  const teams = open.flatMap(([id]) => (board.allocations?.[id]?.teams ?? []).map(t => t.team))
+  return [...new Set(teams)].sort()
+}
+
+/** The seats with open work: the clock waits for each to finish the current tick. */
+export function workingSeats(board) {
+  const seats = Object.values(board.assignments ?? {})
+    .filter(row => OPEN_WORK_STATES.has(row.state) && !isFired(board, row.agent))
+    .map(row => row.agent)
+  return [...new Set(seats)].sort()
+}
+
+const clockScope = dest => {
+  const board = readBoard(dest)
+  return { board, teams: clockTeams(board), working: workingSeats(board) }
+}
+
+/** The clock as clock_status shows it. */
+export function clockNow(dest) {
+  const { teams, working } = clockScope(dest)
+  return clockView(readClock(dest), { teams, working })
+}
+
+/**
+ * The refusal for new work while a clock meeting is due. Undefined when the
+ * clock was never started here (no clock file) or nothing is due.
+ */
+export function clockMeetingRefusal(dest) {
+  const stored = readState(dest, CLOCK_FILE, undefined)
+  if (stored === undefined) return undefined
+  const { teams } = clockScope(dest)
+  const due = dueMeetings(stored, teams)
+  if (due.length === 0) return undefined
+  return `a meeting is due (${due.map(m => m.id).join(', ')}): the team lead holds it with `
+    + 'meeting_hold, or the person waives it with /devops clock-waive due REASON'
+}
+
+/** Marks the clock's meeting for a board meeting the lead just held; undefined when none matched. */
+export function clockMeetingHeld(dest, meetingId) {
+  const { board, teams } = clockScope(dest)
+  const meeting = board.meetings?.[meetingId]
+  if (meeting === undefined || meeting.state !== 'held') return undefined
+  return clockChange(dest, current => {
+    const out = markHeld(current, {
+      teams, kind: meeting.kind, team: meeting.team, by: meeting.lead, at: now(),
+    })
+    return { value: out.state, meeting: out.meeting }
+  }).meeting
+}
+
+/** The working ticks a clock report names: `ticks`, or `points` at 8 ticks a point. */
+function reportTicks(input) {
+  if (input.points === undefined) return input.ticks ?? 0
+  const ticks = ticksForPoints(input.points)
+  need(Number.isInteger(ticks), `points convert at ${CLOCK_CONFIG.ticksPerPoint} ticks a point; `
+    + 'give a multiple of 0.125')
+  return ticks
+}
+
 export const readLedger = dest => readState(dest, CATALOG_FILE, emptyLedger())
 export const readLoop = dest => readState(dest, LOOP_FILE, undefined)
 export const readDraft = dest => readState(dest, AUTOPILOT_FILE, undefined)
@@ -514,6 +583,69 @@ export const reportClosed = (dest, meeting) => {
 }
 
 const WORDS = {
+  // The shared [day, tick] clock: the one source for the day and the sprint.
+  clock({ dest }) {
+    return clockNow(dest)
+  },
+  // Orchestration moves the clock as far as lockstep, meetings and the
+  // person allow.
+  'clock-advance'({ dest, input }) {
+    const { teams, working } = clockScope(dest)
+    const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
+    const out = clockChange(dest, current => {
+      const moved = advance(current, { teams, working, ticks })
+      const { state, ...rest } = moved
+      return { value: state, ...rest }
+    })
+    const view = clockNow(dest)
+    const ba = out.delayed.length > 0 || out.carry.length > 0 ? analystOf(dest) : undefined
+    return {
+      moved: out.moved, stop: out.stop, clock: view.text, due: view.due,
+      waiting_on: view.waiting_on,
+      delayed: out.delayed, carry: out.carry, ...(ba === undefined ? {} : { ba }),
+    }
+  },
+  // A seat records its working ticks on its own work, or idle ticks.
+  'clock-report'({ dest, input }) {
+    const { board, teams } = clockScope(dest)
+    const idle = input.idle === true
+    if (!idle) {
+      const row = board.assignments?.[input.work]
+      need(row !== undefined, `unknown work item: ${input.work}`)
+      need(row.agent === input.caller, `${input.work} is assigned to ${row.agent}, not to you`)
+    }
+    const ticks = reportTicks(input)
+    const out = clockChange(dest, current => {
+      const made = report(current, {
+        seat: input.caller, work: input.work, ticks, done: input.done === true, idle, teams,
+      })
+      const { state, ...rest } = made
+      return { value: state, ...rest }
+    })
+    return { ...out, clock: clockNow(dest).text }
+  },
+  // The person waives a clock meeting, or every due one with "due".
+  'clock-waive'({ dest, input }) {
+    const { teams } = clockScope(dest)
+    const out = clockChange(dest, current => {
+      const { meeting, reason } = input
+      const made = waive(current, { teams, meeting, reason, at: now() })
+      return { value: made.state, waived: made.waived }
+    })
+    return { waived: out.waived, clock: clockNow(dest).text }
+  },
+  // The person sits in a meeting: the clock waits until they leave.
+  'clock-join'({ dest, input }) {
+    const { teams } = clockScope(dest)
+    clockChange(dest, current => ({
+      value: join(current, { teams, meeting: input.meeting, at: now() }).state,
+    }))
+    return { joined: input.meeting, clock: clockNow(dest).text }
+  },
+  'clock-leave'({ dest }) {
+    clockChange(dest, current => ({ value: leave(current, { at: now() }).state }))
+    return { left: true, clock: clockNow(dest).text }
+  },
   draft({ dest, roots, input }) {
     const map = currentMap(dest, roots)
     const mapStale = mapStaleAt(dest, roots)
@@ -1058,6 +1190,21 @@ function workItemInput(word, words) {
   }
 }
 
+/** The input a clock word takes from what is typed after it; undefined for other words. */
+function clockInput(word, words) {
+  const [first, ...rest] = words
+  switch (word) {
+    case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
+    case 'clock-join': return { meeting: first }
+    case 'clock-report': {
+      const ticks = rest[0] === undefined ? undefined : Number(rest[0])
+      return { work: first, ticks, done: words.includes('--done') }
+    }
+    case 'clock-advance': return first === undefined ? {} : { ticks: Number(first) }
+    default: return undefined
+  }
+}
+
 /** The input a /devops word takes from what is typed after it. */
 export function wordInput(word, words) {
   const governed = governanceInput(word, words) ?? workItemInput(word, words)
@@ -1086,7 +1233,7 @@ export function wordInput(word, words) {
     }
     case 'forward': return { id: first, meeting: argOf(words, '--meeting') }
     case 'goal-vision': return { goal: first, source: rest[0], text: rest.slice(1).join(' ') }
-    default: return {}
+    default: return clockInput(word, words) ?? {}
   }
 }
 
