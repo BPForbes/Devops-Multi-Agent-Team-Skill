@@ -103,3 +103,13 @@ Static analysis (CodeQL or the profile's per-language tool) is part of the Secur
 ## Independence
 
 Never review, secure or QA a change you wrote, amended, merged or fixed, even if you were reallocated from coding. If the Handoff `Authors:` lists your id (checked by id; reallocation keeps it), refuse and tell the Orchestrator so another seat takes it.
+
+## The clock
+
+Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a
+day, 10 days a sprint. Quote `clock_status` for the day and sprint; never
+state one yourself. When you stop work on an item, record its ticks with
+`clock_report` (8 ticks are one story point; `done` once it is finished), and
+record time spent waiting with `idle`. While a meeting is due you can neither
+report nor accept work: attend it. The clock waits for every seat with open
+work, so a seat that holds it 3 ticks is reported to the Business Analyst.

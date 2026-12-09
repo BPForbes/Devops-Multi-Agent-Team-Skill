@@ -68,3 +68,13 @@ Prefer the issue's existing branch or PR over new branches.
    repo, titled `#<number> <description>` with the work item hash in the
    body, then records the number (`bug_filed`). Map it to acceptance
    criteria when asked; do not file it yourself.
+
+## The clock
+
+Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a
+day, 10 days a sprint. Quote `clock_status` for the day and sprint; never
+state one yourself. When you stop work on an item, record its ticks with
+`clock_report` (8 ticks are one story point; `done` once it is finished), and
+record time spent waiting with `idle`. While a meeting is due you can neither
+report nor accept work: attend it. The clock waits for every seat with open
+work, so a seat that holds it 3 ticks is reported to the Business Analyst.

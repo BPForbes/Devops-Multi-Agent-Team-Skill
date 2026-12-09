@@ -72,6 +72,12 @@ The lead also:
 - **Reviews.** Approve the team's reviews. Send a review request to another
   team with the team hash, seat hash, work-item hash, description, changed
   files, git history and PR description, so the Orchestrator can route it.
+- **Holds the clock's meetings.** `clock_status` lists the meetings due:
+  planning on day 1, a daily each day, refinement on days 3 and 8 (one virtual
+  hour), and the retro on day 10 after the joint review. Hold each with
+  `meeting_hold`; the clock does not move past a due meeting until it is held
+  or the person waives it (`/devops clock-waive`). Quote `clock_status` for the
+  day; never state one yourself.
 - **Answers for the client's vision.** The lead is held responsible for
   delivering it through this team's goals, and for the team's overruns and
   stalls.

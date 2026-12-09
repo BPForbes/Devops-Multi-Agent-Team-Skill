@@ -44,6 +44,36 @@ backlog as today. The client may waive this order for one team in one
 sprint with `/devops sprint-waive TEAM SPRINT meetings REASON`; the other
 sprint gates are in `docs/orchestrator-design.md` 16.31.
 
+## The shared clock: when meetings come due
+
+Seats share one virtual clock, a [day, tick] pair: 15 virtual minutes a tick,
+32 ticks a day (9:00 to 17:00), 10 weekdays a sprint, then a new sprint
+starts at [1, 1]. One story point is 8 ticks. `clock_status` is the one
+source for the day and the sprint; seats quote it and never state a day
+themselves.
+
+| Meeting | When on the clock | Ticks |
+|---------|-------------------|-------|
+| Sprint Planning (per team) | day 1, tick 1 | 16 (2 hours a sprint week) |
+| Daily Scrum (per team) | day 1 after planning (tick 17), then tick 1 of days 2 to 10 | 1 |
+| Backlog Refinement (per team) | days 3 and 8, tick 2 (once a virtual week) | 4 |
+| Sprint Review (joint) | day 10, tick 2 | 8 |
+| Sprint Retrospective (per team) | day 10, tick 10 | 6 |
+
+Orchestration moves the clock with `clock_advance`. A tick passes only when
+every seat with open work has reported it (`clock_report`, lockstep); idle
+seats never hold it. The clock stops at every due meeting: the team lead
+holds it with `meeting_hold`, which marks the clock's meeting held, or the
+client waives it (`/devops clock-waive MEETING|due REASON`), and a waived
+meeting takes no time. A held meeting's ticks pass once, as the clock crosses
+them, and bring every seat to the present; they are clock time, not working
+ticks. While the client sits in a meeting (`/devops clock-join MEETING`,
+then `/devops clock-leave`) the clock does not move. While a meeting is due a
+seat can neither report work nor accept new work. A seat that holds the
+clock 3 ticks is returned as `delayed`, with the fire payload the Business
+Analyst sends (`seat_fire`). At a sprint rollover the unfinished items come
+back as `carry` for the next Sprint Planning.
+
 ## Daily Scrum: stress, strain and reallocation
 
 Each developer's update still covers done, today and blockers. In
