@@ -1,4 +1,6 @@
 // Pure rules over a state object; the caller persists it.
+// The wall-clock tick of the first design (3 items or 15 minutes). Virtual time
+// for seats and meetings is the [day, tick] clock in devops-clock.mjs.
 import { UNFENCED, updateJson } from './devops-store.mjs'
 
 const ITEMS_PER_TICK = 3

@@ -121,6 +121,8 @@
     "docs/schemas",
     "scripts/devops-store.mjs",
     "scripts/devops-ticks.mjs",
+    "scripts/devops-clock.mjs",
+    "scripts/devops-effort.mjs",
     "scripts/devops-items.mjs",
     "scripts/devops-assign.mjs",
     "scripts/devops-meetings.mjs",
