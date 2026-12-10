@@ -45,7 +45,7 @@ branch is removed from origin and locally once the real PR merges. The Coder's w
    git worktree add --detach -- "$wt/tree" "$integration_sha" || exit 1
    mkdir "$wt/hooks"
    printf '%s\n' '#!/bin/sh' 'while read l r rr rs; do' \
-     '  case "$rr" in refs/heads/side/*) ;; *) echo "only side/ branches are pushed from a seat" >&2; exit 1;; esac' \
+     '  echo "a seat pushes nothing (client policy: no pushes in virtual work)" >&2; exit 1' \
      'done' > "$wt/hooks/pre-push"
    chmod 700 "$wt/hooks/pre-push"
    # Writes the SHARED .git/config (extensions.worktreeConfig=true, and
@@ -60,9 +60,9 @@ branch is removed from origin and locally once the real PR merges. The Coder's w
    ```
 
    `push.default` and `remote.pushDefault` are accidental-push protection: a
-   bare `git push` fails. The pre-push hook lets through only `side/` branches:
-   `git push origin HEAD:refs/heads/side/<dept>-<topic>` works without push-ok, and any
-   other ref (the publication branch included) is stopped by the hook. The
+   bare `git push` fails. The pre-push hook stops every push from a seat (client
+   policy: no pushes in virtual work, so a side branch stays local); the
+   Orchestrator's one real push needs the person's push-ok. The
    worktree `credential.helper` is set with `git config --worktree`.
    The empty value drops helpers from other config; the next value
    exits 1 and writes a refusal to stderr. It stores no token, key,
@@ -110,10 +110,9 @@ with the shared checkout, so these are rules, not conventions:
 - **Refs and stash.** A Coder never runs `git fetch`,
   `git stash`, `git branch`, `git tag`, `git update-ref`,
   `git reset` outside its own detached HEAD, `git remote` or
-  `git config` without `--worktree`. The one push a Coder may run is
-  `git push origin HEAD:refs/heads/side/<dept>-<topic>` for its own side branch
-  (above; from a detached HEAD git needs the full `refs/heads/` name to create it);
-  anything else is refused. The stash stack and refs are shared (the
+  `git config` without `--worktree`. A Coder runs no push (client policy:
+  its side branch stays local); the Orchestrator names the local
+  `side/<dept>-<topic>` branch for the seat's commit. The stash stack and refs are shared (the
   `code-review` and `repro` commands already say so).
 - **Config and hooks.** A Coder never edits `.git/config`,
   `.git/hooks`, `config.worktree` or `core.hooksPath`, never passes

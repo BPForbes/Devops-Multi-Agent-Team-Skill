@@ -140,12 +140,12 @@ until the push is authorized:
 - **Push JSON.** The `goal` field (and `goals` when a commit serves
   several) on every hunk record, so reviewers can see which goal a
   change belongs to without reading the diff.
-- **Replay.** When the Orchestrator replays keep-commits onto the real
-  branch ([virtual-git.md](virtual-git.md), Lifecycle step 6), the
-  `Goal:` trailers are kept as the last lines of the message. This is
-  a choice: they let a later reader trace a change to its goal. A
-  project that does not want them can strip them at replay; the
-  memory file still has the mapping.
+- **Squash.** When the Orchestrator squashes a merge report's approved
+  work onto the real branch ([virtual-git.md](virtual-git.md), Lifecycle
+  step 6), the `Goal:` trailers of the folded commits are kept as the last
+  lines of the squash message. This is a choice: they let a later reader
+  trace a change to its goal. A project that does not want them can strip
+  them at the squash; the memory file still has the mapping.
 - **Integration.** A cherry-pick of an item carries its goal hashes
   into `merge-order` lines on `team-board.md` (`goals` after the item
   hash). Board rows stay informational.
