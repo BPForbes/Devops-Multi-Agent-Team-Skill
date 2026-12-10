@@ -50,6 +50,10 @@ const FREE_TEXT_FIELDS = new Set([
 const AUTHOR_FIELDS = ['agent', 'by', 'author', 'caller']
 const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
 const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
+/** A clock calendar id, s1-d3t2-refinement-team-ab12cd, as meetingId builds it. */
+const MEETING_KINDS = Object.keys(MEETING_TICKS).join('|')
+const MEETING_VALUE =
+  new RegExp(`^s\\d+-d\\d+t\\d+-(?:${MEETING_KINDS})-(?:team-[0-9a-f]{6}|${JOINT})$`)
 const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
 const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/i
 const BRANCH_VALUE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
@@ -84,6 +88,7 @@ const ID_SUFFIX = /_(?:by|agent|team|goal|item|sprint|work|report|thread|handoff
 /** True when `value` is structure for its key: an id, a hash, a time, a known enum or a token. */
 function isStructural(value, key) {
   if (ID_VALUE.test(value) || HASH_VALUE.test(value) || TIME_VALUE.test(value)) return true
+  if (MEETING_VALUE.test(value)) return true
   if (FIXED_SPEAKERS.has(value) && (ID_KEYS.has(key) || ID_SUFFIX.test(key ?? ''))) return true
   if (Object.hasOwn(ENUMS, key)) return ENUMS[key].has(value)
   if (Object.hasOwn(WORDS, key) && WORDS[key].has(value)) return true

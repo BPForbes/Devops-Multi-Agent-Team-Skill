@@ -5,7 +5,9 @@ import test from 'node:test'
 import {
   ORCHESTRATION, PERMISSION, SEAT, TEAM, call, makeProject, personCall, refuses,
 } from './devops-acceptance-fixture.mjs'
+import { JOINT, meetingId } from './devops-clock.mjs'
 import { boardChange, clockMeetingHeld, clockMeetingRefusal } from './devops-orchestrate.mjs'
+import { fenceFields } from './devops-untrusted.mjs'
 
 const WORKING = [SEAT.coder, SEAT.coder2, SEAT.coder3, SEAT.qa, SEAT.reviewer, SEAT.security]
 
@@ -94,4 +96,11 @@ test('new work waits for a due meeting only once the clock has been started', ()
   assert.match(clockMeetingRefusal(dest), /meeting is due .*clock-waive due REASON/)
   personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
   assert.equal(clockMeetingRefusal(dest), undefined)
+})
+
+test('meeting ids pass through fenced output whole, so a seat can join or waive by id', () => {
+  const ids = [meetingId(1, { day: 3, tick: 2, kind: 'refinement', team: 'team-ab12cd' }),
+    meetingId(2, { day: 10, tick: 4, kind: 'review', team: JOINT })]
+  for (const id of ids) assert.deepEqual(fenceFields({ id, meeting: id }), { id, meeting: id })
+  assert.notEqual(fenceFields({ id: 's1-d3t2-party-team-ab12cd' }).id, 's1-d3t2-party-team-ab12cd')
 })
