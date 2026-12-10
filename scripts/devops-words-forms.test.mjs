@@ -41,12 +41,29 @@ test('hours: WORK HOURS, --points, a note of several words, or a bare note', () 
     { work: WORK, hours: 1, points: undefined, note: 'fixed the parser' })
 })
 
+const NO_RANGE = { low: undefined, likely: undefined, high: undefined, confidence: undefined }
+
 test('budget: --unit, or the unit after the amount', () => {
   assert.deepEqual(wordInput('budget', [WORK, '5', '--unit', 'hours']),
-    { work: WORK, amount: 5, unit: 'hours' })
+    { work: WORK, amount: 5, unit: 'hours', ...NO_RANGE })
   assert.deepEqual(wordInput('budget', [WORK, '5', 'points']),
-    { work: WORK, amount: 5, unit: 'points' })
+    { work: WORK, amount: 5, unit: 'points', ...NO_RANGE })
   assert.equal(wordInput('budget', [WORK, '5']).unit, undefined)
+})
+
+test('budget: the range flags and confidence are numbers', () => {
+  const words = [WORK, '5', '--low', '3', '--likely', '4', '--high', '9', '--confidence', '0.85']
+  assert.deepEqual(wordInput('budget', words), {
+    work: WORK, amount: 5, unit: undefined, low: 3, likely: 4, high: 9, confidence: 0.85,
+  })
+})
+
+test('budget-suggest: LIKELY, then the range, confidence and unit flags', () => {
+  assert.deepEqual(wordInput('budget-suggest', ['4', '--low', '3', '--high', '9',
+    '--confidence', '0.7', '--unit', 'hours']), {
+    likely: 4, low: 3, high: 9, confidence: 0.7, unit: 'hours',
+  })
+  assert.equal(wordInput('budget-suggest', ['4']).low, undefined)
 })
 
 test('concern: GOAL found|fixed BRANCH COMMIT, and --tree', () => {

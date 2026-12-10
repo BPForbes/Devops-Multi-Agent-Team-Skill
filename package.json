@@ -121,6 +121,7 @@
     "docs/schemas",
     "scripts/devops-store.mjs",
     "scripts/devops-clock.mjs",
+    "scripts/devops-confidence.mjs",
     "scripts/devops-clock-line.mjs",
     "scripts/devops-effort.mjs",
     "scripts/devops-items.mjs",
