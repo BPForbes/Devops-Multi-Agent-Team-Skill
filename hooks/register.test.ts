@@ -306,19 +306,25 @@ test('a commit is audited: the finding is added to the result, and the staged di
   assert.ok(!audits()[1].includes('--staged'))
 })
 
-test('a commit re-indexes the changed files, but only where an index exists', async ($, on) => {
-  const clean = { blocking: 0, nonBlocking: 0, findings: [] }
-  const { calls } = engineWithAudit(on, clean, ['index/index.json'])
-  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
-  const reindex = calls.filter(argv => argv.some(a => a.endsWith('devops-index.mjs')))
-  assert.equal(reindex.length, 1)
-  assert.deepEqual(reindex[0].slice(2, 4), ['refresh', '--commit'])
-})
-
-test('without an index a commit does not run the indexer', async ($, on) => {
-  const { calls } = engineWithAudit(on, { blocking: 0, nonBlocking: 0, findings: [] })
+test('a commit re-indexes once, through memory touch, never a second indexer', async ($, on) => {
+  const { calls, devops } = engineWithAudit(on, { blocking: 0, nonBlocking: 0, findings: [] })
+  devops.on = true
   await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
   assert.equal(calls.filter(argv => argv.some(a => a.endsWith('devops-index.mjs'))).length, 0)
+  assert.equal(calls.filter(argv => argv.includes('touch')).length, 1)
+})
+
+test('a commit with lint findings still re-indexes', async ($, on) => {
+  const { calls, devops } = engineWithAudit(on, ONE_BLOCKING)
+  devops.on = true
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
+  assert.equal(calls.filter(argv => argv.includes('touch')).length, 1)
+})
+
+test('without .devops a commit runs no re-index', async ($, on) => {
+  const { calls } = engineWithAudit(on, { blocking: 0, nonBlocking: 0, findings: [] })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
+  assert.equal(calls.filter(argv => argv.includes('touch')).length, 0)
 })
 
 test('strict mode refuses a commit with blocking findings; off and clean commits pass', async ($, on) => {

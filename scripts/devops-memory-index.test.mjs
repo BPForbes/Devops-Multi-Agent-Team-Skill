@@ -18,6 +18,13 @@ test('a present index module is called with the touched paths', async () => {
   assert.deepEqual(calls, [['/p', { paths: ['a.js', 'b.js'] }]])
 })
 
+test('a project with no stored index is not given a first one by a commit', async () => {
+  let called = 0
+  const none = { readIndex: async () => null, refreshIndex: async () => { called += 1 } }
+  assert.deepEqual(await reindexPaths('/p', ['a.js'], async () => none), { indexed: false })
+  assert.equal(called, 0)
+})
+
 test('no paths means no call, and a failing index is reported, not thrown', async () => {
   let called = 0
   const counting = { refreshIndex: async () => { called += 1 } }

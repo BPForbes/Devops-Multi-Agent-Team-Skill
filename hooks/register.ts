@@ -387,7 +387,7 @@ async function recordCheck(
   await memoryRun($, [...record, '--ref', ref])
 }
 
-/** Re-indexes the files a successful commit touched. */
+/** Re-indexes the files a successful commit touched, once, and only where an index exists. */
 async function reindexCommit($: EngineInterface): Promise<void> {
   await memoryRun($, ['touch', ...await repoFlag($)])
 }
@@ -1117,12 +1117,6 @@ type AuditSummary = {
   findings: { file: string; line: number; remark: string; rule?: string }[]
 }
 
-async function reindexAfterCommit($: EngineInterface): Promise<void> {
-  const root = await $.session.root()
-  if (!(await $.fs.exists(`${root}/.devops/index/index.json`).catch(() => false))) return
-  await runPluginScript($, 'devops-index.mjs', ['refresh', '--commit']).catch(() => undefined)
-}
-
 async function auditCommit($: EngineInterface, stagesAll: boolean): Promise<AuditSummary | undefined> {
   const root = await $.session.root()
   const scope = stagesAll ? [] : ['--staged']
@@ -1568,13 +1562,10 @@ export const register: Register = on => {
 
     const ran = await next(e)
     if (commit.isCommit && ran.deny === undefined && ran.isError !== true) {
-      await reindexAfterCommit($)
+      await reindexCommit($)
     }
     if (audit !== undefined && ran.deny === undefined && audit.blocking + audit.nonBlocking > 0) {
       return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
-    }
-    if (commit.isCommit && ran.deny === undefined && ran.isError !== true) {
-      await reindexCommit($)
     }
     if (consumeAuthorization && ran.deny === undefined && ran.isError !== true) {
       if (markPushed) await learnFromPush($, (await $.state.get(PUSH_KEY)).value)
