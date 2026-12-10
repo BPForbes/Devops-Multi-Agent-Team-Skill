@@ -1,0 +1,89 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  FOCUS_PLACEHOLDER, capacityRecord, commitChance, deliveredPoints, planAgainst, rawPoints,
+  seatTicks, velocityOf,
+} from './devops-capacity.mjs'
+
+const TEAM_SEATS = [
+  { agent: 'l', role: 'lead' }, { agent: 'c1', role: 'coder' },
+  { agent: 'c2', role: 'coder' }, { agent: 'c3', role: 'coder' },
+]
+const CLOSE = 1e-9
+
+test('lead 268 and coder 272 working ticks; an unknown role throws', () => {
+  assert.equal(seatTicks('lead'), 268)
+  assert.equal(seatTicks('coder'), 272)
+  assert.throws(() => seatTicks('qa'), /unknown seat role/)
+})
+
+test('one lead and three coders give R 135.5 and C 108.4, stored together', () => {
+  assert.equal(rawPoints(TEAM_SEATS), 135.5)
+  const record = capacityRecord({ seats: TEAM_SEATS })
+  assert.equal(record.raw_points, 135.5)
+  assert.ok(Math.abs(record.capacity_points - 108.4) < CLOSE)
+  assert.equal(record.f, FOCUS_PLACEHOLDER)
+  assert.equal(record.f_source, 'placeholder')
+  assert.equal(record.plan_against, 'capacity')
+  assert.equal(record.seats[0].working_ticks, 268)
+})
+
+function boardOf(deliveries) {
+  const board = { goals: {}, sprints: {}, allocations: {} }
+  deliveries.forEach((points, i) => {
+    const id = `s${i + 1}`
+    board.goals[`g${i}`] = { state: 'done', points }
+    board.goals[`open${i}`] = { state: 'doing', points: 99 }
+    board.sprints[id] = { status: 'closed' }
+    board.allocations[id] = { teams: [{ team: 'A', goals: [`g${i}`, `open${i}`] }] }
+  })
+  return board
+}
+
+test('deliveredPoints counts only done goals of the team', () => {
+  assert.equal(deliveredPoints(boardOf([30]), 's1', 'A'), 30)
+  assert.equal(deliveredPoints(boardOf([30]), 's1', 'B'), 0)
+})
+
+test('velocity needs 3 closed sprints, has a sample sd, plans against the smaller', () => {
+  assert.equal(velocityOf(boardOf([30, 40]), 'A'), null)
+  const velocity = velocityOf(boardOf([20, 30, 40, 50]), 'A')
+  assert.deepEqual(velocity.sprints, ['s2', 's3', 's4'])
+  assert.equal(velocity.mean, 40)
+  assert.equal(velocity.sd, 10)
+  assert.equal(planAgainst(108.4, 40), 40)
+  assert.equal(planAgainst(30, 40), 30)
+  assert.equal(planAgainst(30, null), 30)
+  const record = capacityRecord({ seats: TEAM_SEATS, velocity })
+  assert.equal(record.plan_against, 'velocity')
+  assert.equal(record.plan_points, 40)
+})
+
+const ITEMS = [
+  { low: 2, likely: 4, high: 9 }, { low: 1, likely: 2, high: 3 },
+  { low: 3, likely: 5, high: 14 },
+]
+
+test('commitChance follows the worked vector through the confidence module', () => {
+  const none = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
+  assert.ok(Math.abs(none.sum_te - 12.6667) < 1e-3)
+  assert.ok(Math.abs(none.z - 1.515) < 2e-3)
+  assert.ok(Math.abs(none.pr_fits - 0.935) < 1e-3)
+  assert.equal(none.below_confidence, false)
+  const spread = commitChance({ capacity: 16, sigmaC: 1.6, items: ITEMS })
+  assert.ok(Math.abs(spread.z - 1.225) < 1e-3)
+  assert.ok(Math.abs(spread.pr_fits - 0.890) < 1e-3)
+  assert.equal(spread.below_confidence, false)
+  assert.ok(Math.abs(spread.max_te - 13.18) < 1e-2)
+  const tight = commitChance({ capacity: 13, sigmaC: 1.3, items: ITEMS })
+  assert.equal(tight.below_confidence, true)
+})
+
+test('commitChance with no spread is certain when it fits and never NaN', () => {
+  const empty = commitChance({ capacity: 0, sigmaC: 0, items: [] })
+  assert.equal(empty.pr_fits, 1)
+  assert.equal(empty.below_confidence, false)
+  const over = commitChance({ capacity: 1, sigmaC: 0, items: [{ low: 2, likely: 2, high: 2 }] })
+  assert.equal(over.pr_fits, 0)
+  assert.equal(over.below_confidence, true)
+})

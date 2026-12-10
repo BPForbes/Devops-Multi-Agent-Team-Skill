@@ -132,6 +132,7 @@
     "scripts/devops-digest.mjs",
     "scripts/devops-identity.mjs",
     "scripts/devops-budget.mjs",
+    "scripts/devops-capacity.mjs",
     "scripts/devops-closure.mjs",
     "scripts/devops-concerns.mjs",
     "scripts/devops-duty.mjs",
