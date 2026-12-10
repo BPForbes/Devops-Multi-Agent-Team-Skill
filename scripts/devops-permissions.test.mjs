@@ -62,7 +62,7 @@ const CONTRACT = {
   anyone: ['status', 'identity', 'publication', 'push-scope', 'log', 'documents', 'loop-status',
     'deadlock-scan', 'open', 'messages', 'closure', 'chain.waiting', 'tag_history',
     'version_check', 'cleanup_scan', 'story_guidance', 'config_set', 'strictness',
-    'packages', 'project_map', 'symbol_find',
+    'packages_report', 'project_map', 'symbol_find',
     'boundaries_check', 'project_digest', 'gitdiagram_read', 'memory_feedback_list',
     'memory_learned_list'],
   'ba,client': ['fire.set'],

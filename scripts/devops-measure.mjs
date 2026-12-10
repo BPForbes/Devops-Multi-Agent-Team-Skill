@@ -23,18 +23,44 @@ export const DEFAULT_TASKS = [
 
 const tokens = value => Math.ceil(JSON.stringify(value, null, JSON_INDENT).length / CHARS_PER_TOKEN)
 
-/** A copy of the tracked files, so the "before" run sees no index. */
+const GITLINK_MODE = '160000'
+const notGitDir = src => path.basename(src) !== '.git'
+
+/** The tracked entries, each with whether it is a submodule (a gitlink) rather than a file. */
+function trackedEntries(dest) {
+  const listed = execFileSync('git', ['ls-files', '-s', '-z'], { cwd: dest, encoding: 'utf8' })
+  return listed.split('\0').filter(Boolean).map(line => {
+    const [meta, rel] = line.split('\t')
+    return { rel, gitlink: meta.startsWith(GITLINK_MODE) }
+  })
+}
+
+function copyEntry(dest, copy, { rel, gitlink }) {
+  const from = path.join(dest, rel)
+  const to = path.join(copy, rel)
+  if (!fs.existsSync(from)) return
+  fs.mkdirSync(path.dirname(to), { recursive: true })
+  if (gitlink) {
+    if (fs.statSync(from).isDirectory()) fs.cpSync(from, to, { recursive: true, filter: notGitDir })
+  } else if (fs.statSync(from).isFile()) {
+    fs.copyFileSync(from, to)
+  }
+}
+
+/**
+ * A copy of the tracked files, so the "before" run sees no index. A checked-out submodule is
+ * copied whole (without its .git), as the "after" run reads it in place; the copy is removed if
+ * making it fails.
+ */
 function plainCopy(dest) {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'measure-'))
-  const names = execFileSync('git', ['ls-files', '-z'], { cwd: dest, encoding: 'utf8' })
-    .split('\0').filter(Boolean)
-  for (const rel of names) {
-    const from = path.join(dest, rel)
-    if (!fs.existsSync(from)) continue
-    fs.mkdirSync(path.dirname(path.join(copy, rel)), { recursive: true })
-    fs.copyFileSync(from, path.join(copy, rel))
+  try {
+    for (const entry of trackedEntries(dest)) copyEntry(dest, copy, entry)
+    return copy
+  } catch (error) {
+    fs.rmSync(copy, { recursive: true, force: true })
+    throw error
   }
-  return copy
 }
 
 function before(copy, task) {

@@ -55,6 +55,14 @@ test('unknown keys, bad tiers, duplicates and a missing install are errors', () 
   assert.match(packageProblems({ ...file([]), key: 1 }).join(), /key is not a known key/)
 })
 
+test('an empty install object and a missing or null id are errors', () => {
+  const text = packageProblems(file([row({ install: {} })])).join('\n')
+  assert.match(text, /install needs at least one install line/)
+  for (const id of [undefined, null]) {
+    assert.match(packageProblems(file([row({ id })])).join(), /id must be a lowercase name/)
+  }
+})
+
 test('a default package needs no install line', () => {
   assert.deepEqual(packageProblems(file([row({ tier: 'default', install: undefined })])), [])
 })

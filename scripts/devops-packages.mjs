@@ -31,14 +31,17 @@ function installProblems(install, where) {
   if (install === undefined) return []
   if (!isObject(install)) return [`${where}.install must be an object`]
   const lines = Object.values(install).every(isText)
+  const known = Object.keys(install).filter(key => INSTALL_MANAGERS.includes(key))
   return [...unknown(install, INSTALL_MANAGERS, `${where}.install`),
+    ...(known.length > 0 ? [] : [`${where}.install needs at least one install line`]),
     ...(lines ? [] : [`${where}.install lines must be text`])]
 }
 
 function fieldProblems(row, where) {
   const listed = Array.isArray(row.usedBy) && row.usedBy.every(isText)
+  const named = typeof row.id === 'string' && ID.test(row.id)
   return [
-    ...(ID.test(row.id) ? [] : [`${where}.id must be a lowercase name`]),
+    ...(named ? [] : [`${where}.id must be a lowercase name`]),
     ...(TIERS.includes(row.tier) ? [] : [`${where}.tier must be one of ${TIERS}`]),
     ...(KINDS.includes(row.kind) ? [] : [`${where}.kind must be one of ${KINDS}`]),
     ...(isText(row.license) ? [] : [`${where}.license must be an SPDX id`]),

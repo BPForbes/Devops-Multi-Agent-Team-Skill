@@ -45,7 +45,7 @@ export const VERBS = Object.freeze({
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
   strictness: open(), 'strictness.set': row('none', 'client'),
-  packages: open(), project_map: open(), symbol_find: open(),
+  packages_report: open(), project_map: open(), symbol_find: open(),
   boundaries_check: open(), project_digest: open(), gitdiagram_read: open(),
   fire: row('none', 'orch', 'ba', 'client'),
   'fire.set': row('none', 'ba', 'client'),
@@ -105,7 +105,7 @@ export const TOOL_VERB = Object.freeze({
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
   seat_move: 'seat-move', strictness_show: 'strictness',
-  packages_report: 'packages', seat_fire: 'fire', fire_pending: 'fire',
+  seat_fire: 'fire', fire_pending: 'fire',
 })
 
 export const SETTERS = Object.freeze({

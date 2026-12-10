@@ -95,7 +95,6 @@ and a person word typed through a script.
 | `messages` | anyone | - | showing |
 | `messages.set` | the person (verified token) | - | `messages` with `action` |
 | `open` | anyone | - | - |
-| `packages` | anyone | - | - |
 | `publication` | anyone | - | showing |
 | `publication.set` | the person (verified token) | - | `publication` with `branch` |
 | `publish-approve` | the person (verified token) | - | - |
@@ -175,6 +174,7 @@ and a person word typed through a script.
 | `memory_override_record` | a bound seat, Orchestration | - | - |
 | `mindmap_build` | Orchestration | - | - |
 | `mindmap_note` | a researcher, Orchestration | - | - |
+| `packages_report` | anyone | - | - |
 | `project_digest` | anyone | - | - |
 | `project_map` | anyone | - | - |
 | `release_version` | Orchestration | - | - |
@@ -204,4 +204,4 @@ and a person word typed through a script.
 
 ## MCP tools that run a word
 
-`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `packages_report` -> `packages`, `seat_fire` -> `fire`, `fire_pending` -> `fire`
+`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`

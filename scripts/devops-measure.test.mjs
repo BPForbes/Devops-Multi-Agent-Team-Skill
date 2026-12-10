@@ -37,3 +37,18 @@ test('the map costs a seat fewer tokens than module_map plus reuse_search', () =
   assert.ok(result.afterMapOnly > 0)
   assert.ok(!fs.existsSync(path.join(dir, 'node_modules')))
 })
+
+test('a checked-out submodule is copied as a directory, not read as a file', () => {
+  const dir = repo()
+  const sub = path.join(dir, 'lib', 'sub')
+  fs.mkdirSync(sub, { recursive: true })
+  fs.writeFileSync(path.join(sub, 'part.js'), 'export function partOne() {}\n')
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: sub })
+  execFileSync('git', ['add', '-A'], { cwd: sub })
+  execFileSync('git', [...WHO, 'commit', '-q', '-m', 'x'], { cwd: sub })
+  execFileSync('git', ['add', 'lib/sub'], { cwd: dir, stdio: 'ignore' })
+  const tasks = [{ name: 'task', files: ['src/mod0/main.js'], terms: ['partOne'] }]
+  const result = measure(dir, tasks)
+  assert.equal(result.rows.length, 1)
+  assert.ok(result.rows[0].before.reuse_search > 0)
+})
