@@ -447,6 +447,8 @@ export function clockView(state, { teams, working = [], config = CLOCK_CONFIG })
 /** The clock as one line for a session; seats quote it and never state a day. */
 export function clockLine(view) {
   const due = view.due.length > 0 ? ` Due now: ${view.due.map(m => m.id).join(', ')}.` : ''
-  return `Virtual clock (from clock_status): ${view.text}.${due} `
+  const person = view.person_in === null
+    ? '' : ` The person is in ${view.person_in}; the clock waits for them.`
+  return `Virtual clock (from clock_status): ${view.text}.${due}${person} `
     + 'Quote clock_status for the day and sprint; never state a day yourself.'
 }
