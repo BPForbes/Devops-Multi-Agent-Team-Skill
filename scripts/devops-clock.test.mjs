@@ -73,20 +73,29 @@ test('the clock stops at a due meeting and holding it lets the meeting\'s ticks 
 
 test('lockstep in the live clock: a seat finishes the tick; a held seat is listed for firing',
   () => {
+  const peer = 'agent-222222'
+  const working = [SEAT, peer]
   let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) }
-  let out = advance(state, { teams: [], working: [SEAT], ticks: 1 })
-  assert.equal(out.stop.kind, 'waiting')
-  assert.deepEqual(out.delayed, [])
-  out = advance(out.state, { teams: [], working: [SEAT], ticks: 1 })
-  out = advance(out.state, { teams: [], working: [SEAT], ticks: 1 })
+  for (let call = 0; call < 3; call += 1) {
+    const out = advance(state, { teams: [], working, ticks: 1 })
+    assert.equal(out.stop.kind, 'waiting')
+    assert.deepEqual(out.delayed, [], 'blocked calls that move nothing fire no one')
+    state = out.state
+  }
+  state = report(state, { seat: peer, idle: true, ticks: 2, teams: [] }).state
+  assert.deepEqual(advance(state, { teams: [], working, ticks: 1 }).delayed, [])
+  state = report(state, { seat: peer, idle: true, ticks: 1, teams: [] }).state
+  let out = advance(state, { teams: [], working, ticks: 1 })
+  assert.deepEqual(out.stop.seats, [SEAT])
   assert.equal(out.delayed.length, 1)
   assert.equal(out.delayed[0].fire.kind, 'delayed')
   assert.equal(out.delayed[0].fire.seat, SEAT)
+  assert.match(out.delayed[0].fire.reason, /while the team worked 3 ticks past it$/)
   state = report(out.state, { seat: SEAT, work: 'work-aaaaaa', ticks: 8, teams: [] }).state
   assert.equal(state.agents[SEAT].held, 0, 'a report resets the held count')
-  out = advance(state, { teams: [], working: [SEAT], ticks: 20 })
-  assert.equal(out.moved, 8)
-  assert.equal(out.stop.kind, 'waiting')
+  out = advance(state, { teams: [], working, ticks: 20 })
+  assert.equal(out.moved, 3, 'the clock passes the ticks both seats finished')
+  assert.deepEqual(out.stop.seats, [peer])
 })
 
 test('a report counts working ticks per item, 8 a point, and stops before the next meeting', () => {
@@ -252,16 +261,9 @@ test('the prompt hook reads the clock with the same numbers as CLOCK_CONFIG', as
   assert.match(source, /CLOCK_FILE = '\.devops\/clock\.json'/)
 })
 
-test('a held seat\'s delay names the clock_advance calls it held, not ticks', () => {
-  let out = { state: { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) } }
-  for (let call = 0; call < 2; call += 1) {
-    out = advance(out.state, { teams: [], working: [SEAT], ticks: 1 })
-    assert.deepEqual(out.delayed, [])
-  }
-  out = advance(out.state, { teams: [], working: [SEAT], ticks: 1 })
-  assert.match(out.delayed[0].fire.reason, /for 3 clock_advance calls$/)
-  assert.throws(() => advance(out.state, { teams: [], working: [], ticks: 321 }),
-    /from 1 to 320/)
+test('clock_advance moves at most one sprint per call', () => {
+  const state = { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) }
+  assert.throws(() => advance(state, { teams: [], working: [], ticks: 321 }), /from 1 to 320/)
 })
 
 test('marking done with no ticks works even when the seat is a day ahead', () => {

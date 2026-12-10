@@ -657,8 +657,8 @@ test('meeting_hold again by its lead after a failed clock write marks the clock 
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
     const up = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
-    fs.mkdirSync(path.join(root, path.dirname(CLOCK_FILE)), { recursive: true })
-    fs.writeFileSync(path.join(root, CLOCK_FILE), JSON.stringify(initialClock()))
+    const clockPath = path.join(root, CLOCK_FILE)
+    fs.mkdirSync(clockPath, { recursive: true })
     const args = {
       dest: root, caller: 'agent-a1a1a1', id: up.meetings[0].id, minutes: 60,
       attendees: ['agent-a1a1a1', 'agent-b1b1b1'],
@@ -667,14 +667,18 @@ test('meeting_hold again by its lead after a failed clock write marks the clock 
         goals: ['goal-111111'], tasks: [{ goal: 'goal-111111', job: 'coder', title: 'Fix it' }],
       },
     }
-    const first = await c.call('meeting_hold', args)
-    assert.notEqual(first.isError, true, first.text)
+    const failed = await c.call('meeting_hold', args)
+    assert.equal(failed.isError, true, 'the clock file cannot be read: the clock step fails')
+    fs.rmSync(clockPath, { recursive: true })
+    fs.writeFileSync(clockPath, JSON.stringify(initialClock()))
     const again = await c.call('meeting_hold', args)
     assert.notEqual(again.isError, true, again.text)
-    assert.equal(again.json().retried, true)
-    assert.equal(again.json().clockMeeting, first.json().clockMeeting)
-    const clock = JSON.parse(fs.readFileSync(path.join(root, CLOCK_FILE), 'utf8'))
-    assert.equal(Object.keys(clock.held).length, 1)
+    assert.equal(again.json().retried, true, 'the board kept the hold; only the clock runs')
+    assert.match(again.json().clockMeeting, /^s1-d1t1-planning-/)
+    const twice = await c.call('meeting_hold', args)
+    assert.equal(twice.json().clockMeeting, again.json().clockMeeting)
+    const clock = JSON.parse(fs.readFileSync(clockPath, 'utf8'))
+    assert.equal(Object.keys(clock.held).length, 1, 'marked once')
     const other = await c.call('meeting_hold', { ...args, caller: 'agent-b2b2b2' })
     assert.equal(other.isError, true, 'only its lead may hold it again')
   } finally { c.close() }

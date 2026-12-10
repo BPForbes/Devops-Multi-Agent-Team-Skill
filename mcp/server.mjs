@@ -2587,7 +2587,8 @@ const TOOLS = [
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
       'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
       'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
-      'held the clock for 3 calls come back as `delayed` with the fire payload the BA sends;',
+      'the team has worked 3 ticks past while the clock waited on them come back as',
+      '`delayed` with the fire payload the BA sends;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
     ].join(' '),
     inputSchema: {

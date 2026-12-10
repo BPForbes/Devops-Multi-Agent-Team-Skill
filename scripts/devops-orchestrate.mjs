@@ -128,9 +128,9 @@ function publicationTree(dest, input, { given = false } = {}) {
 }
 export const boardChange = (dest, change) => stateChange(
   dest, BOARD_FILE, emptyBoard(), current => {
-    const known = new Set(Object.keys(current?.allocations ?? {}))
+    const prior = sprintsBefore(current)
     const { board, ...rest } = change(normalizeBoard(current))
-    stampAllocations(dest, known, board)
+    stampSprints(dest, prior, board)
     return { value: board, ...rest }
   },
 )
@@ -138,30 +138,42 @@ export const readClock = dest => readState(dest, CLOCK_FILE, initialClock())
 const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(), change)
 const storedClock = dest => readState(dest, CLOCK_FILE, undefined)
 
+/** What a board change compares against: the allocated sprints and each sprint's status. */
+const sprintsBefore = current => ({
+  allocated: new Set(Object.keys(current?.allocations ?? {})),
+  status: Object.fromEntries(Object.entries(current?.sprints ?? {})
+    .map(([id, s]) => [id, s.status])),
+})
+
 /**
- * Binds each sprint this board change allocated to a virtual sprint: the
- * current one at its first tick, else the next, so a team allocated mid-sprint
- * is not handed the meetings already past. No clock file, no binding.
+ * Binds the sprints a board change allocated or closed to virtual sprints. An
+ * allocation belongs to the current virtual sprint at its first tick, else the
+ * next, so a team allocated mid-sprint is not handed meetings already past. A
+ * sprint closed now keeps its calendar until the clock leaves this virtual
+ * sprint, so its held retro still passes. No clock file, no binding.
  */
-function stampAllocations(dest, known, board) {
-  const fresh = Object.keys(board.allocations ?? {})
-    .filter(id => !known.has(id) && board.sprints?.[id] !== undefined)
-  const clock = fresh.length > 0 ? storedClock(dest) : undefined
+function stampSprints(dest, prior, board) {
+  const rows = Object.entries(board.sprints ?? {})
+  const fresh = rows.filter(([id]) => !prior.allocated.has(id) && board.allocations?.[id])
+  const closed = rows.filter(([id, s]) => s.status === 'closed' && prior.status[id] !== 'closed')
+  const clock = fresh.length + closed.length > 0 ? storedClock(dest) : undefined
   if (clock === undefined) return
   const p = positionOf(clock.now)
-  const virtual = p.day === 1 && p.tick === 1 ? p.sprint : p.sprint + 1
-  for (const id of fresh) board.sprints[id].clock_sprint = virtual
+  const first = p.day === 1 && p.tick === 1
+  for (const [, row] of fresh) row.clock_sprint = first ? p.sprint : p.sprint + 1
+  for (const [, row] of closed) row.clock_closed = p.sprint
 }
 
 /**
  * The teams the clock holds meetings for in virtual sprint `virtual`: every
- * allocated team of a sprint not closed (or the sprint `keep`) and bound to
- * this virtual sprint or an earlier one. A sprint with no binding counts as now.
+ * allocated team of a sprint bound to this virtual sprint or an earlier one
+ * (a sprint with no binding counts as now) that is open, or that closed in
+ * this virtual sprint.
  */
-export function clockTeams(board, virtual, keep) {
-  const open = Object.entries(board.sprints ?? {}).filter(([id, s]) =>
-    (s.status !== 'closed' || id === keep) && (s.clock_sprint ?? virtual) <= virtual)
-  const teams = open.flatMap(([id]) => (board.allocations?.[id]?.teams ?? []).map(t => t.team))
+export function clockTeams(board, virtual) {
+  const live = Object.entries(board.sprints ?? {}).filter(([, s]) =>
+    (s.status !== 'closed' || s.clock_closed === virtual) && (s.clock_sprint ?? virtual) <= virtual)
+  const teams = live.flatMap(([id]) => (board.allocations?.[id]?.teams ?? []).map(t => t.team))
   return [...new Set(teams)].sort()
 }
 
@@ -173,11 +185,15 @@ export function workingSeats(board) {
   return [...new Set(seats)].sort()
 }
 
-/** The board, the clock's teams and the working seats; `keep` counts a just-closed sprint. */
-const clockScope = (dest, keep) => {
+/**
+ * The board, the clock's teams now and the working seats; `teamsOf` gives the
+ * teams of any virtual sprint, for an advance that crosses a rollover.
+ */
+const clockScope = dest => {
   const board = readBoard(dest)
   const virtual = positionOf(readClock(dest).now).sprint
-  return { board, teams: clockTeams(board, virtual, keep), working: workingSeats(board) }
+  const teamsOf = sprint => clockTeams(board, sprint)
+  return { board, teams: teamsOf(virtual), teamsOf, working: workingSeats(board) }
 }
 
 /** The clock as clock_status shows it; `started` is false until a clock file exists. */
@@ -204,13 +220,12 @@ export function clockMeetingRefusal(dest) {
 /**
  * Marks the clock's meeting for a board meeting the lead just held; undefined
  * when none matched or the project has no clock file (none is created here).
- * The meeting's own sprint counts even when its final retro just closed it, and
- * marking twice for one board meeting marks nothing new, so a retry is safe.
+ * A sprint its final retro just closed still counts (clockTeams), and marking
+ * twice for one board meeting marks nothing new, so a retry is safe.
  */
 export function clockMeetingHeld(dest, meetingId) {
   if (storedClock(dest) === undefined) return undefined
-  const sprint = readBoard(dest).meetings?.[meetingId]?.sprint
-  const { board, teams } = clockScope(dest, sprint)
+  const { board, teams } = clockScope(dest)
   const meeting = board.meetings?.[meetingId]
   if (meeting === undefined || meeting.state !== 'held') return undefined
   return clockChange(dest, current => {
@@ -624,10 +639,10 @@ const WORDS = {
   // Orchestration moves the clock as far as lockstep, meetings and the
   // person allow.
   'clock-advance'({ dest, input }) {
-    const { teams, working } = clockScope(dest)
+    const { teamsOf, working } = clockScope(dest)
     const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
     const out = clockChange(dest, current => {
-      const moved = advance(current, { teams, working, ticks })
+      const moved = advance(current, { teams: teamsOf, working, ticks })
       const { state, ...rest } = moved
       return { value: state, ...rest }
     })

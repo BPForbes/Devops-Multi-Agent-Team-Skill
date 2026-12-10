@@ -78,5 +78,5 @@ report stops before the next meeting or one day ahead of the clock: if it
 returns `deferred` above 0 the item is not finished, so attend the meeting,
 then report the deferred ticks and put `done` on that last report. While a
 meeting is due you can neither report nor accept work: attend it. The clock
-waits for every seat with open work, so a seat that holds it for 3
-`clock_advance` calls is reported to the Business Analyst.
+waits for every seat with open work, so a seat the team has worked 3 ticks
+past while the clock waited on it is reported to the Business Analyst.

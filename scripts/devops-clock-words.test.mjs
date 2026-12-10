@@ -5,9 +5,11 @@ import path from 'node:path'
 import test from 'node:test'
 
 import {
-  ORCHESTRATION, PERMISSION, SEAT, TEAM, call, makeProject, personCall, refuses,
+  ORCHESTRATION, OTHER_TEAM, PERMISSION, SEAT, TEAM, call, makeProject, personCall, refuses,
 } from './devops-acceptance-fixture.mjs'
-import { CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, meetingId } from './devops-clock.mjs'
+import {
+  CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, indexOf, meetingId, meetingsOf,
+} from './devops-clock.mjs'
 import {
   boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock,
 } from './devops-orchestrate.mjs'
@@ -71,7 +73,10 @@ test('lockstep: the clock waits on every working seat; a slow seat comes back de
   const held = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 3 })
   assert.equal(held.moved, 2, 'the coder finished two ticks')
   assert.deepEqual(held.stop.seats, [SEAT.coder])
-  call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+  assert.deepEqual(held.delayed, [])
+  const again = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+  assert.deepEqual(again.delayed, [], 'a blocked call that moves nothing fires no one')
+  for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 2 })
   const third = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
   assert.deepEqual(third.delayed.map(d => d.fire), [{
     seat: SEAT.coder, kind: 'delayed', reason: third.delayed[0].fire.reason,
@@ -185,4 +190,44 @@ test('a sprint allocated after day 1 tick 1 waits for the next virtual sprint', 
   })
   assert.equal(readBoard(dest).sprints['sprint-c10c04'].clock_sprint, 2)
   assert.equal(clockMeetingRefusal(dest), undefined, 'no past meeting is handed to the new team')
+})
+
+/** Puts the clock at `at` with every meeting before it waived, as a sprint that ran there. */
+function clockAt(dest, at) {
+  const state = readClock(dest)
+  state.now = indexOf(at)
+  for (const m of meetingsOf(state, [TEAM, OTHER_TEAM])) {
+    if (m.start < state.now) state.waived[m.id] = { by: 'client', reason: 'test', at: 't' }
+  }
+  fs.writeFileSync(path.join(dest, CLOCK_FILE), JSON.stringify(state))
+}
+
+test('the retros that close a sprint keep its calendar: their ticks pass, then rollover '
+  + 'hands the clock to the next sprint\'s teams', () => {
+  const { dest } = makeProject()
+  started(dest)
+  clockAt(dest, { sprint: 1, day: 10, tick: 10 })
+  boardChange(dest, board => {
+    board.sprints['sprint-c10c06'] = { status: 'open', goals: [] }
+    board.allocations['sprint-c10c06'] = { teams: [{ team: 'team-c10c06' }] }
+    return { board }
+  })
+  boardChange(dest, board => {
+    const sprint = Object.keys(board.allocations)[0]
+    board.sprints[sprint].status = 'closed'
+    for (const [id, team] of [['meeting-c10c05', TEAM], ['meeting-c10c15', OTHER_TEAM]]) {
+      board.meetings[id] = { sprint, kind: 'retro', team, lead: SEAT.lead, state: 'held' }
+    }
+    return { board }
+  })
+  clockMeetingHeld(dest, 'meeting-c10c05')
+  clockMeetingHeld(dest, 'meeting-c10c15')
+  const retro = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 6 })
+  assert.equal(retro.moved, 6, 'the held retro\'s six ticks pass without lockstep')
+  const rest = indexOf({ sprint: 2, day: 1, tick: 1 }) - readClock(dest).now
+  for (const seat of WORKING) call(dest, 'clock-report', seat, { idle: true, ticks: rest })
+  const rolled = call(dest, 'clock-advance', ORCHESTRATION, { ticks: rest + 8 })
+  assert.equal(rolled.moved, rest, 'it stops at the new sprint\'s first meeting')
+  assert.equal(rolled.stop.kind, 'meeting')
+  assert.deepEqual(rolled.stop.meetings, ['s2-d1t1-planning-team-c10c06'])
 })

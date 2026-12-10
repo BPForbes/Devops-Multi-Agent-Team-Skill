@@ -206,12 +206,73 @@ const labelOf = (index, config) => {
   return `sprint ${p.sprint}, day ${p.day}, tick ${p.tick} (${calendarLabel(p.clock, config)})`
 }
 
+/** The teams of the virtual sprint the clock is in: `teams` is a list, or a function of the sprint. */
+const teamsAt = (teams, state, config) =>
+  (typeof teams === 'function' ? teams(positionOf(state.now, config).sprint) : teams)
+
+/** What stops the clock at the current tick; undefined when nothing does. */
+function blockerOf(next, teams, working, config) {
+  if (next.human !== null) {
+    const { meeting } = next.human
+    return { kind: PERSON, detail: `the person is in ${meeting}`, meeting }
+  }
+  const due = dueMeetings(next, teams, config)
+  if (due.length > 0) {
+    return { kind: MEETING, detail: `${due.length} meeting(s) due`, meetings: due.map(m => m.id) }
+  }
+  if (inHeldMeeting(next, teams, next.now, config)) return undefined
+  const behind = working.filter(seat => (next.agents[seat]?.through ?? -1) < next.now)
+  if (behind.length === 0) return undefined
+  return { kind: WAITING, detail: `waiting on ${behind.join(', ')}`, seats: behind }
+}
+
+/** Records the unfinished items carried over each sprint boundary the clock crossed. */
+function carryOver(next, fromSprint, config) {
+  const carry = []
+  for (let sprint = fromSprint; sprint < positionOf(next.now, config).sprint; sprint += 1) {
+    const open = Object.entries(next.items).filter(([, item]) => item.end === undefined)
+      .map(([work, item]) => ({ work, seat: item.seat, ticks: item.ticks }))
+    next.carried.push({ from: sprint, to: sprint + 1, items: open })
+    carry.push(...open)
+  }
+  return carry
+}
+
+/**
+ * The seats that held the clock: `held` is how many ticks the rest of the team
+ * has worked (or waited, idle) past the tick the clock stopped at. Blocked calls
+ * that move nothing add nothing. At STALL_TICKS a seat is listed as delayed with
+ * the fire payload the BA sends.
+ */
+function stalledSeats(next, seats, working, config) {
+  const front = Math.max(-1, ...working.filter(s => !seats.includes(s))
+    .map(s => next.agents[s]?.through ?? -1))
+  const held = Math.max(0, front - (next.now - 1))
+  const delayed = []
+  for (const seat of seats) {
+    next.agents[seat] = { ...(next.agents[seat] ?? { through: -1 }), held }
+    if (held < STALL_TICKS) continue
+    const reason = `held the shared clock at ${labelOf(next.now, config)} `
+      + `while the team worked ${held} ticks past it`
+    delayed.push({ seat, held, fire: { seat, kind: 'delayed', reason } })
+  }
+  return delayed
+}
+
+/** Brings every working seat to the current tick: it lies in a held meeting. */
+function attendTick(next, working) {
+  for (const seat of working) {
+    const row = next.agents[seat] ?? { through: -1, held: 0 }
+    next.agents[seat] = { ...row, through: Math.max(row.through, next.now) }
+  }
+}
+
 /**
  * Moves the clock forward up to `ticks` ticks. A tick passes only when no
  * meeting is due, the person is not in a meeting, and every seat with work
  * has finished it, or when it lies in a held meeting (its seats are brought
- * to the present). A seat that holds the clock gains one held count per call
- * (the clock does not move while it waits); at STALL_TICKS calls it is listed as delayed with the fire payload the BA sends.
+ * to the present). `teams` is a list, or a function of the virtual sprint so
+ * a rollover inside one call uses the new sprint's teams.
  * Returns { state, moved, stop, delayed, carry }; stop.kind is moved, person,
  * meeting or waiting.
  */
@@ -219,57 +280,21 @@ export function advance(state, { teams, working, ticks = 1, config = CLOCK_CONFI
   need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
     `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
   const next = structuredClone(state)
+  const startSprint = positionOf(next.now, config).sprint
   let moved = 0
   let stop = { kind: MOVED, detail: `moved ${ticks} ticks` }
-  const carry = []
-  const startSprint = positionOf(next.now, config).sprint
-  while (moved < ticks) {
-    if (next.human !== null) {
-      const { meeting } = next.human
-      stop = { kind: PERSON, detail: `the person is in ${meeting}`, meeting }
+  for (; moved < ticks; moved += 1) {
+    const now = teamsAt(teams, next, config)
+    const blocker = blockerOf(next, now, working, config)
+    if (blocker !== undefined) {
+      stop = blocker
       break
     }
-    const due = dueMeetings(next, teams, config)
-    if (due.length > 0) {
-      stop = { kind: MEETING, detail: `${due.length} meeting(s) due`, meetings: due.map(m => m.id) }
-      break
-    }
-    const meeting = inHeldMeeting(next, teams, next.now, config)
-    const behind = meeting ? [] : working
-      .filter(seat => (next.agents[seat]?.through ?? -1) < next.now)
-    if (behind.length > 0) {
-      stop = { kind: WAITING, detail: `waiting on ${behind.join(', ')}`, seats: behind }
-      break
-    }
-    if (meeting) {
-      for (const seat of working) {
-        const row = next.agents[seat] ?? { through: -1, held: 0 }
-        next.agents[seat] = { ...row, through: Math.max(row.through, next.now) }
-      }
-    }
+    if (inHeldMeeting(next, now, next.now, config)) attendTick(next, working)
     next.now += 1
-    moved += 1
   }
-  const endSprint = positionOf(next.now, config).sprint
-  for (let sprint = startSprint; sprint < endSprint; sprint += 1) {
-    const open = Object.entries(next.items).filter(([, item]) => item.end === undefined)
-      .map(([work, item]) => ({ work, seat: item.seat, ticks: item.ticks }))
-    next.carried.push({ from: sprint, to: sprint + 1, items: open })
-    carry.push(...open)
-  }
-  const delayed = []
-  if (stop.kind === WAITING) {
-    for (const seat of stop.seats) {
-      const row = next.agents[seat] ?? { through: -1, held: 0 }
-      const held = (row.held ?? 0) + 1
-      next.agents[seat] = { ...row, held }
-      if (held >= STALL_TICKS) {
-        const reason = `held the shared clock at ${labelOf(next.now, config)} `
-          + `for ${held} clock_advance calls`
-        delayed.push({ seat, held, fire: { seat, kind: 'delayed', reason } })
-      }
-    }
-  }
+  const carry = carryOver(next, startSprint, config)
+  const delayed = stop.kind === WAITING ? stalledSeats(next, stop.seats, working, config) : []
   if (moved > 0) next.log = logged(next, { event: 'advance', moved, stop: stop.kind })
   return { state: next, moved, stop, delayed, carry }
 }
