@@ -244,3 +244,49 @@ test('the scip program and the built-in reader agree on a real index', { skip: !
       doc.symbols.map(s => s.name), rel)
   }
 })
+
+test('the index folder ignores itself, so it is never committed', () => {
+  const dir = project({ 'src/a.js': A })
+  refreshIndex(dir, { tools: NONE })
+  assert.equal(fs.readFileSync(path.join(dir, '.devops/index/.gitignore'), 'utf8'), '*\n')
+})
+
+test('refreshCommit reads a merge commit and keeps non-ASCII names', () => {
+  const dir = project({ 'src/a.js': A })
+  const who = ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.quotePath=true']
+  const git = (...args) => execFileSync('git', [...who, ...args], { cwd: dir })
+  git('init', '-q', '-b', 'main')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'one')
+  refreshIndex(dir, { tools: NONE })
+  git('checkout', '-q', '-b', 'side')
+  write(dir, { 'src/café.js': 'export function cafeOne() {}\n' })
+  git('add', '-A')
+  git('commit', '-q', '-m', 'side')
+  git('checkout', '-q', 'main')
+  write(dir, { 'src/b.js': B })
+  git('add', '-A')
+  git('commit', '-q', '-m', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'side')
+  assert.ok(refreshCommit(dir).reread.includes('src/café.js'))
+  assert.ok(readIndex(dir).symbols.some(s => s.name === 'cafeOne'))
+})
+
+test('a long line is not read as a C declaration', () => {
+  const long = `int f(${'a, '.repeat(120)}b) {`
+  assert.deepEqual(regexSymbols(`${long}\nint shortOne(void) {\n`, 'c')
+    .map(s => s.name), ['shortOne'])
+})
+
+test('an index.scip older than a file is not used for that file', () => {
+  const dir = project({ 'src/a.ts': 'export class Widget {}\n' })
+  const sym = 'scip-typescript npm pkg 1.0 src/`a.ts`/Widget#'
+  const scip = path.join(dir, SCIP_FILE)
+  fs.writeFileSync(scip, scipFor('src/a.ts', sym, 1))
+  const old = new Date(Date.now() - 60_000)
+  fs.utimesSync(scip, old, old)
+  fs.writeFileSync(path.join(dir, 'src/a.ts'), 'export class Gadget {}\n')
+  const out = refreshIndex(dir, { tools: { treeSitter: null, ctags: null } })
+  assert.equal(out.methods.scip ?? 0, 0)
+  assert.equal(readIndex(dir).symbols[0].name, 'Gadget')
+})

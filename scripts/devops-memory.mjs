@@ -51,8 +51,9 @@ function headFacts(dest, argv) {
   const commit = git(repo, ['rev-parse', 'HEAD'])
   need(commit.ok, 'there is no commit to learn from')
   const subject = git(repo, ['log', '-1', '--format=%s']).out.trim()
-  const names = git(repo, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD'])
-  return { commit: commit.out.trim(), subject, files: names.out.split('\n').filter(Boolean) }
+  const listed = ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-z', '-m', 'HEAD']
+  const files = [...new Set(git(repo, listed).out.split('\0').filter(Boolean))]
+  return { commit: commit.out.trim(), subject, files }
 }
 
 /** The learned entry for HEAD, with the module the index knows for its first file. */

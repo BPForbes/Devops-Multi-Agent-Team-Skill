@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readScip } from './devops-scip.mjs'
+import { SCIP_FILE, readScip } from './devops-scip.mjs'
 
 export const METHODS = ['scip', 'tree-sitter', 'ctags', 'regex']
 export const MAX_SYMBOLS_PER_FILE = 200
@@ -21,6 +22,7 @@ const C_LIKE = new Set(['c', 'cpp', 'java', 'csharp'])
 const C_HEAD = '^(?:[ \\t]*(?:public|private|protected|static|final|inline|virtual'
   + '|override|const)\\s+)*[\\w<>\\[\\]*&:,]+[ \\t*&]+\\*?(\\w+)'
 const C_FUNCTION = new RegExp(`${C_HEAD}\\s*\\([^;]*\\)?\\s*(?:const\\s*)?\\{?\\s*$`)
+const MAX_DECLARATION_LINE = 200
 const NOT_A_NAME = new Set(['if', 'for', 'while', 'switch', 'return', 'else', 'catch', 'sizeof'])
 const FUNCTION_WORDS = new Set(['def', 'fn', 'func', 'function', 'defp', 'sub'])
 const VARIABLE_WORDS = new Set(['const', 'let', 'var'])
@@ -49,7 +51,8 @@ function declarationOf(line, language) {
   }
   const method = language === 'go' ? GO_METHOD.exec(line) : null
   if (method) return { name: method[1], kind: 'method', exported: /^[A-Z]/.test(method[1]) }
-  const c = C_LIKE.has(language) ? C_FUNCTION.exec(line) : null
+  const short = line.length <= MAX_DECLARATION_LINE
+  const c = C_LIKE.has(language) && short ? C_FUNCTION.exec(line) : null
   if (c && !NOT_A_NAME.has(c[1])) return { name: c[1], kind: 'function', exported: true }
   return null
 }
@@ -65,12 +68,15 @@ export function regexSymbols(text, language) {
   return out
 }
 
+/** Whether the reference graph records uses of a name: long or mixed-case, not a keyword. */
+export const isTrackedUse = name => (name.length >= MIN_USE_LENGTH || MIXED_CASE.test(name))
+  && !STOP_WORDS.has(name.toLowerCase())
+
 /** The names a file mentions, most used first, with their counts, for the reference graph. */
 export function usesOf(text) {
   const counts = new Map()
   for (const [name] of text.matchAll(IDENTIFIER)) {
-    const distinct = name.length >= MIN_USE_LENGTH || MIXED_CASE.test(name)
-    if (!distinct || STOP_WORDS.has(name.toLowerCase())) continue
+    if (!isTrackedUse(name)) continue
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
   const ranked = [...counts].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)
@@ -122,11 +128,23 @@ export function runTreeSitter(dest, files) {
 
 const capSymbols = list => list.slice(0, MAX_SYMBOLS_PER_FILE)
 
-function fromScip(scip, files) {
+function scipTime(dest) {
+  try {
+    return fs.statSync(path.join(dest, SCIP_FILE)).mtimeMs
+  } catch {
+    return undefined
+  }
+}
+
+/** SCIP symbols only for files not edited since index.scip was written; the rest fall through. */
+function fromScip(scip, files, writtenAt) {
   const out = new Map()
   for (const f of files) {
     const doc = scip?.get(f.rel)
-    if (doc && doc.symbols.length > 0) out.set(f.rel, { method: 'scip', symbols: doc.symbols })
+    const stale = f.mtime !== undefined && writtenAt !== undefined && f.mtime > writtenAt
+    if (doc && doc.symbols.length > 0 && !stale) {
+      out.set(f.rel, { method: 'scip', symbols: doc.symbols })
+    }
   }
   return out
 }
@@ -146,7 +164,8 @@ function fromTool(method, runner, where, out) {
  * `tools` holds the runners that are available; a missing one is skipped.
  */
 export function extractAll(dest, files, tools = {}) {
-  const out = fromScip(tools.scip === false ? null : readScip(dest), files)
+  const scip = tools.scip === false ? null : readScip(dest)
+  const out = fromScip(scip, files, scip ? scipTime(dest) : undefined)
   const where = { dest, files }
   fromTool('tree-sitter', tools.treeSitter, where, out)
   const ctags = tools.ctags ? (d, list) => tools.ctags(d, list.map(f => f.rel)) : null

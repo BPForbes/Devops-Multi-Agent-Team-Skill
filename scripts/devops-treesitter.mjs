@@ -66,13 +66,19 @@ function grammarOf(file) {
 
 function scopeOf(node) {
   for (let up = node.parent; up; up = up.parent) {
-    if (SCOPE_TYPES.test(up.type)) return up.childForFieldName('name')?.text
+    if (!SCOPE_TYPES.test(up.type)) continue
+    const scope = up.childForFieldName('name')?.text
+    if (scope !== undefined) return scope
   }
   return undefined
 }
 
+const UNEXPORTED_UNLESS_STATED = new Set(['variable_declarator', 'method_definition'])
+
 function exportedOf(def, name) {
   if (def.parent?.type === 'export_statement') return true
+  if (def.type === 'variable_declarator') return def.parent?.parent?.type === 'export_statement'
+  if (UNEXPORTED_UNLESS_STATED.has(def.type)) return false
   if (def.type.endsWith('_item') || def.type.endsWith('_declaration')) {
     const head = def.text.slice(0, def.text.indexOf('\n') + 1 || def.text.length)
     if (/\b(pub|public|export)\b/.test(head)) return true
@@ -105,6 +111,26 @@ async function loadParser(dest) {
   return { lib, wasms: path.join(wasms, 'out') }
 }
 
+async function grammarTools(lib, wasms, loaded, grammar) {
+  if (!loaded.has(grammar)) {
+    const language = await lib.Language.load(path.join(wasms, `tree-sitter-${grammar.wasm}.wasm`))
+    const parser = new lib.Parser()
+    parser.setLanguage(language)
+    loaded.set(grammar, { parser, query: new lib.Query(language, grammar.tags) })
+  }
+  return loaded.get(grammar)
+}
+
+function fileSymbols({ parser, query }, text) {
+  const tree = parser.parse(text)
+  try {
+    return symbolsOf(query, tree.rootNode)
+  } finally {
+    tree.delete?.()
+  }
+}
+
+/** One file that fails loses only its own symbols; it falls through to ctags or regex. */
 async function run({ dest, files }) {
   const { lib, wasms } = await loadParser(dest)
   const loaded = new Map()
@@ -112,15 +138,13 @@ async function run({ dest, files }) {
   for (const file of files) {
     const grammar = grammarOf(file)
     if (!grammar) continue
-    if (!loaded.has(grammar)) {
-      const language = await lib.Language.load(path.join(wasms, `tree-sitter-${grammar.wasm}.wasm`))
-      loaded.set(grammar, { language, query: new lib.Query(language, grammar.tags) })
+    try {
+      results[file.rel] = fileSymbols(await grammarTools(lib, wasms, loaded, grammar), file.text)
+    } catch (error) {
+      console.error(`devops-treesitter: ${file.rel}: ${error.message}`)
     }
-    const { language, query } = loaded.get(grammar)
-    const parser = new lib.Parser()
-    parser.setLanguage(language)
-    results[file.rel] = symbolsOf(query, parser.parse(file.text).rootNode)
   }
+  for (const { parser } of loaded.values()) parser.delete?.()
   return results
 }
 

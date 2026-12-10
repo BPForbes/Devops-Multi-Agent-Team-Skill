@@ -97,7 +97,7 @@ export function symbolFind(index, name) {
   const ranked = index.symbols
     .map(s => ({ s, rank: matchRank(s.name, name) }))
     .filter(x => x.rank !== undefined)
-  const best = Math.min(...ranked.map(x => x.rank))
+  const best = ranked.reduce((min, x) => Math.min(min, x.rank), Infinity)
   const definitions = ranked.filter(x => x.rank === best).slice(0, MAX_FOUND).map(({ s }) => ({
     name: s.name, kind: s.kind, file: s.file, line: s.line, exported: s.exported,
     ...(s.scope ? { scope: s.scope } : {}), method: index.files[s.file]?.method,
@@ -198,7 +198,9 @@ function applyChanges(dest, state, work, tools) {
   const changed = work.scanned.filter(s => !s.same)
   const withText = changed.filter(s => s.text !== undefined && !s.entry.skip)
   const coded = withText.filter(s => s.language && !NO_SYMBOLS.has(s.language))
-  const inputs = coded.map(s => ({ rel: s.rel, text: s.text, language: s.language }))
+  const inputs = coded.map(s => ({
+    rel: s.rel, text: s.text, language: s.language, mtime: s.entry.mtime,
+  }))
   const results = extractAll(dest, inputs, tools)
   for (const s of work.scanned) {
     if (s.touched) state.files[s.rel] = { ...state.files[s.rel], ...s.touched }
@@ -315,6 +317,7 @@ function writeIndex(dest, index) {
   const file = indexFile(dest)
   assertInside(dest, file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(path.join(path.dirname(file), '.gitignore'), '*\n')
   fs.writeFileSync(file, JSON.stringify(index))
 }
 
@@ -348,12 +351,17 @@ export function refreshIndex(destInput, options = {}) {
   }
 }
 
-/** Re-reads the files the last commit touched, but only where an index already exists. */
+const COMMIT_FILES = ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', '-m', '--root']
+
+/**
+ * Re-reads the files the last commit touched, but only where an index already exists. NUL
+ * separators keep non-ASCII names unquoted; `-m` lists a merge's changes against each parent.
+ */
 export function refreshCommit(destInput) {
   const dest = resolveDest(destInput)
   if (readStored(dest) === null) return { skipped: 'no index yet' }
-  const ran = git(dest, ['diff-tree', '--no-commit-id', '--name-only', '-r', '--root', 'HEAD'])
-  const paths = ran.ok ? ran.out.split('\n').filter(Boolean) : []
+  const ran = git(dest, [...COMMIT_FILES, 'HEAD'])
+  const paths = ran.ok ? [...new Set(ran.out.split('\0').filter(Boolean))] : []
   return refreshIndex(dest, { paths })
 }
 
