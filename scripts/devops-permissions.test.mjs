@@ -64,7 +64,7 @@ const CONTRACT = {
     'version_check', 'cleanup_scan', 'story_guidance', 'config_set', 'strictness',
     'packages_report', 'project_map', 'symbol_find',
     'boundaries_check', 'project_digest', 'gitdiagram_read', 'memory_feedback_list',
-    'memory_learned_list', 'clock'],
+    'memory_learned_list', 'clock', 'budget-suggest'],
   'ba,client': ['fire.set'],
   'ba,client,orch': ['fire'],
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
