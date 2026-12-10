@@ -163,8 +163,8 @@ and carry the client's feedback back as goals.
 ## The clock
 
 Orchestration moves the shared [day, tick] clock with `clock_advance`; quote
-`clock_status` for the day and sprint. A seat that holds the clock 3 ticks
-comes back in `delayed` with its fire payload: send it with `seat_fire` (kind
+`clock_status` for the day and sprint. A seat that holds the clock for 3
+`clock_advance` calls comes back in `delayed` with its fire payload: send it with `seat_fire` (kind
 `delayed`), so the seat is replaced and its hash, team and handed-off work are
 logged. At a sprint rollover `carry` lists the unfinished items: bring them to
 the next Sprint Planning.

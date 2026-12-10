@@ -39,7 +39,9 @@ import {
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
   mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
-import { CLOCK_CONFIG, MAX_REPORT_TICKS } from '../scripts/devops-clock.mjs'
+import {
+  CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS,
+} from '../scripts/devops-clock.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
@@ -147,8 +149,7 @@ const MAX_HOURS_ENTRY = 24
 const MAX_POINTS_ENTRY = 1000
 const MAX_LOG_NOTE = 500
 const MAX_BUDGET = 100000
-/** clock_advance moves at most one sprint per call; a report at most one day. */
-const MAX_ADVANCE_TICKS = CLOCK_CONFIG.ticksPerDay * CLOCK_CONFIG.daysPerSprint
+/** A clock report records at most one day. */
 const MAX_REPORT_POINTS = MAX_REPORT_TICKS / CLOCK_CONFIG.ticksPerPoint
 const MAX_REASSIGN_SEATS = 8
 const MAX_BRANCH_NAME = 200
@@ -332,6 +333,16 @@ const dirOf = args => projectDir(args)
 const teamAction = (args, change) => orch.teamAction(dirOf(args), args.team, change)
 const readBoard = args => orch.readBoard(dirOf(args))
 const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
+
+/**
+ * meeting_hold again by the lead who held it: the board is already saved, so
+ * only the clock step runs (it marks nothing twice). Undefined otherwise.
+ */
+function clockRetry(args) {
+  const prior = orch.readBoard(dirOf(args)).meetings?.[args.id]
+  const again = prior?.state === 'held' && prior.lead === args.caller
+  return again ? { meeting: args.id, retried: true } : undefined
+}
 const readLedger = args => orch.readLedger(dirOf(args))
 const ledgerChange = (args, change) => orch.ledgerChange(dirOf(args), change)
 const readLoop = args => orch.readLoop(dirOf(args))
@@ -1460,6 +1471,8 @@ const TOOLS = [
       '(finished after its last daily or the sprint start) attends, and its `done`',
       'names the work id;',
       'otherwise the hold is refused. The record keeps work_done { agent, work, goal }.',
+      'Called again by the lead after the meeting was held, only the clock is marked',
+      '(once), so a retry after a failed clock write is safe.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1474,7 +1487,7 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      const held = boardChange(args, board => ({
+      const held = clockRetry(args) ?? boardChange(args, board => ({
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
@@ -2559,6 +2572,7 @@ const TOOLS = [
       'The shared virtual clock: sprint, day (1-10, Mon-Fri), tick (15 virtual minutes, 32 a',
       'day, 9 to 5), the meetings due now and next, and the seats the clock waits on. It is the',
       'one source of truth for the day and the sprint: quote it, never state a day yourself.',
+      '`started` is false while the project has no clock file: then skip clock_report.',
     ].join(' '),
     inputSchema: {
       type: 'object', properties: { dest }, additionalProperties: false,
@@ -2573,7 +2587,7 @@ const TOOLS = [
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
       'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
       'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
-      'held the clock 3 ticks come back as `delayed` with the fire payload the BA sends;',
+      'held the clock for 3 calls come back as `delayed` with the fire payload the BA sends;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
     ].join(' '),
     inputSchema: {
@@ -2590,7 +2604,9 @@ const TOOLS = [
       'Record your working ticks on your own work item (8 ticks are one story point), or',
       '`points`; `done` marks the item finished. With `idle` and no work, record ticks spent',
       'waiting, which count as no work. Work starts where you left off and stops before the',
-      'next meeting (the rest comes back as `deferred`). Refused while a meeting is due.',
+      'next meeting or one day ahead of the clock (the rest comes back as `deferred`, and',
+      '`done` then leaves the item open). Refused while a meeting is due. With no clock',
+      'file it records nothing and returns `skipped`.',
     ].join(' '),
     inputSchema: {
       type: 'object',

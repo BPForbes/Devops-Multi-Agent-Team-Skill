@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
@@ -649,6 +650,35 @@ const SPIN = {
     S1: { team: 'team-d4d4d4', lead: 'agent-d4d4d4' },
   },
 }
+
+test('meeting_hold again by its lead after a failed clock write marks the clock once',
+  async () => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const up = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
+    fs.mkdirSync(path.join(root, path.dirname(CLOCK_FILE)), { recursive: true })
+    fs.writeFileSync(path.join(root, CLOCK_FILE), JSON.stringify(initialClock()))
+    const args = {
+      dest: root, caller: 'agent-a1a1a1', id: up.meetings[0].id, minutes: 60,
+      attendees: ['agent-a1a1a1', 'agent-b1b1b1'],
+      record: {
+        businessAnalyst: 'agent-b1b1b1', sprintGoal: 'Empty config parses',
+        goals: ['goal-111111'], tasks: [{ goal: 'goal-111111', job: 'coder', title: 'Fix it' }],
+      },
+    }
+    const first = await c.call('meeting_hold', args)
+    assert.notEqual(first.isError, true, first.text)
+    const again = await c.call('meeting_hold', args)
+    assert.notEqual(again.isError, true, again.text)
+    assert.equal(again.json().retried, true)
+    assert.equal(again.json().clockMeeting, first.json().clockMeeting)
+    const clock = JSON.parse(fs.readFileSync(path.join(root, CLOCK_FILE), 'utf8'))
+    assert.equal(Object.keys(clock.held).length, 1)
+    const other = await c.call('meeting_hold', { ...args, caller: 'agent-b2b2b2' })
+    assert.equal(other.isError, true, 'only its lead may hold it again')
+  } finally { c.close() }
+})
 
 test('research plans the teams, Orchestration spins up the board, the lead plans', async () => {
   const root = tmp()

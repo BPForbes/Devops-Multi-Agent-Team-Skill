@@ -1,13 +1,27 @@
 // Acceptance: the /devops clock words on a seeded project.
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
 
 import {
   ORCHESTRATION, PERMISSION, SEAT, TEAM, call, makeProject, personCall, refuses,
 } from './devops-acceptance-fixture.mjs'
-import { JOINT, meetingId } from './devops-clock.mjs'
-import { boardChange, clockMeetingHeld, clockMeetingRefusal } from './devops-orchestrate.mjs'
+import { CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, meetingId } from './devops-clock.mjs'
+import {
+  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock,
+} from './devops-orchestrate.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
+
+/** Puts a held planning of TEAM on the board, as meeting_hold leaves it. */
+function holdPlanning(dest, id) {
+  boardChange(dest, board => {
+    board.meetings = { ...board.meetings, [id]: {
+      kind: 'planning', team: TEAM, lead: SEAT.lead, state: 'held',
+    } }
+    return { board }
+  })
+}
 
 const WORKING = [SEAT.coder, SEAT.coder2, SEAT.coder3, SEAT.qa, SEAT.reviewer, SEAT.security]
 
@@ -31,8 +45,12 @@ test('only Orchestration moves the clock, and it stops at a due meeting', () => 
   assert.equal(out.stop.meetings.length, 2)
 })
 
+/** Starts the clock: the first clock_advance writes the clock file (it stops at planning). */
+const started = dest => call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+
 test('a seat reports only on its own work, and not while a meeting is due', () => {
   const { dest, work } = makeProject()
+  started(dest)
   refuses(() => call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 }),
     /meeting is due/)
   personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
@@ -76,6 +94,7 @@ test('the person waives, joins and leaves; these words are theirs alone', () => 
 
 test('a lead holding the board meeting marks the clock meeting held', () => {
   const { dest } = makeProject()
+  started(dest)
   boardChange(dest, board => {
     board.meetings = { ...board.meetings, 'meeting-c10c00': {
       kind: 'planning', team: TEAM, lead: SEAT.lead, state: 'held',
@@ -103,4 +122,67 @@ test('meeting ids pass through fenced output whole, so a seat can join or waive 
     meetingId(2, { day: 10, tick: 4, kind: 'review', team: JOINT })]
   for (const id of ids) assert.deepEqual(fenceFields({ id, meeting: id }), { id, meeting: id })
   assert.notEqual(fenceFields({ id: 's1-d3t2-party-team-ab12cd' }).id, 's1-d3t2-party-team-ab12cd')
+})
+
+test('a project with no clock file keeps none: meeting_hold and clock_report write nothing', () => {
+  const { dest, work } = makeProject()
+  const file = path.join(dest, CLOCK_FILE)
+  assert.equal(call(dest, 'clock', SEAT.coder).started, false)
+  holdPlanning(dest, 'meeting-c10c01')
+  assert.equal(clockMeetingHeld(dest, 'meeting-c10c01'), undefined)
+  const out = call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
+  assert.deepEqual(out, { skipped: 'no clock' })
+  assert.equal(fs.existsSync(file), false)
+  assert.equal(clockMeetingRefusal(dest), undefined)
+})
+
+test('clock_advance refuses more than one sprint of ticks at the shared entry point', () => {
+  const { dest } = makeProject()
+  refuses(() => call(dest, 'clock-advance', ORCHESTRATION, { ticks: MAX_ADVANCE_TICKS + 1 }),
+    /ticks is a whole number from 1 to/)
+})
+
+test('marking a board meeting twice marks the clock once, so a retry is safe', () => {
+  const { dest } = makeProject()
+  started(dest)
+  holdPlanning(dest, 'meeting-c10c02')
+  const first = clockMeetingHeld(dest, 'meeting-c10c02')
+  assert.equal(first, 's1-d1t1-planning-team-000001')
+  assert.equal(clockMeetingHeld(dest, 'meeting-c10c02'), first)
+  const held = Object.keys(readClock(dest).held)
+  assert.deepEqual(held, [first])
+})
+
+test('the final retro closing its sprint still marks its clock meeting', () => {
+  const { dest } = makeProject()
+  started(dest)
+  boardChange(dest, board => {
+    const sprint = Object.keys(board.allocations)[0]
+    board.sprints[sprint].status = 'closed'
+    board.meetings = { ...board.meetings, 'meeting-c10c03': {
+      sprint, kind: 'retro', team: TEAM, lead: SEAT.lead, state: 'held',
+    } }
+    return { board }
+  })
+  const marked = clockMeetingHeld(dest, 'meeting-c10c03')
+  assert.equal(marked, meetingId(1, { day: 10, tick: 10, kind: 'retro', team: TEAM }))
+})
+
+test('a sprint allocated after day 1 tick 1 waits for the next virtual sprint', () => {
+  const { dest } = makeProject()
+  started(dest)
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  boardChange(dest, board => {
+    for (const row of Object.values(board.sprints)) row.status = 'closed'
+    return { board }
+  })
+  for (const seat of WORKING) call(dest, 'clock-report', seat, { idle: true, ticks: 1 })
+  assert.equal(call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 }).moved, 1)
+  boardChange(dest, board => {
+    board.sprints['sprint-c10c04'] = { status: 'open', goals: [] }
+    board.allocations['sprint-c10c04'] = { teams: [{ team: 'team-c10c04' }] }
+    return { board }
+  })
+  assert.equal(readBoard(dest).sprints['sprint-c10c04'].clock_sprint, 2)
+  assert.equal(clockMeetingRefusal(dest), undefined, 'no past meeting is handed to the new team')
 })

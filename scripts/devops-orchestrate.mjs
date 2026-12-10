@@ -9,7 +9,7 @@ import {
 } from './devops-board.mjs'
 import {
   CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
-  report, ticksForPoints, waive,
+  positionOf, report, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
@@ -128,16 +128,39 @@ function publicationTree(dest, input, { given = false } = {}) {
 }
 export const boardChange = (dest, change) => stateChange(
   dest, BOARD_FILE, emptyBoard(), current => {
+    const known = new Set(Object.keys(current?.allocations ?? {}))
     const { board, ...rest } = change(normalizeBoard(current))
+    stampAllocations(dest, known, board)
     return { value: board, ...rest }
   },
 )
 export const readClock = dest => readState(dest, CLOCK_FILE, initialClock())
 const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(), change)
+const storedClock = dest => readState(dest, CLOCK_FILE, undefined)
 
-/** The teams the clock holds meetings for: every allocated team of a sprint not closed. */
-export function clockTeams(board) {
-  const open = Object.entries(board.sprints ?? {}).filter(([, s]) => s.status !== 'closed')
+/**
+ * Binds each sprint this board change allocated to a virtual sprint: the
+ * current one at its first tick, else the next, so a team allocated mid-sprint
+ * is not handed the meetings already past. No clock file, no binding.
+ */
+function stampAllocations(dest, known, board) {
+  const fresh = Object.keys(board.allocations ?? {})
+    .filter(id => !known.has(id) && board.sprints?.[id] !== undefined)
+  const clock = fresh.length > 0 ? storedClock(dest) : undefined
+  if (clock === undefined) return
+  const p = positionOf(clock.now)
+  const virtual = p.day === 1 && p.tick === 1 ? p.sprint : p.sprint + 1
+  for (const id of fresh) board.sprints[id].clock_sprint = virtual
+}
+
+/**
+ * The teams the clock holds meetings for in virtual sprint `virtual`: every
+ * allocated team of a sprint not closed (or the sprint `keep`) and bound to
+ * this virtual sprint or an earlier one. A sprint with no binding counts as now.
+ */
+export function clockTeams(board, virtual, keep) {
+  const open = Object.entries(board.sprints ?? {}).filter(([id, s]) =>
+    (s.status !== 'closed' || id === keep) && (s.clock_sprint ?? virtual) <= virtual)
   const teams = open.flatMap(([id]) => (board.allocations?.[id]?.teams ?? []).map(t => t.team))
   return [...new Set(teams)].sort()
 }
@@ -150,15 +173,18 @@ export function workingSeats(board) {
   return [...new Set(seats)].sort()
 }
 
-const clockScope = dest => {
+/** The board, the clock's teams and the working seats; `keep` counts a just-closed sprint. */
+const clockScope = (dest, keep) => {
   const board = readBoard(dest)
-  return { board, teams: clockTeams(board), working: workingSeats(board) }
+  const virtual = positionOf(readClock(dest).now).sprint
+  return { board, teams: clockTeams(board, virtual, keep), working: workingSeats(board) }
 }
 
-/** The clock as clock_status shows it. */
+/** The clock as clock_status shows it; `started` is false until a clock file exists. */
 export function clockNow(dest) {
   const { teams, working } = clockScope(dest)
-  return clockView(readClock(dest), { teams, working })
+  const view = clockView(readClock(dest), { teams, working })
+  return { ...view, started: storedClock(dest) !== undefined }
 }
 
 /**
@@ -166,7 +192,7 @@ export function clockNow(dest) {
  * clock was never started here (no clock file) or nothing is due.
  */
 export function clockMeetingRefusal(dest) {
-  const stored = readState(dest, CLOCK_FILE, undefined)
+  const stored = storedClock(dest)
   if (stored === undefined) return undefined
   const { teams } = clockScope(dest)
   const due = dueMeetings(stored, teams)
@@ -175,14 +201,22 @@ export function clockMeetingRefusal(dest) {
     + 'meeting_hold, or the person waives it with /devops clock-waive due REASON'
 }
 
-/** Marks the clock's meeting for a board meeting the lead just held; undefined when none matched. */
+/**
+ * Marks the clock's meeting for a board meeting the lead just held; undefined
+ * when none matched or the project has no clock file (none is created here).
+ * The meeting's own sprint counts even when its final retro just closed it, and
+ * marking twice for one board meeting marks nothing new, so a retry is safe.
+ */
 export function clockMeetingHeld(dest, meetingId) {
-  const { board, teams } = clockScope(dest)
+  if (storedClock(dest) === undefined) return undefined
+  const sprint = readBoard(dest).meetings?.[meetingId]?.sprint
+  const { board, teams } = clockScope(dest, sprint)
   const meeting = board.meetings?.[meetingId]
   if (meeting === undefined || meeting.state !== 'held') return undefined
   return clockChange(dest, current => {
     const out = markHeld(current, {
       teams, kind: meeting.kind, team: meeting.team, by: meeting.lead, at: now(),
+      board: meetingId,
     })
     return { value: out.state, meeting: out.meeting }
   }).meeting
@@ -606,7 +640,9 @@ const WORDS = {
     }
   },
   // A seat records its working ticks on its own work, or idle ticks.
+  // No clock file: the project runs without one, and none is started here.
   'clock-report'({ dest, input }) {
+    if (storedClock(dest) === undefined) return { skipped: 'no clock' }
     const { board, teams } = clockScope(dest)
     const idle = input.idle === true
     if (!idle) {

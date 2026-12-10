@@ -70,8 +70,13 @@ them, and bring every seat to the present; they are clock time, not working
 ticks. While the client sits in a meeting (`/devops clock-join MEETING`,
 then `/devops clock-leave`) the clock does not move. While a meeting is due a
 seat can neither report work nor accept new work. A seat that holds the
-clock 3 ticks is returned as `delayed`, with the fire payload the Business
-Analyst sends (`seat_fire`). At a sprint rollover the unfinished items come
+clock for 3 `clock_advance` calls (the clock cannot move while it waits) is
+returned as `delayed`, with the fire payload the Business Analyst sends
+(`seat_fire`). A report records work from where the seat left off and stops
+before the next meeting or one day ahead of the clock; the ticks that do not
+fit come back as `deferred`, and a `done` with ticks deferred leaves the item
+open until a later report records them. A project with no clock file has no
+clock gates: `meeting_hold` and `clock_report` do not start one there. At a sprint rollover the unfinished items come
 back as `carry` for the next Sprint Planning.
 
 ## Daily Scrum: stress, strain and reallocation

@@ -55,6 +55,8 @@ export const MEETING_TICKS = Object.freeze({
 /** How many upcoming meetings clock_status lists. */
 const NEXT_SHOWN = 3
 export const MAX_REPORT_TICKS = CLOCK_CONFIG.ticksPerDay
+/** clock_advance moves at most one sprint per call. */
+export const MAX_ADVANCE_TICKS = CLOCK_CONFIG.ticksPerDay * CLOCK_CONFIG.daysPerSprint
 const MAX_LOG = 200
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
 
@@ -208,13 +210,14 @@ const labelOf = (index, config) => {
  * Moves the clock forward up to `ticks` ticks. A tick passes only when no
  * meeting is due, the person is not in a meeting, and every seat with work
  * has finished it, or when it lies in a held meeting (its seats are brought
- * to the present). A seat that holds the clock gains one held tick per call;
- * at STALL_TICKS it is listed as delayed with the fire payload the BA sends.
+ * to the present). A seat that holds the clock gains one held count per call
+ * (the clock does not move while it waits); at STALL_TICKS calls it is listed as delayed with the fire payload the BA sends.
  * Returns { state, moved, stop, delayed, carry }; stop.kind is moved, person,
  * meeting or waiting.
  */
 export function advance(state, { teams, working, ticks = 1, config = CLOCK_CONFIG }) {
-  need(Number.isInteger(ticks) && ticks >= 1, 'ticks is a whole number, one or more')
+  need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
+    `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
   const next = structuredClone(state)
   let moved = 0
   let stop = { kind: MOVED, detail: `moved ${ticks} ticks` }
@@ -261,7 +264,8 @@ export function advance(state, { teams, working, ticks = 1, config = CLOCK_CONFI
       const held = (row.held ?? 0) + 1
       next.agents[seat] = { ...row, held }
       if (held >= STALL_TICKS) {
-        const reason = `held the shared clock at ${labelOf(next.now, config)} for ${held} ticks`
+        const reason = `held the shared clock at ${labelOf(next.now, config)} `
+          + `for ${held} clock_advance calls`
         delayed.push({ seat, held, fire: { seat, kind: 'delayed', reason } })
       }
     }
@@ -274,8 +278,9 @@ export function advance(state, { teams, working, ticks = 1, config = CLOCK_CONFI
  * A seat records working ticks on one work item (or points, at 8 ticks each),
  * or with `idle` ticks it spent waiting, which move it on but count as no work.
  * Its work starts where it left off, never before the current tick nor inside a
- * held meeting, and stops before the next meeting that is not waived; ticks that
- * do not fit are returned as `deferred`.
+ * held meeting, and stops before the next meeting that is not waived or one day
+ * ahead of the clock; ticks that do not fit are returned as `deferred`, and a
+ * `done` with ticks deferred leaves the item open.
  * Refused while a meeting is due. Returns { state, recorded, deferred, item }.
  */
 export function report(state, {
@@ -293,10 +298,11 @@ export function report(state, {
   const next = structuredClone(state)
   const row = next.agents[seat] ?? { through: -1, held: 0 }
   const start = workStart(next, teams, Math.max(row.through + 1, next.now), config)
-  need(start - next.now < config.ticksPerDay, `${seat} is already a day ahead of the clock; `
-    + 'wait for the clock to catch up')
+  need(ticks === 0 || start - next.now < config.ticksPerDay,
+    `${seat} is already a day ahead of the clock; wait for the clock to catch up`)
   const limit = nextMeetingStart(next, teams, start, config)
-  const room = limit === undefined ? ticks : Math.max(0, limit - start)
+  const ahead = next.now + config.ticksPerDay - start
+  const room = Math.max(0, Math.min(ahead, limit === undefined ? Infinity : limit - start))
   const recorded = Math.min(ticks, room)
   const through = recorded > 0 ? start + recorded - 1 : row.through
   if (idle) {
@@ -304,7 +310,8 @@ export function report(state, {
     next.log = logged(next, { event: 'idle', seat, ticks: recorded })
     return { state: next, recorded, deferred: ticks - recorded, item: undefined }
   }
-  const item = next.items[work] ?? { seat, start: recorded > 0 ? start : next.now, ticks: 0 }
+  const item = next.items[work] ?? { seat, start: next.now, ticks: 0 }
+  if (recorded > 0 && item.ticks === 0) item.start = start
   item.ticks += recorded
   item.seat = seat
   const finished = done && recorded === ticks
@@ -326,10 +333,14 @@ export function itemView(work, item, config = CLOCK_CONFIG) {
 
 /**
  * Marks the calendar's meeting of `kind` for `team` held. A daily counts for
- * today or an overdue day only; other kinds may be held early. Returns
+ * today or an overdue day only; other kinds may be held early. `board` is the
+ * board meeting's id: a second call for it marks nothing new. Returns
  * { state, meeting } where meeting is undefined when none matched.
  */
-export function markHeld(state, { teams, kind, team, by, at, config = CLOCK_CONFIG }) {
+export function markHeld(state, { teams, kind, team, by, at, board, config = CLOCK_CONFIG }) {
+  const already = Object.entries(state.held)
+    .find(([, row]) => board !== undefined && row.board === board)
+  if (already !== undefined) return { state, meeting: already[0] }
   const who = kind === 'review' ? JOINT : team
   const today = positionOf(state.now, config).day
   const open = meetingsOf(state, teams, config).filter(m => m.kind === kind && m.team === who
@@ -338,7 +349,7 @@ export function markHeld(state, { teams, kind, team, by, at, config = CLOCK_CONF
   const meeting = open[0]
   if (meeting === undefined) return { state, meeting: undefined }
   const next = structuredClone(state)
-  next.held[meeting.id] = { by, at, clock: next.now }
+  next.held[meeting.id] = { by, at, clock: next.now, ...(board === undefined ? {} : { board }) }
   next.log = logged(next, { event: 'held', meeting: meeting.id, by })
   return { state: next, meeting: meeting.id }
 }

@@ -251,3 +251,51 @@ test('the prompt hook reads the clock with the same numbers as CLOCK_CONFIG', as
   assert.equal(constant('DAY_START_MINUTES'), CLOCK_CONFIG.dayStartMinutes)
   assert.match(source, /CLOCK_FILE = '\.devops\/clock\.json'/)
 })
+
+test('a held seat\'s delay names the clock_advance calls it held, not ticks', () => {
+  let out = { state: { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) } }
+  for (let call = 0; call < 2; call += 1) {
+    out = advance(out.state, { teams: [], working: [SEAT], ticks: 1 })
+    assert.deepEqual(out.delayed, [])
+  }
+  out = advance(out.state, { teams: [], working: [SEAT], ticks: 1 })
+  assert.match(out.delayed[0].fire.reason, /for 3 clock_advance calls$/)
+  assert.throws(() => advance(out.state, { teams: [], working: [], ticks: 321 }),
+    /from 1 to 320/)
+})
+
+test('marking done with no ticks works even when the seat is a day ahead', () => {
+  const ahead = { ...initialClock(), agents: { [SEAT]: { through: 40, held: 0 } } }
+  const done = report(ahead, { seat: SEAT, work: 'w', ticks: 0, done: true, teams: [] })
+  assert.equal(done.recorded, 0)
+  assert.throws(() => report(ahead, { seat: SEAT, work: 'w', ticks: 1, teams: [] }), /day ahead/)
+})
+
+test('a report ends no more than one day ahead of the clock; the rest is deferred', () => {
+  const state = { ...initialClock(), now: 97, agents: { [SEAT]: { through: 127, held: 0 } } }
+  const out = report(state, { seat: SEAT, work: 'w', ticks: 32, done: true, teams: [] })
+  assert.equal(out.recorded, 1)
+  assert.equal(out.deferred, 31)
+  assert.equal(out.state.agents[SEAT].through, 128)
+  assert.equal(out.item.end, undefined, 'a done with ticks deferred leaves the item open')
+})
+
+test('an item starts at its first recorded tick, not at an empty first report', () => {
+  const team = ['team-aaaaaa']
+  const plan = { teams: team, kind: 'planning', team: team[0], by: 'lead', at: 't' }
+  const held = markHeld(initialClock(), plan)
+  const empty = report(held.state, { seat: SEAT, work: 'work-1', ticks: 4, teams: team })
+  assert.equal(empty.recorded, 0)
+  const daily = markHeld(empty.state, { ...plan, kind: 'daily' })
+  const out = report(daily.state, { seat: SEAT, work: 'work-1', ticks: 4, teams: team })
+  assert.equal(out.recorded, 4)
+  assert.deepEqual(out.item.start.clock, [1, 18])
+})
+
+test('markHeld with a board meeting id marks once, so a retry marks nothing new', () => {
+  const plan = { teams: TEAMS, kind: 'refinement', team: TEAMS[0], by: 'l', at: 't' }
+  const first = markHeld(initialClock(), { ...plan, board: 'meeting-aaaaaa' })
+  const again = markHeld(first.state, { ...plan, board: 'meeting-aaaaaa' })
+  assert.equal(again.meeting, first.meeting)
+  assert.equal(again.state, first.state, 'the second refinement stays unmarked')
+})
