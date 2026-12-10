@@ -411,3 +411,50 @@ test('a comment on a goal that is on no sprint opens a thread with no lead or BA
   const said = commentOn(given.board, ask)
   assert.deepEqual(said.board.threads[said.thread].participants, [DEV])
 })
+
+const RANGE = { low: 3, likely: 4, high: 9, confidence: 0.85 }
+const rangeBudget = (board, work, extra) => setBudget(board, {
+  work, amount: 5.03, by: LEAD, at: AT, ...extra,
+}).assignments[work].budget
+
+test('a range is stored beside the amount, and the amount alone decides over budget', () => {
+  const { work, board } = workBoard()
+  const stored = rangeBudget(board, work, RANGE)
+  assert.deepEqual(stored, {
+    unit: 'points', amount: 5.03, ...RANGE, set_by: LEAD, set_at: AT,
+  })
+  const set = setBudget(board, { work, amount: 5.03, ...RANGE, by: LEAD, at: AT })
+  const logged = logWork(set, { work, agent: DEV, points: 5.03, at: AT })
+  assert.equal(overBudget(logged, work), false)
+  assert.equal(overBudget(logWork(logged, { work, agent: DEV, points: 0.01, at: AT }), work), true)
+})
+
+test('only likely: the cold-start range is stored and marked cold', () => {
+  const { work, board } = workBoard()
+  assert.deepEqual(rangeBudget(board, work, { likely: 4 }), {
+    unit: 'points', amount: 5.03, low: 2.8, likely: 4, high: 7, cold: true,
+    set_by: LEAD, set_at: AT,
+  })
+})
+
+test('bad ranges are refused: order, a lone bound, confidence, decimals, a missing likely', () => {
+  const { work, board } = workBoard()
+  const refuse = (extra, pattern) =>
+    assert.throws(() => rangeBudget(board, work, extra), pattern)
+  refuse({ ...RANGE, low: 5 }, /low is at most likely/)
+  refuse({ ...RANGE, high: 3 }, /likely is at most high/)
+  refuse({ likely: 4, low: 3 }, /low and high come together/)
+  refuse({ ...RANGE, confidence: 0 }, /between 0 and 1/)
+  refuse({ ...RANGE, confidence: 1 }, /between 0 and 1/)
+  refuse({ ...RANGE, high: 9.123 }, /two decimals/)
+  refuse({ low: 3, high: 9 }, /needs likely/)
+  refuse({ confidence: 0.85 }, /needs likely/)
+})
+
+test('an old call stores the exact old shape and a new read of it still works', () => {
+  const { work, board } = budgeted(3, 'hours')
+  assert.deepEqual(board.assignments[work].budget, {
+    unit: 'hours', amount: 3, set_by: LEAD, set_at: AT,
+  })
+  assert.equal(budgetOf(board, work).over, false)
+})
