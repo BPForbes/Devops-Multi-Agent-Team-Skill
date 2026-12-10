@@ -18,7 +18,8 @@
     "devops-claude-settings": "scripts/devops-claude-settings.mjs",
     "devops-ids": "scripts/devops-ids.mjs",
     "devops-packages": "scripts/devops-packages.mjs",
-    "devops-project-map": "scripts/devops-project-map.mjs"
+    "devops-project-map": "scripts/devops-project-map.mjs",
+    "devops-index": "scripts/devops-index.mjs"
   },
   "scripts": {
     "check": "node scripts/check-languages.mjs",
@@ -68,6 +69,7 @@
     "scripts/devops-boundaries.mjs",
     "scripts/devops-gitdiagram.mjs",
     "scripts/devops-index.mjs",
+    "scripts/devops-imports.mjs",
     "scripts/devops-measure.mjs",
     "scripts/devops-project-map.mjs",
     "scripts/devops-rank.mjs",

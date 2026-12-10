@@ -148,3 +148,73 @@ test('asking for dependency-cruiser without it falls back and names the install 
 test('an unknown engine is an error', () => {
   assert.throws(() => checkBoundaries(repo(), { engine: 'nope' }), /engine must be one of/)
 })
+
+test('an import in a comment or an example string is not an edge', () => {
+  const dir = repo()
+  const quiet = [`// ${ENGINE.trim()}`, `const s = "${ENGINE.trim()}"`, 'export const page = s']
+  write(dir, { 'src/ui/page.js': `${quiet.join('\n')}\n` })
+  assert.deepEqual(checkBoundaries(dir).violations, [])
+})
+
+test('qualified and package-directory Python imports reach the src/core module', () => {
+  const files = { 'src/core/engine.py': 'def engineRun():\n    pass\n',
+    'src/core/__init__.py': '', 'src/ui/__init__.py': '' }
+  for (const line of ['from src.core.engine import engineRun', 'from ..core import engine',
+    'from ..core.engine import engineRun', 'import src.core.engine']) {
+    const dir = repo({ ...files, 'src/ui/page.py': `${line}\n` })
+    const out = checkBoundaries(dir)
+    assert.deepEqual(out.violations.map(v => v.toModule), ['src/core'], line)
+  }
+})
+
+test('a base of HEAD checks uncommitted and untracked changes, and a bad base is an error', () => {
+  const dir = repo()
+  write(dir, { 'src/ui/page.js': uiFile('p'), 'src/ui/fresh.js': uiFile('f') })
+  const since = checkBoundaries(dir, { base: 'HEAD' })
+  assert.deepEqual(since.violations.map(v => v.from).sort(), ['src/ui/fresh.js', 'src/ui/page.js'])
+  assert.throws(() => checkBoundaries(dir, { base: 'no-such-ref' }), /no-such-ref|merge-base/)
+})
+
+test('files left out are reported, and the scope is then partial, not all', () => {
+  const dir = repo({ ...FILES, 'src/ui/Widget.swift': 'import Core\n' })
+  const out = checkBoundaries(dir)
+  assert.equal(out.scope, 'partial')
+  assert.equal(out.coverage.complete, false)
+  assert.deepEqual(out.coverage.skipped.unsupported, { swift: 1 })
+  assert.equal(checkBoundaries(repo()).coverage.complete, true)
+})
+
+test('a boundaries file that does not validate blocks the lint gate', () => {
+  const dir = repo(FILES, { ...RULESET, nope: 1 })
+  write(dir, { 'src/ui/page.js': uiFile('p') })
+  execFileSync('git', ['add', '-A'], { cwd: dir })
+  const result = lintCheck(dir, { staged: true })
+  const found = result.findings.filter(f => f.rule === 'forbidden-dependency')
+  assert.equal(found.length, 1)
+  assert.equal(found[0].blocking, true)
+  assert.match(found[0].remark, /could not run: .*nope is not a known key/)
+})
+
+test('the lint finding points at the import line, not an earlier string naming the file', () => {
+  const dir = repo()
+  const text = `const note = 'see engine.js'\n${ENGINE}export const page = engineRun\n`
+  write(dir, { 'src/ui/page.js': text })
+  execFileSync('git', ['add', '-A'], { cwd: dir })
+  const found = lintCheck(dir, { staged: true }).findings
+    .filter(f => f.rule === 'forbidden-dependency')
+  assert.equal(found[0].line, 2)
+})
+
+test('a range check compares with the merge base, not the tip of base', () => {
+  const dir = repo({ ...FILES, 'src/ui/old.js': uiFile('o') })
+  execFileSync('git', ['checkout', '-q', '-b', 'feature'], { cwd: dir })
+  write(dir, { 'src/ui/old.js': `${uiFile('o')}export const more = 1\n` })
+  execFileSync('git', ['add', '-A'], { cwd: dir })
+  execFileSync('git', [...GIT, 'commit', '-q', '-m', 'feature'], { cwd: dir })
+  execFileSync('git', ['checkout', '-q', 'main'], { cwd: dir })
+  write(dir, { 'src/ui/old.js': 'export const o = 1\n' })
+  execFileSync('git', ['add', '-A'], { cwd: dir })
+  execFileSync('git', [...GIT, 'commit', '-q', '-m', 'main drops it'], { cwd: dir })
+  const result = lintCheck(dir, { base: 'main', head: 'feature' })
+  assert.deepEqual(result.findings.filter(f => f.rule === 'forbidden-dependency'), [])
+})

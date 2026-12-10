@@ -4,8 +4,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isMain } from './devops-main.mjs'
 import { installLine, isInstalled } from './devops-packages.mjs'
+import { IMPORT_LANGUAGES } from './devops-imports.mjs'
 import {
-  encodeImport, extensionTable, importsOf, languageOf, moduleNames, moduleOf, targetModule,
+  encodeImport, extensionTable, importSites, languageOf, moduleNames, moduleOf, targetModule,
 } from './devops-research.mjs'
 import { resolveDest, walk } from './devops-setup.mjs'
 import { git } from './devops-tags.mjs'
@@ -115,17 +116,17 @@ export function violationsOf(edges, rules) {
   return out
 }
 
-/** The module-to-module edges one file's text declares, resolved against `names`. */
+/** The module-to-module edges one file's text declares, resolved against `names`, by line. */
 export function edgesOfText(rel, text, language, names) {
   const fromModule = moduleOf(rel)
   const edges = []
-  for (const imp of importsOf(rel, text, language)) {
+  for (const { imp, line } of importSites(rel, text, language)) {
     const code = encodeImport(imp)
     const toModule = targetModule(code, names)
     if (!toModule || toModule === fromModule) continue
     const value = code.slice(code.indexOf(':') + 1)
     const to = code.startsWith('path:') || code.startsWith('root:') ? value : toModule
-    edges.push({ from: rel, to, fromModule, toModule })
+    edges.push({ from: rel, to, fromModule, toModule, line })
   }
   return edges
 }
@@ -158,10 +159,21 @@ export function newViolations(dest, files, { read, readBase }) {
   return out
 }
 
-/** A reader of files as `base` (or HEAD) had them; null where the file did not exist. */
-export function baseReader(dest, base) {
+/** The commit `base` and `head` share; a failed lookup is an error, not an empty change. */
+export function mergeBase(dest, base, head = 'HEAD') {
+  const ran = git(dest, ['merge-base', base, head])
+  if (!ran.ok) throw new Error(ran.err || `git merge-base ${base} ${head} failed`)
+  return ran.out.trim()
+}
+
+/**
+ * A reader of files as they were before the change; null where the file did not exist. A range
+ * reads the merge base of `base` and `head` (the same baseline as `base...head`), else HEAD.
+ */
+export function baseReader(dest, base, head = 'HEAD') {
+  const ref = base ? mergeBase(dest, base, head) : 'HEAD'
   return rel => {
-    const shown = git(dest, ['show', `${base ?? 'HEAD'}:./${rel}`])
+    const shown = git(dest, ['show', `${ref}:./${rel}`])
     return shown.ok ? shown.out : null
   }
 }
@@ -186,10 +198,21 @@ export function codeFiles(dest, names) {
   })
 }
 
+const mustList = (dest, args) => {
+  const ran = git(dest, args)
+  if (!ran.ok) throw new Error(ran.err || `git ${args[0]} failed`)
+  return ran.out.split('\0').filter(Boolean)
+}
+
+/**
+ * The files the working tree changes since the merge base with `base`: committed, uncommitted and
+ * untracked, the same snapshot the tree reader reads.
+ */
 function changedNames(dest, base) {
-  const range = base ? [`${base}...HEAD`] : ['HEAD']
-  const ran = git(dest, ['diff', '--name-only', '--no-renames', ...range])
-  return ran.ok ? ran.out.split('\n').filter(Boolean) : []
+  const since = mergeBase(dest, base)
+  const changed = mustList(dest, ['diff', '--name-only', '--no-renames', '-z', since])
+  const untracked = mustList(dest, ['ls-files', '--others', '--exclude-standard', '-z'])
+  return [...new Set([...changed, ...untracked])]
 }
 
 const DEPCRUISE_TIMEOUT_MS = 120000
@@ -236,6 +259,48 @@ function checkWithDepcruise(dest, rules, files, scope) {
   return { dest, engine: 'dependency-cruiser', scope, violations: violationsOf(edges, rules) }
 }
 
+const MAX_LISTED = 20
+
+function tooLarge(dest, rel) {
+  try {
+    return fs.statSync(path.join(dest, rel)).size > MAX_FILE_BYTES
+  } catch {
+    return false
+  }
+}
+
+const isReadable = ({ rel, language }) => IMPORT_LANGUAGES.has(language) || rel.endsWith('.csproj')
+
+/**
+ * The code files to check and what was left out: files past the cap, files too large to read and
+ * languages whose imports are not read. `complete` is true only when nothing was left out.
+ */
+function selectFiles(dest, base) {
+  const listing = base ? { files: changedNames(dest, base), truncated: false } : walk(dest)
+  const all = codeFiles(dest, listing.files)
+  const kept = all.slice(0, MAX_FILES)
+  const large = kept.filter(f => tooLarge(dest, f.rel)).map(f => f.rel)
+  const unsupported = {}
+  for (const f of kept.filter(f => !isReadable(f))) {
+    unsupported[f.language] = (unsupported[f.language] ?? 0) + 1
+  }
+  const skipped = { overCap: all.length - kept.length, walkCut: listing.truncated,
+    tooLarge: large.slice(0, MAX_LISTED), tooLargeCount: large.length, unsupported }
+  const complete = skipped.overCap === 0 && !listing.truncated && large.length === 0
+    && Object.keys(unsupported).length === 0
+  const code = kept.filter(f => isReadable(f) && !large.includes(f.rel))
+  return { code, coverage: { files: code.length, complete, skipped } }
+}
+
+const COVERAGE_NOTE =
+  'Some files were not checked (see coverage.skipped): this is not a full check.'
+
+function withCoverage(result, coverage) {
+  const partial = !coverage.complete
+  const scope = partial && result.scope === 'all' ? 'partial' : result.scope
+  return { ...result, scope, coverage, ...(partial ? { note: COVERAGE_NOTE } : {}) }
+}
+
 /** Every edge in the working tree that breaks the rules, or only the new ones against `base`. */
 export function checkBoundaries(destInput, { base, roots, engine = 'builtin' } = {}) {
   if (!ENGINES.includes(engine)) throw new Error(`engine must be one of ${ENGINES.join(', ')}`)
@@ -244,20 +309,18 @@ export function checkBoundaries(destInput, { base, roots, engine = 'builtin' } =
   if (rules === null) {
     return { dest, rules: 0, scope: 'none', violations: [], note: 'No .devops/boundaries.json.' }
   }
-  const read = treeReader(dest)
-  const names = base ? changedNames(dest, base) : walk(dest).files.slice(0, MAX_FILES)
-  const readBase = base ? baseReader(dest, base) : () => null
-  const code = codeFiles(dest, names)
+  const { code, coverage } = selectFiles(dest, base)
+  const count = rules.forbidden.length + rules.allowed.length
   if (engine === 'dependency-cruiser') {
     const scope = base ? `edges from files changed since ${base}` : 'all'
     const via = checkWithDepcruise(dest, rules, code, scope)
-    const count = rules.forbidden.length + rules.allowed.length
-    if (via.violations !== undefined) return { ...via, rules: count }
+    if (via.violations !== undefined) return withCoverage({ ...via, rules: count }, coverage)
     return { ...checkBoundaries(dest, { base, roots }), ...via }
   }
-  const violations = newViolations(dest, code, { read, readBase })
-  const count = rules.forbidden.length + rules.allowed.length
-  return { dest, rules: count, scope: base ? `new since ${base}` : 'all', violations }
+  const readers = { read: treeReader(dest), readBase: base ? baseReader(dest, base) : () => null }
+  const violations = newViolations(dest, code, readers)
+  const scope = base ? `new since ${base}` : 'all'
+  return withCoverage({ dest, rules: count, scope, violations }, coverage)
 }
 
 function main(argv) {

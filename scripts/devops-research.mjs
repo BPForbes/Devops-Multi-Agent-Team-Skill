@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadLanguages, resolveDest, walk } from './devops-setup.mjs'
 import { freshIndex, symbolFind } from './devops-index.mjs'
+import { isTrackedUse } from './devops-extract.mjs'
+import { importSites, importsOf } from './devops-imports.mjs'
 import { isMain } from './devops-main.mjs'
 
 const CONTAINERS = new Set(['src', 'packages', 'crates', 'apps', 'services', 'lib', 'libs', 'internal', 'cmd', 'modules', 'projects', 'plugins', 'drivers', 'kernel', 'userland'])
@@ -49,6 +51,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-gitdiagram.mjs': 'mindmap-research',
   'devops-gitdiagram.test.mjs': 'mindmap-research',
   'devops-boundaries.mjs': 'mindmap-research',
+  'devops-imports.mjs': 'mindmap-research',
+  'devops-imports.test.mjs': 'mindmap-research',
   'devops-boundaries.test.mjs': 'mindmap-research',
   'devops-config.mjs': 'setup-config',
   'devops-measure.mjs': 'mindmap-research',
@@ -316,30 +320,7 @@ export function migrateScriptsModule({ ledger, loop, draft }) {
 export const safeId = id => 'm_' + id.replace(/[^A-Za-z0-9]/g, '_')
 export const safeLabel = text => text.replace(/["\[\]()]/g, '')
 
-/** The imports a file declares: relative paths, includes, package names and module segments. */
-export function importsOf(rel, text, language) {
-  const dir = path.posix.dirname(rel)
-  const out = []
-  const relative = spec => path.posix.normalize(path.posix.join(dir, spec))
-  const add = target => { if (target && !target.startsWith('..')) out.push(target) }
-  if (['typescript', 'javascript'].includes(language)) {
-    for (const m of text.matchAll(/(?:from\s+|require\(\s*|import\(\s*|import\s+)['"](\.{1,2}\/[^'"]*)['"]/g)) add(relative(m[1]))
-  } else if (language === 'python') {
-    for (const m of text.matchAll(/^\s*from\s+(\.+)([\w.]*)\s+import/gm)) add(path.posix.normalize(path.posix.join(dir, '../'.repeat(m[1].length - 1), m[2].replace(/\./g, '/'))))
-    for (const m of text.matchAll(/^\s*(?:from|import)\s+([A-Za-z_]\w*)/gm)) out.push({ name: m[1] })
-  } else if (['c', 'cpp'].includes(language)) {
-    for (const m of text.matchAll(/^\s*#\s*include\s+"([^"]+)"/gm)) { add(relative(m[1])); out.push({ rootRelative: m[1] }) }
-  } else if (language === 'rust') {
-    for (const m of text.matchAll(/^\s*(?:pub\s+)?(?:use|extern\s+crate)\s+([A-Za-z_]\w*)/gm)) out.push({ name: m[1] })
-  } else if (language === 'go') {
-    for (const m of text.matchAll(/"([\w./-]+\/[\w./-]+)"/g)) out.push({ segments: m[1].split('/') })
-  } else if (language === 'terraform') {
-    for (const m of text.matchAll(/source\s*=\s*"(\.{1,2}\/[^"]+)"/g)) add(relative(m[1]))
-  } else if (language === 'csharp' && rel.endsWith('.csproj')) {
-    for (const m of text.matchAll(/<ProjectReference\s+Include="([^"]+)"/g)) add(path.posix.dirname(relative(m[1].replace(/\\/g, '/'))))
-  }
-  return out
-}
+export { importSites, importsOf }
 
 /** One import as a tagged string, the form the index stores. */
 export function encodeImport(imp) {
@@ -403,20 +384,35 @@ function moduleTable(entries) {
   return modules
 }
 
+/** The longest leading part of a dotted name (src.core.engine) that is a module id (src/core). */
+function dottedModule(value, ids) {
+  const parts = value.split('.')
+  for (let n = parts.length; n > 1; n--) {
+    const id = parts.slice(0, n).join('/')
+    if (ids.has(id)) return id
+  }
+  return undefined
+}
+
 /** The module an encoded import points at, or undefined when it names none of the modules. */
 export function targetModule(code, names) {
   const at = code.indexOf(':')
   const kind = code.slice(0, at)
   const value = code.slice(at + 1)
-  if (kind === 'path' || kind === 'root') return moduleOf(value)
-  if (kind === 'name') return names.get(value.toLowerCase())
+  const ids = names.ids ?? new Set(names.values())
+  if (kind === 'path' || kind === 'root') return ids.has(value) ? value : moduleOf(value)
+  if (kind === 'name') {
+    return dottedModule(value, ids) ?? names.get(value.split('.')[0].toLowerCase())
+  }
   return value.split('/').map(seg => names.get(seg.toLowerCase())).find(Boolean)
 }
 
-/** Module ids by the lower-case name an import may use for them. */
-export function moduleNames(ids) {
+/** Module ids by the lower-case name an import may use for them; `ids` holds every id. */
+export function moduleNames(idList) {
+  const ids = [...idList]
   const names = new Map()
   for (const id of ids) names.set(id.split('/').pop().replace(/-/g, '_').toLowerCase(), id)
+  names.ids = new Set(ids)
   return names
 }
 
@@ -491,15 +487,34 @@ function firstUse(dest, rel, term) {
   return [{ file: rel, line: at + 1, kind: 'use', text: shorten(lines[at]) }]
 }
 
+const notSecret = row => !SECRET_FILE.test(row.file)
+
+/**
+ * The term from the index, or null when the index has no definition outside secret files.
+ * `complete` is false when the index does not record uses of the name, so the text search adds
+ * the callers it would miss.
+ */
 function indexedResult(dest, index, term, maxPerTerm) {
   const found = symbolFind(index, term)
-  if (found.definitions.length === 0) return null
-  const defs = found.definitions.map(d => ({
+  const definitions = found.definitions.filter(notSecret)
+  if (definitions.length === 0) return null
+  const defs = definitions.map(d => ({
     file: d.file, line: d.line, kind: 'definition', text: shorten(lineAt(dest, d.file, d.line)),
   }))
-  const uses = found.usedBy.flatMap(u => firstUse(dest, u.file, u.symbol))
-  const files = new Set([...defs, ...uses].map(m => m.file))
-  return { term, files: files.size, matches: [...defs, ...uses].slice(0, maxPerTerm) }
+  const uses = found.usedBy.filter(notSecret).flatMap(u => firstUse(dest, u.file, u.symbol))
+  const complete = definitions.every(d => isTrackedUse(d.name))
+  const fileSet = new Set([...defs, ...uses].map(m => m.file))
+  return { term, fileSet, complete, matches: [...defs, ...uses].slice(0, maxPerTerm) }
+}
+
+function mergeResults(indexed, text, maxPerTerm) {
+  if (!indexed) return text
+  const { term, fileSet, matches } = indexed
+  const extra = indexed.complete ? [] : text.matches
+  const seen = new Set(matches.map(m => `${m.file}:${m.line}`))
+  const added = extra.filter(m => !seen.has(`${m.file}:${m.line}`))
+  const files = new Set([...fileSet, ...(indexed.complete ? [] : text.fileSet)])
+  return { term, files: files.size, matches: [...matches, ...added].slice(0, maxPerTerm) }
 }
 
 const squashed = text => text.toLowerCase().replace(/[\s_.\-:$]/g, '')
@@ -558,7 +573,9 @@ function textSearch(dest, terms, maxPerTerm) {
   const sorted = r => r.matches.sort((a, b) => MATCH_ORDER[a.kind] - MATCH_ORDER[b.kind])
   return {
     searchedFiles: searched,
-    results: results.map(r => ({ term: r.term, files: r.files.size, matches: sorted(r) })),
+    results: results.map(r => ({
+      term: r.term, files: r.files.size, fileSet: r.files, matches: sorted(r),
+    })),
   }
 }
 
@@ -585,11 +602,12 @@ export function reuseSearch(destInput, terms, roots, { maxPerTerm = DEFAULT_PER_
   checkTerms(terms)
   const index = freshIndex(dest)
   const fast = terms.map(term => (index ? indexedResult(dest, index, term, maxPerTerm) : null))
-  const open = terms.filter((_, i) => fast[i] === null)
+  const open = terms.filter((_, i) => fast[i] === null || !fast[i].complete)
   const none = { searchedFiles: 0, results: [] }
   const text = open.length > 0 ? textSearch(dest, open, maxPerTerm) : none
   const byTerm = new Map(text.results.map(r => [r.term, r]))
-  const results = terms.map((term, i) => fast[i] ?? byTerm.get(term))
+  const results = terms.map((term, i) => mergeResults(fast[i], byTerm.get(term), maxPerTerm))
+    .map(({ fileSet, ...result }) => result)
   return { dest, searchedFiles: text.searchedFiles, results, note: REUSE_NOTE }
 }
 
