@@ -16,7 +16,7 @@ Work in progress lives in a **virtual PR**, not on the real branch:
 | Research brief, reuse map, module mind map, comment-worthy code | `research-<seat-id>.md` | never |
 | Line remarks, questions and notes between Coder and Reviewer | review thread `## Line remarks` and `## Q&A`, Push JSON `qa` | never (and never in code comments) |
 | QA verdict, triage, check ledger | `qa-…`, `triage-…`, `check-ledger.md` | never |
-| The Coder's code | a `side/<dept>-<topic>` branch, pushed to origin by the seat; no push-ok needed | side branches only, never the publication branch |
+| The Coder's code | a `side/<dept>-<topic>` branch, local only (client policy: no pushes in virtual work) | never |
 | Team board, seat registry, feedback ledger | fixed-name files in `non-final/` | never |
 
 All of it is gitignored (the installer writes the `.gitignore` block).
@@ -33,10 +33,10 @@ exist; the real branch stays clean until the work is approved.
    stay aligned.
 2. **Cut a side branch**: `side/<dept>-<topic>`, marked by
    `sideBranchName`, backed by a detached worktree the Orchestrator creates
-   with `git worktree add --detach` ([side-work.md](side-work.md)). The seat
-   pushes its side branch to origin with
-   `git push origin HEAD:refs/heads/side/<dept>-<topic>`; that needs no
-   push-ok. A push to the publication branch always does.
+   with `git worktree add --detach` ([side-work.md](side-work.md)). Client
+   policy: no pushes in virtual work. The side branch stays local; a seat
+   does not push it to origin. Every real push needs the person's push-ok
+   (`/devops push-scope all` makes the gate enforce that for side branches).
 3. **Virtual review.** The Coder writes Push JSON and a Handoff before the
    first review. Reviewers compare the JSON to the side-branch tree against
    `<integration-base>`. Then Security, then QA
@@ -54,9 +54,10 @@ exist; the real branch stays clean until the work is approved.
    real history only when the person approves the merge reports for it
    (`/devops push-ok REPORT...`, or `merge-ok` / `done` naming them;
    [scrum-meetings.md](scrum-meetings.md), Done). The PR branch the person
-   sees and reviews then carries **compressed** history: closed thoughts
-   move to `final/` (local), keep-commits are replayed with their messages,
-   process files are folded away, and the Orchestrator pushes **once,
+   sees and reviews then carries **squashed** history: closed thoughts
+   move to `final/` (local), the approved work for each merge report becomes
+   one commit (its message keeps the `Goal:` trailers), process files are
+   folded away, and the Orchestrator pushes **once,
    after the human authorizes that push**
    ([thoughts-layout.md](thoughts-layout.md), One push).
 7. **Folding several AI branches** (for example `cursor/*`, `claude/*`,
