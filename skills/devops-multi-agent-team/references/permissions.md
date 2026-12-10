@@ -68,6 +68,12 @@ and a person word typed through a script.
 | `ba-document` | the Business Analyst | - | - |
 | `ba-pass` | the Business Analyst | - | - |
 | `budget` | the team lead, Orchestration | the work row | - |
+| `clock` | anyone | - | - |
+| `clock-advance` | Orchestration | - | - |
+| `clock-join` | the person (verified token) | - | - |
+| `clock-leave` | the person (verified token) | - | - |
+| `clock-report` | a bound seat | - | - |
+| `clock-waive` | the person (verified token) | - | - |
 | `close` | Orchestration | - | - |
 | `closure` | anyone | - | showing |
 | `closure.set` | the person (verified token) | - | `closure` with `level` |
@@ -204,4 +210,4 @@ and a person word typed through a script.
 
 ## MCP tools that run a word
 
-`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`
+`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`, `clock_status` -> `clock`, `clock_advance` -> `clock-advance`, `clock_report` -> `clock-report`

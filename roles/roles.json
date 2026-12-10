@@ -14,7 +14,7 @@
       "feedbackTo": ["coder", "business-analyst"],
       "feedbackFrom": ["integrator", "reviewer"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["research-to-coder"],
           "receives": ["research-send-back"]
@@ -35,7 +35,7 @@
       "feedbackTo": ["reviewer", "ci"],
       "feedbackFrom": ["ci", "integrator", "qa", "researcher", "reviewer", "security", "ticket-lead", "verifier"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["research-send-back", "coder-to-review"],
           "receives": ["triage", "review-send-back", "security-send-back", "research-to-coder"]
@@ -56,7 +56,7 @@
       "feedbackTo": ["coder", "researcher", "security"],
       "feedbackFrom": ["cleaner", "coder", "qa"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["review-send-back", "review-to-qa"],
           "receives": ["coder-to-review"]
@@ -78,7 +78,7 @@
       "feedbackTo": ["coder", "qa"],
       "feedbackFrom": ["reviewer"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["security-send-back", "security-signoff"],
           "receives": ["qa-to-security"]
@@ -99,7 +99,7 @@
       "feedbackTo": ["coder", "reviewer", "cleaner"],
       "feedbackFrom": ["security", "verifier"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["triage", "qa-to-security"],
           "receives": ["review-to-qa"]
@@ -120,7 +120,7 @@
       "feedbackTo": ["coder", "integrator"],
       "feedbackFrom": ["coder"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": [],
           "receives": []
@@ -141,7 +141,7 @@
       "feedbackTo": ["coder", "qa"],
       "feedbackFrom": [],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": [],
           "receives": []
@@ -162,7 +162,7 @@
       "feedbackTo": ["coder", "researcher"],
       "feedbackFrom": ["ci"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": [],
           "receives": []
@@ -204,7 +204,7 @@
       "feedbackTo": ["reviewer"],
       "feedbackFrom": ["qa"],
       "sprint": {
-        "meetings": ["planning", "daily", "review", "retro"],
+        "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": [],
           "receives": []

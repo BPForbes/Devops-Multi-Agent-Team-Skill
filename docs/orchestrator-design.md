@@ -1206,6 +1206,11 @@ nothing, or leaves persistence to the caller.
 - `devops-teams.mjs`: per-team boards (sections 3 and 10). Each team keeps its
   own board.
 - `devops-ticks.mjs`: the server's tick counter (sections 1, 9 and 16.6).
+- `devops-clock.mjs`: the shared [day, tick] virtual clock, its meeting calendar,
+  lockstep advance, work reports and waivers (`clock_status`, `clock_advance`,
+  `clock_report`); it supersedes the tick counter for virtual time.
+- `devops-effort.mjs`: agent active time and tokens read from a session
+  transcript, and the rolling observed ratio (calibration only).
 - `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).
 
 ## 16.29 Comments moved out of hooks

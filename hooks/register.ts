@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
+import { CLOCK_FILE, clockPromptLine } from './clock'
 import { scriptProblem } from './forge'
 import { fencedOutput, untrusted } from './untrusted'
 import {
@@ -35,17 +36,19 @@ const HUMAN_ONLY_WORDS = new Set([
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve', 'sprint-waive', 'override',
+  'clock-waive', 'clock-join', 'clock-leave',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness',
+  'clock-waive', 'clock-join', 'clock-leave',
 ])
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
-  'identity', 'seat-move', 'fire',
+  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -1642,9 +1645,14 @@ export const register: Register = on => {
           scope: 'session' as const,
         }]
       : []
+    const stored = await $.fs.read(`${root}/${CLOCK_FILE}`).catch(() => undefined)
+    const clockLine = clockPromptLine(stored)
+    const clockSection = clockLine === undefined
+      ? []
+      : [{ id: `${PLUGIN}:clock`, text: clockLine, scope: 'session' as const }]
     const briefed = (await $.state.get(BRIEFED_REF)).value === true
     if (languages.length === 0 && !hasProfile && !briefed) {
-      return { sections: [...composed.sections, ...mindmapSection] }
+      return { sections: [...composed.sections, ...clockSection, ...mindmapSection] }
     }
     const gates = await $.state.get(GATES_REF)
     const lint = await $.state.get(LINT_MODE_REF)
@@ -1656,6 +1664,11 @@ export const register: Register = on => {
       lintMode: lint.value ?? 'warn',
       standards: standards ? untrusted(standards, { source: 'standards' }) : undefined,
     })
-    return { sections: [...composed.sections, { id: `${PLUGIN}:context`, text, scope: 'session' as const }, ...mindmapSection] }
+    return {
+      sections: [
+        ...composed.sections, { id: `${PLUGIN}:context`, text, scope: 'session' as const },
+        ...clockSection, ...mindmapSection,
+      ],
+    }
   })
 }

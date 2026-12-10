@@ -720,3 +720,41 @@ test('a server bound to a seat refuses a typed agent that is another seat', asyn
     assert.match(out.text, /cannot act as/)
   })
 })
+
+test('clock tools: closed schemas, clock_status read-only, clock_advance for Orchestration',
+  async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c, tools }) => {
+    for (const name of ['clock_status', 'clock_advance', 'clock_report']) {
+      const { inputSchema, annotations } = toolOf(tools, name)
+      assert.equal(inputSchema.additionalProperties, false, `${name} schema is closed`)
+      for (const field of SPOOF_FIELDS) assert.equal(inputSchema.properties?.[field], undefined)
+      assert.equal(annotations.readOnlyHint, name === 'clock_status', name)
+      assert.equal(TOOL_VERB[name] in VERBS, true, `${name} maps to a verb`)
+    }
+    const status = await c.call('clock_status', { dest })
+    assert.equal(status.isError, false, status.text)
+    assert.match(JSON.parse(status.text).text, /Sprint 1, day 1 of 10, tick 1 of 32/)
+    const advanced = await c.call('clock_advance', { dest, ticks: 1 })
+    assert.equal(advanced.isError, true)
+    assert.match(advanced.text, /needs orch/)
+    const both = await c.call('clock_report', { dest, work: work.main, ticks: 1, points: 0.125 })
+    assert.equal(both.isError, true, 'ticks and points together are refused')
+    const skipped = await c.call('clock_report', { dest, work: work.main, ticks: 1 })
+    assert.equal(skipped.isError, false, skipped.text)
+    assert.match(JSON.parse(skipped.text).skipped, /no clock/, 'no clock file, nothing recorded')
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    const out = await c.call('clock_advance', { dest, ticks: 1 })
+    assert.equal(out.isError, false, out.text)
+    assert.equal(JSON.parse(out.text).stop.kind, 'meeting')
+  })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const out = await c.call('work_accept', { dest, id: work.main, agent: SEAT.coder })
+    assert.equal(out.isError, true)
+    assert.match(out.text, /cannot be accepted yet: a meeting is due/)
+    const due = await c.call('clock_report', { dest, work: work.main, ticks: 1 })
+    assert.equal(due.isError, true)
+    assert.match(due.text, /meeting is due/)
+  })
+})

@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+  CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
+  clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingsOf,
+  positionOf, report, sprintCalendar, ticksForPoints, waive,
+} from './devops-clock.mjs'
+
+const TEAMS = ['team-aaaaaa', 'team-bbbbbb']
+const SEAT = 'agent-111111'
+
+test('the [day, tick] clock rolls days and sprints over', () => {
+  assert.deepEqual(advanceClock([1, 32]).clock, [2, 1])
+  const rolled = advanceClock([10, 32])
+  assert.deepEqual(rolled.clock, [1, 1])
+  assert.equal(rolled.newSprints, 1)
+  assert.deepEqual(advanceClock([3, 3], ticksForPoints(1)).clock, [3, 11])
+  assert.equal(ticksForPoints(2), 16)
+  assert.equal(CLOCK_CONFIG.ticksPerDay * CLOCK_CONFIG.daysPerSprint, 320)
+  assert.throws(() => advanceClock([1, 1], -1), /whole number/)
+})
+
+test('a [day, tick] reads as a weekday and a quarter hour of a 9-to-5 day', () => {
+  assert.equal(calendarLabel([4, 16]), 'Thu 12:45-13:00')
+  assert.equal(calendarLabel([1, 1]), 'Mon 09:00-09:15')
+  assert.equal(calendarLabel([10, 32]), 'Fri 16:45-17:00')
+  assert.ok(compareClock([2, 1], [1, 32]) > 0)
+})
+
+test('lockstep: a seat behind holds the clock, an idle seat does not', () => {
+  assert.equal(canAdvance([3, 4], [{ id: 'a', doneThrough: [3, 3] }]), false)
+  assert.equal(canAdvance([3, 4], [{ id: 'a', idle: true, doneThrough: [1, 1] }]), true)
+  assert.equal(canAdvance([3, 4], [{ id: 'a', doneThrough: [3, 4] }]), true)
+})
+
+test('absolute indexes and positions agree', () => {
+  const at = { sprint: 2, day: 4, tick: 16 }
+  const p = positionOf(indexOf(at))
+  assert.deepEqual([p.sprint, p.day, p.tick], [2, 4, 16])
+})
+
+test('the calendar: planning day 1, a daily each day, weekly refinement, review and retro day 10',
+  () => {
+  const rows = sprintCalendar(['team-aaaaaa'])
+  const of = kind => rows.filter(r => r.kind === kind)
+  assert.deepEqual(of('planning').map(r => [r.day, r.tick, r.ticks]), [[1, 1, 16]])
+  const dailies = of('daily')
+  assert.equal(dailies.length, 10)
+  assert.deepEqual(dailies.map(r => r.day), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  assert.deepEqual([dailies[0].tick, dailies[1].tick], [17, 1])
+  assert.deepEqual(of('refinement').map(r => [r.day, r.ticks]), [[3, 4], [8, 4]])
+  assert.deepEqual(of('review').map(r => [r.day, r.tick, r.team]), [[10, 2, JOINT]])
+  assert.deepEqual(of('retro').map(r => [r.day, r.tick]), [[10, 10]])
+  assert.deepEqual(sprintCalendar([]), [])
+})
+
+test('the clock stops at a due meeting and holding it lets the meeting\'s ticks pass once', () => {
+  let state = initialClock()
+  const first = advance(state, { teams: TEAMS, working: [], ticks: 5 })
+  assert.equal(first.moved, 0)
+  assert.equal(first.stop.kind, 'meeting')
+  assert.equal(first.stop.meetings.length, 2)
+  for (const team of TEAMS) {
+    state = markHeld(state, { teams: TEAMS, kind: 'planning', team, by: 'lead', at: 't' }).state
+  }
+  const after = advance(state, { teams: TEAMS, working: [SEAT], ticks: 40 })
+  assert.equal(after.moved, MEETING_TICKS.planning)
+  assert.equal(after.stop.kind, 'meeting', 'the day 1 daily stops it next')
+  assert.deepEqual(positionOf(after.state.now).clock, [1, 17])
+  assert.equal(after.state.agents[SEAT].through, 15, 'the seat is brought to the present')
+})
+
+test('lockstep in the live clock: a seat finishes the tick; a held seat is listed for firing',
+  () => {
+  const peer = 'agent-222222'
+  const working = [SEAT, peer]
+  let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) }
+  for (let call = 0; call < 3; call += 1) {
+    const out = advance(state, { teams: [], working, ticks: 1 })
+    assert.equal(out.stop.kind, 'waiting')
+    assert.deepEqual(out.delayed, [], 'blocked calls that move nothing fire no one')
+    state = out.state
+  }
+  state = report(state, { seat: peer, idle: true, ticks: 2, teams: [] }).state
+  assert.deepEqual(advance(state, { teams: [], working, ticks: 1 }).delayed, [])
+  state = report(state, { seat: peer, idle: true, ticks: 1, teams: [] }).state
+  let out = advance(state, { teams: [], working, ticks: 1 })
+  assert.deepEqual(out.stop.seats, [SEAT])
+  assert.equal(out.delayed.length, 1)
+  assert.equal(out.delayed[0].fire.kind, 'delayed')
+  assert.equal(out.delayed[0].fire.seat, SEAT)
+  assert.match(out.delayed[0].fire.reason, /while the team worked 3 ticks past it$/)
+  state = report(out.state, { seat: SEAT, work: 'work-aaaaaa', ticks: 8, teams: [] }).state
+  assert.equal(state.agents[SEAT].held, 0, 'a report resets the held count')
+  out = advance(state, { teams: [], working, ticks: 20 })
+  assert.equal(out.moved, 3, 'the clock passes the ticks both seats finished')
+  assert.deepEqual(out.stop.seats, [peer])
+})
+
+test('a report counts working ticks per item, 8 a point, and stops before the next meeting', () => {
+  let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 3, tick: 6 }) }
+  for (const m of dueMeetings(state, TEAMS)) {
+    state = waive(state, { teams: TEAMS, meeting: m.id, reason: 'test setup', at: 't' }).state
+  }
+  const out = report(state, { seat: SEAT, work: 'work-aaaaaa', ticks: 8, done: true, teams: TEAMS })
+  assert.equal(out.recorded, 8)
+  assert.equal(out.item.points, 1)
+  assert.deepEqual(out.item.start.clock, [3, 6])
+  assert.deepEqual(out.item.end.clock, [3, 13])
+  const late = { ...out.state, now: indexOf({ sprint: 1, day: 3, tick: 30 }) }
+  const cut = report(late, { seat: SEAT, work: 'work-bbbbbb', ticks: 8, teams: TEAMS })
+  assert.equal(cut.recorded, 3, 'the day 4 daily starts at tick 1')
+  assert.equal(cut.deferred, 5)
+  assert.throws(() => report(late, { seat: SEAT, work: 'w', ticks: 33, teams: TEAMS }), /0 to 32/)
+  const idle = report(late, { seat: 'agent-222222', idle: true, ticks: 2, teams: TEAMS })
+  assert.equal(idle.state.agents['agent-222222'].through, late.now + 1)
+  assert.equal(Object.keys(idle.state.items).length, 1, 'idle ticks count as no work')
+})
+
+test('a report is refused while a meeting is due, and a seat may not run a day ahead', () => {
+  const state = initialClock()
+  const early = () => report(state, { seat: SEAT, work: 'w', ticks: 1, teams: TEAMS })
+  assert.throws(early, /meeting is due/)
+  const ahead = { ...initialClock(), now: 0, agents: { [SEAT]: { through: 40, held: 0 } } }
+  assert.throws(() => report(ahead, { seat: SEAT, work: 'w', ticks: 1, teams: [] }), /day ahead/)
+})
+
+test('the person in a meeting stops the clock; leaving restarts it with no double count', () => {
+  let state = initialClock()
+  const id = dueMeetings(state, ['team-aaaaaa'])[0].id
+  state = join(state, { teams: ['team-aaaaaa'], meeting: id, at: 't' }).state
+  const one = { teams: ['team-aaaaaa'], kind: 'planning', team: 'team-aaaaaa', by: 'l', at: 't' }
+  state = markHeld(state, one).state
+  const stuck = advance(state, { teams: ['team-aaaaaa'], working: [], ticks: 5 })
+  assert.equal(stuck.moved, 0)
+  assert.equal(stuck.stop.kind, 'person')
+  state = leave(state, { at: 't' }).state
+  const moved = advance(state, { teams: ['team-aaaaaa'], working: [], ticks: 40 })
+  assert.equal(moved.moved, MEETING_TICKS.planning)
+})
+
+test('a waiver lets the clock pass a meeting without spending its ticks', () => {
+  const state = initialClock()
+  const asked = { teams: ['team-aaaaaa'], meeting: 'due', reason: 'no agenda', at: 't' }
+  const waived = waive(state, asked)
+  assert.equal(waived.waived.length, 1)
+  const out = advance(waived.state, { teams: ['team-aaaaaa'], working: [], ticks: 40 })
+  assert.deepEqual(positionOf(out.state.now).clock, [1, 17], 'it stops at the next meeting')
+  assert.throws(() => waive(state, { ...asked, reason: ' ' }),
+    /says why/)
+})
+
+test('work starts after a held meeting and runs straight through a waived one', () => {
+  const team = ['team-aaaaaa']
+  const plan = { teams: team, kind: 'planning', team: team[0], by: 'lead', at: 't' }
+  const held = markHeld(initialClock(), plan)
+  const afterHeld = report(held.state, { seat: SEAT, work: 'work-1', ticks: 4, teams: team })
+  assert.equal(afterHeld.recorded, 0, 'the held planning fills day 1 up to the daily')
+  assert.equal(afterHeld.deferred, 4)
+  const skip = { teams: team, meeting: 'due', reason: 'no agenda', at: 't' }
+  const waived = waive(initialClock(), skip)
+  const afterWaived = report(waived.state, { seat: SEAT, work: 'work-1', ticks: 4, teams: team })
+  assert.equal(afterWaived.recorded, 4, 'a waived meeting is no boundary')
+  assert.deepEqual(afterWaived.item.start.clock, [1, 1])
+})
+
+test('a daily is held for today only; other kinds may be held early', () => {
+  const state = initialClock()
+  const daily = markHeld(state, { teams: TEAMS, kind: 'daily', team: TEAMS[0], by: 'l', at: 't' })
+  assert.equal(daily.meeting, 's1-d1t17-daily-team-aaaaaa')
+  const later = { ...state, now: indexOf({ sprint: 1, day: 2, tick: 1 }) }
+  const refine = { teams: TEAMS, kind: 'refinement', team: TEAMS[1], by: 'l', at: 't' }
+  const held = markHeld(later, refine)
+  assert.equal(held.meeting, 's1-d3t2-refinement-team-bbbbbb')
+  const review = markHeld(later, { teams: TEAMS, kind: 'review', team: TEAMS[1], by: 'l', at: 't' })
+  assert.equal(review.meeting, `s1-d10t2-review-${JOINT}`)
+})
+
+test('end to end: one sprint, every meeting comes due in order, then the next sprint starts',
+  () => {
+  const teams = ['team-aaaaaa']
+  const seat = SEAT
+  let state = initialClock()
+  const order = []
+  let workDone = 0
+  for (let guard = 0; guard < 2000; guard += 1) {
+    const due = dueMeetings(state, teams)
+    if (due.length > 0) {
+      for (const m of due) {
+        order.push(`d${m.day}t${m.tick}:${m.kind}`)
+        const team = m.team === JOINT ? teams[0] : m.team
+        state = markHeld(state, { teams, kind: m.kind, team, by: 'lead', at: 't' }).state
+      }
+      continue
+    }
+    const before = positionOf(state.now).sprint
+    const out = advance(state, { teams, working: [seat], ticks: 32 })
+    if (out.stop.kind === 'waiting') {
+      const r = report(out.state, { seat, work: `work-${workDone}`, ticks: 8, done: true, teams })
+      workDone += r.recorded > 0 ? 1 : 0
+      state = r.state
+      if (r.recorded === 0) {
+        state = { ...state, agents: { ...state.agents, [seat]: { through: state.now, held: 0 } } }
+      }
+      continue
+    }
+    state = out.state
+    if (positionOf(state.now).sprint > before) break
+  }
+  assert.equal(positionOf(state.now).sprint, 2, 'the clock rolled into sprint 2')
+  assert.deepEqual(positionOf(state.now).clock, [1, 1])
+  const expected = ['d1t1:planning', 'd1t17:daily']
+  for (let day = 2; day <= 10; day += 1) {
+    expected.push(`d${day}t1:daily`)
+    if (day === 3 || day === 8) expected.push(`d${day}t2:refinement`)
+  }
+  expected.push('d10t2:review', 'd10t10:retro')
+  assert.deepEqual(order, expected)
+  assert.ok(workDone > 0)
+  const view = clockView(state, { teams, working: [seat] })
+  assert.equal(view.sprint, 2)
+  assert.equal(view.due[0].kind, 'planning', 'sprint 2 opens with its planning due')
+  assert.match(clockLine(view), /never state a day yourself/)
+})
+
+test('a sprint rollover carries unfinished items for the BA', () => {
+  const state = {
+    ...initialClock(), now: indexOf({ sprint: 1, day: 10, tick: 32 }),
+    items: {
+      'work-aaaaaa': { seat: SEAT, start: 0, ticks: 4 },
+      'work-bbbbbb': { seat: SEAT, start: 0, ticks: 8, end: 7 },
+    },
+  }
+  const out = advance(state, { teams: [], working: [], ticks: 1 })
+  assert.deepEqual(out.carry.map(i => i.work), ['work-aaaaaa'])
+  assert.equal(out.state.carried[0].to, 2)
+})
+
+test('meetingsOf reports held, waived, due and upcoming', () => {
+  let state = initialClock()
+  const first = { teams: TEAMS, kind: 'planning', team: TEAMS[0], by: 'l', at: 't' }
+  state = markHeld(state, first).state
+  const second = `s1-d1t1-planning-${TEAMS[1]}`
+  state = waive(state, { teams: TEAMS, meeting: second, reason: 'r', at: 't' }).state
+  const status = Object.fromEntries(meetingsOf(state, TEAMS).map(m => [m.id, m.status]))
+  assert.equal(status[`s1-d1t1-planning-${TEAMS[0]}`], 'held')
+  assert.equal(status[`s1-d1t1-planning-${TEAMS[1]}`], 'waived')
+  assert.equal(status[`s1-d1t17-daily-${TEAMS[0]}`], 'upcoming')
+})
+
+test('the prompt hook reads the clock with the same numbers as CLOCK_CONFIG', async () => {
+  const fs = await import('node:fs')
+  const source = fs.readFileSync(new URL('../hooks/clock.ts', import.meta.url), 'utf8')
+  const constant = name => Number(source.match(new RegExp(`const ${name} = (\\d+)`))[1])
+  assert.equal(constant('TICK_MINUTES'), CLOCK_CONFIG.tickMinutes)
+  assert.equal(constant('TICKS_PER_DAY'), CLOCK_CONFIG.ticksPerDay)
+  assert.equal(constant('DAYS_PER_SPRINT'), CLOCK_CONFIG.daysPerSprint)
+  assert.equal(constant('DAYS_PER_WEEK'), CLOCK_CONFIG.daysPerWeek)
+  assert.equal(constant('DAY_START_MINUTES'), CLOCK_CONFIG.dayStartMinutes)
+  assert.match(source, /CLOCK_FILE = '\.devops\/clock\.json'/)
+})
+
+test('clock_advance moves at most one sprint per call', () => {
+  const state = { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) }
+  assert.throws(() => advance(state, { teams: [], working: [], ticks: 321 }), /from 1 to 320/)
+})
+
+test('marking done with no ticks works even when the seat is a day ahead', () => {
+  const ahead = { ...initialClock(), agents: { [SEAT]: { through: 40, held: 0 } } }
+  const done = report(ahead, { seat: SEAT, work: 'w', ticks: 0, done: true, teams: [] })
+  assert.equal(done.recorded, 0)
+  assert.throws(() => report(ahead, { seat: SEAT, work: 'w', ticks: 1, teams: [] }), /day ahead/)
+})
+
+test('a report ends no more than one day ahead of the clock; the rest is deferred', () => {
+  const state = { ...initialClock(), now: 97, agents: { [SEAT]: { through: 127, held: 0 } } }
+  const out = report(state, { seat: SEAT, work: 'w', ticks: 32, done: true, teams: [] })
+  assert.equal(out.recorded, 1)
+  assert.equal(out.deferred, 31)
+  assert.equal(out.state.agents[SEAT].through, 128)
+  assert.equal(out.item.end, undefined, 'a done with ticks deferred leaves the item open')
+})
+
+test('an item starts at its first recorded tick, not at an empty first report', () => {
+  const team = ['team-aaaaaa']
+  const plan = { teams: team, kind: 'planning', team: team[0], by: 'lead', at: 't' }
+  const held = markHeld(initialClock(), plan)
+  const empty = report(held.state, { seat: SEAT, work: 'work-1', ticks: 4, teams: team })
+  assert.equal(empty.recorded, 0)
+  const daily = markHeld(empty.state, { ...plan, kind: 'daily' })
+  const out = report(daily.state, { seat: SEAT, work: 'work-1', ticks: 4, teams: team })
+  assert.equal(out.recorded, 4)
+  assert.deepEqual(out.item.start.clock, [1, 18])
+})
+
+test('markHeld with a board meeting id marks once, so a retry marks nothing new', () => {
+  const plan = { teams: TEAMS, kind: 'refinement', team: TEAMS[0], by: 'l', at: 't' }
+  const first = markHeld(initialClock(), { ...plan, board: 'meeting-aaaaaa' })
+  const again = markHeld(first.state, { ...plan, board: 'meeting-aaaaaa' })
+  assert.equal(again.meeting, first.meeting)
+  assert.equal(again.state, first.state, 'the second refinement stays unmarked')
+})

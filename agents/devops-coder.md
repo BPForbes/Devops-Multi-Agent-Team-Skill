@@ -130,6 +130,9 @@ assumptions), Guidance (pattern, applies when, do not repeat), Not verified, Tes
 
 Write `push-<seat-id>.json` and a Handoff `To: Reviewer` with `Authors:`,
 the commands you ran (exit codes), and anything `NOT RUN`.
+When the project has a clock (`clock_status` shows `started: true`), record
+the item's working ticks with `clock_report` (8 ticks a point, `done` when it
+is finished) before the Handoff.
 
 ## Independence
 
@@ -159,3 +162,18 @@ with at most a one-line pointer in code. Local detail that is only true of a few
 lines (a reason, a constraint, a trap or a sentinel) stays a code comment, not a
 new doc page. No comment on a variable or constant; an export's contract that is
 not obvious from its name and signature is one line. Follow `comment-standards.md`.
+
+## The clock
+
+Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a
+day, 10 days a sprint. Quote `clock_status` for the day and sprint; never
+state one yourself. The rest applies only when the project has a clock
+(`clock_status` shows `started: true`); otherwise skip it. When you stop work
+on an item, record its ticks with `clock_report` (8 ticks are one story point;
+`done` once it is finished), and record time spent waiting with `idle`. A
+report stops before the next meeting or one day ahead of the clock: if it
+returns `deferred` above 0 the item is not finished, so attend the meeting,
+then report the deferred ticks and put `done` on that last report. While a
+meeting is due you can neither report nor accept work: attend it. The clock
+waits for every seat with open work, so a seat the team has worked 3 ticks
+past while the clock waited on it is reported to the Business Analyst.

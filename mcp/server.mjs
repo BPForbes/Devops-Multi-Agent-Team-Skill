@@ -40,6 +40,9 @@ import {
   mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
+  CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS,
+} from '../scripts/devops-clock.mjs'
+import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
 import { demandedRole } from '../scripts/devops-duty.mjs'
@@ -146,6 +149,8 @@ const MAX_HOURS_ENTRY = 24
 const MAX_POINTS_ENTRY = 1000
 const MAX_LOG_NOTE = 500
 const MAX_BUDGET = 100000
+/** A clock report records at most one day. */
+const MAX_REPORT_POINTS = MAX_REPORT_TICKS / CLOCK_CONFIG.ticksPerPoint
 const MAX_REASSIGN_SEATS = 8
 const MAX_BRANCH_NAME = 200
 const MAX_EVIDENCE = 20
@@ -170,7 +175,7 @@ const NEW_TOOLS = new Set([
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
-  'memory_override_record',
+  'memory_override_record', 'clock_status', 'clock_advance', 'clock_report',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -328,6 +333,16 @@ const dirOf = args => projectDir(args)
 const teamAction = (args, change) => orch.teamAction(dirOf(args), args.team, change)
 const readBoard = args => orch.readBoard(dirOf(args))
 const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
+
+/**
+ * meeting_hold again by the lead who held it: the board is already saved, so
+ * only the clock step runs (it marks nothing twice). Undefined otherwise.
+ */
+function clockRetry(args) {
+  const prior = orch.readBoard(dirOf(args)).meetings?.[args.id]
+  const again = prior?.state === 'held' && prior.lead === args.caller
+  return again ? { meeting: args.id, retried: true } : undefined
+}
 const readLedger = args => orch.readLedger(dirOf(args))
 const ledgerChange = (args, change) => orch.ledgerChange(dirOf(args), change)
 const readLoop = args => orch.readLoop(dirOf(args))
@@ -477,6 +492,13 @@ const MAX_CATALOG_DEPTH = 3
 const seatModuleProps = {
   dest, agent: { type: 'string' }, work: { type: 'string' }, module: { type: 'string' },
 }
+
+/** work_accept's board change, once no clock meeting is due. */
+const acceptWorkOn = args => boardChange(args, board => ({
+  board: acceptWork(board, {
+    id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
+  }),
+}))
 
 const TOOLS = [
   {
@@ -1449,6 +1471,8 @@ const TOOLS = [
       '(finished after its last daily or the sprint start) attends, and its `done`',
       'names the work id;',
       'otherwise the hold is refused. The record keeps work_done { agent, work, goal }.',
+      'Called again by the lead after the meeting was held, only the clock is marked',
+      '(once), so a retry after a failed clock write is safe.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1463,15 +1487,17 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      const held = boardChange(args, board => ({
+      const held = clockRetry(args) ?? boardChange(args, board => ({
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
           loopBa: orch.analystOf(dirOf(args)),
         }),
       }))
+      const clock = orch.clockMeetingHeld(dirOf(args), args.id)
+      const marked = clock === undefined ? held : { ...held, clockMeeting: clock }
       const report = orch.reportClosed(dirOf(args), args.id)
-      return report === undefined ? held : { ...held, sprintReport: report }
+      return report === undefined ? marked : { ...marked, sprintReport: report }
     },
   },
   {
@@ -1877,7 +1903,10 @@ const TOOLS = [
   },
   {
     name: 'work_accept',
-    description: 'The assigned seat accepts the work it was given.',
+    description: [
+      'The assigned seat accepts the work it was given. Refused while a clock meeting is due',
+      '(clock_status): the lead holds it or the person waives it first.',
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: { dest, id: { type: 'string' }, agent: { type: 'string' } },
@@ -1885,11 +1914,11 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: acceptWork(board, {
-        id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
-      }),
-    })),
+    run: args => {
+      const meeting = orch.clockMeetingRefusal(dirOf(args))
+      if (meeting !== undefined) throw new Error(`${args.id} cannot be accepted yet: ${meeting}`)
+      return acceptWorkOn(args)
+    },
   },
   {
     name: 'work_complete',
@@ -2536,6 +2565,66 @@ const TOOLS = [
     argumentRules: { oneOf: [{ required: ['hours'] }, { required: ['points'] }] },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'hours'),
+  },
+  {
+    name: 'clock_status',
+    description: [
+      'The shared virtual clock: sprint, day (1-10, Mon-Fri), tick (15 virtual minutes, 32 a',
+      'day, 9 to 5), the meetings due now and next, and the seats the clock waits on. It is the',
+      'one source of truth for the day and the sprint: quote it, never state a day yourself.',
+      '`started` is false while the project has no clock file: then skip clock_report.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object', properties: { dest }, additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'clock'),
+  },
+  {
+    name: 'clock_advance',
+    description: [
+      'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
+      'tick passes only when every seat with open work has finished it (lockstep), no meeting',
+      'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
+      'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
+      'the team has worked 3 ticks past while the clock waited on them come back as',
+      '`delayed` with the fire payload the BA sends;',
+      'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, ticks: { type: 'integer', minimum: 1, maximum: MAX_ADVANCE_TICKS } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'clock-advance'),
+  },
+  {
+    name: 'clock_report',
+    description: [
+      'Record your working ticks on your own work item (8 ticks are one story point), or',
+      '`points`; `done` marks the item finished. With `idle` and no work, record ticks spent',
+      'waiting, which count as no work. Work starts where you left off and stops before the',
+      'next meeting or one day ahead of the clock (the rest comes back as `deferred`, and',
+      '`done` then leaves the item open). Refused while a meeting is due. With no clock',
+      'file it records nothing and returns `skipped`.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, work: { type: 'string' },
+        ticks: { type: 'integer', minimum: 0, maximum: MAX_REPORT_TICKS },
+        points: { type: 'number', exclusiveMinimum: 0, maximum: MAX_REPORT_POINTS },
+        done: { type: 'boolean' }, idle: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    argumentRules: {
+      oneOf: [{ required: ['ticks'] }, { required: ['points'] }],
+      anyOf: [{ required: ['work'] }, { required: ['idle'] }],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'clock-report'),
   },
   {
     name: 'work_budget',

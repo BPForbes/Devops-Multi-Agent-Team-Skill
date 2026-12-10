@@ -40,6 +40,9 @@ export const VERBS = Object.freeze({
   vision: row('none', 'client'), answer: row('none', 'client'),
   satisfied: row('none', 'client'), continue: row('none', 'client'),
   'sprint-waive': row('none', 'client'),
+  clock: open(), 'clock-advance': row('none', 'orch'), 'clock-report': row('none', 'seat'),
+  'clock-waive': row('none', 'client'), 'clock-join': row('none', 'client'),
+  'clock-leave': row('none', 'client'),
   messages: open(), 'messages.set': row('none', 'client'),
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
@@ -106,6 +109,7 @@ export const TOOL_VERB = Object.freeze({
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
   seat_move: 'seat-move', strictness_show: 'strictness',
   seat_fire: 'fire', fire_pending: 'fire',
+  clock_status: 'clock', clock_advance: 'clock-advance', clock_report: 'clock-report',
 })
 
 export const SETTERS = Object.freeze({

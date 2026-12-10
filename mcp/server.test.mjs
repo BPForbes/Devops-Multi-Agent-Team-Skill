@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
@@ -84,7 +85,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 121)
+    assert.equal(tools.length, 124)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -99,6 +100,9 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
       'goal_scan', 'goal_raise', 'bug_report', 'bug_issue', 'bug_filed', 'work_decide',
     ]
     for (const name of scrum) {
+      assert.ok(tools.includes(name), name)
+    }
+    for (const name of ['clock_status', 'clock_advance', 'clock_report']) {
       assert.ok(tools.includes(name), name)
     }
     const teamTools = ['team_board_open', 'team_item_add', 'team_item_move', 'team_item_signoff']
@@ -646,6 +650,39 @@ const SPIN = {
     S1: { team: 'team-d4d4d4', lead: 'agent-d4d4d4' },
   },
 }
+
+test('meeting_hold again by its lead after a failed clock write marks the clock once',
+  async () => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const up = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
+    const clockPath = path.join(root, CLOCK_FILE)
+    fs.mkdirSync(clockPath, { recursive: true })
+    const args = {
+      dest: root, caller: 'agent-a1a1a1', id: up.meetings[0].id, minutes: 60,
+      attendees: ['agent-a1a1a1', 'agent-b1b1b1'],
+      record: {
+        businessAnalyst: 'agent-b1b1b1', sprintGoal: 'Empty config parses',
+        goals: ['goal-111111'], tasks: [{ goal: 'goal-111111', job: 'coder', title: 'Fix it' }],
+      },
+    }
+    const failed = await c.call('meeting_hold', args)
+    assert.equal(failed.isError, true, 'the clock file cannot be read: the clock step fails')
+    fs.rmSync(clockPath, { recursive: true })
+    fs.writeFileSync(clockPath, JSON.stringify(initialClock()))
+    const again = await c.call('meeting_hold', args)
+    assert.notEqual(again.isError, true, again.text)
+    assert.equal(again.json().retried, true, 'the board kept the hold; only the clock runs')
+    assert.match(again.json().clockMeeting, /^s1-d1t1-planning-/)
+    const twice = await c.call('meeting_hold', args)
+    assert.equal(twice.json().clockMeeting, again.json().clockMeeting)
+    const clock = JSON.parse(fs.readFileSync(clockPath, 'utf8'))
+    assert.equal(Object.keys(clock.held).length, 1, 'marked once')
+    const other = await c.call('meeting_hold', { ...args, caller: 'agent-b2b2b2' })
+    assert.equal(other.isError, true, 'only its lead may hold it again')
+  } finally { c.close() }
+})
 
 test('research plans the teams, Orchestration spins up the board, the lead plans', async () => {
   const root = tmp()
