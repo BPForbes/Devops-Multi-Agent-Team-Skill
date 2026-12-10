@@ -7,8 +7,8 @@ machine. Optional tools make the index more exact; without them a regex reader s
 
 ## The index
 
-`.devops/index/index.json` is local (covered by the exclude block; nothing is committed
-by default). It holds:
+`.devops/index/index.json` is local: its folder carries a `.gitignore` of `*`, so nothing is
+committed even in a shared-config or uninitialised project. It holds:
 
 - **files**: path, module, language, size, content hash, the **method** that read it, the
   imports it declares and the names it uses.
@@ -40,10 +40,13 @@ The optional tools are the *recommended* tier of `packages.json`: `devops-packag
 ### Refreshing
 
 A refresh re-reads only the files whose content hash changed and drops the symbols of deleted
-files: `devops-index refresh [paths...]`, `project_map` (it refreshes first when the index
-is stale), or automatically after a successful `git commit` where an index already exists (only
-the files the commit touched). `devops-index refresh --full` rebuilds everything; do it after
-installing a better tool, since unchanged files keep the method that read them.
+files: `devops-index refresh [paths...]` (the package's `devops-index` command; from a checkout,
+`node scripts/devops-index.mjs refresh [paths...]`), `project_map` (it refreshes first when the
+index is stale), or automatically, once, after a successful `git commit` where an index already
+exists (only the files the commit touched; a commit never builds a first index).
+`devops-index refresh --full` rebuilds everything; do it after installing a better tool, since
+unchanged files keep the method that read them. A file edited after `index.scip` was written is
+read by the next tool down until SCIP is regenerated.
 
 Limits: files over 200 KB, generated files (`@generated`, "DO NOT EDIT" in the first lines) and
 minified files are listed but not read; at most 200 symbols and 300 used names per file;
@@ -83,6 +86,16 @@ With `engine: "dependency-cruiser"` (the `dependency-cruiser` package, recommend
 paths, aliases, dynamic imports) and applies the same rules to them; without it the built-in
 importer runs and the install line is returned. The lint gate always uses the built-in
 importer, so it never depends on an optional install.
+
+The built-in importer skips comments and string literals, so an import written in a comment
+or an example string is not an edge. It reads JavaScript, TypeScript, Python (dotted names
+such as `src.core.engine` resolve to the `src/core` module), C, C++, Rust, Go, Java, Kotlin,
+Scala, C#, Terraform and `.csproj` references. `boundaries_check` returns `coverage`: files
+past the 3000-file cap, files over 200 KB and languages whose imports it does not read are
+listed under `coverage.skipped`, and such a run has scope `partial`, never `all`. With `base`,
+it checks the working tree (committed, uncommitted and untracked changes) against the merge
+base, and a `base` git cannot resolve is an error. A `boundaries.json` that does not validate
+blocks the lint gate rather than skipping the check.
 
 ## Measuring
 
