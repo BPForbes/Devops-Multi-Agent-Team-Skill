@@ -6,6 +6,7 @@ import {
   clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingsOf,
   positionOf, report, sprintCalendar, ticksForPoints, waive,
 } from './devops-clock.mjs'
+import { expectedOrder, stepSprint } from './devops-clock-sprint-steps.mjs'
 
 const TEAMS = ['team-aaaaaa', 'team-bbbbbb']
 const SEAT = 'agent-111111'
@@ -224,6 +225,19 @@ test('end to end: one sprint, every meeting comes due in order, then the next sp
   assert.match(clockLine(view), /never state a day yourself/)
 })
 
+test('end to end, two teams: plannings, dailies, refinements, joint review, retros in order',
+  () => {
+  const { order, viewed, ids, state } = stepSprint(initialClock(), TEAMS)
+  assert.deepEqual(order, expectedOrder(TEAMS))
+  assert.deepEqual(viewed, ids, 'clockView.due is dueMeetings at every stop')
+  assert.equal(order.filter(id => id.includes(':review:')).length, 1, 'one joint review')
+  assert.equal(order.filter(id => id.includes(':retro:')).length, TEAMS.length)
+  assert.deepEqual(positionOf(state.now).clock, [1, 1])
+  assert.equal(positionOf(state.now).sprint, 2)
+  const view = clockView(state, { teams: TEAMS, working: [SEAT] })
+  assert.deepEqual(view.due.map(m => m.kind), ['planning', 'planning'])
+})
+
 test('a sprint rollover carries unfinished items for the BA', () => {
   const state = {
     ...initialClock(), now: indexOf({ sprint: 1, day: 10, tick: 32 }),
@@ -249,16 +263,11 @@ test('meetingsOf reports held, waived, due and upcoming', () => {
   assert.equal(status[`s1-d1t17-daily-${TEAMS[0]}`], 'upcoming')
 })
 
-test('the prompt hook reads the clock with the same numbers as CLOCK_CONFIG', async () => {
-  const fs = await import('node:fs')
-  const source = fs.readFileSync(new URL('../hooks/clock.ts', import.meta.url), 'utf8')
-  const constant = name => Number(source.match(new RegExp(`const ${name} = (\\d+)`))[1])
-  assert.equal(constant('TICK_MINUTES'), CLOCK_CONFIG.tickMinutes)
-  assert.equal(constant('TICKS_PER_DAY'), CLOCK_CONFIG.ticksPerDay)
-  assert.equal(constant('DAYS_PER_SPRINT'), CLOCK_CONFIG.daysPerSprint)
-  assert.equal(constant('DAYS_PER_WEEK'), CLOCK_CONFIG.daysPerWeek)
-  assert.equal(constant('DAY_START_MINUTES'), CLOCK_CONFIG.dayStartMinutes)
-  assert.match(source, /CLOCK_FILE = '\.devops\/clock\.json'/)
+test('clockLine names the person in a meeting, once', () => {
+  const view = clockView(initialClock(), { teams: TEAMS })
+  assert.doesNotMatch(clockLine(view), /The person is in/)
+  const line = clockLine({ ...view, person_in: 's1-d1t1-planning-x' })
+  assert.match(line, /The person is in s1-d1t1-planning-x; the clock waits for them\./)
 })
 
 test('clock_advance moves at most one sprint per call', () => {

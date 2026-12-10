@@ -283,6 +283,43 @@ A change that moves one of these contracts is staffed on both sides and validate
      commit on the PR branch, its message summarizing the change and keeping the
      `Goal:` trailers of the folded commits. QA checks the PR branch shows one
      squash commit per merge report.
+- **Timekeeping task** (the client's order, 2026-12-10; applies to every sprint,
+  this one included): every sprint always has one open work item whose job is to
+  keep time, so the shared clock never runs without an owner.
+  1. Owner: the sprint's Business Analyst (it floats between teams). If that seat
+     is fired or replaced, the replacement takes the item with the rest of its
+     open work.
+  2. Opened by Orchestration when the sprint opens (`board_spin_up`), before
+     Sprint Planning, and closed only at the day 10 retro. Unfinished sprints
+     carry it over like any other item (the BA's carry-over notes).
+  3. The owner reports its ticks with `clock_report` each tick it works; the
+     meeting ticks it sits in are clock time, not working ticks. It reads
+     `clock_status` for the day and sprint and never states a day itself.
+  4. It carries no points and no budget, so it never counts toward capacity,
+     velocity or the sprint commitment, and it never holds the clock back:
+     lockstep waits on it like any seat with work. A delay past
+     `STALL_TICKS` is listed as `delayed`; since the BA owns it, Orchestration
+     raises that to the person (the person's order outranks policy) instead of
+     the BA firing itself.
+  5. While a sprint has no teams yet (no board), nothing exists to attach it
+     to: it is created at spin-up, not before.
+- **Handoff policy** (the client's order, 2026-12-10): a handoff is a request from
+  one team to another, and the receiving team answers it. The client is never
+  asked to move a handoff along; only a push needs the client.
+  1. Each seat acts through its own seat agent, never through Orchestration
+     calling a tool as another seat. Orchestration only routes and records.
+  2. The sending team clears its own request first: a member who did not write
+     the goal approves (`handoff_lead_decide`), or the lead when it did not
+     write it. The author never approves its own request.
+  3. The receiving team's lead then approves or denies. A denial is a
+     send-back with a one-line reason and a blame tag (`review-send-back`,
+     `triage`, `security-send-back`), and the author fixes and resends.
+  4. The chain runs on its own, each step as soon as the one before is
+     recorded: `coder-to-review`, `review-to-qa`, `qa-to-security`,
+     `security-signoff`, then the Done chain (`goal_done`).
+  5. Orchestration waits on no one but the seat holding the request. If that
+     seat is idle, Orchestration spawns it and hands it the request.
+  6. Only an action the permission layer blocks is raised to the person.
 - **Tooling wired:** CI `<GitHub Actions | Buildkite | none>` · quality `<Sonar | none>` · security `<Snyk | none>` · tickets `<Linear | GitHub issues | none>` · browser `<MCP | none>`
 - **Story catalog:** project code `<XX>`, baseline `<branch sha>`, linked catalogs `<other repos' .devops/stories paths>`, issue tracker `<GitHub issues>`
 - **Cleanup thresholds** (set in `.devops/standards.json` over the package `standards.json`; the scan does not read this line): function lines `30`, nesting `3`, parameters `4`, duplicate block `6` lines, repeated literal `2`

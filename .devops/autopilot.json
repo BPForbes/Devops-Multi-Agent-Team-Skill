@@ -1,0 +1,725 @@
+{
+  "title": "Timekeeping and sprint meetings, part 2",
+  "weeks": 2,
+  "ba": "agent-13263f",
+  "state": "allocated",
+  "tasks": [
+    {
+      "title": "stage0-clock-closeout",
+      "priority": 1,
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff",
+          "hooks"
+        ]
+      },
+      "description": "Close out Epic 1: hooks/clock.ts parity with scripts/devops-clock.mjs CLOCK_CONFIG and due meetings in the prompt line; retire the old tick in scripts/devops-ticks.mjs, scripts/devops-sprint.mjs and the lease code in scripts/devops-assign.mjs; carry-over notes to the BA; end-to-end clock test.",
+      "acceptance": [
+        "The hook line matches clock_status for the same state",
+        "No production code imports devops-ticks.mjs",
+        "An end-to-end test steps a sprint and meetings come due in order"
+      ],
+      "id": "task-55f90d",
+      "measure": {
+        "scope": {
+          "modules": [
+            "hooks",
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 49,
+        "modules": [
+          "hooks",
+          "scripts/permissions-handoff"
+        ],
+        "languages": 2,
+        "risks": [
+          "concurrency"
+        ],
+        "owner": null,
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false,
+      "risks": [
+        "concurrency"
+      ]
+    },
+    {
+      "title": "stage1-confidence-ranges",
+      "priority": 2,
+      "newSurface": true,
+      "unknowns": true,
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff"
+        ]
+      },
+      "description": "Epic 4: a confidence module (PERT, normal CDF, pooled budgets, critical path, rework chain) and stored O, M, P ranges on work_budget; budget_suggest tool. Blocked on the PERT confidence tab for the full surface.",
+      "acceptance": [
+        "work_budget stores low, high and confidence beside the amount",
+        "budget_suggest returns points, ticks and a percent for a confidence level"
+      ],
+      "id": "task-fb584e",
+      "measure": {
+        "scope": {
+          "modules": [
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 31,
+        "modules": [
+          "scripts/permissions-handoff"
+        ],
+        "languages": 1,
+        "risks": [
+          "concurrency"
+        ],
+        "owner": "scripts/permissions-handoff",
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false,
+      "risks": [
+        "concurrency"
+      ]
+    },
+    {
+      "title": "stage2-schedule",
+      "priority": 3,
+      "newSurface": true,
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff"
+        ]
+      },
+      "description": "Epic 2: a rule table per meeting kind and a derived scheduleView over board, roster and clock; skipped and forwarded facts; meeting-<hex> ids hashed from the slot; schedule_status and schedule_due tools.",
+      "acceptance": [
+        "The BA and QA are never double booked",
+        "Dailies share tick 1 and forwarded notes are due by tick 32",
+        "held and waived accept either id key for one release"
+      ],
+      "id": "task-0e6b32",
+      "measure": {
+        "scope": {
+          "modules": [
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 31,
+        "modules": [
+          "scripts/permissions-handoff"
+        ],
+        "languages": 1,
+        "risks": [
+          "concurrency"
+        ],
+        "owner": "scripts/permissions-handoff",
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false,
+      "risks": [
+        "concurrency"
+      ]
+    },
+    {
+      "title": "stage3-meetings-capacity",
+      "priority": 4,
+      "risks": [
+        "gate"
+      ],
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff"
+        ]
+      },
+      "description": "Epic 3: capacity meeting (4 ticks) before planning (16), daily at tick 21, capacity and commit-chance records, a harder meeting gate across work tools, items of concern per meeting kind, actual ticks stored beside estimates.",
+      "acceptance": [
+        "A coder has 272 working ticks and a lead 268",
+        "Planning is refused until the capacity record exists",
+        "Work tools refuse while a meeting is due"
+      ],
+      "id": "task-6c5aa9",
+      "measure": {
+        "scope": {
+          "modules": [
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 31,
+        "modules": [
+          "scripts/permissions-handoff"
+        ],
+        "languages": 1,
+        "risks": [
+          "gate"
+        ],
+        "owner": "scripts/permissions-handoff",
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false
+    },
+    {
+      "title": "stage4-briefs-measure-fire",
+      "priority": 5,
+      "unknowns": true,
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff",
+          "hooks"
+        ]
+      },
+      "description": "Epics 5 and 6: meeting_brief, retro measures the placeholders, a Stop hook records effort from the transcript, idle rule before firing.",
+      "acceptance": [
+        "A closed item stores its actual working ticks",
+        "Retro computes f and the capacity spread from closed work"
+      ],
+      "id": "task-c7ec46",
+      "measure": {
+        "scope": {
+          "modules": [
+            "hooks",
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 49,
+        "modules": [
+          "hooks",
+          "scripts/permissions-handoff"
+        ],
+        "languages": 2,
+        "risks": [
+          "concurrency"
+        ],
+        "owner": null,
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false,
+      "risks": [
+        "concurrency"
+      ]
+    },
+    {
+      "title": "stage5-comms-staffing",
+      "priority": 6,
+      "newSurface": true,
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff"
+        ]
+      },
+      "description": "Epics 7 and 8: circle-back and change-proposal flow, business dictionary and agent-communication references, staffing plan with dual roles, shared work charged once.",
+      "acceptance": [
+        "Every dictionary row points at an existing tool",
+        "Agents on one item at the same time are charged elapsed ticks once"
+      ],
+      "id": "task-5f9ff7",
+      "measure": {
+        "scope": {
+          "modules": [
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 31,
+        "modules": [
+          "scripts/permissions-handoff"
+        ],
+        "languages": 1,
+        "risks": [
+          "concurrency"
+        ],
+        "owner": "scripts/permissions-handoff",
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false,
+      "risks": [
+        "concurrency"
+      ]
+    },
+    {
+      "title": "stage6-work-planning",
+      "priority": 7,
+      "risks": [
+        "public-api"
+      ],
+      "unknowns": true,
+      "newSurface": true,
+      "scope": {
+        "modules": [
+          "scripts/permissions-handoff"
+        ]
+      },
+      "description": "Epic 9: import existing Git issues as real stories, roll-up estimates by parent hash, QA per-criterion check, real versus virtual stories mapped onto strictness levels.",
+      "acceptance": [
+        "Nothing is posted to an external service without the person approving",
+        "Totals add expected hours and variances, not budgets"
+      ],
+      "id": "task-b8dfe6",
+      "measure": {
+        "scope": {
+          "modules": [
+            "scripts/permissions-handoff"
+          ],
+          "files": [],
+          "symbols": []
+        },
+        "matchedBy": "scope",
+        "unknown": [],
+        "files": 31,
+        "modules": [
+          "scripts/permissions-handoff"
+        ],
+        "languages": 1,
+        "risks": [
+          "public-api"
+        ],
+        "owner": "scripts/permissions-handoff",
+        "suggestedOwner": "scripts/permissions-handoff"
+      },
+      "owner": "scripts/permissions-handoff",
+      "deferred": false
+    }
+  ],
+  "plan": {
+    "task": "Timekeeping and sprint meetings, part 2",
+    "teams": [
+      {
+        "name": "A1",
+        "authors": {
+          "streams": [
+            "task-55f90d",
+            "task-fb584e",
+            "task-0e6b32",
+            "task-6c5aa9",
+            "task-c7ec46",
+            "task-5f9ff7",
+            "task-b8dfe6"
+          ],
+          "points": 39,
+          "researcher": 3,
+          "coder": 3,
+          "reasons": [
+            "task-55f90d: 6 point(s) (+4 49 file(s); +1 2 modules or languages; +1 risk: concurrency)",
+            "task-fb584e: 6 point(s) (+3 31 file(s); +1 risk: concurrency; +1 cause or repro not known yet; +1 new module, service or public surface)",
+            "task-0e6b32: 5 point(s) (+3 31 file(s); +1 risk: concurrency; +1 new module, service or public surface)",
+            "task-6c5aa9: 4 point(s) (+3 31 file(s); +1 risk: gate)",
+            "task-c7ec46: 7 point(s) (+4 49 file(s); +1 2 modules or languages; +1 risk: concurrency; +1 cause or repro not known yet)",
+            "task-5f9ff7: 5 point(s) (+3 31 file(s); +1 risk: concurrency; +1 new module, service or public surface)",
+            "task-b8dfe6: 6 point(s) (+3 31 file(s); +1 risk: public-api; +1 cause or repro not known yet; +1 new module, service or public surface)",
+            "researcher 3: one per stream with unknowns, a new surface or 3+ points, and at least one for the team's research brief",
+            "coder 3: one per stream, two when the team has 6+ points"
+          ]
+        },
+        "judges": [],
+        "module": "scripts/permissions-handoff"
+      },
+      {
+        "name": "R1",
+        "authors": null,
+        "judges": [
+          {
+            "of": [
+              "A1"
+            ],
+            "reviewer": 3,
+            "qa": 0,
+            "security": 0,
+            "reasons": [
+              "reviewer 3: one per coder, so each item is reviewed as its diff lands"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Q1",
+        "authors": null,
+        "judges": [
+          {
+            "of": [
+              "A1"
+            ],
+            "reviewer": 0,
+            "qa": 3,
+            "security": 0,
+            "reasons": [
+              "Q1 gives the final QA PASS on the combined tree",
+              "A1 qa 3: one, plus one per stream whose cause is not known yet"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "S1",
+        "authors": null,
+        "judges": [
+          {
+            "of": [
+              "A1"
+            ],
+            "reviewer": 0,
+            "qa": 0,
+            "security": 2,
+            "reasons": [
+              "S1 gives the final Security CLEAR on the combined tree",
+              "A1 security 2: one, plus one per stream that touches auth, security, the gate or payments"
+            ]
+          }
+        ]
+      }
+    ],
+    "totals": {
+      "teams": 4,
+      "researcher": 3,
+      "coder": 3,
+      "reviewer": 3,
+      "qa": 3,
+      "security": 2
+    },
+    "parallel": {
+      "together": [
+        "teams work their streams at once, each in its own detached worktrees",
+        "inside a team, research, repro (the failing check) and the security baseline start together",
+        "each item goes to review as soon as its diff lands, not when every item is done",
+        "QA prepares (sandbox, test plan, CI) and Security scans the candidate tree during review",
+        "lint, the comment audit and the tests run at once, not one after another"
+      ],
+      "inOrder": [
+        "Reviewer Satisfied on the diff",
+        "QA PASS on the final HEAD^{tree}",
+        "Security CLEAR on that same tree, after QA (a change voids both)",
+        "the person types /devops push-ok on that tree"
+      ]
+    }
+  },
+  "questions": [],
+  "caps": {
+    "scripts/permissions-handoff": 3
+  },
+  "sprint": "sprint-f3e0d8",
+  "launch": {
+    "sprint": "sprint-f3e0d8",
+    "ba": {
+      "agent": "agent-13263f",
+      "subagent": "devops-multi-agent-team:devops-business-analyst"
+    },
+    "seats": [
+      {
+        "agent": "agent-584a73",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "roles": [
+          "manager",
+          "coder"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-coder",
+        "env": {
+          "DEVOPS_SEAT": "agent-584a73",
+          "DEVOPS_TEAM": "team-bb08d8"
+        },
+        "work": [
+          "work-ccc463",
+          "work-28f600",
+          "work-ea13e3"
+        ]
+      },
+      {
+        "agent": "agent-8f9548",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "roles": [
+          "coder"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-coder",
+        "env": {
+          "DEVOPS_SEAT": "agent-8f9548",
+          "DEVOPS_TEAM": "team-bb08d8"
+        },
+        "work": [
+          "work-326527",
+          "work-e3ebbb"
+        ]
+      },
+      {
+        "agent": "agent-cd9928",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "roles": [
+          "coder"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-coder",
+        "env": {
+          "DEVOPS_SEAT": "agent-cd9928",
+          "DEVOPS_TEAM": "team-bb08d8"
+        },
+        "work": [
+          "work-a7cbf2",
+          "work-f63f0c"
+        ]
+      },
+      {
+        "agent": "agent-14ee72",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "roles": [
+          "researcher"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-researcher",
+        "env": {
+          "DEVOPS_SEAT": "agent-14ee72",
+          "DEVOPS_TEAM": "team-bb08d8"
+        },
+        "work": [
+          "work-1727ff",
+          "work-350b83",
+          "work-c39982"
+        ]
+      },
+      {
+        "agent": "agent-03bafe",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "roles": [
+          "researcher"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-researcher",
+        "env": {
+          "DEVOPS_SEAT": "agent-03bafe",
+          "DEVOPS_TEAM": "team-bb08d8"
+        },
+        "work": [
+          "work-5b9cc9",
+          "work-bedc76"
+        ]
+      },
+      {
+        "agent": "agent-2162d4",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "roles": [
+          "researcher"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-researcher",
+        "env": {
+          "DEVOPS_SEAT": "agent-2162d4",
+          "DEVOPS_TEAM": "team-bb08d8"
+        },
+        "work": [
+          "work-6f0fec",
+          "work-e3bccf"
+        ]
+      },
+      {
+        "agent": "agent-106879",
+        "team": "team-93977d",
+        "teamName": "R1",
+        "module": null,
+        "roles": [
+          "manager",
+          "reviewer"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-reviewer",
+        "env": {
+          "DEVOPS_SEAT": "agent-106879",
+          "DEVOPS_TEAM": "team-93977d"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-a45d20",
+        "team": "team-93977d",
+        "teamName": "R1",
+        "module": null,
+        "roles": [
+          "reviewer"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-reviewer",
+        "env": {
+          "DEVOPS_SEAT": "agent-a45d20",
+          "DEVOPS_TEAM": "team-93977d"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-82a493",
+        "team": "team-93977d",
+        "teamName": "R1",
+        "module": null,
+        "roles": [
+          "reviewer"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-reviewer",
+        "env": {
+          "DEVOPS_SEAT": "agent-82a493",
+          "DEVOPS_TEAM": "team-93977d"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-4f63de",
+        "team": "team-7c2638",
+        "teamName": "Q1",
+        "module": null,
+        "roles": [
+          "manager",
+          "qa"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-quality-engineer",
+        "env": {
+          "DEVOPS_SEAT": "agent-4f63de",
+          "DEVOPS_TEAM": "team-7c2638"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-0167cd",
+        "team": "team-7c2638",
+        "teamName": "Q1",
+        "module": null,
+        "roles": [
+          "qa"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-quality-engineer",
+        "env": {
+          "DEVOPS_SEAT": "agent-0167cd",
+          "DEVOPS_TEAM": "team-7c2638"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-67f30f",
+        "team": "team-7c2638",
+        "teamName": "Q1",
+        "module": null,
+        "roles": [
+          "qa"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-quality-engineer",
+        "env": {
+          "DEVOPS_SEAT": "agent-67f30f",
+          "DEVOPS_TEAM": "team-7c2638"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-41ff61",
+        "team": "team-0ee166",
+        "teamName": "S1",
+        "module": null,
+        "roles": [
+          "manager",
+          "security"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-security-engineer",
+        "env": {
+          "DEVOPS_SEAT": "agent-41ff61",
+          "DEVOPS_TEAM": "team-0ee166"
+        },
+        "work": []
+      },
+      {
+        "agent": "agent-9aa9cc",
+        "team": "team-0ee166",
+        "teamName": "S1",
+        "module": null,
+        "roles": [
+          "security"
+        ],
+        "carried": false,
+        "subagent": "devops-multi-agent-team:devops-security-engineer",
+        "env": {
+          "DEVOPS_SEAT": "agent-9aa9cc",
+          "DEVOPS_TEAM": "team-0ee166"
+        },
+        "work": []
+      }
+    ],
+    "retired": [],
+    "briefs": [
+      {
+        "lead": "agent-584a73",
+        "team": "team-bb08d8",
+        "teamName": "A1",
+        "module": "scripts/permissions-handoff",
+        "read": "You lead team team-bb08d8: read the team lead brief with devops_brief role team-lead (budgets, the client's vision, duties).",
+        "goals": [
+          {
+            "goal": "goal-4a9c16",
+            "spec": "stage0-clock-closeout | acceptance: The hook line matches clock_status for the same state; No production code imports devops-ticks.mjs; An end-to-end test steps a sprint and meetings come due in order"
+          },
+          {
+            "goal": "goal-dfe861",
+            "spec": "stage1-confidence-ranges | acceptance: work_budget stores low, high and confidence beside the amount; budget_suggest returns points, ticks and a percent for a confidence level"
+          },
+          {
+            "goal": "goal-e61b16",
+            "spec": "stage2-schedule | acceptance: The BA and QA are never double booked; Dailies share tick 1 and forwarded notes are due by tick 32; held and waived accept either id key for one release"
+          },
+          {
+            "goal": "goal-0f26e0",
+            "spec": "stage3-meetings-capacity | acceptance: A coder has 272 working ticks and a lead 268; Planning is refused until the capacity record exists; Work tools refuse while a meeting is due"
+          },
+          {
+            "goal": "goal-ca7a82",
+            "spec": "stage4-briefs-measure-fire | acceptance: A closed item stores its actual working ticks; Retro computes f and the capacity spread from closed work"
+          },
+          {
+            "goal": "goal-8e267c",
+            "spec": "stage5-comms-staffing | acceptance: Every dictionary row points at an existing tool; Agents on one item at the same time are charged elapsed ticks once"
+          },
+          {
+            "goal": "goal-3b92f0",
+            "spec": "stage6-work-planning | acceptance: Nothing is posted to an external service without the person approving; Totals add expected hours and variances, not budgets"
+          }
+        ]
+      }
+    ]
+  },
+  "at": "2026-12-10T21:57:34.881Z"
+}
