@@ -18,12 +18,17 @@ const TOPIC_WORD = /[A-Za-z0-9]{3,}/g
 const MAX_TOPIC_WORDS = 12
 const KIND_ORDER = ['class', 'interface', 'struct', 'trait', 'type', 'enum', 'function', 'method']
 
+const SEPARATOR_TOKENS = 1
 const tokensOf = text => Math.ceil(text.length / CHARS_PER_TOKEN)
 
-/** The fresh index, or one refreshed first (changed files only); null if `refresh` is false and none. */
+/**
+ * The fresh index, or one refreshed first (changed files only). With `refresh` false, the stored
+ * index as it is, stale or not; null when there is none.
+ */
 export function ensureIndex(dest, { refresh = true, tools } = {}) {
+  if (!refresh) return readIndex(dest)
   const fresh = freshIndex(dest)
-  if (fresh !== null || !refresh) return fresh
+  if (fresh !== null) return fresh
   refreshIndex(dest, { tools })
   return readIndex(dest)
 }
@@ -73,14 +78,16 @@ function fitBudget(index, order, { budget, focus }) {
   for (const { file, rank } of order) {
     if (!byFile.has(file) && !focus.has(file)) continue
     const head = file
-    if (used + tokensOf(head) > budget) break
+    const headCost = tokensOf(head) + SEPARATOR_TOKENS
+    if (used + headCost > budget) break
     const chosen = []
-    used += tokensOf(head) + 1
+    used += headCost
     const sorted = (byFile.get(file) ?? []).sort(symbolOrder(index, inbound))
     for (const s of sorted.slice(0, MAX_SHOWN_PER_FILE)) {
-      if (used + tokensOf(symbolText(s)) > budget) break
+      const cost = tokensOf(symbolText(s)) + SEPARATOR_TOKENS
+      if (used + cost > budget) break
       chosen.push(s)
-      used += tokensOf(symbolText(s)) + 1
+      used += cost
     }
     lines.push(chosen.length > 0 ? `${head}\n  ${chosen.map(symbolText).join('; ')}` : head)
     shown.push({ file, rank: Number(rank.toFixed(RANK_DIGITS)) })

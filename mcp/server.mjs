@@ -2633,7 +2633,8 @@ const TOOLS = [
       'The ranked, token-budgeted map of the project from its index (modules, files, key',
       'symbols), personalized to the files, topic or symbol you give. Use it instead of reading',
       'folders. Builds or refreshes the index (changed files only) under .devops/index when it is',
-      'stale; refresh=false uses the stored one; mermaid=true adds the module graph. The map',
+      'stale; refresh=false uses the stored one as it is, even when files changed since (it fails',
+      'only when there is no index yet); mermaid=true adds the module graph. The map',
       'names the method that read each file.',
     ].join(' '),
     inputSchema: {
@@ -2643,7 +2644,7 @@ const TOOLS = [
         files: { type: 'array', items: { type: 'string', maxLength: MAP_MAX_PATH },
           maxItems: MAP_MAX_FILES },
         topic: { type: 'string', maxLength: MAP_MAX_TOPIC },
-        symbol: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{2,60}$' },
+        symbol: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{1,60}$' },
         maxTokens: { type: 'integer', minimum: MAP_MIN_TOKENS, maximum: MAP_MAX_TOKENS },
         refresh: { type: 'boolean' }, mermaid: { type: 'boolean' },
       },
@@ -2720,7 +2721,7 @@ const TOOLS = [
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, name: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{2,60}$' } },
+      properties: { dest, name: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{1,60}$' } },
       required: ['name'], additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },

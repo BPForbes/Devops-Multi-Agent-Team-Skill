@@ -159,3 +159,37 @@ test('project_digest prints the install line when gitingest is absent',
     assert.equal(out.installed, false)
     assert.equal(out.install, 'pip install gitingest')
   })
+
+test('no budget is too small to keep: the map never exceeds maxTokens', () => {
+  const dir = project()
+  for (const maxTokens of [1, 2, 5]) {
+    const map = projectMap(dir, { maxTokens, tools: NONE })
+    assert.ok(map.tokens <= maxTokens, `${map.tokens} tokens for a budget of ${maxTokens}`)
+  }
+})
+
+test('refresh=false uses the stored index as it is, even when files have changed', () => {
+  const dir = project()
+  refreshIndex(dir, { tools: NONE })
+  fs.writeFileSync(path.join(dir, 'lib/util.py'), 'def renamedBelt():\n  pass\n')
+  const map = projectMap(dir, { refresh: false, maxTokens: 400 })
+  assert.match(map.text, /utilityBelt/)
+  assert.doesNotMatch(map.text, /renamedBelt/)
+})
+
+test('reuse_search leaves secret files out of indexed answers', () => {
+  const dir = project({ ...FILES,
+    'src/secrets.js': 'export function coreEngine() { return "hidden" }\n' })
+  refreshIndex(dir, { tools: NONE })
+  const files = reuseSearch(dir, ['coreEngine']).results[0].matches.map(m => m.file)
+  assert.ok(!files.includes('src/secrets.js'), files.join(', '))
+})
+
+test('a short name the index does not track as a use is also found by text', () => {
+  const dir = project({ 'src/core.js': 'export function run() { return 1 }\n',
+    'src/api.js': "import { run } from './core.js'\nexport const apiHandler = () => run()\n" })
+  refreshIndex(dir, { tools: NONE })
+  const files = reuseSearch(dir, ['run']).results[0].matches.map(m => m.file)
+  assert.ok(files.includes('src/core.js'))
+  assert.ok(files.includes('src/api.js'))
+})
