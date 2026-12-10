@@ -139,6 +139,7 @@ and a person word typed through a script.
 | `board_create_sprint` | Orchestration | - | - |
 | `board_move_goal` | Orchestration | - | - |
 | `board_spin_up` | Orchestration | - | - |
+| `boundaries_check` | anyone | - | - |
 | `bug_filed` | the team lead | the goal | - |
 | `bug_issue` | the team lead | the named team | - |
 | `bug_report` | the Business Analyst | - | - |
@@ -152,6 +153,7 @@ and a person word typed through a script.
 | `config_set.set` | the person (verified token) | - | `config_set` with `apply` |
 | `ensure_gitignore` | Orchestration | - | - |
 | `ghas_plan` | Orchestration | - | - |
+| `gitdiagram_read` | anyone | - | - |
 | `goal_done` | a bound seat | - | - |
 | `goal_merge` | a bound seat | - | - |
 | `goal_raise` | a bound seat | - | - |
@@ -172,6 +174,9 @@ and a person word typed through a script.
 | `memory_override_record` | a bound seat, Orchestration | - | - |
 | `mindmap_build` | Orchestration | - | - |
 | `mindmap_note` | a researcher, Orchestration | - | - |
+| `packages_report` | anyone | - | - |
+| `project_digest` | anyone | - | - |
+| `project_map` | anyone | - | - |
 | `release_version` | Orchestration | - | - |
 | `report_forward` | Orchestration | - | - |
 | `report_new_approach` | the Business Analyst | - | - |
@@ -179,6 +184,7 @@ and a person word typed through a script.
 | `story_guidance` | anyone | - | - |
 | `story_link` | a researcher, Orchestration | - | - |
 | `story_new` | a researcher, Orchestration | - | - |
+| `symbol_find` | anyone | - | - |
 | `tag_create` | Orchestration | - | - |
 | `tag_history` | anyone | - | - |
 | `tag_pr` | Orchestration | - | - |

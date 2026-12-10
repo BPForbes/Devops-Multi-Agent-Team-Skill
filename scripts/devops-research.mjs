@@ -2,6 +2,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadLanguages, resolveDest, walk } from './devops-setup.mjs'
+import { freshIndex, symbolFind } from './devops-index.mjs'
+import { isTrackedUse } from './devops-extract.mjs'
+import { importSites, importsOf } from './devops-imports.mjs'
 import { isMain } from './devops-main.mjs'
 
 const CONTAINERS = new Set(['src', 'packages', 'crates', 'apps', 'services', 'lib', 'libs', 'internal', 'cmd', 'modules', 'projects', 'plugins', 'drivers', 'kernel', 'userland'])
@@ -45,7 +48,15 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-compat.test.mjs': 'setup-config',
   'devops-concerns.mjs': 'board-state',
   'devops-concerns.test.mjs': 'board-state',
+  'devops-gitdiagram.mjs': 'mindmap-research',
+  'devops-gitdiagram.test.mjs': 'mindmap-research',
+  'devops-boundaries.mjs': 'mindmap-research',
+  'devops-imports.mjs': 'mindmap-research',
+  'devops-imports.test.mjs': 'mindmap-research',
+  'devops-boundaries.test.mjs': 'mindmap-research',
   'devops-config.mjs': 'setup-config',
+  'devops-measure.mjs': 'mindmap-research',
+  'devops-measure.test.mjs': 'mindmap-research',
   'devops-config.test.mjs': 'setup-config',
   'devops-dashboard.mjs': 'release',
   'devops-dashboard.test.mjs': 'release',
@@ -86,7 +97,13 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-loop.test.mjs': 'planning',
   'devops-lru.mjs': 'board-state',
   'devops-lru.test.mjs': 'board-state',
+  'devops-extract.mjs': 'mindmap-research',
+  'devops-index-schema.mjs': 'mindmap-research',
+  'devops-index.mjs': 'mindmap-research',
+  'devops-index.test.mjs': 'mindmap-research',
   'devops-main.mjs': 'shared-misc',
+  'devops-scip.mjs': 'mindmap-research',
+  'devops-treesitter.mjs': 'mindmap-research',
   'devops-markdown.mjs': 'release',
   'devops-meetings.mjs': 'words-comms',
   'devops-meetings.test.mjs': 'words-comms',
@@ -104,6 +121,11 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-permissions-handoff.test.mjs': 'permissions-handoff',
   'devops-permissions.mjs': 'permissions-handoff',
   'devops-permissions.test.mjs': 'permissions-handoff',
+  'devops-packages.mjs': 'setup-config',
+  'devops-project-map.mjs': 'mindmap-research',
+  'devops-project-map.test.mjs': 'mindmap-research',
+  'devops-rank.mjs': 'mindmap-research',
+  'devops-packages.test.mjs': 'setup-config',
   'devops-memory-index.mjs': 'permissions-handoff',
   'devops-memory-index.test.mjs': 'permissions-handoff',
   'devops-memory-log.mjs': 'permissions-handoff',
@@ -178,6 +200,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-words.test.mjs': 'words-comms',
 }))
 const MAX_FILE_BYTES = 200 * 1024
+const MAX_MATCH_CHARS = 160
 const MAX_SEARCH_BYTES = 512 * 1024
 const MAX_FILES_READ = 3000
 const MAX_FILES_SEARCHED = 6000
@@ -297,86 +320,156 @@ export function migrateScriptsModule({ ledger, loop, draft }) {
 export const safeId = id => 'm_' + id.replace(/[^A-Za-z0-9]/g, '_')
 export const safeLabel = text => text.replace(/["\[\]()]/g, '')
 
-function importsOf(rel, text, language) {
-  const dir = path.posix.dirname(rel)
-  const out = []
-  const relative = spec => path.posix.normalize(path.posix.join(dir, spec))
-  const add = target => { if (target && !target.startsWith('..')) out.push(target) }
-  if (['typescript', 'javascript'].includes(language)) {
-    for (const m of text.matchAll(/(?:from\s+|require\(\s*|import\(\s*|import\s+)['"](\.{1,2}\/[^'"]*)['"]/g)) add(relative(m[1]))
-  } else if (language === 'python') {
-    for (const m of text.matchAll(/^\s*from\s+(\.+)([\w.]*)\s+import/gm)) add(path.posix.normalize(path.posix.join(dir, '../'.repeat(m[1].length - 1), m[2].replace(/\./g, '/'))))
-    for (const m of text.matchAll(/^\s*(?:from|import)\s+([A-Za-z_]\w*)/gm)) out.push({ name: m[1] })
-  } else if (['c', 'cpp'].includes(language)) {
-    for (const m of text.matchAll(/^\s*#\s*include\s+"([^"]+)"/gm)) { add(relative(m[1])); out.push({ rootRelative: m[1] }) }
-  } else if (language === 'rust') {
-    for (const m of text.matchAll(/^\s*(?:pub\s+)?(?:use|extern\s+crate)\s+([A-Za-z_]\w*)/gm)) out.push({ name: m[1] })
-  } else if (language === 'go') {
-    for (const m of text.matchAll(/"([\w./-]+\/[\w./-]+)"/g)) out.push({ segments: m[1].split('/') })
-  } else if (language === 'terraform') {
-    for (const m of text.matchAll(/source\s*=\s*"(\.{1,2}\/[^"]+)"/g)) add(relative(m[1]))
-  } else if (language === 'csharp' && rel.endsWith('.csproj')) {
-    for (const m of text.matchAll(/<ProjectReference\s+Include="([^"]+)"/g)) add(path.posix.dirname(relative(m[1].replace(/\\/g, '/'))))
-  }
-  return out
+export { importSites, importsOf }
+
+/** One import as a tagged string, the form the index stores. */
+export function encodeImport(imp) {
+  if (typeof imp === 'string') return `path:${imp}`
+  if (imp.rootRelative) return `root:${imp.rootRelative}`
+  if (imp.name) return `name:${imp.name}`
+  return `seg:${imp.segments.join('/')}`
 }
 
-export function moduleMap(destInput, roots) {
-  const dest = resolveDest(destInput, roots)
-  const found = walk(dest)
-  const table = extensionTable(dest)
-  const modules = new Map()
-  const moduleNames = new Map()
-  for (const rel of found.files) {
-    const id = moduleOf(rel)
-    const entry = modules.get(id) ?? { id, files: 0, languages: {}, manifests: [] }
-    entry.files += 1
-    const language = languageOf(rel, table)
-    if (language) entry.languages[language] = (entry.languages[language] ?? 0) + 1
-    const name = rel.split('/').pop()
-    if (['package.json', 'Cargo.toml', 'go.mod', 'pom.xml', 'pyproject.toml', 'composer.json', 'Gemfile', 'mix.exs', 'pubspec.yaml', 'CMakeLists.txt', 'Makefile'].includes(name) || /\.(csproj|fsproj|sln)$/.test(name)) entry.manifests.push(name)
-    modules.set(id, entry)
-  }
-  for (const id of modules.keys()) moduleNames.set(id.split('/').pop().replace(/-/g, '_').toLowerCase(), id)
+const MANIFESTS = new Set(['package.json', 'Cargo.toml', 'go.mod', 'pom.xml', 'pyproject.toml',
+  'composer.json', 'Gemfile', 'mix.exs', 'pubspec.yaml', 'CMakeLists.txt', 'Makefile'])
+const MAX_MODULES_SHOWN = 40
+const MAX_EDGES_SHOWN = 120
+const MAX_LANGS_SHOWN = 3
 
-  const edges = new Map()
+/** Whether a file name is a build or package manifest. */
+export const isManifest = name => MANIFESTS.has(name) || /\.(csproj|fsproj|sln)$/.test(name)
+
+function readCapped(full) {
+  try {
+    if (fs.statSync(full).size > MAX_FILE_BYTES) return undefined
+    return fs.readFileSync(full, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+function walkEntries(dest, files, table) {
   let read = 0
-  for (const rel of found.files) {
+  return files.map(rel => {
     const language = languageOf(rel, table)
-    if (!language && !rel.endsWith('.csproj')) continue
-    if (read >= MAX_FILES_READ) break
-    const full = path.join(dest, rel)
-    let text
-    try {
-      if (fs.statSync(full).size > MAX_FILE_BYTES) continue
-      text = fs.readFileSync(full, 'utf8')
-    } catch { continue }
+    const entry = { rel, language, manifest: isManifest(rel.split('/').pop()), imports: [] }
+    const importable = language !== undefined || rel.endsWith('.csproj')
+    const text = importable && read < MAX_FILES_READ ? readCapped(path.join(dest, rel)) : undefined
+    if (text === undefined) return entry
     read += 1
+    const parser = rel.endsWith('.csproj') ? 'csharp' : language
+    return { ...entry, imports: importsOf(rel, text, parser).map(encodeImport) }
+  })
+}
+
+function indexedEntries(dest) {
+  const index = freshIndex(dest)
+  if (index === null) return null
+  return Object.entries(index.files).map(([rel, file]) => ({
+    rel, language: file.language, manifest: isManifest(rel.split('/').pop()),
+    imports: file.imports ?? [],
+  }))
+}
+
+function moduleTable(entries) {
+  const modules = new Map()
+  for (const { rel, language, manifest } of entries) {
+    const id = moduleOf(rel)
+    const mod = modules.get(id) ?? { id, files: 0, languages: {}, manifests: [] }
+    mod.files += 1
+    if (language) mod.languages[language] = (mod.languages[language] ?? 0) + 1
+    if (manifest) mod.manifests.push(rel.split('/').pop())
+    modules.set(id, mod)
+  }
+  return modules
+}
+
+/** The longest leading part of a dotted name (src.core.engine) that is a module id (src/core). */
+function dottedModule(value, ids) {
+  const parts = value.split('.')
+  for (let n = parts.length; n > 1; n--) {
+    const id = parts.slice(0, n).join('/')
+    if (ids.has(id)) return id
+  }
+  return undefined
+}
+
+/** The module an encoded import points at, or undefined when it names none of the modules. */
+export function targetModule(code, names) {
+  const at = code.indexOf(':')
+  const kind = code.slice(0, at)
+  const value = code.slice(at + 1)
+  const ids = names.ids ?? new Set(names.values())
+  if (kind === 'path' || kind === 'root') return ids.has(value) ? value : moduleOf(value)
+  if (kind === 'name') {
+    return dottedModule(value, ids) ?? names.get(value.split('.')[0].toLowerCase())
+  }
+  return value.split('/').map(seg => names.get(seg.toLowerCase())).find(Boolean)
+}
+
+/** Module ids by the lower-case name an import may use for them; `ids` holds every id. */
+export function moduleNames(idList) {
+  const ids = [...idList]
+  const names = new Map()
+  for (const id of ids) names.set(id.split('/').pop().replace(/-/g, '_').toLowerCase(), id)
+  names.ids = new Set(ids)
+  return names
+}
+
+function moduleEdges(entries, modules) {
+  const names = moduleNames(modules.keys())
+  const edges = new Map()
+  for (const { rel, imports } of entries) {
     const from = moduleOf(rel)
-    for (const imp of importsOf(rel, text, rel.endsWith('.csproj') ? 'csharp' : language)) {
-      let to
-      if (typeof imp === 'string') to = moduleOf(imp)
-      else if (imp.rootRelative) to = moduleOf(imp.rootRelative)
-      else if (imp.name) to = moduleNames.get(imp.name.toLowerCase())
-      else if (imp.segments) to = imp.segments.map(seg => moduleNames.get(seg.toLowerCase())).find(Boolean)
-      if (to && modules.has(to) && to !== from) {
-        const key = `${from}\u0000${to}`
-        edges.set(key, (edges.get(key) ?? 0) + 1)
-      }
+    for (const code of imports) {
+      const to = targetModule(code, names)
+      if (!to || !modules.has(to) || to === from) continue
+      const key = `${from}\u0000${to}`
+      edges.set(key, (edges.get(key) ?? 0) + 1)
     }
   }
+  return edges
+}
 
-  const list = [...modules.values()].sort((a, b) => b.files - a.files)
-  const shown = list.slice(0, 40)
-  const shownIds = new Set(shown.map(m => m.id))
-  const edgeList = [...edges].map(([key, count]) => { const [from, to] = key.split('\u0000'); return { from, to, count } }).filter(e => shownIds.has(e.from) && shownIds.has(e.to)).sort((a, b) => b.count - a.count).slice(0, 120)
+function mermaidOf(shown, edgeList) {
   const lines = ['graph TD']
   for (const m of shown) {
-    const langs = Object.entries(m.languages).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([l]) => l).join(', ')
-    lines.push(`  ${safeId(m.id)}["${safeLabel(m.id)}<br/>${m.files} files${langs ? ' — ' + safeLabel(langs) : ''}"]`)
+    const langs = Object.entries(m.languages).sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_LANGS_SHOWN).map(([l]) => l).join(', ')
+    const tail = langs ? ` — ${safeLabel(langs)}` : ''
+    lines.push(`  ${safeId(m.id)}["${safeLabel(m.id)}<br/>${m.files} files${tail}"]`)
   }
   for (const e of edgeList) lines.push(`  ${safeId(e.from)} -->|${e.count}| ${safeId(e.to)}`)
-  return { dest, modules: list, edges: edgeList, truncated: list.length > shown.length || edges.size > edgeList.length, mermaid: lines.join('\n'), note: 'Edges come from relative imports, includes, crate/package names and project references; reflection, dynamic imports and namespaces are not seen. Add extension points and forbidden edges by hand from the docs.' }
+  return lines.join('\n')
+}
+
+const MAP_NOTE = 'Edges come from relative imports, includes, crate/package names and project '
+  + 'references; reflection, dynamic imports and namespaces are not seen. Add extension points '
+  + 'and forbidden edges by hand from the docs.'
+
+function renderModuleMap(dest, entries) {
+  const modules = moduleTable(entries)
+  const edges = moduleEdges(entries, modules)
+  const list = [...modules.values()].sort((a, b) => b.files - a.files)
+  const shown = list.slice(0, MAX_MODULES_SHOWN)
+  const shownIds = new Set(shown.map(m => m.id))
+  const edgeList = [...edges]
+    .map(([key, count]) => { const [from, to] = key.split('\u0000'); return { from, to, count } })
+    .filter(e => shownIds.has(e.from) && shownIds.has(e.to))
+    .sort((a, b) => b.count - a.count).slice(0, MAX_EDGES_SHOWN)
+  return {
+    dest, modules: list, edges: edgeList,
+    truncated: list.length > shown.length || edges.size > edgeList.length,
+    mermaid: mermaidOf(shown, edgeList), note: MAP_NOTE,
+  }
+}
+
+/** The modules and the imports between them, from the fresh index when there is one. */
+export function moduleMap(destInput, roots) {
+  const dest = resolveDest(destInput, roots)
+  const entries = indexedEntries(dest)
+    ?? walkEntries(dest, walk(dest).files, extensionTable(dest))
+  return renderModuleMap(dest, entries)
 }
 
 const DECLARATION = /^\s*(?:export\s+|pub(?:\([^)]*\))?\s+|public\s+|private\s+|protected\s+|static\s+|async\s+|abstract\s+|final\s+)*(?:def|fn|func|function|class|struct|interface|trait|enum|impl|type|const|let|var|module|defmodule|defp?|sub|proc|procedure|record|object)\b/
@@ -384,49 +477,138 @@ const COMMENT = /^\s*(?:\/\/|\/\*|\*|#|--|;|!|'''|"""|%|\(\*|<!--)/
 
 export const redact = line => line.replace(SECRET_VALUE, '$1$2***')
 
-export function reuseSearch(destInput, terms, roots, { maxPerTerm = 20 } = {}) {
-  const dest = resolveDest(destInput, roots)
-  if (!Array.isArray(terms) || terms.length === 0 || terms.length > 12) throw new Error('give 1 to 12 terms')
-  for (const term of terms) if (typeof term !== 'string' || !/^[A-Za-z0-9_.:$ -]{2,60}$/.test(term)) throw new Error(`term not searchable: ${JSON.stringify(term)}`)
-  const found = walk(dest)
-  const table = extensionTable(dest)
-  const wanted = terms.map(term => ({ term, lower: term.toLowerCase(), squashed: term.toLowerCase().replace(/[\s_.\-:$]/g, '') }))
-  const results = wanted.map(w => ({ term: w.term, files: new Set(), matches: [] }))
-  let searched = 0
-  for (const rel of found.files) {
-    if (searched >= MAX_FILES_SEARCHED) break
-    if (SECRET_FILE.test(rel)) continue
-    const isDoc = DOC_EXTENSIONS.some(ext => rel.toLowerCase().endsWith(ext))
-    if (!isDoc && !languageOf(rel, table)) continue
+const lineAt = (dest, rel, n) => readCapped(path.join(dest, rel))?.split('\n')[n - 1]
+const shorten = line => redact((line ?? '').trim()).slice(0, MAX_MATCH_CHARS)
+
+function firstUse(dest, rel, term) {
+  const lines = readCapped(path.join(dest, rel))?.split('\n') ?? []
+  const at = lines.findIndex(line => line.includes(term))
+  if (at < 0) return []
+  return [{ file: rel, line: at + 1, kind: 'use', text: shorten(lines[at]) }]
+}
+
+const notSecret = row => !SECRET_FILE.test(row.file)
+
+/**
+ * The term from the index, or null when the index has no definition outside secret files.
+ * `complete` is false when the index does not record uses of the name, so the text search adds
+ * the callers it would miss.
+ */
+function indexedResult(dest, index, term, maxPerTerm) {
+  const found = symbolFind(index, term)
+  const definitions = found.definitions.filter(notSecret)
+  if (definitions.length === 0) return null
+  const defs = definitions.map(d => ({
+    file: d.file, line: d.line, kind: 'definition', text: shorten(lineAt(dest, d.file, d.line)),
+  }))
+  const uses = found.usedBy.filter(notSecret).flatMap(u => firstUse(dest, u.file, u.symbol))
+  const complete = definitions.every(d => isTrackedUse(d.name))
+  const fileSet = new Set([...defs, ...uses].map(m => m.file))
+  return { term, fileSet, complete, matches: [...defs, ...uses].slice(0, maxPerTerm) }
+}
+
+function mergeResults(indexed, text, maxPerTerm) {
+  if (!indexed) return text
+  const { term, fileSet, matches } = indexed
+  const extra = indexed.complete ? [] : text.matches
+  const seen = new Set(matches.map(m => `${m.file}:${m.line}`))
+  const added = extra.filter(m => !seen.has(`${m.file}:${m.line}`))
+  const files = new Set([...fileSet, ...(indexed.complete ? [] : text.fileSet)])
+  return { term, files: files.size, matches: [...matches, ...added].slice(0, maxPerTerm) }
+}
+
+const squashed = text => text.toLowerCase().replace(/[\s_.\-:$]/g, '')
+const MIN_SQUASHED = 4
+const MATCH_ORDER = { definition: 0, doc: 1, use: 2 }
+
+function readSearchable(dest, rel) {
+  try {
     const full = path.join(dest, rel)
-    let text
-    try {
-      if (fs.statSync(full).size > MAX_SEARCH_BYTES) continue
-      text = fs.readFileSync(full, 'utf8')
-    } catch { continue }
-    if (text.includes('\0')) continue
+    if (fs.statSync(full).size > MAX_SEARCH_BYTES) return undefined
+    const text = fs.readFileSync(full, 'utf8')
+    return text.includes('\0') ? undefined : text
+  } catch {
+    return undefined
+  }
+}
+
+const isDocFile = rel => DOC_EXTENSIONS.some(ext => rel.toLowerCase().endsWith(ext))
+
+function kindOfLine(line, rel) {
+  if (isDocFile(rel) || COMMENT.test(line)) return 'doc'
+  return DECLARATION.test(line) ? 'definition' : 'use'
+}
+
+function searchLines(rel, text, ctx) {
+  const lines = text.split('\n')
+  lines.forEach((line, i) => {
+    const lower = line.toLowerCase()
+    const flat = squashed(line)
+    ctx.wanted.forEach((w, n) => {
+      const loose = w.squashed.length >= MIN_SQUASHED && flat.includes(w.squashed)
+      if (!lower.includes(w.lower) && !loose) return
+      const result = ctx.results[n]
+      result.files.add(rel)
+      if (result.matches.length >= ctx.maxPerTerm) return
+      const kind = kindOfLine(line, rel)
+      result.matches.push({ file: rel, line: i + 1, kind, text: shorten(line) })
+    })
+  })
+}
+
+function textSearch(dest, terms, maxPerTerm) {
+  const table = extensionTable(dest)
+  const wanted = terms.map(term => ({ term, lower: term.toLowerCase(), squashed: squashed(term) }))
+  const results = wanted.map(w => ({ term: w.term, files: new Set(), matches: [] }))
+  const ctx = { wanted, results, maxPerTerm }
+  let searched = 0
+  for (const rel of walk(dest).files) {
+    if (searched >= MAX_FILES_SEARCHED) break
+    if (SECRET_FILE.test(rel) || (!isDocFile(rel) && !languageOf(rel, table))) continue
+    const text = readSearchable(dest, rel)
+    if (text === undefined) continue
     searched += 1
-    const lines = text.split('\n')
-    for (let i = 0; i < lines.length; i++) {
-      const lower = lines[i].toLowerCase()
-      const squashed = lower.replace(/[\s_.\-:$]/g, '')
-      for (let w = 0; w < wanted.length; w++) {
-        const hit = lower.includes(wanted[w].lower) || (wanted[w].squashed.length >= 4 && squashed.includes(wanted[w].squashed))
-        if (!hit) continue
-        results[w].files.add(rel)
-        if (results[w].matches.length < maxPerTerm) {
-          const kind = isDoc ? 'doc' : COMMENT.test(lines[i]) ? 'doc' : DECLARATION.test(lines[i]) ? 'definition' : 'use'
-          results[w].matches.push({ file: rel, line: i + 1, kind, text: redact(lines[i].trim()).slice(0, 160) })
-        }
-      }
+    searchLines(rel, text, ctx)
+  }
+  const sorted = r => r.matches.sort((a, b) => MATCH_ORDER[a.kind] - MATCH_ORDER[b.kind])
+  return {
+    searchedFiles: searched,
+    results: results.map(r => ({
+      term: r.term, files: r.files.size, fileSet: r.files, matches: sorted(r),
+    })),
+  }
+}
+
+const REUSE_NOTE = 'Name matches only. Also look for the same behaviour under another name '
+  + '(callers of the nearest neighbour) before writing "new, because ...".'
+const MAX_TERMS = 12
+const DEFAULT_PER_TERM = 20
+const SEARCHABLE_TERM = /^[A-Za-z0-9_.:$ -]{2,60}$/
+
+function checkTerms(terms) {
+  if (!Array.isArray(terms) || terms.length === 0 || terms.length > MAX_TERMS) {
+    throw new Error('give 1 to 12 terms')
+  }
+  for (const term of terms) {
+    if (typeof term !== 'string' || !SEARCHABLE_TERM.test(term)) {
+      throw new Error(`term not searchable: ${JSON.stringify(term)}`)
     }
   }
-  const order = { definition: 0, doc: 1, use: 2 }
-  return {
-    dest, searchedFiles: searched,
-    results: results.map(r => ({ term: r.term, files: r.files.size, matches: r.matches.sort((a, b) => order[a.kind] - order[b.kind]) })),
-    note: 'Name matches only. Also look for the same behaviour under another name (callers of the nearest neighbour) before writing "new, because ...".',
-  }
+}
+
+/** Terms the index answers by symbol come first; the rest fall back to the text search. */
+export function reuseSearch(destInput, terms, roots, { maxPerTerm = DEFAULT_PER_TERM } = {}) {
+  const dest = resolveDest(destInput, roots)
+  checkTerms(terms)
+  const index = freshIndex(dest)
+  const fast = terms.map(term => (index ? indexedResult(dest, index, term, maxPerTerm) : null))
+  const open = terms.filter((_, i) => fast[i] === null || !fast[i].complete)
+  const none = { searchedFiles: 0, results: [] }
+  const text = open.length > 0 ? textSearch(dest, open, maxPerTerm) : none
+  const byTerm = new Map(text.results.map(r => [r.term, r]))
+  const results = terms.map((term, i) => mergeResults(fast[i], byTerm.get(term), maxPerTerm))
+    .map(({ fileSet, ...result }) => result)
+  return { dest, searchedFiles: text.searchedFiles, results, note: REUSE_NOTE }
 }
 
 if (isMain(import.meta.url)) {

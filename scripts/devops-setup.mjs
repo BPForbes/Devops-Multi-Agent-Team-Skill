@@ -169,7 +169,7 @@ export function walk(root) {
       }
     }
   }
-  return { files, dirs }
+  return { files, dirs, truncated: queue.length > 0 }
 }
 
 function matchesFile(pattern, rel) {

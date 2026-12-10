@@ -84,7 +84,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 115)
+    assert.equal(tools.length, 121)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -207,6 +207,51 @@ test('check_toolchain reports tools and env vars by name, never values', async (
     assert.equal(rows.javascript.checked, true)
     assert.equal(rows.anthropic.env.ANTHROPIC_API_KEY, 'set')
     assert.equal(rows.anthropic.checked, false)
+  } finally { c.close() }
+})
+
+test('packages_report gives the tiers; detect_project lists recommended installs', async () => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const report = (await c.call('packages_report')).json()
+    assert.deepEqual(Object.keys(report.tiers), ['default', 'required', 'recommended'])
+    assert.ok(report.tiers.default.installed.includes('ajv'))
+    for (const r of report.recommendations) assert.ok(r.install && r.unlocks.length > 0)
+    const detected = (await c.call('detect_project')).json()
+    assert.deepEqual(detected.recommendedPackages.map(r => r.id),
+      report.recommendations.map(r => r.id))
+  } finally { c.close() }
+})
+
+test('project_map and symbol_find work over the index and need no tools', async () => {
+  const api = "import { coreEngine } from './core.js'\n"
+    + 'export function apiHandler() { coreEngine() }\n'
+  const root = tmp({ 'src/core.js': 'export function coreEngine() {}\n', 'src/api.js': api })
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const map = (await c.call('project_map', { files: ['src/api.js'], maxTokens: 200 })).json()
+    assert.equal(map.files[0].file, 'src/api.js')
+    assert.ok(map.tokens <= 200)
+    const found = (await c.call('symbol_find', { name: 'coreEngine' })).json()
+    assert.equal(found.definitions[0].file, 'src/core.js')
+    assert.deepEqual(found.usedBy.map(u => u.file), ['src/api.js'])
+  } finally { c.close() }
+})
+
+test('boundaries_check reports a dependency the rules forbid', async () => {
+  const rules = { schemaVersion: 1, forbidden: [{ name: 'ui-not-core',
+    from: { module: '^ui$' }, to: { module: '^core$' } }] }
+  const root = tmp({
+    'core/engine.js': 'export function engineRun() {}\n',
+    'ui/page.js': "import { engineRun } from '../core/engine.js'\nexport const p = engineRun\n",
+    '.devops/boundaries.json': JSON.stringify(rules),
+  })
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const out = (await c.call('boundaries_check')).json()
+    assert.equal(out.violations.length, 1)
+    assert.equal(out.violations[0].rule, 'ui-not-core')
   } finally { c.close() }
 })
 

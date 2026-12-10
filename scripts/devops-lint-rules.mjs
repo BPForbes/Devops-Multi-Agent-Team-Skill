@@ -69,6 +69,8 @@ export const RULES = {
   'sec-insecure-url': ['security', 'Use https://, or move the URL to configuration.'],
   'outdated': ['outdated', 'Use the current API named in the finding.'],
   'debug-leftover': ['debug', 'Remove the debugging statement before handoff.'],
+  'forbidden-dependency': ['boundaries',
+    'Depend on the allowed module, or change .devops/boundaries.json with the person\'s approval.'],
   'linter-not-run': ['tools',
     'Run the open-source linter in the sandbox and record it in the Push JSON `lint`.'],
   'linter-failed': ['tools',

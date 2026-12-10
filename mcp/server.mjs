@@ -26,6 +26,10 @@ import {
   requestModule, sliceFor,
 } from '../scripts/devops-catalog.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
+import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
+import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
+import { findSymbol, projectDigest, projectMap } from '../scripts/devops-project-map.mjs'
+import { gitdiagram } from '../scripts/devops-gitdiagram.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
@@ -164,7 +168,9 @@ const runAsSeat = (args, word) => orch.runWord(
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
-  'seat_fire', 'fire_pending', 'memory_feedback_add', 'memory_override_record',
+  'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
+  'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
+  'memory_override_record',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -177,6 +183,13 @@ function titledThread({ board, thread }, { topic, item }) {
 }
 
 const MAX_TASK_TEXT = 4000
+const MAP_MAX_FILES = 50
+const MAP_MAX_PATH = 300
+const MAP_MAX_TOPIC = 200
+const REPO_MIN_CHARS = 3
+const REPO_MAX_CHARS = 300
+const MAP_MIN_TOKENS = 100
+const MAP_MAX_TOKENS = 20000
 const MAX_CHECKPOINT_ITEMS = 50
 const MAX_CHECKPOINT_TEXT = 2000
 const CHECKPOINT_TEXT = { type: 'string', minLength: 1, maxLength: MAX_CHECKPOINT_TEXT }
@@ -512,7 +525,11 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => {
       const d = projectDir(args)
-      return { ...status(d, allowedRoots()), languages: detectLanguages(d), services: detectServices(d) }
+      const recommendedPackages = recommendations(d).map(({ id, install }) => ({ id, install }))
+      return {
+        ...status(d, allowedRoots()), languages: detectLanguages(d), services: detectServices(d),
+        recommendedPackages,
+      }
     },
   },
   {
@@ -2609,6 +2626,120 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'closure'),
+  },
+  {
+    name: 'project_map',
+    description: [
+      'The ranked, token-budgeted map of the project from its index (modules, files, key',
+      'symbols), personalized to the files, topic or symbol you give. Use it instead of reading',
+      'folders. Builds or refreshes the index (changed files only) under .devops/index when it is',
+      'stale; refresh=false uses the stored one as it is, even when files changed since (it fails',
+      'only when there is no index yet); mermaid=true adds the module graph. The map',
+      'names the method that read each file.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        files: { type: 'array', items: { type: 'string', maxLength: MAP_MAX_PATH },
+          maxItems: MAP_MAX_FILES },
+        topic: { type: 'string', maxLength: MAP_MAX_TOPIC },
+        symbol: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{1,60}$' },
+        maxTokens: { type: 'integer', minimum: MAP_MIN_TOKENS, maximum: MAP_MAX_TOKENS },
+        refresh: { type: 'boolean' }, mermaid: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => projectMap(projectDir(args), args, allowedRoots()),
+  },
+  {
+    name: 'boundaries_check',
+    description: [
+      'List the dependencies between modules that break .devops/boundaries.json (forbidden',
+      'rules, and edges outside an allowed list). With base, only the edges added since that',
+      'ref, which is what the lint gate blocks on. Read-only.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, base: { type: 'string', pattern: '^[A-Za-z0-9._/-]{1,100}$' },
+        engine: { type: 'string', enum: ['builtin', 'dependency-cruiser'] },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    run: args => checkBoundaries(projectDir(args),
+      { base: args.base, engine: args.engine, roots: allowedRoots() }),
+  },
+  {
+    name: 'gitdiagram_read',
+    description: [
+      'Optional: read a stored architecture diagram (explanation, components, Mermaid) of a PUBLIC',
+      'GitHub repository from the hosted GitDiagram MCP, for a dependency or reference project; or',
+      'search its library by name. Only the repository name or search text is sent. Never pass a',
+      'private repository; the map of this project comes from project_map. Read-only.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repository: { type: 'string', minLength: REPO_MIN_CHARS, maxLength: REPO_MAX_CHARS },
+        search: { type: 'string', pattern: '^[A-Za-z0-9_./-]{1,100}$' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: args => gitdiagram(args),
+  },
+  {
+    name: 'project_digest',
+    description: [
+      'Optional: a plain-text digest of the files the project map ranks first, made by the local',
+      'gitingest program when it is installed (otherwise the install line is returned). It runs',
+      'on this machine only, never the gitingest.com site, and writes .devops/index/digest.txt.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        files: { type: 'array', items: { type: 'string', maxLength: MAP_MAX_PATH },
+          maxItems: MAP_MAX_FILES },
+        topic: { type: 'string', maxLength: MAP_MAX_TOPIC },
+        maxFiles: { type: 'integer', minimum: 1, maximum: MAP_MAX_FILES },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => projectDigest(projectDir(args), args, allowedRoots()),
+  },
+  {
+    name: 'symbol_find',
+    description: [
+      'Where a symbol is defined (file, line, kind, the method that read it) and which files use',
+      'it, from the project index. Refreshes the index first when it is stale. Run it before',
+      'writing a function or class, to reuse or extend what exists.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, name: { type: 'string', pattern: '^[A-Za-z0-9_.:$ -]{1,60}$' } },
+      required: ['name'], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => findSymbol(projectDir(args), args.name, allowedRoots()),
+  },
+  {
+    name: 'packages_report',
+    description: [
+      'Which packages are installed and missing, per tier (default, required, recommended),',
+      'and the missing recommended ones with their install line and what each unlocks.',
+      'Read-only: it runs only "<tool> --version".',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      const d = projectDir(args)
+      return { tiers: packageReport(d), recommendations: recommendations(d) }
+    },
   },
   {
     name: 'strictness_show',

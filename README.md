@@ -244,6 +244,37 @@ and `git status`.
   with your OK). `.devops/sandbox.md` has the commands.
   Cloud and Kubernetes: seats plan, the human applies.
 
+## Packages: default, required, recommended (`packages.json`)
+
+The package has no paid or account-bound dependency. `packages.json` lists what it
+uses in three tiers, and `devops-packages report` (or the `packages_report` tool) shows
+which are installed:
+
+- `default`: ships inside this package and is always there (`ajv`, the Node runtime).
+- `required`: a feature needs it and says so when it is missing (`git` for lint, tags and
+  virtual git). `requiredProblems(feature)` lists what is missing and how to install it.
+- `recommended`: optional. The system detects whether each is installed and, when not,
+  recommends it with the install line and what it unlocks (`devops-packages recommend`).
+  `detect_project` carries the short list as `recommendedPackages`.
+
+Every non-default package must carry an OSI-approved licence and need no account or key.
+Programs under the GPL (`universal-ctags`) are only run as external programs, never bundled.
+
+To add a recommended package, add one row to `packages.json`:
+
+```json
+{
+  "id": "name", "tier": "recommended", "kind": "npm", "license": "MIT",
+  "purpose": "what it gives", "usedBy": ["feature-id"],
+  "detect": { "command": "tool --version" },
+  "install": { "npm": "npm install name" }
+}
+```
+
+`detect` takes one of `command` (a `<tool> --version` check, run the same way as
+`check_toolchain`), `module` (an installed npm module) or `service` (an id in
+`services.json`). Unknown keys are errors, as in `standards.json`.
+
 ## Standards (`standards.json`)
 
 One JSON file sets the limits the audit and the cleanup scan use. The package
@@ -270,6 +301,7 @@ value out of range stops the run with the problem named.
   config file and the options that file must set. The MCP server never runs them;
   Coders run them in the sandbox.
 - `lint`: rules turned off, excluded paths, and `exemptPublic` for libraries.
+- `map`: `maxTokens` (default 1024), the budget of `project_map`.
 
 ### Changing settings by command
 
@@ -295,6 +327,7 @@ in this repository.
 | **Lint gate (hard deny)**: comment rules, line length, function size, unused symbols, security, outdated APIs and debug leftovers on added lines, plus the open-source linters run in the sandbox; every finding carries its fix | `lint-rules.md`, `standards.json` `lint` and `linters` | Reviewers DENY on any blocking finding and send the whole list back; the mod runs it on `git commit` |
 | **Documentation first** (Markdown, LaTeX, code comments, then code, then the web) | `research-and-reuse.md`, researcher agent | Reviewers reject a brief without it |
 | **Repository mind map**, with or without the team: plain chat answers from its overview; in a team run the Researcher refreshes and queries it and carries it into the brief, so other seats read files only at the line ranges given; fewer tokens and no second copy of a function | [`mind-map.md`](skills/devops-multi-agent-team/references/mind-map.md), `project-mindmap` skill, `mindmap_*` tools; `/devops question` / `/devops mind-map --mode …` or plain words | Researcher: map date, definitions and duplicates in scope in the brief; Reviewers: a name it shows defined elsewhere is a re-implementation finding; QA checks the brief carries it |
+| **Project map**: an index of files, symbols and references; `project_map` gives the ranked map that fits a token budget, `symbol_find` says where a name is defined and used, `.devops/boundaries.json` fences modules | [`project-map.md`](skills/devops-multi-agent-team/references/project-map.md), `project_map`, `symbol_find`, `boundaries_check`, `project_digest`, `gitdiagram_read` | Researcher: the ranked map in the brief; Coders and Reviewers: call it instead of reading folders; the lint gate blocks a new forbidden dependency |
 | **Module mind map + reuse map** before any Coder starts; "new, because ..." must hold up | `research-and-reuse.md`, `module_map`, `reuse_search` | Reviewers: re-implementation is a blocking finding; QA checks the brief |
 | **Clean code** (intention-revealing names, small single-purpose functions, DRY with care, no magic numbers, simplicity over cleverness, SOLID where it fits) | `clean-code.md`, `rules/clean-code.md` | Coders write to it; Reviewers label violations; `cleanup_scan` finds magic numbers, vague names, flag arguments, long or deep functions and duplicates |
 | **Formal check with Lean 4** (`formal-check.md`; optional, asked per goal) | `formal-check.md`, `proof-writeup-template.md`, `scripts/devops-formal.mjs` | When on: Researchers pick formal targets, Coders write Lean and a write-up for advanced logic, Reviewers check statement and trace, QA runs the Lean gate |

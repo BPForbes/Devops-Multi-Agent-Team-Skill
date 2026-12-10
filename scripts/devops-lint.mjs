@@ -5,6 +5,7 @@ import { bareCode, scanProject } from './devops-cleanup.mjs'
 import {
   auditDiff, blockInterior, codeRows, parseAdded, readDiff, snapshotReader, syntaxTable,
 } from './devops-comments.mjs'
+import { BOUNDARIES_FILE, baseReader, codeFiles, newViolations } from './devops-boundaries.mjs'
 import { PATTERNS, RULES } from './devops-lint-rules.mjs'
 import { detectLanguages, resolveDest } from './devops-setup.mjs'
 import { loadStandards, magicLimits } from './devops-standards.mjs'
@@ -273,6 +274,31 @@ function commentFindings(dest, diffText, standards, { listed, docs, snapshot }) 
   })
 }
 
+/** A boundaries file that cannot be read blocks the change instead of skipping the check. */
+function boundaryConfigFinding(error) {
+  const message = `the boundary check could not run: ${error.message}`
+  return leveled({ file: BOUNDARIES_FILE, line: 1, rule: 'forbidden-dependency', message },
+    'blocking')
+}
+
+/** Edges a change adds that .devops/boundaries.json forbids, at the line that adds the import. */
+function boundaryFindings(dest, diffText, snapshot) {
+  const rows = parseAdded(diffText)
+  const files = codeFiles(dest, [...new Set(rows.map(r => r.file))])
+  try {
+    const readBase = baseReader(dest, snapshot.base, snapshot.head)
+    const readers = { read: snapshotReader(dest, snapshot), readBase }
+    return newViolations(dest, files, readers).map(v => {
+      const level = v.severity === 'warn' ? 'non-blocking' : 'blocking'
+      const line = v.line ?? rows.find(r => r.file === v.from)?.line ?? 1
+      const found = { file: v.from, line, rule: 'forbidden-dependency', message: v.message }
+      return leveled(found, level)
+    })
+  } catch (error) {
+    return [boundaryConfigFinding(error)]
+  }
+}
+
 function applyConfig(findings, lint) {
   const rules = lint?.rules ?? {}
   const excluded = (lint?.exclude ?? []).map(globToRegExp)
@@ -306,6 +332,7 @@ export function lintCheck(destInput, options = {}) {
   const all = [
     ...commentFindings(dest, diff.text, standards, { listed, docs, snapshot }),
     ...codeFindings(dest, diff.text, { standards, roots, snapshot }),
+    ...boundaryFindings(dest, diff.text, snapshot),
     ...tools,
   ]
   return { dest, source: diff.source, ...summarize(applyConfig(all, standards.lint)) }

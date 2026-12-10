@@ -45,7 +45,10 @@ export const VERBS = Object.freeze({
   budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
   strictness: open(), 'strictness.set': row('none', 'client'),
-  fire: row('none', 'orch', 'ba', 'client'), 'fire.set': row('none', 'ba', 'client'),
+  packages_report: open(), project_map: open(), symbol_find: open(),
+  boundaries_check: open(), project_digest: open(), gitdiagram_read: open(),
+  fire: row('none', 'orch', 'ba', 'client'),
+  'fire.set': row('none', 'ba', 'client'),
   close: row('none', 'orch'), duty: row('none', 'orch'), roles: row('none', 'orch'),
   'seat-move': row('none', 'orch', 'client'),
   memory_feedback_list: open(), memory_learned_list: open(),
@@ -101,7 +104,8 @@ export const TOOL_VERB = Object.freeze({
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
-  seat_move: 'seat-move', strictness_show: 'strictness', seat_fire: 'fire', fire_pending: 'fire',
+  seat_move: 'seat-move', strictness_show: 'strictness',
+  seat_fire: 'fire', fire_pending: 'fire',
 })
 
 export const SETTERS = Object.freeze({

@@ -387,7 +387,7 @@ async function recordCheck(
   await memoryRun($, [...record, '--ref', ref])
 }
 
-/** Re-indexes the files a successful commit touched. */
+/** Re-indexes the files a successful commit touched, once, and only where an index exists. */
 async function reindexCommit($: EngineInterface): Promise<void> {
   await memoryRun($, ['touch', ...await repoFlag($)])
 }
@@ -1561,11 +1561,11 @@ export const register: Register = on => {
     }
 
     const ran = await next(e)
-    if (audit !== undefined && ran.deny === undefined && audit.blocking + audit.nonBlocking > 0) {
-      return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
-    }
     if (commit.isCommit && ran.deny === undefined && ran.isError !== true) {
       await reindexCommit($)
+    }
+    if (audit !== undefined && ran.deny === undefined && audit.blocking + audit.nonBlocking > 0) {
+      return { ...ran, context: [...(ran.context ?? []), auditContext(audit)] }
     }
     if (consumeAuthorization && ran.deny === undefined && ran.isError !== true) {
       if (markPushed) await learnFromPush($, (await $.state.get(PUSH_KEY)).value)

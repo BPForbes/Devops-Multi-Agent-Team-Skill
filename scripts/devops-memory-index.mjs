@@ -14,10 +14,24 @@ async function indexModule(load) {
   }
 }
 
-/** Re-indexes the touched paths; { indexed: false } when there is no index to refresh. */
+/** Whether the project has a stored index; a module that cannot say is taken at its word. */
+async function hasIndex(index, dest) {
+  if (typeof index.readIndex !== 'function') return true
+  try {
+    return (await index.readIndex(dest)) !== null
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Re-indexes the touched paths of an index that already exists; { indexed: false } when there is
+ * none, so a commit never builds a first index.
+ */
 export async function reindexPaths(dest, paths, load = loadIndex) {
   const index = await indexModule(load)
   if (typeof index?.refreshIndex !== 'function' || paths.length === 0) return { indexed: false }
+  if (!(await hasIndex(index, dest))) return { indexed: false }
   try {
     await index.refreshIndex(dest, { paths })
     return { indexed: true }
