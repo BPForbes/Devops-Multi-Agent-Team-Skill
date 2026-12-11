@@ -28,11 +28,11 @@ test('the short words resolve to their loop and deadlock words', () => {
   assert.equal(wordOf('scan'), 'deadlock-scan')
   assert.equal(wordOf('publish-sign'), 'publish-sign')
   const dest = tempDir('words-')
-  assert.deepEqual(runWord(dest, 'scan', {}), { stalled: [] })
+  assert.deepEqual(runWord(dest, 'scan', {}), { reworkLimit: 3, stalled: [] })
 })
 
 /** Words only the MCP server runs; the hook has no typed form for them. */
-const MCP_ONLY = ['status', 'loop-status', 'goal-vision']
+const MCP_ONLY = ['status', 'loop-status', 'goal-vision', 'rework-escalate']
 
 /** The WORDS keys the hook can reach: its sets, with short words mapped to their keys. */
 function hookReach() {

@@ -80,7 +80,8 @@ const CONTRACT = {
     'board_allow_same_team', 'work_assign', 'catalog_finalize', 'install_devops_team',
     'ensure_gitignore', 'add_language', 'mindmap_build', 'tag_create', 'tag_pr',
     'release_version', 'ghas_plan', 'clock-advance'],
-  lead: ['deadlock-raise', 'deadlock-forward', 'reassign', 'meeting_schedule', 'meeting_hold',
+  lead: ['deadlock-raise', 'deadlock-forward', 'rework-escalate', 'reassign', 'meeting_schedule',
+    'meeting_hold',
     'goal_signoff', 'bug_issue', 'bug_filed', 'team_board_open', 'catalog_decide'],
   'assignee,ba,client,lead,orch,qa,reviewer,security': ['comment', 'thread_open', 'thread_reply',
     'thread_resolve', 'thread_mark_read'],
@@ -110,6 +111,7 @@ test('the table is exactly the contract: no row widened, narrowed or missing', (
 
 const SCOPES = {
   'deadlock-raise': 'goal', 'deadlock-resolve': 'goal', 'deadlock-forward': 'goal',
+  'rework-escalate': 'goal',
   'goal-vision.ba': 'goal', 'goal-vision.lead': 'goal', comment: 'goal',
   'handoff_send.judge': 'goal', thread_open: 'goal', thread_reply: 'goal',
   thread_resolve: 'goal', thread_mark_read: 'goal', goal_scan: 'goal',

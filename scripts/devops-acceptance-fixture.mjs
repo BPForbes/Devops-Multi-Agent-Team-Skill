@@ -371,8 +371,8 @@ export function setReport(dest, goal, state) {
   })
 }
 
-/** Adds `count` send-backs to a goal's history, which makes it stalled. */
-export function stall(dest, goal, count = 2) {
+/** Adds `count` send-backs (the rework limit, 3) to a goal's history, which makes it stalled. */
+export function stall(dest, goal, count = 3) {
   const entries = Array.from({ length: count }, () => ({ at: AT, event: 'returned' }))
   boardChange(dest, board => {
     board.goals[goal].history.push(...entries)

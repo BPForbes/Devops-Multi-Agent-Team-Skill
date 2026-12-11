@@ -197,6 +197,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-untrusted.mjs': 'permissions-handoff',
   'devops-untrusted.test.mjs': 'permissions-handoff',
   'devops-versions.test.mjs': 'release',
+  'devops-dictionary.mjs': 'words-comms',
+  'devops-dictionary.test.mjs': 'words-comms',
   'devops-vision.mjs': 'words-comms',
   'devops-vision.test.mjs': 'words-comms',
   'devops-whoami.mjs': 'people',

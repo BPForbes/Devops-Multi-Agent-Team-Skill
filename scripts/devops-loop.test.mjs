@@ -130,3 +130,10 @@ test('a waiting loop carries the idle seats it was given', () => {
   assert.deepEqual(nextStep(loop, closedBoard(), { idle: ['agent-00000a'] }).idle, ['agent-00000a'])
   assert.deepEqual(nextStep(loop, closedBoard()).idle, [])
 })
+
+test('a loop carries its rework limit: 3 by default, its own from 1 to 10', () => {
+  assert.equal(startLoop({ ba: BA, at: AT }).reworkLimit, 3)
+  assert.equal(startLoop({ ba: BA, reworkLimit: 5, at: AT }).reworkLimit, 5)
+  assert.throws(() => startLoop({ ba: BA, reworkLimit: 0, at: AT }), /rework limit/)
+  assert.throws(() => startLoop({ ba: BA, reworkLimit: 11, at: AT }), /rework limit/)
+})

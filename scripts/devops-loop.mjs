@@ -5,6 +5,7 @@ import { clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
+import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
 
 export const LOOP_FILE = path.join('.devops', 'loop.json')
 export const DEFAULT_SPRINT_LIMIT = 10
@@ -13,11 +14,12 @@ export const MAX_SPRINT_LIMIT = 100
 const filled = text => typeof text === 'string' && text.trim() !== ''
 
 /** A new loop, started when the first sprint is allocated. */
-export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, at }) {
+export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, reworkLimit = REWORK_LIMIT, at }) {
   need(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT,
     `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}`)
+  reworkLimitOf({ reworkLimit })
   return {
-    state: 'running', ba, limit, started: at, sprints: [], reports: {},
+    state: 'running', ba, limit, reworkLimit, started: at, sprints: [], reports: {},
     carry: {}, scopes: {}, deferred: [], pause: null, waivers: {},
   }
 }

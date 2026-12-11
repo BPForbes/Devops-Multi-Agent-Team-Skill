@@ -55,8 +55,8 @@ import { readLog, recordLog } from './devops-log.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
 import { readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
-  addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
-  stalledGoals, teamOfGoal,
+  addVisionNote, answerDeadlock, escalateGoal, forwardDeadlock, openDeadlocks, raiseDeadlock,
+  resolveDeadlock, reworkLimitOf, stalledGoals, teamOfGoal,
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
@@ -993,7 +993,21 @@ const WORDS = {
     return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
   },
   'deadlock-scan'({ dest }) {
-    return { stalled: stalledGoals(readBoard(dest)) }
+    const reworkLimit = reworkLimitOf(readLoop(dest))
+    return { reworkLimit, stalled: stalledGoals(readBoard(dest), { reworkLimit }) }
+  },
+  'rework-escalate'({ dest, input }) {
+    const board = readBoard(dest)
+    const lead = leadOf(board, teamOfGoal(board, input.goal))
+    need(lead !== undefined && lead === input.caller,
+      `only the lead of the goal's team (${lead ?? 'none'}) records its rework rungs`)
+    const limit = reworkLimitOf(readLoop(dest))
+    return boardChange(dest, current => ({
+      board: escalateGoal(current, {
+        goal: input.goal, rung: input.rung, by: input.caller, limit, note: input.note, at: now(),
+      }),
+      goal: input.goal, rung: input.rung,
+    }))
   },
   'deadlock-raise'({ dest, input }) {
     const board = readBoard(dest)

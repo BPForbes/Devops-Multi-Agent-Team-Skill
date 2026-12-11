@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
-  stalledGoals,
+  REWORK_LIMIT, addVisionNote, answerDeadlock, escalateGoal, forwardDeadlock, nextRung,
+  openDeadlocks, raiseDeadlock, resolveDeadlock, reworkLimitOf, stalledGoals,
 } from './devops-vision.mjs'
 import { renderDashboard } from './devops-dashboard.mjs'
 import { batchItems, messagePolicy } from './devops-messages.mjs'
@@ -58,12 +58,51 @@ test('a vision note keeps the client\'s words with their source', () => {
   assert.throws(() => addVisionNote(board, { ...note, text: '  ' }), /needs its text/)
 })
 
-test('a goal stalls after two unchanged standups, or two send-backs; not before', () => {
+test('a goal stalls after two unchanged standups, or three send-backs; not before', () => {
+  assert.equal(REWORK_LIMIT, 3)
   assert.deepEqual(stalledGoals(boardWith({ standups: 1 })), [])
   const stalled = stalledGoals(boardWith({ standups: 2 }))
   assert.deepEqual(stalled.map(s => s.reasons), [['unchanged across 2 standups']])
-  const returned = stalledGoals(boardWith({ returns: 2 }))
-  assert.deepEqual(returned.map(s => s.reasons), [['sent back 2 times']])
+  assert.deepEqual(stalled.map(s => s.next), ['raise'], 'a standup stall goes straight to raise')
+  assert.deepEqual(stalledGoals(boardWith({ returns: 2 })), [])
+  const returned = stalledGoals(boardWith({ returns: 3 }))
+  assert.deepEqual(returned.map(s => s.reasons), [['sent back 3 times']])
+  assert.deepEqual(returned.map(s => s.next), ['research'])
+})
+
+test('the loop may set its own rework limit, from 1 to 10, and the scan follows it', () => {
+  assert.equal(reworkLimitOf(undefined), 3)
+  assert.equal(reworkLimitOf({ reworkLimit: 5 }), 5)
+  for (const bad of [0, 11, 2.5, '3']) {
+    assert.throws(() => reworkLimitOf({ reworkLimit: bad }), /whole number from 1 to 10/)
+  }
+  assert.equal(stalledGoals(boardWith({ returns: 2 }), { reworkLimit: 2 }).length, 1)
+  assert.equal(stalledGoals(boardWith({ returns: 4 }), { reworkLimit: 5 }).length, 0)
+})
+
+const climb = (board, rung, extra = {}) => escalateGoal(board, {
+  goal: GOAL, rung, by: LEAD, limit: 3, note: 'asked the researcher about the parser', at: LATER, ...extra,
+})
+
+test('after the limit the lead climbs research, circle-back, then raise, in order and once', () => {
+  let board = boardWith({ returns: 3 })
+  assert.equal(nextRung(board.goals[GOAL]), 'research')
+  assert.throws(() => climb(board, 'circle-back'), /next rung for .* is research/)
+  board = climb(board, 'research')
+  assert.equal(board.goals[GOAL].history.at(-1).event, 'escalated')
+  assert.throws(() => climb(board, 'research'), /next rung for .* is circle-back/)
+  assert.deepEqual(stalledGoals(board).map(s => s.next), ['circle-back'])
+  board = climb(board, 'circle-back')
+  assert.deepEqual(stalledGoals(board).map(s => s.next), ['raise'])
+  assert.throws(() => climb(board, 'raise'), /one of research, circle-back/)
+  const raised = raise(board, { reason: 'still stuck after research and a circle back' })
+  assert.equal(raised.board.deadlocks[raised.id].state, 'raised')
+})
+
+test('a rung needs the limit reached, a note, and a goal on the board', () => {
+  assert.throws(() => climb(boardWith({ returns: 2 }), 'research'), /sent back 2 times; the limit is 3/)
+  assert.throws(() => climb(boardWith({ returns: 3 }), 'research', { note: ' ' }), /what was asked/)
+  assert.throws(() => climb(boardWith({ returns: 3 }), 'research', { goal: 'goal-ffffff' }), /not on the board/)
 })
 
 test('the lead raises; the BA gives the vision; feedback goes to the lead', () => {

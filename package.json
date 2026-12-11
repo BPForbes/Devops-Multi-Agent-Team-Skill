@@ -78,6 +78,7 @@
     "scripts/devops-scip.mjs",
     "scripts/devops-treesitter.mjs",
     "scripts/devops-vision.mjs",
+    "scripts/devops-dictionary.mjs",
     "scripts/devops-orchestrate.mjs",
     "scripts/devops-publication.mjs",
     "scripts/devops-documents.mjs",

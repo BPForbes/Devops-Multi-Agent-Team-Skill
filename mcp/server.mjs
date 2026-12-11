@@ -12,6 +12,7 @@ import { commentAudit } from '../scripts/devops-comments.mjs'
 import { parseStatement, scanProject, snapshot } from '../scripts/devops-cleanup.mjs'
 import { formalCheck } from '../scripts/devops-formal.mjs'
 import { isMain } from '../scripts/devops-main.mjs'
+import { lookupPhrase } from '../scripts/devops-dictionary.mjs'
 import { lintCheck, lintCommands } from '../scripts/devops-lint.mjs'
 import { changeSetting, getSetting } from '../scripts/devops-config.mjs'
 import { ghasPlan } from '../scripts/devops-ghas.mjs'
@@ -501,6 +502,25 @@ const acceptWorkOn = args => boardChange(args, board => ({
 }))
 
 const TOOLS = [
+  {
+    name: 'dictionary_lookup',
+    description: [
+      'The business dictionary: give a phrase a person or seat used (circle back, quick research,',
+      'sanity check, escalate, grooming, green light...) and get what it means and the tool it',
+      'starts. Matches whole phrases in `text`, any case; no match is an empty list.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'What was said or written.' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => ({
+      matches: lookupPhrase(args.text).map(({ id, phrase, means, tool, starts }) => (
+        { id, phrase, means, tool, starts })),
+    }),
+  },
   {
     name: 'list_languages',
     description: 'List the languages this package can set up, with their layer tags. Layers only sort the list.',
@@ -2313,12 +2333,35 @@ const TOOLS = [
     name: 'deadlock_scan',
     description: [
       'Goals that have stopped moving: unchanged across standups of their team, or sent back',
-      'several times, and not yet raised. The team lead raises them (deadlock_raise).',
+      'the rework limit (3 by default) times, and not yet raised. Each carries `next`, the rung',
+      'its lead takes: research, then circle-back (rework_escalate), then raise (deadlock_raise).',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
       return orch.runWord(projectDir(args), 'deadlock-scan', claimed(args))
+    },
+  },
+  {
+    name: 'rework_escalate',
+    description: [
+      'The team lead (`caller`) records a rung for a goal sent back the rework limit (3 by',
+      'default) times: `research` (a temporary research, the result to the BA), then',
+      '`circle-back` (a peer consult with other agents, zero ticks). Rungs go in order, once',
+      'each; then raise it (deadlock_raise). `note` says what was asked or found.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, caller: { type: 'string' }, goal: { type: 'string' },
+        rung: { type: 'string', enum: ['research', 'circle-back'] }, note: { type: 'string' },
+      },
+      required: ['caller', 'goal', 'rung', 'note'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      return orch.runWord(projectDir(args), 'rework-escalate', claimed(args))
     },
   },
   {
