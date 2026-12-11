@@ -64,7 +64,7 @@ const CONTRACT = {
     'version_check', 'cleanup_scan', 'story_guidance', 'config_set', 'strictness',
     'packages_report', 'project_map', 'symbol_find',
     'boundaries_check', 'project_digest', 'gitdiagram_read', 'memory_feedback_list',
-    'memory_learned_list', 'clock', 'budget-suggest'],
+    'memory_learned_list', 'clock', 'budget-suggest', 'schedule', 'schedule-due'],
   'ba,client': ['fire.set'],
   'ba,client,orch': ['fire'],
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
@@ -93,7 +93,7 @@ const CONTRACT = {
   seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request',
-    'clock-report'],
+    'clock-report', 'schedule-skip', 'schedule-forward'],
 }
 const expected = {}
 for (const [roles, verbs] of Object.entries(CONTRACT)) {

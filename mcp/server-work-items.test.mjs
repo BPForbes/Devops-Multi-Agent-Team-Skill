@@ -727,6 +727,26 @@ test('a server bound to a seat refuses a typed agent that is another seat', asyn
   })
 })
 
+test('schedule tools: closed schemas, status and due read-only, no booking tool', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c, tools }) => {
+    const names = ['schedule_status', 'schedule_due', 'schedule_skip', 'schedule_forward']
+    for (const name of names) {
+      const { inputSchema, annotations } = toolOf(tools, name)
+      assert.equal(inputSchema.additionalProperties, false, `${name} schema is closed`)
+      for (const field of SPOOF_FIELDS) assert.equal(inputSchema.properties?.[field], undefined)
+      assert.equal(annotations.readOnlyHint, name.endsWith('status') || name.endsWith('due'))
+      assert.equal(TOOL_VERB[name] in VERBS, true, `${name} maps to a verb`)
+    }
+    assert.equal(tools.some(t => t.name === 'schedule_book'), false)
+    const status = await c.call('schedule_status', { dest })
+    assert.equal(status.isError, false, status.text)
+    assert.ok(JSON.parse(status.text).schedule.length > 0)
+    const due = await c.call('schedule_due', { dest })
+    assert.deepEqual(Object.keys(JSON.parse(due.text)), ['attend', 'forward'])
+  })
+})
+
 test('clock tools: closed schemas, clock_status read-only, clock_advance for Orchestration',
   async () => {
   const { dest, work } = makeProject()
