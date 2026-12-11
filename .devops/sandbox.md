@@ -1,3 +1,4 @@
+<!-- docs-new: sandbox (the container every seat builds, tests and scans in) -->
 # Sandbox
 
 Every build, test and scan a seat runs goes through the container below, not the host. Generated from `services.json` (`sandboxPolicy`) and `languages.json` (`sandboxImage`). The MCP server and the installer only *print* these commands; a human or a seat with approval runs them.
