@@ -357,8 +357,8 @@ client's push-ok is not held by a scan.
 (push-ok, merge-ok or done naming merge reports) is what allows the
 virtual history of those items (side worktrees, `local/` refs, review
 threads) to move into real history. When it moves, the PR branch the
-person sees and reviews carries **squashed** history: one commit per merge
-report, everything else folded ([virtual-git.md](virtual-git.md), step 6). The
+person sees and reviews carries **compressed** history: keep-commits only,
+everything else folded ([virtual-git.md](virtual-git.md), step 6). The
 temporary virtual-git branches (listed in the merge plan's `side`) are
 deleted only **after** the person merges the real PR: Orchestration runs
 `node scripts/devops-chain.mjs merged --base <base> REPORT...`, which

@@ -273,16 +273,17 @@ A change that moves one of these contracts is staffed on both sides and validate
   `qa-publish-policy.md`): `<e.g. ^(src/auth/|src/crypto/|\.github/|Dockerfile|.*\.lock$)>`
 - **Never stage:** `<local symlinks, generated files, files a release workflow owns>`
 - **Shared files** (claim on `team-board.md` before editing): `<build files, lockfiles, shared schemas, .gitignore>`
-- **Release rules:** Push policy (the client's order, 2026-12-10; it outranks the
-  keep-commit replay in thoughts-layout.md):
-  1. No pushes in virtual work. Side branches (`side/…`, `local/…`) and their
-     worktrees stay local; seats never push them to origin. Enforced when the
-     person sets `/devops push-scope all`.
-  2. A real push happens only after the person's `/devops push-ok` (or "push").
-  3. A real push is squashed: the approved work for one merge report lands as one
-     commit on the PR branch, its message summarizing the change and keeping the
-     `Goal:` trailers of the folded commits. QA checks the PR branch shows one
-     squash commit per merge report.
+- **Release rules:** Push policy: the same as main (the client's order,
+  2026-12-11, which reverts the 2026-12-10 squash and no-virtual-push order). The
+  rules are in references/virtual-git.md and thoughts-layout.md; in short:
+  1. Virtual work lives on `side/<dept>-<topic>` branches. A seat may push its
+     own `side/` branch to origin; that needs no push-ok.
+  2. A push to the publication branch happens only after the person's
+     `/devops push-ok REPORT...` (or "push") naming the merge reports.
+  3. The PR branch carries compressed history, pushed once: keep-commits are
+     replayed with their messages, process files folded away, each commit ending
+     with its `Goal:` trailer. A QA seat that is not an author re-approves the
+     integrated tree first (virtual-git.md, step 5).
 - **Timekeeping task** (the client's order, 2026-12-10; applies to every sprint,
   this one included): every sprint always has one open work item whose job is to
   keep time, so the shared clock never runs without an owner.

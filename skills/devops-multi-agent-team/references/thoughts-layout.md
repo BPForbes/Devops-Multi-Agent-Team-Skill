@@ -48,14 +48,15 @@ Coders do not commit on the shared checkout. After Satisfied,
 Security Clear, **and QA marks PASS** (or the review-bot path in qa-publish-policy.md):
 
 1. Move closed thoughts to `final/` (local).
-2. Squash (client policy: a real push is always squashed). The
-   Orchestrator folds everything approved for one merge report into
-   **one commit** on the PR branch: `git reset --soft <integration-base>`
-   then one commit whose tree is the approved tree. Its message
-   summarizes the change and keeps the `Goal:` trailers of the folded
-   commits as its last lines. Keep-commits are no longer replayed one
-   by one; they only decide what the approved tree contains: product,
-   pipeline, infra, test, or durable `docs/` marked Satisfied.
+2. Compress. **Keep reviewer-approved trees as keep-commits**
+   (Orchestrator). A **keep-commit** since `<integration-base>`
+   includes product,
+   pipeline, infra, test, or durable `docs/` marked Satisfied —
+   replay in order with original messages. **Fold** the rest so
+   the tip tree matches the approved tree.
+   `git reset --soft <integration-base>` then one commit is
+   allowed **only** when there are no keep-commits. Otherwise
+   replay keep-commits, then commit remaining tip-tree delta.
 3. `git log --stat <integration-base>..HEAD` and
    `git diff --stat <integration-base>...HEAD`: a path added then
    deleted still ships its blob in history. `git status --short` clean of files you created.
