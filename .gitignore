@@ -5,3 +5,11 @@ devops-skill/thoughts/non-final/
 *.sarif
 .codeql-db-*
 _scratch/
+
+# Local DevOps state: personal to one person's sprint and machine, never published.
+.devops/catalogs.json
+.devops/autopilot.json
+.devops/loop.json
+.devops/clock.json
+.devops/languages.local.json
+.devops/teams/
