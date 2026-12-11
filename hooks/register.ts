@@ -226,6 +226,10 @@ async function chatPush($: EngineInterface): Promise<string> {
   return grantPush($, ids, IMPLIED_RISK, [], steps)
 }
 
+/** Ends a refusal on the publish path: the agent stops, it does not look for another route. */
+const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to get around this; '
+  + 'report it and wait for the person.'
+
 /** The refusal for a missing verdict a chat "push" may not pass over at this strictness. */
 async function impliedVerdictDenial(
   $: EngineInterface, tree: string, rules: { rule: string }[],
@@ -238,7 +242,7 @@ async function impliedVerdictDenial(
   const name = kept.rule === 'qa-pass' ? 'QA PASS' : 'Security CLEAR'
   return `${PLUGIN}: the ${name} for this tree is missing, and at the project's strictness a `
     + 'chat "push" does not pass over it. The person types /devops push-ok to override it, '
-    + 'or the seat finishes its check.'
+    + `or the seat finishes its check.${STOP_NOTE}`
 }
 
 /**
@@ -628,13 +632,13 @@ async function publishDenial(
 ): Promise<string | undefined> {
   const tree = await headTreeFor($, call)
   if (tree === undefined) {
-    return `${PLUGIN}: ${what} is refused: the tree cannot be read. ${NO_CHECKOUT_HINT}`
+    return `${PLUGIN}: ${what} is refused: the tree cannot be read. ${NO_CHECKOUT_HINT}${STOP_NOTE}`
   }
   const granted = (await $.state.get(PUSH_KEY)).value
   if (granted !== tree) {
     return `${PLUGIN}: ${what} is refused until the person authorizes it `
       + '(/devops push-ok, or "push" in chat) on the current tree. '
-      + 'Their word is final and overrides seat gates for that one push.'
+      + `Their word is final and overrides seat gates for that one push.${STOP_NOTE}`
   }
   const qa = await latestQaVerdict($)
   const security = await latestSecurityVerdict($)
@@ -689,7 +693,7 @@ async function githubTargetDenial(
 ): Promise<string | undefined> {
   if (GITHUB_REFUSED.has(tool)) {
     return `${PLUGIN}: GitHub ${tool} is refused: it writes files that are not the checked HEAD, `
-      + 'or merges. Push HEAD with git push <remote> HEAD; the person merges on GitHub.'
+      + `or merges. Push HEAD with git push <remote> HEAD; the person merges on GitHub.${STOP_NOTE}`
   }
   return repoDenial($, `GitHub ${tool}`, `${String(owner ?? '')}/${String(repo ?? '')}`)
 }
@@ -705,7 +709,7 @@ async function repoDenial(
   const home = origin === undefined ? undefined : repoOf(origin)
   if (home !== undefined && home === target.toLowerCase()) return undefined
   return `${PLUGIN}: ${what} is refused: it names ${target}, `
-    + `not this checkout's origin (${home ?? 'none'}).`
+    + `not this checkout's origin (${home ?? 'none'}).${STOP_NOTE}`
 }
 
 /** The newest note whose name starts with `prefix`, read from the thought folders. */
