@@ -1,1 +1,212 @@
-{"state":"running","ba":"agent-13263f","limit":10,"started":"2026-12-10T21:57:34.886Z","sprints":["sprint-f3e0d8"],"reports":{},"carry":{"scripts/permissions-handoff":{"team":"team-bb08d8","lead":"agent-584a73","seats":[{"agent":"agent-584a73","job":"coder","carried":false,"roles":["manager","coder"]},{"agent":"agent-8f9548","job":"coder","carried":false,"roles":["coder"]},{"agent":"agent-cd9928","job":"coder","carried":false,"roles":["coder"]},{"agent":"agent-14ee72","job":"researcher","carried":false,"roles":["researcher"]},{"agent":"agent-03bafe","job":"researcher","carried":false,"roles":["researcher"]},{"agent":"agent-2162d4","job":"researcher","carried":false,"roles":["researcher"]}],"module":"scripts/permissions-handoff"},"R1":{"team":"team-93977d","lead":"agent-106879","seats":[{"agent":"agent-106879","job":"reviewer","carried":false,"roles":["manager","reviewer"]},{"agent":"agent-a45d20","job":"reviewer","carried":false,"roles":["reviewer"]},{"agent":"agent-82a493","job":"reviewer","carried":false,"roles":["reviewer"]}],"module":null},"Q1":{"team":"team-7c2638","lead":"agent-4f63de","seats":[{"agent":"agent-4f63de","job":"qa","carried":false,"roles":["manager","qa"]},{"agent":"agent-0167cd","job":"qa","carried":false,"roles":["qa"]},{"agent":"agent-67f30f","job":"qa","carried":false,"roles":["qa"]}],"module":null},"S1":{"team":"team-0ee166","lead":"agent-41ff61","seats":[{"agent":"agent-41ff61","job":"security","carried":false,"roles":["manager","security"]},{"agent":"agent-9aa9cc","job":"security","carried":false,"roles":["security"]}],"module":null}},"scopes":{"goal-4a9c16":{"modules":["hooks","scripts/permissions-handoff"],"files":[],"symbols":[]},"goal-dfe861":{"modules":["scripts/permissions-handoff"],"files":[],"symbols":[]},"goal-e61b16":{"modules":["scripts/permissions-handoff"],"files":[],"symbols":[]},"goal-0f26e0":{"modules":["scripts/permissions-handoff"],"files":[],"symbols":[]},"goal-ca7a82":{"modules":["hooks","scripts/permissions-handoff"],"files":[],"symbols":[]},"goal-8e267c":{"modules":["scripts/permissions-handoff"],"files":[],"symbols":[]},"goal-3b92f0":{"modules":["scripts/permissions-handoff"],"files":[],"symbols":[]}},"deferred":[],"pause":null,"waivers":{}}
+{
+  "state": "running",
+  "ba": "agent-13263f",
+  "limit": 10,
+  "started": "2026-12-10T21:57:34.886Z",
+  "sprints": [
+    "sprint-f3e0d8"
+  ],
+  "reports": {},
+  "carry": {
+    "scripts/permissions-handoff": {
+      "team": "team-bb08d8",
+      "lead": "agent-584a73",
+      "seats": [
+        {
+          "agent": "agent-584a73",
+          "job": "coder",
+          "carried": false,
+          "roles": [
+            "manager",
+            "coder"
+          ]
+        },
+        {
+          "agent": "agent-8f9548",
+          "job": "coder",
+          "carried": false,
+          "roles": [
+            "coder"
+          ]
+        },
+        {
+          "agent": "agent-cd9928",
+          "job": "coder",
+          "carried": false,
+          "roles": [
+            "coder"
+          ]
+        },
+        {
+          "agent": "agent-14ee72",
+          "job": "researcher",
+          "carried": false,
+          "roles": [
+            "researcher"
+          ]
+        },
+        {
+          "agent": "agent-03bafe",
+          "job": "researcher",
+          "carried": false,
+          "roles": [
+            "researcher"
+          ]
+        },
+        {
+          "agent": "agent-2162d4",
+          "job": "researcher",
+          "carried": false,
+          "roles": [
+            "researcher"
+          ]
+        }
+      ],
+      "module": "scripts/permissions-handoff"
+    },
+    "R1": {
+      "team": "team-93977d",
+      "lead": "agent-106879",
+      "seats": [
+        {
+          "agent": "agent-106879",
+          "job": "reviewer",
+          "carried": false,
+          "roles": [
+            "manager",
+            "reviewer"
+          ]
+        },
+        {
+          "agent": "agent-a45d20",
+          "job": "reviewer",
+          "carried": false,
+          "roles": [
+            "reviewer"
+          ]
+        },
+        {
+          "agent": "agent-82a493",
+          "job": "reviewer",
+          "carried": false,
+          "roles": [
+            "reviewer"
+          ]
+        }
+      ],
+      "module": null
+    },
+    "Q1": {
+      "team": "team-7c2638",
+      "lead": "agent-4f63de",
+      "seats": [
+        {
+          "agent": "agent-4f63de",
+          "job": "qa",
+          "carried": false,
+          "roles": [
+            "manager",
+            "qa"
+          ]
+        },
+        {
+          "agent": "agent-0167cd",
+          "job": "qa",
+          "carried": false,
+          "roles": [
+            "qa"
+          ]
+        },
+        {
+          "agent": "agent-67f30f",
+          "job": "qa",
+          "carried": false,
+          "roles": [
+            "qa"
+          ]
+        }
+      ],
+      "module": null
+    },
+    "S1": {
+      "team": "team-0ee166",
+      "lead": "agent-41ff61",
+      "seats": [
+        {
+          "agent": "agent-41ff61",
+          "job": "security",
+          "carried": false,
+          "roles": [
+            "manager",
+            "security"
+          ]
+        },
+        {
+          "agent": "agent-9aa9cc",
+          "job": "security",
+          "carried": false,
+          "roles": [
+            "security"
+          ]
+        }
+      ],
+      "module": null
+    }
+  },
+  "scopes": {
+    "goal-4a9c16": {
+      "modules": [
+        "hooks",
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    },
+    "goal-dfe861": {
+      "modules": [
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    },
+    "goal-e61b16": {
+      "modules": [
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    },
+    "goal-0f26e0": {
+      "modules": [
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    },
+    "goal-ca7a82": {
+      "modules": [
+        "hooks",
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    },
+    "goal-8e267c": {
+      "modules": [
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    },
+    "goal-3b92f0": {
+      "modules": [
+        "scripts/permissions-handoff"
+      ],
+      "files": [],
+      "symbols": []
+    }
+  },
+  "deferred": [],
+  "pause": null,
+  "waivers": {}
+}

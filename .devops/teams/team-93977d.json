@@ -1,1 +1,26 @@
-{"team":"team-93977d","members":[{"agent":"agent-106879","roles":["manager","reviewer"]},{"agent":"agent-a45d20","roles":["reviewer"]},{"agent":"agent-82a493","roles":["reviewer"]}],"items":[],"refusals":[]}
+{
+  "team": "team-93977d",
+  "members": [
+    {
+      "agent": "agent-106879",
+      "roles": [
+        "manager",
+        "reviewer"
+      ]
+    },
+    {
+      "agent": "agent-a45d20",
+      "roles": [
+        "reviewer"
+      ]
+    },
+    {
+      "agent": "agent-82a493",
+      "roles": [
+        "reviewer"
+      ]
+    }
+  ],
+  "items": [],
+  "refusals": []
+}
