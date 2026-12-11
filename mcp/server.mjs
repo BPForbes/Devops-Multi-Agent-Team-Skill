@@ -2578,7 +2578,8 @@ const TOOLS = [
     name: 'clock_status',
     description: [
       'The shared virtual clock: sprint, day (1-10, Mon-Fri), tick (15 virtual minutes, 32 a',
-      'day, 9 to 5), the meetings due now and next, and the seats the clock waits on. It is the',
+      'day, 9 to 5), the meetings due now and next (each with its id `meeting-xxxxxx`, its old',
+      '`slot` and who attends), and the seats the clock waits on. It is the',
       'one source of truth for the day and the sprint: quote it, never state a day yourself.',
       '`started` is false while the project has no clock file: then skip clock_report.',
     ].join(' '),
@@ -2594,7 +2595,8 @@ const TOOLS = [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
       'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
-      'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
+      'holds it with meeting_hold, or the person waives it (/devops clock-waive MEETING, by id',
+      'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
       '`delayed` with the fire payload the BA sends;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
@@ -2633,6 +2635,58 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'clock-report'),
+  },
+  {
+    name: 'schedule_status',
+    description: [
+      'The meeting schedule of the sprint, derived from the board, the rosters and the clock:',
+      'each meeting with its `id` (meeting-xxxxxx) and `slot`, its teams, who attends (leads, and',
+      'the BA and QA, who attend one team at a time), and the note the other leads forward by',
+      'tick 32. Read-only; only held, waived, skipped and forwarded are stored.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule'),
+  },
+  {
+    name: 'schedule_due',
+    description: [
+      'What you attend now (meetings due that list you) and the notes you still owe as a lead',
+      '(forwards not yet sent). Read-only.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-due'),
+  },
+  {
+    name: 'schedule_skip',
+    description: [
+      'An attendee skips a meeting that is not yet held, with the reason; stores the `skipped`',
+      'fact under the meeting id. `meeting` is the id or the old slot.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, meeting: { type: 'string' }, reason: { type: 'string' } },
+      required: ['meeting', 'reason'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-skip'),
+  },
+  {
+    name: 'schedule_forward',
+    description: [
+      'The lead of a team records that it forwarded the notes of a meeting whose BA or QA',
+      'was at another team (due by tick 32 of its day); stores the `forwarded` fact.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, meeting: { type: 'string' } },
+      required: ['meeting'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-forward'),
   },
   {
     name: 'work_budget',

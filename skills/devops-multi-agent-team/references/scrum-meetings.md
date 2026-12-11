@@ -83,6 +83,22 @@ sprint, so the held retros' ticks still pass; a sprint allocated after day 1
 tick 1 joins the clock at the next virtual sprint. At a sprint rollover the
 unfinished items come back as `carry` for the next Sprint Planning.
 
+### Meeting ids and the schedule
+
+A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`), and a
+`slot`, the older `s1-d3t2-refinement-team-ab12cd` form. Every word and tool
+that takes a meeting (`clock-waive`, `clock-join`, `schedule_skip`,
+`schedule_forward`) accepts either for one release; records are written under
+the id, and older `clock.json` files with slot keys still read as held or
+waived. The schedule (`schedule_status`, `schedule_due`, and the `due` and
+`next` rows of `clock_status`) is derived on every call from the board, the
+rosters and the clock; only `held`, `waived`, `skipped` and `forwarded` are
+stored. The BA and QA attend one team at a time at the dailies (rotating by
+day) and both attend the joint review; the other leads forward their notes by
+tick 32 of the day (`schedule_forward`). A note not sent by then shows as
+`overdue` and does not stop the clock. Planning, refinement and retro are
+unchanged.
+
 ## Daily Scrum: stress, strain and reallocation
 
 Each developer's update still covers done, today and blockers. In

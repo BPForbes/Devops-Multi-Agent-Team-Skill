@@ -1,8 +1,10 @@
 // The shared [day, tick] clock and its meeting calendar. Pure rules over a
 // state object; the caller persists the state under the store lock.
+import crypto from 'node:crypto'
 import path from 'node:path'
 
 import { STALL_TICKS } from './devops-meetings.mjs'
+import { JOINT, MEETING_RULES, MEETING_TICKS, REFINEMENT_DAYS } from './devops-meeting-rules.mjs'
 import { need } from './devops-store.mjs'
 
 export const CLOCK_FILE = path.join('.devops', 'clock.json')
@@ -28,28 +30,10 @@ export const CLOCK_CONFIG = Object.freeze({
   dayStartMinutes: DAY_START_HOUR * MINUTES_PER_HOUR,
 })
 
-/** Meetings that take every team at once; held by any lead. */
-export const JOINT = 'joint'
+export { JOINT, MEETING_TICKS, REFINEMENT_DAYS }
 /** The stops clock_advance reports: it moved as asked, or a person, meeting or seat held it. */
 export const CLOCK_STOPS = Object.freeze(['moved', 'person', 'meeting', 'waiting'])
 const [MOVED, PERSON, MEETING, WAITING] = CLOCK_STOPS
-
-/** Refinement runs on the Wednesday of each virtual week, after the daily. */
-export const REFINEMENT_DAYS = Object.freeze([3, 8])
-
-/**
- * Meeting lengths in ticks: the daily is 1, refinement 4 (one virtual hour a
- * week), and planning, review and retro the Scrum timeboxes of a two-week
- * sprint (devops-scrum timebox: 120, 60 and 45 minutes a week).
- */
-const PLANNING_TICKS = 16
-const REFINEMENT_TICKS = 4
-const REVIEW_TICKS = 8
-const RETRO_TICKS = 6
-export const MEETING_TICKS = Object.freeze({
-  planning: PLANNING_TICKS, daily: 1, refinement: REFINEMENT_TICKS, review: REVIEW_TICKS,
-  retro: RETRO_TICKS,
-})
 
 /** The most working ticks one report may record, and how far ahead of the clock a seat may be. */
 /** How many upcoming meetings clock_status lists. */
@@ -120,48 +104,85 @@ export function indexOf({ sprint, day, tick }, config = CLOCK_CONFIG) {
 /** A fresh clock at sprint 1, day 1, tick 1. */
 export function initialClock() {
   return {
-    version: 1, now: 0, agents: {}, items: {}, held: {}, waived: {}, human: null, carried: [],
-    log: [],
+    version: 1, now: 0, agents: {}, items: {}, held: {}, waived: {}, skipped: {}, forwarded: {},
+    human: null, carried: [], log: [],
   }
+}
+
+/** A clock read from disk with the facts an older file lacks filled in. */
+export function normalizeClock(state) {
+  const whole = { ...initialClock(), ...state }
+  const inside = whole.human?.meeting
+  if (typeof inside === 'string' && SLOT_FORM.test(inside)) {
+    whole.human = { ...whole.human, meeting: idOfSlot(inside) }
+  }
+  return whole
 }
 
 const entry = (kind, team, day, tick) => ({ kind, team, day, tick, ticks: MEETING_TICKS[kind] })
 
 /**
- * One sprint's meetings by [day, tick], for the teams of its allocation:
- * planning on day 1, one daily each day (after planning on day 1), refinement
- * each virtual week, and on day 10 the joint review then each team's retro.
- * No team, no meeting.
+ * One sprint's meetings by [day, tick], for the teams of its allocation, as
+ * the MEETING_RULES table places them. No team, no meeting.
  */
 export function sprintCalendar(teams, config = CLOCK_CONFIG) {
   if (teams.length === 0) return []
-  const planned = 1 + MEETING_TICKS.planning
-  const rows = [entry('review', JOINT, config.daysPerSprint, 2)]
-  for (const team of teams) {
-    rows.push(entry('planning', team, 1, 1), entry('daily', team, 1, planned))
-    for (let day = 2; day <= config.daysPerSprint; day += 1) rows.push(entry('daily', team, day, 1))
-    for (const day of REFINEMENT_DAYS) rows.push(entry('refinement', team, day, 2))
-    rows.push(entry('retro', team, config.daysPerSprint, 2 + MEETING_TICKS.review))
+  const rows = []
+  for (const [kind, rule] of Object.entries(MEETING_RULES)) {
+    for (const day of rule.days(config)) {
+      const owners = rule.joint ? [JOINT] : teams
+      for (const team of owners) rows.push(entry(kind, team, day, rule.tick(day)))
+    }
   }
   return rows.sort((a, b) => a.day - b.day || a.tick - b.tick || a.kind.localeCompare(b.kind)
     || a.team.localeCompare(b.team))
 }
 
-/** The id of a calendar row in `sprint`: s1-d3t2-refinement-team-ab12cd. */
-export const meetingId = (sprint, row) =>
+/** The slot of a calendar row in `sprint`: s1-d3t2-refinement-team-ab12cd. */
+export const meetingSlot = (sprint, row) =>
   `s${sprint}-d${row.day}t${row.tick}-${row.kind}-${row.team}`
 
-/** The current sprint's calendar rows with their ids, absolute start and status. */
+const ID_HEX_LENGTH = 6
+
+/** The id of a slot: `meeting-` and 6 hex of its sha256. */
+const idOfSlot = slot =>
+  `meeting-${crypto.createHash('sha256').update(slot).digest('hex').slice(0, ID_HEX_LENGTH)}`
+
+/** The id of a calendar row: `meeting-` and 6 hex of the sha256 of its slot. */
+export const meetingId = (sprint, row) => idOfSlot(meetingSlot(sprint, row))
+
+const SLOT_FORM = /^s\d+-d\d+t\d+-/
+
+/**
+ * The fact stored for a row. Records written before ids were hashed sit under
+ * the slot; read both for one release, write only under the id.
+ * LEGACY_SLOT_KEYS: drop the slot fallback (here, in isMeeting and in the
+ * `human.meeting` read of leave) next release.
+ */
+export const factFor = (facts, row) => facts?.[row.id] ?? facts?.[row.slot]
+
+/** Throws when two rows of one sprint share an id: a hash collision must never go quiet. */
+function assertUniqueIds(rows) {
+  const seen = new Set()
+  for (const { id, slot } of rows) {
+    need(!seen.has(id), `meeting id ${id} (${slot}) is not unique in its sprint`)
+    seen.add(id)
+  }
+}
+
+/** The current sprint's calendar rows with their id, slot, absolute start and status. */
 export function meetingsOf(state, teams, config = CLOCK_CONFIG) {
   const { sprint } = positionOf(state.now, config)
-  return sprintCalendar(teams, config).map(row => {
-    const id = meetingId(sprint, row)
+  const rows = sprintCalendar(teams, config).map(row => {
+    const withId = { ...row, id: meetingId(sprint, row), slot: meetingSlot(sprint, row) }
     const start = indexOf({ sprint, day: row.day, tick: row.tick }, config)
-    const status = state.held[id] !== undefined ? 'held'
-      : state.waived[id] !== undefined ? 'waived'
+    const status = factFor(state.held, withId) !== undefined ? 'held'
+      : factFor(state.waived, withId) !== undefined ? 'waived'
         : start <= state.now ? 'due' : 'upcoming'
-    return { id, sprint, ...row, start, status }
+    return { ...withId, sprint, start, status }
   })
+  assertUniqueIds(rows)
+  return rows
 }
 
 /** The meetings due now: started and neither held nor waived, oldest first. */
@@ -379,6 +400,9 @@ export function markHeld(state, { teams, kind, team, by, at, board, config = CLO
   return { state: next, meeting: meeting.id }
 }
 
+/** True when `key` names the row by its id or, for one release, by its slot. */
+export const isMeeting = (row, key) => row.id === key || row.slot === key
+
 /**
  * The person waives a meeting of the current sprint, or every due meeting
  * with `meeting` 'due'. A waived meeting takes no clock time.
@@ -387,7 +411,7 @@ export function waive(state, { teams, meeting, reason, at, config = CLOCK_CONFIG
   need(typeof reason === 'string' && reason.trim() !== '', 'a waiver says why')
   const rows = meetingsOf(state, teams, config)
   const chosen = meeting === 'due' ? rows.filter(m => m.status === 'due')
-    : rows.filter(m => m.id === meeting)
+    : rows.filter(m => isMeeting(m, meeting))
   need(chosen.length > 0, meeting === 'due' ? 'no meeting is due'
     : `unknown meeting in this sprint: ${meeting}`)
   for (const m of chosen) need(m.status !== 'held', `${m.id} was already held`)
@@ -400,13 +424,13 @@ export function waive(state, { teams, meeting, reason, at, config = CLOCK_CONFIG
 /** The person joins a meeting that has started: the clock waits until they leave. */
 export function join(state, { teams, meeting, at, config = CLOCK_CONFIG }) {
   need(state.human === null, `the person is already in ${state.human?.meeting}`)
-  const row = meetingsOf(state, teams, config).find(m => m.id === meeting)
+  const row = meetingsOf(state, teams, config).find(m => isMeeting(m, meeting))
   need(row !== undefined, `unknown meeting in this sprint: ${meeting}`)
   need(row.start <= state.now, `${meeting} has not started yet`)
   need(state.now < row.start + row.ticks || row.status === 'due', `${meeting} is over`)
   const next = structuredClone(state)
-  next.human = { meeting, since: next.now, at }
-  next.log = logged(next, { event: 'join', meeting })
+  next.human = { meeting: row.id, since: next.now, at }
+  next.log = logged(next, { event: 'join', meeting: row.id })
   return { state: next }
 }
 
@@ -427,7 +451,7 @@ export function clockView(state, { teams, working = [], config = CLOCK_CONFIG })
   const p = positionOf(state.now, config)
   const rows = meetingsOf(state, teams, config)
   const show = m => ({
-    id: m.id, kind: m.kind, team: m.team, day: m.day, tick: m.tick, ticks: m.ticks,
+    id: m.id, slot: m.slot, kind: m.kind, team: m.team, day: m.day, tick: m.tick, ticks: m.ticks,
     status: m.status,
   })
   const waiting = working.filter(seat => (state.agents[seat]?.through ?? -1) < state.now)

@@ -85,7 +85,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 125)
+    assert.equal(tools.length, 129)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -674,7 +674,7 @@ test('meeting_hold again by its lead after a failed clock write marks the clock 
     const again = await c.call('meeting_hold', args)
     assert.notEqual(again.isError, true, again.text)
     assert.equal(again.json().retried, true, 'the board kept the hold; only the clock runs')
-    assert.match(again.json().clockMeeting, /^s1-d1t1-planning-/)
+    assert.match(again.json().clockMeeting, /^meeting-[0-9a-f]{6}$/)
     const twice = await c.call('meeting_hold', args)
     assert.equal(twice.json().clockMeeting, again.json().clockMeeting)
     const clock = JSON.parse(fs.readFileSync(clockPath, 'utf8'))
