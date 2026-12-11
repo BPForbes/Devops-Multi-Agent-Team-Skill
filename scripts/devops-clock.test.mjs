@@ -3,12 +3,14 @@ import test from 'node:test'
 
 import {
   CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
-  clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingsOf,
+  clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingId,
+  meetingsOf,
   positionOf, report, sprintCalendar, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { expectedOrder, stepSprint } from './devops-clock-sprint-steps.mjs'
 
 const TEAMS = ['team-aaaaaa', 'team-bbbbbb']
+const idOf = (day, tick, kind, team) => meetingId(1, { day, tick, kind, team })
 const SEAT = 'agent-111111'
 
 test('the [day, tick] clock rolls days and sprints over', () => {
@@ -169,13 +171,13 @@ test('work starts after a held meeting and runs straight through a waived one', 
 test('a daily is held for today only; other kinds may be held early', () => {
   const state = initialClock()
   const daily = markHeld(state, { teams: TEAMS, kind: 'daily', team: TEAMS[0], by: 'l', at: 't' })
-  assert.equal(daily.meeting, 's1-d1t17-daily-team-aaaaaa')
+  assert.equal(daily.meeting, idOf(1, 17, 'daily', TEAMS[0]))
   const later = { ...state, now: indexOf({ sprint: 1, day: 2, tick: 1 }) }
   const refine = { teams: TEAMS, kind: 'refinement', team: TEAMS[1], by: 'l', at: 't' }
   const held = markHeld(later, refine)
-  assert.equal(held.meeting, 's1-d3t2-refinement-team-bbbbbb')
+  assert.equal(held.meeting, idOf(3, 2, 'refinement', TEAMS[1]))
   const review = markHeld(later, { teams: TEAMS, kind: 'review', team: TEAMS[1], by: 'l', at: 't' })
-  assert.equal(review.meeting, `s1-d10t2-review-${JOINT}`)
+  assert.equal(review.meeting, idOf(10, 2, 'review', JOINT))
 })
 
 test('end to end: one sprint, every meeting comes due in order, then the next sprint starts',
@@ -258,9 +260,9 @@ test('meetingsOf reports held, waived, due and upcoming', () => {
   const second = `s1-d1t1-planning-${TEAMS[1]}`
   state = waive(state, { teams: TEAMS, meeting: second, reason: 'r', at: 't' }).state
   const status = Object.fromEntries(meetingsOf(state, TEAMS).map(m => [m.id, m.status]))
-  assert.equal(status[`s1-d1t1-planning-${TEAMS[0]}`], 'held')
-  assert.equal(status[`s1-d1t1-planning-${TEAMS[1]}`], 'waived')
-  assert.equal(status[`s1-d1t17-daily-${TEAMS[0]}`], 'upcoming')
+  assert.equal(status[idOf(1, 1, 'planning', TEAMS[0])], 'held')
+  assert.equal(status[idOf(1, 1, 'planning', TEAMS[1])], 'waived')
+  assert.equal(status[idOf(1, 17, 'daily', TEAMS[0])], 'upcoming')
 })
 
 test('clockLine names the person in a meeting, once', () => {
