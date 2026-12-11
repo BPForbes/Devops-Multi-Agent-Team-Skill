@@ -5,6 +5,7 @@ import { clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
+import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
 
 export const LOOP_FILE = path.join('.devops', 'loop.json')
 /** Sprints a `continue` adds past a limit the client set; the loop itself has no limit. */
@@ -19,11 +20,12 @@ const filled = text => typeof text === 'string' && text.trim() !== ''
  * A new loop, started when the first sprint is allocated. With no `limit` it
  * runs until the requested work is done; a limit is the client's own cap.
  */
-export function startLoop({ ba, limit = null, at }) {
+export function startLoop({ ba, limit = null, reworkLimit = REWORK_LIMIT, at }) {
   need(limit === null || (Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT),
     `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}, or none`)
+  reworkLimitOf({ reworkLimit })
   return {
-    state: 'running', ba, limit, started: at, sprints: [], reports: {},
+    state: 'running', ba, limit, reworkLimit, started: at, sprints: [], reports: {},
     carry: {}, scopes: {}, deferred: [], pause: null, waivers: {},
   }
 }
@@ -158,6 +160,26 @@ export function nextStep(loop, board, { idle = [], seats = [], continueEachSprin
   if (continueEachSprint && report.client == null) return pause('sprint-end')
   return { action: 'draft', tasks, title: `Sprint ${loop.sprints.length + 1}` }
 }
+
+/**
+ * The client sets the sprint limit, the rework limit or both. A limit pause is
+ * lifted once the sprint limit is above the sprints already run.
+ */
+export function setLimits(loop, { sprints, rework }) {
+  need(sprints !== undefined || rework !== undefined, 'name a limit: sprints N or rework N')
+  const limit = sprints === undefined ? loop.limit ?? null : sprints
+  need(limit === null || (Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT),
+    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}, or none`)
+  const reworkLimit = reworkLimitOf({ reworkLimit: rework ?? reworkLimitOf(loop) })
+  const under = limit === null || loop.sprints.length < limit
+  const lifted = loop.pause?.reason === 'limit' && under
+  return { ...loop, limit, reworkLimit, pause: lifted ? null : loop.pause }
+}
+
+/** The limits the loop runs under; `sprints` is `none` when the client set no cap. */
+export const limitsOf = loop => ({
+  sprints: loop.limit ?? 'none', rework: reworkLimitOf(loop), sprintsRun: loop.sprints.length,
+})
 
 /** Pauses the loop for the client, with why. */
 export function pauseLoop(loop, reason) {

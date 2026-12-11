@@ -14,9 +14,23 @@ A goal is stalled when either is true (`deadlock_scan` lists them):
 
 - it stayed unchanged across **2 feedback meetings** of its team (a daily
   standup or a refinement), counted since its last change;
-- it was **sent back twice**.
+- it was **sent back the rework limit** times: **3** by default, or the loop's own
+  `reworkLimit` in `.devops/loop.json` (1 to 10).
 
 A goal with an open deadlock is not listed again.
+
+## After the rework limit: the ladder
+
+The loop does not stop at the limit. Only the client's sign-off on the final proposal ends it.
+`deadlock_scan` gives each reworked goal a `next` rung, and the lead climbs in order, once each:
+
+1. **`research`**: a temporary research on the goal. `rework_escalate` records what was asked;
+   the result goes to the BA.
+2. **`circle-back`**: a peer consult with other agents, zero ticks (`thread_open` with the other
+   seats). `rework_escalate` records it.
+3. **`raise`**: the deadlock chain below (`deadlock_raise`).
+
+A goal stalled only by unchanged standups goes straight to `raise`.
 
 ## The flow
 

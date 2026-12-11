@@ -35,13 +35,14 @@ const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'sprint-waive', 'override',
+  'documents', 'publish-approve', 'sprint-waive', 'override', 'limits', 'package-override',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness',
+  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness', 'limits',
+  'package-override',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 const ORCHESTRATION_WORDS = new Set([
@@ -49,7 +50,7 @@ const ORCHESTRATION_WORDS = new Set([
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'budget-suggest', 'reassign', 'status', 'concern', 'close', 'duty',
   'roles', 'open',
-  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report',
+  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report', 'outcome',
   'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'schedule-book',
   'schedule-hold', 'meeting-brief',
 ])
@@ -229,7 +230,7 @@ async function chatPush($: EngineInterface): Promise<string> {
   return grantPush($, ids, IMPLIED_RISK, [], steps)
 }
 
-/** Ends a refusal on the publish path: the agent stops, it does not look for another route. */
+/** The end of a refusal on the publish path: no other route is to be tried. */
 const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to get around this; '
   + 'report it and wait for the person.'
 
@@ -466,8 +467,32 @@ async function wordRun($: EngineInterface, word: string, args: string[]): Promis
   // The publication words read the gate's checkout, wherever the root is.
   const repo = REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
   const where = repo === undefined ? [] : ['--repo', repo]
+  const since = new Date().toISOString()
   const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args, ...where])
-  return ran.out === undefined ? `/devops ${word} could not be applied` : fencedOutput(ran.out)
+  return ran.out === undefined ? await unknownOutcome($, word, since) : fencedOutput(ran.out)
+}
+
+/**
+ * A word that timed out or printed nothing: its outcome is unknown, so the
+ * word log is read before anyone runs it again.
+ */
+async function unknownOutcome($: EngineInterface, word: string, since: string): Promise<string> {
+  const lead = `/devops ${word} did not answer`
+  const checked = await runPluginScript($, ORCHESTRATE_SCRIPT, ['outcome', word, since])
+  const found = parsedOutcome(checked.out)
+  if (found === 'applied') return `${lead}, but the log shows it was applied. Do not run it again.`
+  if (found === 'refused') return `${lead}; the log shows it was refused, so nothing changed.`
+  return `${lead}, and the log has no record of it. A log write can fail, so check the `
+    + 'state before running it again.'
+}
+
+function parsedOutcome(out: string | undefined): string | undefined {
+  try {
+    const outcome = (JSON.parse(out ?? '') as { outcome?: unknown }).outcome
+    return typeof outcome === 'string' ? outcome : undefined
+  } catch {
+    return undefined
+  }
 }
 
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '

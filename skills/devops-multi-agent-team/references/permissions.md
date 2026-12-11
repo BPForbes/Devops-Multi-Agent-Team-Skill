@@ -69,6 +69,10 @@ and a person word typed through a script.
 | `answer` | the person (verified token) | - | - |
 | `ba-document` | the Business Analyst | - | - |
 | `ba-pass` | the Business Analyst | - | - |
+| `blocker-clear` | the assignee, the team lead, Orchestration | the work row | - |
+| `blocker-note` | the assignee | the work row | - |
+| `blocker-raise` | the team lead, Orchestration | the named team | - |
+| `blockers` | anyone | - | - |
 | `budget` | the team lead, Orchestration | the work row | - |
 | `budget-suggest` | anyone | - | - |
 | `clock` | anyone | - | - |
@@ -97,6 +101,7 @@ and a person word typed through a script.
 | `goal-vision.lead` | the team lead, Orchestration | the goal | - |
 | `hours` | the assignee | the work row | - |
 | `identity` | anyone | - | - |
+| `limits` | the person (verified token) | - | - |
 | `log` | anyone | - | - |
 | `loop-advance` | Orchestration | - | - |
 | `loop-sign` | the Business Analyst | - | - |
@@ -105,6 +110,13 @@ and a person word typed through a script.
 | `messages` | anyone | - | showing |
 | `messages.set` | the person (verified token) | - | `messages` with `action` |
 | `open` | anyone | - | - |
+| `outcome` | anyone | - | - |
+| `package-approve` | the team lead | the goal | - |
+| `package-override` | the person (verified token) | - | - |
+| `package-request` | a bound seat | the goal | - |
+| `package-result` | Orchestration | - | - |
+| `package-scan` | security | the goal | - |
+| `packages` | anyone | - | - |
 | `publication` | anyone | - | showing |
 | `publication.set` | the person (verified token) | - | `publication` with `branch` |
 | `publish-approve` | the person (verified token) | - | - |
@@ -113,6 +125,7 @@ and a person word typed through a script.
 | `push-scope` | anyone | - | showing |
 | `push-scope.set` | the person (verified token) | - | `push-scope` with `scope` |
 | `reassign` | the team lead | the work row | - |
+| `rework-escalate` | the team lead | the goal | - |
 | `roles` | Orchestration | - | - |
 | `satisfied` | the person (verified token) | - | - |
 | `schedule` | anyone | - | - |
@@ -220,4 +233,4 @@ and a person word typed through a script.
 
 ## MCP tools that run a word
 
-`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `budget_suggest` -> `budget-suggest`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`, `clock_status` -> `clock`, `clock_advance` -> `clock-advance`, `clock_report` -> `clock-report`, `schedule_status` -> `schedule`, `schedule_due` -> `schedule-due`, `schedule_skip` -> `schedule-skip`, `schedule_book` -> `schedule-book`, `schedule_hold` -> `schedule-hold`, `schedule_forward` -> `schedule-forward`, `meeting_brief` -> `meeting-brief`
+`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `rework_escalate` -> `rework-escalate`, `blocker_note` -> `blocker-note`, `blocker_clear` -> `blocker-clear`, `blocker_raise` -> `blocker-raise`, `blockers_list` -> `blockers`, `package_request` -> `package-request`, `package_scan` -> `package-scan`, `package_approve` -> `package-approve`, `package_result` -> `package-result`, `packages_list` -> `packages`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `budget_suggest` -> `budget-suggest`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`, `clock_status` -> `clock`, `clock_advance` -> `clock-advance`, `clock_report` -> `clock-report`, `schedule_status` -> `schedule`, `schedule_due` -> `schedule-due`, `schedule_skip` -> `schedule-skip`, `schedule_book` -> `schedule-book`, `schedule_hold` -> `schedule-hold`, `schedule_forward` -> `schedule-forward`, `meeting_brief` -> `meeting-brief`

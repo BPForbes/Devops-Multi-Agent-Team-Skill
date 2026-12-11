@@ -27,7 +27,7 @@ import { writeDashboard } from './devops-dashboard.mjs'
 import { batchItems, messagePolicy, MESSAGES_FILE } from './devops-messages.mjs'
 import {
   LOOP_FILE, addReport, clientDecision, nextStep, pauseLoop, publicationReady, recordAllocation,
-  signReport, sprintReport, startLoop,
+  limitsOf, setLimits, signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
 import {
   ensurePublication, publicationOf, pushScopeOf, setPublication, setPushScope, treeOf,
@@ -61,7 +61,15 @@ import { whoami } from './devops-whoami.mjs'
 import {
   need, now, projectPath, readJson, updateJson, UNFENCED, withLock, writeAtomic,
 } from './devops-store.mjs'
-import { readLog, recordLog } from './devops-log.mjs'
+import { outcomeOf, readLog, recordLog } from './devops-log.mjs'
+import {
+  BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
+  raiseBlockers,
+} from './devops-blockers.mjs'
+import {
+  PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
+  pendingInstalls, requestPackage, scanPackage,
+} from './devops-package-requests.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
@@ -71,8 +79,8 @@ import {
 } from './devops-schedule.mjs'
 import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
-  addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
-  stalledGoals, teamOfGoal,
+  addVisionNote, answerDeadlock, escalateGoal, forwardDeadlock, openDeadlocks, raiseDeadlock,
+  resolveDeadlock, reworkLimitOf, stalledGoals, teamOfGoal,
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
@@ -1321,7 +1329,21 @@ const WORDS = {
     return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
   },
   'deadlock-scan'({ dest }) {
-    return { stalled: stalledGoals(readBoard(dest)) }
+    const reworkLimit = reworkLimitOf(readLoop(dest))
+    return { reworkLimit, stalled: stalledGoals(readBoard(dest), { reworkLimit }) }
+  },
+  'rework-escalate'({ dest, input }) {
+    const board = readBoard(dest)
+    const lead = leadOf(board, teamOfGoal(board, input.goal))
+    need(lead !== undefined && lead === input.caller,
+      `only the lead of the goal's team (${lead ?? 'none'}) records its rework rungs`)
+    const limit = reworkLimitOf(readLoop(dest))
+    return boardChange(dest, current => ({
+      board: escalateGoal(current, {
+        goal: input.goal, rung: input.rung, by: input.caller, limit, note: input.note, at: now(),
+      }),
+      goal: input.goal, rung: input.rung,
+    }))
   },
   'deadlock-raise'({ dest, input }) {
     const board = readBoard(dest)
@@ -1329,8 +1351,10 @@ const WORDS = {
     const lead = leadOf(board, team)
     need(lead !== undefined && lead === input.caller,
       `only the lead of the goal's team (${lead ?? 'none'}) raises a deadlock`)
+    const limit = reworkLimitOf(readLoop(dest))
     return boardChange(dest, current => raiseDeadlock(current, {
       goal: input.goal, team, lead: input.caller, reason: input.reason, at: now(), mint: mintFresh,
+      limit,
     }))
   },
   'deadlock-resolve'({ dest, input }) {
@@ -1381,6 +1405,104 @@ const WORDS = {
   satisfied({ dest, input }) {
     return loopSignOff(dest, 'satisfied', input)
   },
+  // The client's limits: how many sprints the loop runs, and how many
+  // send-backs before the ladder.
+  limits({ dest, input }) {
+    const file = fileOf(dest, LOOP_FILE)
+    if (input.sprints === undefined && input.rework === undefined) {
+      const loop = readLoop(dest)
+      need(loop !== undefined, 'no sprint loop yet: it starts when the first sprint is allocated')
+      return limitsOf(loop)
+    }
+    const next = updateJson(file, null, loop => {
+      need(loop !== null, 'no sprint loop yet: it starts when the first sprint is allocated')
+      return setLimits(loop, { sprints: input.sprints, rework: input.rework })
+    }, UNFENCED)
+    writeDashboard(dest)
+    return limitsOf(next)
+  },
+  // Read-only: what the log says became of a word, for a run whose outcome is
+  // unknown.
+  outcome({ dest, input }) {
+    need(typeof input.word === 'string' && input.word !== '', 'outcome names the word')
+    return outcomeOf(readLog(dest), { word: input.word, since: input.since ?? '' })
+  },
+  'blocker-note'({ dest, input }) {
+    const out = blockersChange(dest, state => noteBlocker(state, {
+      item: input.work, by: input.caller, reason: input.reason, at: now(), mint: undefined,
+    }))
+    return { blocker: out.id, state: 'noted' }
+  },
+  'blocker-clear'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const out = blockersChange(dest, state => clearBlocker(state, {
+      id: open.id, how: input.how, at: now(),
+    }))
+    return out.removed ? { cleared: true } : { cleared: true, blocker: open.id }
+  },
+  // The lead raises the team's noted blockers at the daily; only these are
+  // ever mentioned.
+  'blocker-raise'({ dest, input }) {
+    const board = readBoard(dest)
+    const rows = Object.entries(board.assignments ?? {})
+    const goals = Object.keys(board.goals).filter(g => teamOfGoal(board, g) === input.team)
+    const items = [...rows.filter(([, w]) => w.team === input.team).map(([id]) => id), ...goals]
+    const out = blockersChange(dest, state => raiseBlockers(state, {
+      items, meeting: input.meeting, at: now(),
+    }))
+    return { team: input.team, raised: out.raised }
+  },
+  blockers({ dest, input }) {
+    const state = readState(dest, BLOCKERS_FILE, emptyBlockers())
+    return { blockers: blockersFor(state, input.caller) }
+  },
+  'package-request'({ dest, input }) {
+    const out = requestsChange(dest, state => requestPackage(state, {
+      goal: input.goal, work: input.work, name: input.name, by: input.caller, why: input.why,
+      at: now(),
+    }))
+    return { request: out.id, state: 'requested', next: 'Security scans it (package_scan)' }
+  },
+  'package-scan'({ dest, input }) {
+    const out = requestsChange(dest, state => scanPackage(state, {
+      id: input.id, goal: input.goal, by: input.caller, verdict: input.verdict,
+      notes: input.notes, at: now(),
+    }))
+    return { request: input.id, state: out.request.state }
+  },
+  'package-approve'({ dest, input }) {
+    const out = requestsChange(dest, state => leadDecision(state, {
+      id: input.id, goal: input.goal, by: input.caller, decision: input.decision,
+      note: input.note, at: now(),
+    }))
+    return { request: input.id, state: out.request.state }
+  },
+  // The client allows a package that Security or the lead refused.
+  'package-override'({ dest, input }) {
+    const out = requestsChange(dest, state => clientOverride(state, {
+      id: input.id, reason: input.reason, at: now(),
+    }))
+    return { request: input.id, state: out.request.state }
+  },
+  // Orchestration reports a background install; a failure is noted as a
+  // blocker for the seat.
+  'package-result'({ dest, input }) {
+    const out = requestsChange(dest, state => installResult(state, {
+      id: input.id, result: input.result, note: input.note, at: now(),
+    }))
+    const reply = { request: input.id, state: out.request.state }
+    if (out.ping !== undefined) return { ...reply, ping: out.ping }
+    if (out.blocker === undefined) return reply
+    const noted = blockersChange(dest, state => (openBlockerOn(state, out.blocker.item)
+      ? { state } : noteBlocker(state, { ...out.blocker, at: now() })))
+    return { ...reply, blocker: noted.id ?? null, advice: out.blocker.reason }
+  },
+  packages({ dest }) {
+    const state = readState(dest, PACKAGE_REQUESTS_FILE, emptyRequests())
+    return { requests: Object.values(state.requests),
+      toInstall: pendingInstalls(state).map(r => r.id) }
+  },
   continue({ dest, input }) {
     return loopSignOff(dest, 'continue', input)
   },
@@ -1396,6 +1518,25 @@ const WORDS = {
     writeDashboard(dest)
     return next
   },
+}
+
+/** Changes a small state file with a pure rule that returns `{ state, ...extras }`. */
+const ruleChange = (dest, rel, empty, change) => changeFile(dest, rel, empty, current => {
+  const { state, ...rest } = change(current)
+  return { value: state, ...rest }
+})
+const blockersChange = (dest, change) => ruleChange(dest, BLOCKERS_FILE, emptyBlockers(), change)
+const requestsChange = (dest, change) => ruleChange(
+  dest, PACKAGE_REQUESTS_FILE, emptyRequests(), change)
+
+/** `limits sprints 20 rework 5`: either limit, or none to show them. */
+function limitsInput(words) {
+  const value = name => {
+    const at = words.indexOf(name)
+    if (at === -1) return undefined
+    return words[at + 1] === 'none' ? null : Number(words[at + 1])
+  }
+  return { sprints: value('sprints'), rework: value('rework') }
 }
 
 /** The client's sign-off on the loop; `continue` may allow more sprints past the limit. */
@@ -1626,6 +1767,9 @@ function clockInput(word, words) {
       return { work: first, ticks, done: words.includes('--done') }
     }
     case 'clock-advance': return first === undefined ? {} : { ticks: Number(first) }
+    case 'limits': return limitsInput(words)
+    case 'outcome': return { word: first, since: rest[0] }
+    case 'package-override': return { id: first, reason: rest.join(' ') }
     default: return undefined
   }
 }
