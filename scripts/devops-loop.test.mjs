@@ -131,6 +131,12 @@ test('a waiting loop carries the idle seats it was given', () => {
   assert.deepEqual(nextStep(loop, closedBoard()).idle, [])
 })
 
+test('a loop with no sprint recorded yet waits instead of failing', () => {
+  const fresh = startLoop({ ba: BA, at: AT })
+  assert.deepEqual(nextStep(fresh, { goals: {}, sprints: {}, allocations: {} }),
+    { action: 'wait', reason: 'no-sprint', idle: [] })
+})
+
 /** A loop whose `count` sprints all closed and were signed, each finishing the goals in `done`. */
 function signedSprints(count, done, limit) {
   let loop = startLoop({ ba: BA, limit, at: AT })

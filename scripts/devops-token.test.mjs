@@ -10,7 +10,7 @@ import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
   HOOK_KEY_ENV, HOOK_KEY_FILE, HOOK_SEEN_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS,
   consumeToken, issueToken,
-  personProof, registerHookKey, requireProof,
+  personProof, registerHookKey, requireProof, resetHookKey,
 } from './devops-token.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -328,4 +328,57 @@ test('a failed tombstone write keeps the previous key so registration can be ret
   fs.rmSync(seen, { recursive: true })
   registerHookKey(dest, 'z'.repeat(48), { pid: process.pid })
   assert.equal(issueToken(dest, { env: { [HOOK_KEY_ENV]: 'z'.repeat(48) } }).length > 0, true)
+})
+
+const OTHER_KEY = 'o'.repeat(48)
+const OTHER_ENV = { [HOOK_KEY_ENV]: OTHER_KEY }
+
+test('a reloaded hook that keeps its key registers again and still issues for push-ok', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  registerHookKey(dest, KEY, { pid: process.pid })
+  const token = issueToken(dest, { env: HOOK_ENV, word: 'push-ok', args: ['r'] })
+  assert.equal(consumeToken(dest, token, { word: 'push-ok', args: ['r'] }), true)
+})
+
+test('a vanished key file is restored by the hook that holds its key, and only by it', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  fs.rmSync(path.join(dest, HOOK_KEY_FILE))
+  assert.throws(() => registerHookKey(dest, OTHER_KEY, { pid: process.pid }), /vanished/)
+  registerHookKey(dest, KEY, { pid: process.pid })
+  assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string')
+})
+
+test('an agent with a key of its own cannot take the slot or issue while the hook lives', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  assert.throws(() => registerHookKey(dest, OTHER_KEY, { pid: process.pid }), /already/)
+  assert.throws(() => issueToken(dest, { env: OTHER_ENV }), /session key/)
+  assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string', 'the hook is unaffected')
+})
+
+test('reset needs a person at a terminal: no terminal and a bound seat are refused', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  assert.throws(() => resetHookKey(dest, { tty: false, env: {} }), /at a terminal/)
+  assert.throws(() => resetHookKey(dest, { tty: true, env: { DEVOPS_SEAT: 'seat-1' } }), /seat/)
+  assert.equal(fs.existsSync(path.join(dest, HOOK_KEY_FILE)), true, 'the slot is untouched')
+  const ran = spawnSync('node', [script, 'reset', '--dest', dest],
+    { env: CLEAN_ENV, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] })
+  assert.equal(ran.status, 2, 'a shell tool has no terminal')
+  assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string')
+})
+
+test('after a terminal reset a new hook key registers; the old key and token are void', () => {
+  const dest = tmp()
+  registerHookKey(dest, KEY, { pid: process.pid })
+  const live = issueToken(dest, { env: HOOK_ENV, word: 'push-ok' })
+  assert.throws(() => registerHookKey(dest, OTHER_KEY, { pid: process.pid }), /already/)
+  resetHookKey(dest, { tty: true, env: {} })
+  assert.equal(consumeToken(dest, live, { word: 'push-ok' }), false, 'the live token is void')
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/, 'the old key is void')
+  registerHookKey(dest, OTHER_KEY, { pid: process.pid })
+  const token = issueToken(dest, { env: OTHER_ENV, word: 'push-ok' })
+  assert.equal(consumeToken(dest, token, { word: 'push-ok' }), true)
 })
