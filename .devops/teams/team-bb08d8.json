@@ -1,1 +1,135 @@
-{"team":"team-bb08d8","members":[{"agent":"agent-584a73","roles":["manager","coder"]},{"agent":"agent-8f9548","roles":["coder"]},{"agent":"agent-cd9928","roles":["coder"]},{"agent":"agent-14ee72","roles":["researcher"]},{"agent":"agent-03bafe","roles":["researcher"]},{"agent":"agent-2162d4","roles":["researcher"]}],"items":[{"id":"item-47b0ac","goal":"goal-4a9c16","job":"coder","state":"queued","points":6,"acceptance":["The hook line matches clock_status for the same state","No production code imports devops-ticks.mjs","An end-to-end test steps a sprint and meetings come due in order"],"team":"team-bb08d8"},{"id":"item-239dd2","goal":"goal-dfe861","job":"coder","state":"queued","points":5,"acceptance":["Range fields on budgets, optional; old shape unchanged","zOf and pert cold start; 4 points at 85% gives 41 ticks","Tests and staged lint pass"],"team":"team-bb08d8"},{"id":"item-c9fb91","goal":"goal-e61b16","job":"coder","state":"queued","points":5,"acceptance":["Meeting ids hashed; held/waived/skipped/forwarded read by either key","Schedule derived from board, rosters and clock; no stored bookings","Tests and staged lint pass"],"team":"team-bb08d8"},{"id":"item-5c2e91","goal":"goal-e61b16","job":"coder","state":"queued","points":3,"acceptance":["scheduleView is used in production by clock_status and the schedule words","schedule_status and schedule_due are read-only tools","skipped and forwarded can be written through words and tools","docs and validator test show meeting-<6 hex> ids"],"team":"team-bb08d8"},{"id":"item-5eb977","goal":"goal-5e7a10","job":"coder","state":"queued","points":3,"acceptance":["A reloaded hook replaces its own live key; a foreign process and a seat are refused","A tampered key file is refused even from the same process","The token refusal names its cause without printing a key or hash"],"team":"team-bb08d8"},{"id":"item-5ceba2","goal":"goal-5e7a10","job":"coder","state":"queued","points":3,"acceptance":["A live key registration is never replaced; a same-parent child without the old key cannot register or issue","A seat is refused on register and issue; a tombstone mismatch is refused","Every refusal names its cause and the recovery without printing a key or hash"],"team":"team-bb08d8"}],"refusals":[{"action":"intake","by":"agent-8f9548","reason":"item must look like item-<hex>"},{"action":"intake","by":"agent-cd9928","reason":"item must look like item-<hex>"}]}
+{
+  "team": "team-bb08d8",
+  "members": [
+    {
+      "agent": "agent-584a73",
+      "roles": [
+        "manager",
+        "coder"
+      ]
+    },
+    {
+      "agent": "agent-8f9548",
+      "roles": [
+        "coder"
+      ]
+    },
+    {
+      "agent": "agent-cd9928",
+      "roles": [
+        "coder"
+      ]
+    },
+    {
+      "agent": "agent-14ee72",
+      "roles": [
+        "researcher"
+      ]
+    },
+    {
+      "agent": "agent-03bafe",
+      "roles": [
+        "researcher"
+      ]
+    },
+    {
+      "agent": "agent-2162d4",
+      "roles": [
+        "researcher"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "item-47b0ac",
+      "goal": "goal-4a9c16",
+      "job": "coder",
+      "state": "queued",
+      "points": 6,
+      "acceptance": [
+        "The hook line matches clock_status for the same state",
+        "No production code imports devops-ticks.mjs",
+        "An end-to-end test steps a sprint and meetings come due in order"
+      ],
+      "team": "team-bb08d8"
+    },
+    {
+      "id": "item-239dd2",
+      "goal": "goal-dfe861",
+      "job": "coder",
+      "state": "queued",
+      "points": 5,
+      "acceptance": [
+        "Range fields on budgets, optional; old shape unchanged",
+        "zOf and pert cold start; 4 points at 85% gives 41 ticks",
+        "Tests and staged lint pass"
+      ],
+      "team": "team-bb08d8"
+    },
+    {
+      "id": "item-c9fb91",
+      "goal": "goal-e61b16",
+      "job": "coder",
+      "state": "queued",
+      "points": 5,
+      "acceptance": [
+        "Meeting ids hashed; held/waived/skipped/forwarded read by either key",
+        "Schedule derived from board, rosters and clock; no stored bookings",
+        "Tests and staged lint pass"
+      ],
+      "team": "team-bb08d8"
+    },
+    {
+      "id": "item-5c2e91",
+      "goal": "goal-e61b16",
+      "job": "coder",
+      "state": "queued",
+      "points": 3,
+      "acceptance": [
+        "scheduleView is used in production by clock_status and the schedule words",
+        "schedule_status and schedule_due are read-only tools",
+        "skipped and forwarded can be written through words and tools",
+        "docs and validator test show meeting-<6 hex> ids"
+      ],
+      "team": "team-bb08d8"
+    },
+    {
+      "id": "item-5eb977",
+      "goal": "goal-5e7a10",
+      "job": "coder",
+      "state": "queued",
+      "points": 3,
+      "acceptance": [
+        "A reloaded hook replaces its own live key; a foreign process and a seat are refused",
+        "A tampered key file is refused even from the same process",
+        "The token refusal names its cause without printing a key or hash"
+      ],
+      "team": "team-bb08d8"
+    },
+    {
+      "id": "item-5ceba2",
+      "goal": "goal-5e7a10",
+      "job": "coder",
+      "state": "queued",
+      "points": 3,
+      "acceptance": [
+        "A live key registration is never replaced; a same-parent child without the old key cannot register or issue",
+        "A seat is refused on register and issue; a tombstone mismatch is refused",
+        "Every refusal names its cause and the recovery without printing a key or hash"
+      ],
+      "team": "team-bb08d8"
+    }
+  ],
+  "refusals": [
+    {
+      "action": "intake",
+      "by": "agent-8f9548",
+      "reason": "item must look like item-<hex>"
+    },
+    {
+      "action": "intake",
+      "by": "agent-cd9928",
+      "reason": "item must look like item-<hex>"
+    }
+  ]
+}
