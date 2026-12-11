@@ -9,7 +9,7 @@ import {
 } from './devops-board.mjs'
 import {
   CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
-  positionOf, report, ticksForPoints, waive,
+  normalizeClock, positionOf, report, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
@@ -54,7 +54,9 @@ import {
 } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
-import { readMembers, TEAM_DIR } from './devops-teams.mjs'
+import { dueFor, scheduleOf, showRow } from './devops-schedule-load.mjs'
+import { recordForward, recordSkip } from './devops-schedule.mjs'
+import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
   stalledGoals, teamOfGoal,
@@ -135,9 +137,13 @@ export const boardChange = (dest, change) => stateChange(
     return { value: board, ...rest }
   },
 )
-export const readClock = dest => readState(dest, CLOCK_FILE, initialClock())
-const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(), change)
-const storedClock = dest => readState(dest, CLOCK_FILE, undefined)
+export const readClock = dest => normalizeClock(readState(dest, CLOCK_FILE, initialClock()))
+const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(),
+  current => change(normalizeClock(current)))
+const storedClock = dest => {
+  const stored = readState(dest, CLOCK_FILE, undefined)
+  return stored === undefined ? undefined : normalizeClock(stored)
+}
 
 /** What a board change compares against: the allocated sprints and each sprint's status. */
 const sprintsBefore = current => ({
@@ -197,11 +203,24 @@ const clockScope = dest => {
   return { board, teams: teamsOf(virtual), teamsOf, working: workingSeats(board) }
 }
 
+/** The schedule rows of `state` for the clock's teams now: who attends, who forwards. */
+function scheduleRows(dest, state) {
+  const { board, teams } = clockScope(dest)
+  const rowsOf = team => readMemberRows(teamFile(dest, team))
+  return scheduleOf(state, { board, teams, rowsOf })
+}
+
 /** The clock as clock_status shows it; `started` is false until a clock file exists. */
 export function clockNow(dest) {
   const { teams, working } = clockScope(dest)
-  const view = clockView(readClock(dest), { teams, working })
-  return { ...view, started: storedClock(dest) !== undefined }
+  const state = readClock(dest)
+  const view = clockView(state, { teams, working })
+  const rows = new Map(scheduleRows(dest, state).map(row => [row.id, showRow(row)]))
+  const withUsers = list => list.map(m => ({ ...m, ...rows.get(m.id) }))
+  return {
+    ...view, due: withUsers(view.due), next: withUsers(view.next),
+    started: storedClock(dest) !== undefined,
+  }
 }
 
 /**
@@ -693,6 +712,38 @@ const WORDS = {
       value: join(current, { teams, meeting: input.meeting, at: now() }).state,
     }))
     return { joined: input.meeting, clock: clockNow(dest).text }
+  },
+  // The derived schedule of the sprint, read-only: nothing is stored for it.
+  schedule({ dest }) {
+    return { schedule: scheduleRows(dest, readClock(dest)).map(showRow) }
+  },
+  // What the calling seat attends now and the notes it still owes.
+  'schedule-due'({ dest, input }) {
+    const due = dueFor(scheduleRows(dest, readClock(dest)), input.caller)
+    return { attend: due.attend.map(showRow), forward: due.forward.map(showRow) }
+  },
+  // An attendee skips a meeting: stores the `skipped` fact.
+  'schedule-skip'({ dest, input }) {
+    need(storedClock(dest) !== undefined, 'no clock is running here')
+    const out = clockChange(dest, current => {
+      const { meeting, reason } = input
+      const rows = scheduleRows(dest, current)
+      const made = recordSkip(current, { rows, meeting, by: input.caller, reason, at: now() })
+      return { value: made.state, meeting: made.meeting }
+    })
+    return { skipped: out.meeting }
+  },
+  // A lead forwards the notes a meeting owed: stores the `forwarded` fact.
+  'schedule-forward'({ dest, input }) {
+    need(storedClock(dest) !== undefined, 'no clock is running here')
+    const out = clockChange(dest, current => {
+      const rows = scheduleRows(dest, current)
+      const made = recordForward(current, {
+        rows, meeting: input.meeting, by: input.caller, at: now(),
+      })
+      return { value: made.state, meeting: made.meeting }
+    })
+    return { forwarded: out.meeting }
   },
   'clock-leave'({ dest }) {
     clockChange(dest, current => ({ value: leave(current, { at: now() }).state }))
@@ -1267,6 +1318,8 @@ function clockInput(word, words) {
   switch (word) {
     case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
     case 'clock-join': return { meeting: first }
+    case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
+    case 'schedule-forward': return { meeting: first }
     case 'clock-report': {
       const ticks = rest[0] === undefined ? undefined : Number(rest[0])
       return { work: first, ticks, done: words.includes('--done') }

@@ -260,7 +260,11 @@ Computed from the event log, shown on the board, never stored as truth:
 ## 5. Check-ins and meetings
 
 Every meeting is a typed exchange. Each one is logged and summarised on
-the board. A seat runs no meeting outside the server's tick schedule.
+the board. A seat runs no meeting outside the server's tick schedule, which
+`devops-schedule.mjs` derives on each call from the board, the rosters and the clock
+(rules in `devops-meeting-rules.mjs`, ids `meeting-` plus 6 hex of the slot), so
+the BA and QA attend one team at a time and the other leads forward their notes
+by tick 32.
 
 ### 5.1 Progress check-in
 
