@@ -130,3 +130,9 @@ test('a waiting loop carries the idle seats it was given', () => {
   assert.deepEqual(nextStep(loop, closedBoard(), { idle: ['agent-00000a'] }).idle, ['agent-00000a'])
   assert.deepEqual(nextStep(loop, closedBoard()).idle, [])
 })
+
+test('a loop with no sprint recorded yet waits instead of failing', () => {
+  const fresh = startLoop({ ba: BA, at: AT })
+  assert.deepEqual(nextStep(fresh, { goals: {}, sprints: {}, allocations: {} }),
+    { action: 'wait', reason: 'no-sprint', idle: [] })
+})

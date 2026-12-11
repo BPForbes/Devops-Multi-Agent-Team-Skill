@@ -427,7 +427,22 @@ function hookKey(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(HOOK_KEY_BYTES))
   return [...bytes].map(b => b.toString(HEX_RADIX).padStart(2, '0')).join('')
 }
-const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: hookKey() }
+const HOOK_KEY_SLOT = Symbol.for('devops-multi-agent-team.hook-key')
+
+/**
+ * The hook's key for this host process. A reload evaluates this module again in the same process,
+ * so the key is kept on globalThis, out of every agent's reach: the reloaded hook then registers
+ * the key it already holds, where a fresh random key would be refused while the host lives.
+ */
+function sessionHookKey(): string {
+  const slot = globalThis as unknown as Record<symbol, string | undefined>
+  const held = slot[HOOK_KEY_SLOT]
+  if (typeof held === 'string') return held
+  const fresh = hookKey()
+  slot[HOOK_KEY_SLOT] = fresh
+  return fresh
+}
+const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: sessionHookKey() }
 const TOKEN_FLAG = '--person-token'
 const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
 const PROTECTED_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] as const
@@ -451,7 +466,9 @@ async function wordRun($: EngineInterface, word: string, args: string[]): Promis
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '
   + 'environment (printenv exits 1 for both). Run /devops identity once inside a seat session '
   + 'to confirm the seat shows as a bound seat.'
-const NO_TOKEN = 'the person token could not be issued, so nothing was run'
+const NO_TOKEN = 'the person token could not be issued, so nothing was run. If the hook was '
+  + 'reloaded and lost its key, run `node scripts/devops-token.mjs reset --dest <project>` from '
+  + 'the plugin folder in your own terminal (an agent cannot), then type the command again'
 
 /** The argument list the script hashes: the word's args, repo flags, then `--dest`. */
 async function boundArgs($: EngineInterface, args: string[], word?: string): Promise<string[]> {
@@ -481,9 +498,15 @@ const seatWord = ($: EngineInterface, word: string, rest: string): Promise<strin
 async function personProof(
   $: EngineInterface, word: string, bound: string[],
 ): Promise<string[] | undefined> {
-  const issued = await runPluginScript(
+  const issue = () => runPluginScript(
     $, TOKEN_SCRIPT, ['issue', '--word', word, '--args', JSON.stringify(bound)], HOOK_KEY_ENV,
   )
+  let issued = await issue()
+  if (!issued.ok) {
+    // The key may not be registered yet (the slot was reset, or session start missed it): one try.
+    await runPluginScript($, TOKEN_SCRIPT, ['register'], HOOK_KEY_ENV)
+    issued = await issue()
+  }
   return issued.ok && issued.out !== undefined ? [TOKEN_FLAG, issued.out] : undefined
 }
 

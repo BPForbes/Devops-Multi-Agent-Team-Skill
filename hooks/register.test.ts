@@ -58,6 +58,7 @@ function fakeGit(argv: string[], git: Record<string, string | undefined>) {
 interface Setup {
   seat?: { value?: string; fails?: boolean }
   tokenFails?: boolean
+  firstIssueFails?: boolean
   wordOut?: string
   echoArgv?: boolean
   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
@@ -80,6 +81,7 @@ const TOKEN = 'tok-0123456789abcdef'
 function engine(on: any, note: string | undefined, setup: Setup = {}) {
   const { security, git = {}, cwd = '/work', runs, chainRefuses, chainWaiting, gate } = setup
   const { seat, tokenFails, echoArgv } = setup
+  let issueRefused = setup.firstIssueFails !== true
   const state = new Map<string, unknown>()
   on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
@@ -120,6 +122,10 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
     }
     if (argv.some(a => a.endsWith('devops-token.mjs'))) {
       if (tokenFails === true) return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
+      if (!issueRefused && argv.includes('issue')) {
+        issueRefused = true
+        return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
+      }
       return { value: { exitCode: 0, stdout: `${TOKEN}\n`, stderr: '' } }
     }
     if (setup.wordOut !== undefined && argv.some(a => a.endsWith('devops-orchestrate.mjs'))) {
@@ -1164,6 +1170,25 @@ test('with no token the person word is not run and the user is told', async ($, 
   expect(approved.text).toContain('No push granted')
   expect(loopRuns(runs)).toEqual([])
   expect(runs.some(argv => argv.some(a => a.endsWith('devops-chain.mjs')))).toBe(false)
+})
+
+test('a refused issue registers the key once and tries again, so push-ok still runs', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, firstIssueFails: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  expect(String(said.text)).not.toContain('could not be issued')
+  const steps = runs.filter(argv => argv.some(a => a.endsWith('devops-token.mjs')))
+    .map(argv => argv[2])
+  expect(steps).toEqual(['register', 'issue', 'register', 'issue'])
+})
+
+test('with no token the user is told how to reset the hook key from their own terminal', async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, tokenFails: true })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
+  expect(String(said.text)).toContain('devops-token.mjs reset')
+  expect(String(said.text)).toContain('an agent cannot')
 })
 
 test('two person words in a row each get their own token', async ($, on) => {

@@ -116,8 +116,9 @@ export function nextStep(loop, board, { idle = [], seats = [] } = {}) {
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
   const wait = reason => ({ action: 'wait', reason, idle })
   if (loop.pause) return wait(loop.pause.reason)
-  const report = latestReport(loop)
   const open = loop.sprints.at(-1)
+  if (open === undefined) return wait('no-sprint')
+  const report = latestReport(loop)
   if (report?.sprint !== open) {
     const missing = openSeatGaps(loop, board, open, seats)
     return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
