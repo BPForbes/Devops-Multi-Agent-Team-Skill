@@ -1,3 +1,4 @@
+<!-- docs-new: sprint dependency order (the build order of the timekeeping and sprint-meeting stories, kept by the BA) -->
 # Dependency order: Timekeeping and sprint meetings, part 2
 
 Kept by the BA and Orchestration. Source: the client's plan (Tab_1, "Build order",
