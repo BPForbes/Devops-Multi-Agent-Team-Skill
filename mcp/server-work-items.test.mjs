@@ -194,6 +194,10 @@ test('the schemas carry the exact limits', async () => {
     assert.equal(props(TOOL.comment).text.maxLength, MAX_TEXT)
     assert.deepEqual([...props(TOOL.comment).kind.enum].sort(), [...KINDS].sort())
     assert.deepEqual([...props(TOOL.budget).unit.enum].sort(), ['hours', 'points'])
+    for (const field of ['low', 'likely', 'high', 'confidence']) {
+      assert.ok(props(TOOL.budget)[field], `work_budget takes ${field}`)
+    }
+    assert.equal(props(TOOL.budget).confidence.exclusiveMaximum, 1)
     assert.deepEqual([...props(TOOL.concern).kind.enum].sort(), ['fixed', 'found'])
     assert.ok(props(TOOL.concern).commit.pattern, 'a commit has a pattern')
   })
@@ -818,4 +822,30 @@ test('clock tools step a two-team sprint: meetings come due in calendar order', 
   const after = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
   assert.equal(after.sprint, 2)
   assert.equal(after.due[0].kind, 'planning', 'sprint 2 opens with planning due')
+})
+
+test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
+    assert.equal(toolOf(tools, 'budget_suggest').annotations.readOnlyHint, true)
+    const before = JSON.stringify(readBoard(dest))
+    const out = await c.call('budget_suggest', { dest, likely: 4 })
+    assert.equal(out.isError, false, out.text)
+    const view = JSON.parse(out.text)
+    assert.deepEqual([view.amount, view.ticks, view.percent, view.cold], [5.03, 41, 85, true])
+    assert.equal(JSON.stringify(readBoard(dest)), before)
+    const bad = await c.call('budget_suggest', { dest, likely: 4, low: 5, high: 9 })
+    assert.equal(bad.isError, true)
+    const unknown = await c.call('budget_suggest', { dest, likely: 4, extra: 1 })
+    assert.equal(unknown.isError, true)
+    const set = await c.call(TOOL.budget, {
+      dest, work: work.main, amount: view.amount, low: 3, likely: 4, high: 9, confidence: 0.85,
+    })
+    assert.equal(set.isError, false, set.text)
+    assert.deepEqual(JSON.parse(set.text).budget.high, 9)
+    const refused = await c.call(TOOL.budget, {
+      dest, work: work.main, amount: 3, low: 5, likely: 4, high: 9,
+    })
+    assert.equal(refused.isError, true)
+  })
 })

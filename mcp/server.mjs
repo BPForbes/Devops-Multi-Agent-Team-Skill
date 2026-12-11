@@ -171,7 +171,8 @@ const runAsSeat = (args, word) => orch.runWord(
 
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
-  'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
+  'work_comment', 'work_hours', 'work_budget', 'budget_suggest', 'work_reassign', 'goal_status',
+  'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
@@ -499,6 +500,13 @@ const acceptWorkOn = args => boardChange(args, board => ({
     id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
   }),
 }))
+
+const RANGE_PROPERTIES = {
+  low: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+  likely: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+  high: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+  confidence: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1 },
+}
 
 const TOOLS = [
   {
@@ -2630,7 +2638,8 @@ const TOOLS = [
     name: 'work_budget',
     description: [
       'Set the budget of one assignment row in points (default) or hours; the lead of its',
-      'team or Orchestration only.',
+      'team or Orchestration only. `amount` is the figure over-budget checks use; the optional',
+      'low, likely, high (likely required with them) and confidence are stored beside it.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2638,12 +2647,34 @@ const TOOLS = [
         dest, work: { type: 'string' },
         amount: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
         unit: { enum: ['points', 'hours'] },
+        ...RANGE_PROPERTIES,
       },
       required: ['work', 'amount'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'budget'),
+  },
+  {
+    name: 'budget_suggest',
+    description: [
+      'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
+      '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
+      'times likely). Returns amount, points, ticks (rounded up), percent, low, likely, high,',
+      'confidence and cold. An estimate until measured; store it with work_budget.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, likely: RANGE_PROPERTIES.likely, low: RANGE_PROPERTIES.low,
+        high: RANGE_PROPERTIES.high, confidence: RANGE_PROPERTIES.confidence,
+        unit: { enum: ['points', 'hours'] },
+      },
+      required: ['likely'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'budget-suggest'),
   },
   {
     name: 'work_reassign',
