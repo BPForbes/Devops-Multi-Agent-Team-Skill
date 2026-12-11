@@ -36,7 +36,7 @@ Reviewer, QA, Security, Business Analyst, and every other role).
   or not yet approved holds it back. A push-ok naming no report is refused
   while reports wait; with none waiting it still grants the push.
 - The client's approval is what lets virtual history move into real
-  history: the PR branch the client reviews has squashed history, and
+  history: the PR branch the client reviews has compressed history, and
   the temporary virtual-git branches are deleted once the client merges
   the real PR ([virtual-git.md](virtual-git.md)).
 - Only reported bugs count as bugs: issues in the project's repo, or bugs
