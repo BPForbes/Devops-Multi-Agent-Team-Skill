@@ -1,3 +1,4 @@
+<!-- docs-new: team makeup (the sprint team sizes the BA pins at the client's request) -->
 # Team makeup, Sprint 1
 
 Pinned by the BA (`agent-13263f`) as a client request. BAs: **1**.

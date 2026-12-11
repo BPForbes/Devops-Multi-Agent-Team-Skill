@@ -1,3 +1,4 @@
+<!-- docs-new: project profile (the shared .devops profile every seat reads at Step 0) -->
 # Project profile
 
 Read by the Orchestrator and every seat before any work
