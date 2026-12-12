@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import {
-  DEFAULT_LEVEL, DIMENSION_NAMES, MAX_LEVEL, bandOf, impliedSteps, levelsOf, setStrictness,
-  strictnessOf, strictnessView,
+  DEFAULT_LEVEL, DIMENSION_NAMES, MAX_LEVEL, bandOf, continuesEachSprint, impliedSteps, levelsOf,
+  setStrictness, strictnessOf, strictnessView,
 } from './devops-strictness.mjs'
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-strictness.mjs')
@@ -90,4 +90,22 @@ test('the implied command prints the levels and the steps for the hook', () => {
   const out = JSON.parse(ran.stdout)
   assert.equal(out.levels.prereqs, MAX_LEVEL)
   assert.equal(out.steps.grant, false)
+})
+
+test('sprints run alone up to the middle band; above it the person continues each one', () => {
+  assert.ok(DIMENSION_NAMES.includes('sprints'))
+  assert.equal(continuesEachSprint(DEFAULT_LEVEL), false, 'hands-off by default')
+  assert.equal(continuesEachSprint(66), false)
+  assert.equal(continuesEachSprint(67), true)
+  assert.equal(continuesEachSprint(MAX_LEVEL), true)
+})
+
+test('sprints has no role override: it is refused, and "all" for a role leaves it alone', () => {
+  const dest = tempDir('strictness-')
+  execFileSync('git', ['init', '-q', dest])
+  assert.throws(() => setStrictness(dest, { dimension: 'sprints', level: 80, role: 'coder' }),
+    /no role override/)
+  setStrictness(dest, { dimension: 'all', level: 80, role: 'coder' })
+  assert.equal(strictnessOf(dest, 'sprints'), strictnessOf(dest, 'sprints', 'coder'))
+  assert.equal(strictnessOf(dest, 'qa', 'coder'), 80)
 })
