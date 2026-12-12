@@ -1503,7 +1503,8 @@ const TOOLS = [
         }),
       }))
       const clock = orch.clockMeetingHeld(dirOf(args), args.id)
-      const marked = clock === undefined ? held : { ...held, clockMeeting: clock }
+      const marked = clock === undefined
+        ? held : { ...held, clockMeeting: clock, note: orch.meetingNote(dirOf(args), args.id) }
       const report = orch.reportClosed(dirOf(args), args.id)
       return report === undefined ? marked : { ...marked, sprintReport: report }
     },
@@ -2206,7 +2207,7 @@ const TOOLS = [
         replace: { type: 'boolean', description: 'Replace a draft that is still being steered.' },
         sprintLimit: {
           type: 'integer', minimum: 1, maximum: MAX_SPRINT_LIMIT,
-          description: 'Sprints the loop runs before it pauses to ask the client (default 10).',
+          description: 'A cap on the sprints the loop runs before it pauses to ask the client. Default: none; the loop runs until the requested work is done.',
         },
       },
       required: ['ba', 'tasks'],
@@ -2413,7 +2414,9 @@ const TOOLS = [
       'with its view of how the vision was carried out (`notes`). When the vision is',
       'unclear, `askClient` asks the client and pauses the loop until they answer with',
       '/devops continue. Otherwise the loop moves on at once: it drafts the next sprint from',
-      'the backlog and allocates it, or pauses at the sprint limit or when nothing is left.',
+      'the backlog and allocates it, or pauses when the requested work is done, after 2',
+      'sprints in a row that finish nothing, at a sprint limit the client set, or, at',
+      '`sprints` strictness above 66, after every sprint.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2594,12 +2597,14 @@ const TOOLS = [
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
-      'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
+      'is due, the person is not in a meeting, and the team is not waiting for the person',
+      '(stop `paused`: the loop is paused or a deadlock is with the client). It stops at a due meeting: the team lead',
       'holds it with meeting_hold, or the person waives it (/devops clock-waive MEETING, by id',
       'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
       '`delayed` with the fire payload the BA sends;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
+      '`notes` names each virtual week and sprint that ended: relay each in one line.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2918,7 +2923,7 @@ const TOOLS = [
   {
     name: 'strictness_show',
     description: [
-      'The strictness levels in force (security, review, qa, prereqs; 1 lenient to 100',
+      'The strictness levels in force (security, review, qa, prereqs, sprints; 1 lenient to 100',
       'strictest) for the team or one role, with what each level asks of a seat. Only the',
       'person sets them, by typing /devops strictness.',
     ].join(' '),

@@ -13,6 +13,12 @@ export const DEFAULT_LEVEL = 50
 /** The highest level of the lenient band and of the middle band. */
 const LOW_TOP = 33
 const MID_TOP = 66
+/**
+ * Whether the person continues every sprint by hand: `sprints` strictness
+ * above the middle band.
+ */
+export const continuesEachSprint = level => level > MID_TOP
+
 /** The highest level at which a chat "push" may stand in for a missing verdict. */
 const OVERRIDE_TOP = 50
 const ALL = 'all'
@@ -48,6 +54,13 @@ export const DIMENSIONS = Object.freeze({
     mid: 'a chat "push" also approves waiting merge reports and allows the branch it needs',
     high: 'a chat "push" grants the push only; the person types every other step',
     max: 'nothing is implied: the person types /devops push-ok and every other step',
+  }),
+  sprints: Object.freeze({
+    about: 'how far sprints run without the person',
+    low: 'sprints follow one another until the requested work is done; the loop pauses only for the person',
+    mid: 'sprints follow one another until the requested work is done; the loop pauses only for the person',
+    high: 'the loop pauses after every sprint until the person types /devops continue',
+    max: 'nothing starts on its own: the person types /devops continue before every sprint',
   }),
 })
 export const DIMENSION_NAMES = Object.freeze(Object.keys(DIMENSIONS))

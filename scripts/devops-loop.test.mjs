@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  DEFAULT_SPRINT_LIMIT, addReport, clientDecision, nextStep, nextTasks, pauseLoop, publicationReady,
+  DEFAULT_SPRINT_LIMIT, STALL_SPRINTS, addReport, clientDecision, nextStep, nextTasks, pauseLoop, publicationReady,
   recordAllocation, signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
 
@@ -129,4 +129,48 @@ test('a waiting loop carries the idle seats it was given', () => {
   const loop = running()
   assert.deepEqual(nextStep(loop, closedBoard(), { idle: ['agent-00000a'] }).idle, ['agent-00000a'])
   assert.deepEqual(nextStep(loop, closedBoard()).idle, [])
+})
+
+/** A loop whose `count` sprints all closed and were signed, each finishing the goals in `done`. */
+function signedSprints(count, done, limit) {
+  let loop = startLoop({ ba: BA, limit, at: AT })
+  for (let n = 1; n <= count; n += 1) {
+    const sprint = `sprint-00000${n}`
+    loop = recordAllocation(loop, { sprint, carry: {}, scopes: {}, deferred: [] })
+    loop = addReport(loop, { sprint, done, ba: null, client: null })
+    loop = signReport(loop, { sprint, by: BA, at: AT })
+  }
+  return loop
+}
+
+test('with no limit set, the loop runs on until the requested work is done', () => {
+  const board = closedBoard()
+  const loop = signedSprints(30, [DONE])
+  assert.equal(loop.limit, null)
+  assert.equal(nextStep(loop, board).action, 'draft')
+  assert.throws(() => startLoop({ ba: BA, limit: 0, at: AT }), /1 to 100, or none/)
+})
+
+test('sprints that finish nothing in a row pause the loop until the client continues', () => {
+  const board = closedBoard()
+  let loop = signedSprints(STALL_SPRINTS, [])
+  assert.deepEqual(nextStep(loop, board), { action: 'pause', reason: 'no-progress' })
+  assert.equal(nextStep(signedSprints(STALL_SPRINTS - 1, []), board).action, 'draft')
+  loop = clientDecision(pauseLoop(loop, 'no-progress'), { decision: 'continue', at: AT })
+  assert.equal(nextStep(loop, board).action, 'draft')
+  assert.equal(loop.limit, null, 'continuing a stall sets no limit')
+})
+
+test('at high sprints strictness the loop pauses after every sprint for the person', () => {
+  const board = closedBoard()
+  let loop = signedSprints(1, [DONE])
+  const strict = { continueEachSprint: true }
+  assert.deepEqual(nextStep(loop, board, strict), { action: 'pause', reason: 'sprint-end' })
+  loop = clientDecision(pauseLoop(loop, 'sprint-end'), { decision: 'continue', at: AT })
+  assert.equal(nextStep(loop, board, strict).action, 'draft')
+})
+
+test('more sprints named on a continue cap a loop that had no limit', () => {
+  const loop = clientDecision(signedSprints(2, [DONE]), { decision: 'continue', more: 3, at: AT })
+  assert.equal(loop.limit, 5)
 })

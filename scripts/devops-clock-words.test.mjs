@@ -286,3 +286,22 @@ test('the lead whose BA attended another team owes a note and records it once', 
   assert.deepEqual(Object.keys(readClock(dest).forwarded), [owed.id])
   assert.ok(!idsOf().includes(owed.id))
 })
+
+test('the clock holds while the loop waits for the person or a deadlock is with the client', () => {
+  const { dest } = makeProject()
+  const loopFile = path.join(dest, '.devops', 'loop.json')
+  fs.writeFileSync(loopFile, JSON.stringify({ state: 'running', pause: { reason: 'ask-client' } }))
+  const paused = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 4 })
+  assert.equal(paused.moved, 0)
+  assert.equal(paused.stop.kind, 'paused')
+  assert.match(paused.stop.detail, /the loop is paused \(ask-client\)/)
+  fs.writeFileSync(loopFile, JSON.stringify({ state: 'satisfied', pause: null }))
+  boardChange(dest, board => {
+    board.deadlocks = { 'deadlock-000001': { id: 'deadlock-000001', state: 'with_client' } }
+    return { board }
+  })
+  assert.match(call(dest, 'clock-advance', ORCHESTRATION, { ticks: 4 }).stop.detail,
+    /1 deadlock question\(s\) for the client/)
+  boardChange(dest, board => ({ board: { ...board, deadlocks: {} } }))
+  assert.equal(call(dest, 'clock-advance', ORCHESTRATION, { ticks: 4 }).stop.kind, 'meeting')
+})

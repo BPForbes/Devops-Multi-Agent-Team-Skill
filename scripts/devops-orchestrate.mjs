@@ -46,7 +46,9 @@ import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
-import { setStrictness, strictnessView } from './devops-strictness.mjs'
+import {
+  continuesEachSprint, setStrictness, strictnessOf, strictnessView,
+} from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
 import {
@@ -257,6 +259,25 @@ export function clockMeetingHeld(dest, meetingId) {
   }).meeting
 }
 
+/**
+ * Why the team waits for the person, so the shared clock holds: the loop is
+ * paused, or a deadlock is with the client. Undefined when nothing waits.
+ */
+export function personPause(dest) {
+  const loop = readLoop(dest)
+  if (loop?.state === 'running' && loop.pause != null) return `the loop is paused (${loop.pause.reason})`
+  const asked = Object.values(readBoard(dest).deadlocks ?? {}).filter(d => d.state === 'with_client')
+  return asked.length > 0 ? `${asked.length} deadlock question(s) for the client` : undefined
+}
+
+/** The brief note for a meeting the clock just marked held. */
+export function meetingNote(dest, meetingId) {
+  const meeting = readBoard(dest).meetings?.[meetingId]
+  if (meeting === undefined) return undefined
+  const team = meeting.team ? ` (${meeting.team})` : ''
+  return `Meeting held: ${meeting.kind}${team}; ${clockNow(dest).text}.`
+}
+
 /** The working ticks a clock report names: `ticks`, or `points` at 8 ticks a point. */
 function reportTicks(input) {
   if (input.points === undefined) return input.ticks ?? 0
@@ -392,6 +413,11 @@ function seatsNow(dest) {
   const board = readBoard(dest)
   const { seats } = knownSeats(dest, board)
   return { idle: idleSeats(board, seats), seats }
+}
+
+/** What the loop's next step weighs: the seats, and whether the person continues each sprint. */
+function stepContext(dest, repo = dest) {
+  return { ...seatsNow(dest), continueEachSprint: continuesEachSprint(strictnessOf(repo, 'sprints')) }
 }
 
 function draftView(draft) {
@@ -614,7 +640,7 @@ function advanceLoop(dest, roots, repo = dest) {
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
-  const step = nextStep(loop, readBoard(dest), seatsNow(dest))
+  const step = nextStep(loop, readBoard(dest), stepContext(dest, repo))
   if (step.action === 'pause') {
     loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
     return { action: 'paused', reason: step.reason }
@@ -637,7 +663,7 @@ function stepLoop(dest, roots, repo = dest) {
   const draft = readDraft(dest)
   const loop = readLoop(dest)
   const open = loop !== undefined
-    && nextStep(loop, readBoard(dest), seatsNow(dest)).action === 'draft'
+    && nextStep(loop, readBoard(dest), stepContext(dest, repo)).action === 'draft'
   if (draft?.state === 'steering' && draft.questions.length === 0 && open) {
     return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
   }
@@ -661,8 +687,9 @@ const WORDS = {
   'clock-advance'({ dest, input }) {
     const { teamsOf, working } = clockScope(dest)
     const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
+    const pause = personPause(dest)
     const out = clockChange(dest, current => {
-      const moved = advance(current, { teams: teamsOf, working, ticks })
+      const moved = advance(current, { teams: teamsOf, working, ticks, pause })
       const { state, ...rest } = moved
       return { value: state, ...rest }
     })
@@ -671,7 +698,7 @@ const WORDS = {
     return {
       moved: out.moved, stop: out.stop, clock: view.text, due: view.due,
       waiting_on: view.waiting_on,
-      delayed: out.delayed, carry: out.carry, ...(ba === undefined ? {} : { ba }),
+      delayed: out.delayed, carry: out.carry, notes: out.notes, ...(ba === undefined ? {} : { ba }),
     }
   },
   // A seat records its working ticks on its own work, or idle ticks.
@@ -1013,11 +1040,11 @@ const WORDS = {
     })
     return { passed: out.passed }
   },
-  'loop-status'({ dest }) {
+  'loop-status'({ dest, input }) {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    const next = nextStep(loop, readBoard(dest), seatsNow(dest))
+    const next = nextStep(loop, readBoard(dest), stepContext(dest, repoOf(dest, input)))
     return { ...shown, next, team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
