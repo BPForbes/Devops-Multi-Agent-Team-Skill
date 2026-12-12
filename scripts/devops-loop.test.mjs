@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  DEFAULT_SPRINT_LIMIT, STALL_SPRINTS, addReport, clientDecision, nextStep, nextTasks, pauseLoop, publicationReady,
-  recordAllocation, signReport, sprintReport, startLoop,
+  DEFAULT_SPRINT_LIMIT, STALL_SPRINTS, addReport, clientDecision, nextStep, nextTasks, pauseLoop,
+  publicationReady, recordAllocation, signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
 
 const BA = 'agent-0b0b0b'

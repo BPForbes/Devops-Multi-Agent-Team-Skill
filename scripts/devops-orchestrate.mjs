@@ -260,13 +260,15 @@ export function clockMeetingHeld(dest, meetingId) {
 }
 
 /**
- * Why the team waits for the person, so the shared clock holds: the loop is
- * paused, or a deadlock is with the client. Undefined when nothing waits.
+ * The reason the team waits for the person, which holds the shared clock: the
+ * loop is paused, or a deadlock is with the client. Undefined when nothing waits.
  */
 export function personPause(dest) {
   const loop = readLoop(dest)
-  if (loop?.state === 'running' && loop.pause != null) return `the loop is paused (${loop.pause.reason})`
-  const asked = Object.values(readBoard(dest).deadlocks ?? {}).filter(d => d.state === 'with_client')
+  const paused = loop?.state === 'running' && loop.pause != null
+  if (paused) return `the loop is paused (${loop.pause.reason})`
+  const asked = Object.values(readBoard(dest).deadlocks ?? {})
+    .filter(d => d.state === 'with_client')
   return asked.length > 0 ? `${asked.length} deadlock question(s) for the client` : undefined
 }
 
@@ -417,7 +419,8 @@ function seatsNow(dest) {
 
 /** What the loop's next step weighs: the seats, and whether the person continues each sprint. */
 function stepContext(dest, repo = dest) {
-  return { ...seatsNow(dest), continueEachSprint: continuesEachSprint(strictnessOf(repo, 'sprints')) }
+  const continueEachSprint = continuesEachSprint(strictnessOf(repo, 'sprints'))
+  return { ...seatsNow(dest), continueEachSprint }
 }
 
 function draftView(draft) {

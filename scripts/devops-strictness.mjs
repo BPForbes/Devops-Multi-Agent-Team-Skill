@@ -57,8 +57,8 @@ export const DIMENSIONS = Object.freeze({
   }),
   sprints: Object.freeze({
     about: 'how far sprints run without the person',
-    low: 'sprints follow one another until the requested work is done; the loop pauses only for the person',
-    mid: 'sprints follow one another until the requested work is done; the loop pauses only for the person',
+    low: 'sprints run on until the requested work is done; the loop pauses only for the person',
+    mid: 'sprints run on until the requested work is done; the loop pauses only for the person',
     high: 'the loop pauses after every sprint until the person types /devops continue',
     max: 'nothing starts on its own: the person types /devops continue before every sprint',
   }),

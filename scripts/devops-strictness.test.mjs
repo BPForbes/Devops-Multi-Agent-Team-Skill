@@ -92,7 +92,7 @@ test('the implied command prints the levels and the steps for the hook', () => {
   assert.equal(out.steps.grant, false)
 })
 
-test('sprints run on their own up to the middle band; above it the person continues each one', () => {
+test('sprints run alone up to the middle band; above it the person continues each one', () => {
   assert.ok(DIMENSION_NAMES.includes('sprints'))
   assert.equal(continuesEachSprint(DEFAULT_LEVEL), false, 'hands-off by default')
   assert.equal(continuesEachSprint(66), false)

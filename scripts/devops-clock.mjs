@@ -235,7 +235,7 @@ const teamsAt = (teams, state, config) =>
   (typeof teams === 'function' ? teams(positionOf(state.now, config).sprint) : teams)
 
 /** What stops the clock at the current tick; undefined when nothing does. */
-function blockerOf(next, teams, working, config, pause) {
+function blockerOf(next, { teams, working, config, pause }) {
   if (pause !== undefined) {
     return { kind: PAUSED, detail: `the team waits for the person: ${pause}`, reason: pause }
   }
@@ -333,7 +333,7 @@ export function advance(state, { teams, working, ticks = 1, pause, config = CLOC
   let stop = { kind: MOVED, detail: `moved ${ticks} ticks` }
   for (; moved < ticks; moved += 1) {
     const now = teamsAt(teams, next, config)
-    const blocker = blockerOf(next, now, working, config, pause)
+    const blocker = blockerOf(next, { teams: now, working, config, pause })
     if (blocker !== undefined) {
       stop = blocker
       break

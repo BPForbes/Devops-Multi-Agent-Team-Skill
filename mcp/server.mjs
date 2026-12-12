@@ -2207,7 +2207,10 @@ const TOOLS = [
         replace: { type: 'boolean', description: 'Replace a draft that is still being steered.' },
         sprintLimit: {
           type: 'integer', minimum: 1, maximum: MAX_SPRINT_LIMIT,
-          description: 'A cap on the sprints the loop runs before it pauses to ask the client. Default: none; the loop runs until the requested work is done.',
+          description: [
+            'A cap on the sprints the loop runs before it pauses to ask the client.',
+            'Default: none; the loop runs until the requested work is done.',
+          ].join(' '),
         },
       },
       required: ['ba', 'tasks'],
@@ -2598,7 +2601,8 @@ const TOOLS = [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
       'is due, the person is not in a meeting, and the team is not waiting for the person',
-      '(stop `paused`: the loop is paused or a deadlock is with the client). It stops at a due meeting: the team lead',
+      '(stop `paused`: the loop is paused or a deadlock is with the client).',
+      'It stops at a due meeting: the team lead',
       'holds it with meeting_hold, or the person waives it (/devops clock-waive MEETING, by id',
       'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
