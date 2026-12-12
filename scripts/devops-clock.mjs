@@ -31,9 +31,12 @@ export const CLOCK_CONFIG = Object.freeze({
 })
 
 export { JOINT, MEETING_TICKS, REFINEMENT_DAYS }
-/** The stops clock_advance reports: it moved as asked, or a person, meeting or seat held it. */
-export const CLOCK_STOPS = Object.freeze(['moved', 'person', 'meeting', 'waiting'])
-const [MOVED, PERSON, MEETING, WAITING] = CLOCK_STOPS
+/**
+ * The stops clock_advance reports: it moved as asked, or a person, meeting or
+ * seat held it, or the team is paused until the person answers.
+ */
+export const CLOCK_STOPS = Object.freeze(['moved', 'person', 'meeting', 'waiting', 'paused'])
+const [MOVED, PERSON, MEETING, WAITING, PAUSED] = CLOCK_STOPS
 
 /** The most working ticks one report may record, and how far ahead of the clock a seat may be. */
 /** How many upcoming meetings clock_status lists. */
@@ -232,7 +235,10 @@ const teamsAt = (teams, state, config) =>
   (typeof teams === 'function' ? teams(positionOf(state.now, config).sprint) : teams)
 
 /** What stops the clock at the current tick; undefined when nothing does. */
-function blockerOf(next, teams, working, config) {
+function blockerOf(next, { teams, working, config, pause }) {
+  if (pause !== undefined) {
+    return { kind: PAUSED, detail: `the team waits for the person: ${pause}`, reason: pause }
+  }
   if (next.human !== null) {
     const { meeting } = next.human
     return { kind: PERSON, detail: `the person is in ${meeting}`, meeting }
@@ -289,24 +295,45 @@ function attendTick(next, working) {
 }
 
 /**
- * Moves the clock forward up to `ticks` ticks. A tick passes only when no
- * meeting is due, the person is not in a meeting, and every seat with work
- * has finished it, or when it lies in a held meeting (its seats are brought
- * to the present). `teams` is a list, or a function of the virtual sprint so
- * a rollover inside one call uses the new sprint's teams.
- * Returns { state, moved, stop, delayed, carry }; stop.kind is moved, person,
- * meeting or waiting.
+ * The brief notes for the virtual weeks and sprints that ended as the clock
+ * moved from tick index `from` to `to`, oldest first.
  */
-export function advance(state, { teams, working, ticks = 1, config = CLOCK_CONFIG }) {
+export function timeNotes(from, to, config = CLOCK_CONFIG) {
+  const notes = []
+  const firstDay = Math.floor(from / config.ticksPerDay) + 1
+  for (let day = firstDay; day <= Math.floor(to / config.ticksPerDay); day += 1) {
+    const p = positionOf(day * config.ticksPerDay, config)
+    if (p.day === 1) {
+      notes.push(`Virtual sprint ${p.sprint - 1} is done; sprint ${p.sprint} starts.`)
+    } else if ((p.day - 1) % config.daysPerWeek === 0) {
+      const week = (p.day - 1) / config.daysPerWeek
+      notes.push(`Virtual week ${week} of sprint ${p.sprint} is done.`)
+    }
+  }
+  return notes
+}
+
+/**
+ * Moves the clock forward up to `ticks` ticks. A tick passes only when the
+ * team is not paused for the person (`pause` names why), no meeting is due,
+ * the person is not in a meeting, and every seat with work has finished it,
+ * or when it lies in a held meeting (its seats are brought to the present).
+ * `teams` is a list, or a function of the virtual sprint so a rollover inside
+ * one call uses the new sprint's teams.
+ * Returns { state, moved, stop, delayed, carry, notes }; stop.kind is moved,
+ * person, meeting, waiting or paused, and notes name the weeks and sprints that ended.
+ */
+export function advance(state, { teams, working, ticks = 1, pause, config = CLOCK_CONFIG }) {
   need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
     `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
   const next = structuredClone(state)
   const startSprint = positionOf(next.now, config).sprint
+  const start = next.now
   let moved = 0
   let stop = { kind: MOVED, detail: `moved ${ticks} ticks` }
   for (; moved < ticks; moved += 1) {
     const now = teamsAt(teams, next, config)
-    const blocker = blockerOf(next, now, working, config)
+    const blocker = blockerOf(next, { teams: now, working, config, pause })
     if (blocker !== undefined) {
       stop = blocker
       break
@@ -317,7 +344,7 @@ export function advance(state, { teams, working, ticks = 1, config = CLOCK_CONFI
   const carry = carryOver(next, startSprint, config)
   const delayed = stop.kind === WAITING ? stalledSeats(next, stop.seats, working, config) : []
   if (moved > 0) next.log = logged(next, { event: 'advance', moved, stop: stop.kind })
-  return { state: next, moved, stop, delayed, carry }
+  return { state: next, moved, stop, delayed, carry, notes: timeNotes(start, next.now, config) }
 }
 
 /**
