@@ -82,9 +82,14 @@ function bookSeats(rows, roster) {
   for (const row of rows.filter(r => r.team === JOINT)) {
     for (const { seat } of wantedSeats(row, roster)) attend(row, seat)
   }
+  for (const row of rows.filter(r => r.team !== JOINT)) {
+    const lead = roster.lead[row.team]
+    if (lead !== undefined) attend(row, lead)
+  }
   for (const { seat, day, rows: group } of groupsOf(rows, roster)) {
-    const winner = rotated(group, day - 1).find(row => free(seat, row))
-    if (winner !== undefined) attend(winner, seat)
+    const own = group.find(row => present.get(row.id).has(seat))
+    const winner = own ?? rotated(group, day - 1).find(row => free(seat, row))
+    if (own === undefined && winner !== undefined) attend(winner, seat)
     for (const row of group) if (row !== winner) away.get(row.id).add(seat)
   }
   return { present, away }
@@ -140,6 +145,7 @@ export function recordForward(state, { rows, meeting, by, at, config = CLOCK_CON
   const row = rowNamed(rows, meeting)
   need(row.forward !== undefined, `${row.id} owes no forwarded note`)
   need(row.forward.by === by, `only ${row.forward.by}, the lead, forwards the notes of ${row.id}`)
+  need(row.status !== 'upcoming', `${row.id} has not taken place yet: no notes to forward`)
   const { day, tick } = positionOf(state.now, config)
   const next = structuredClone(state)
   next.forwarded = { ...next.forwarded, [row.id]: { by, to: row.forward.to, day, tick, at } }
