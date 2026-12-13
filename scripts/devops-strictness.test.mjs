@@ -99,3 +99,13 @@ test('sprints run alone up to the middle band; above it the person continues eac
   assert.equal(continuesEachSprint(67), true)
   assert.equal(continuesEachSprint(MAX_LEVEL), true)
 })
+
+test('sprints has no role override: it is refused, and "all" for a role leaves it alone', () => {
+  const dest = tempDir('strictness-')
+  execFileSync('git', ['init', '-q', dest])
+  assert.throws(() => setStrictness(dest, { dimension: 'sprints', level: 80, role: 'coder' }),
+    /no role override/)
+  setStrictness(dest, { dimension: 'all', level: 80, role: 'coder' })
+  assert.equal(strictnessOf(dest, 'sprints'), strictnessOf(dest, 'sprints', 'coder'))
+  assert.equal(strictnessOf(dest, 'qa', 'coder'), 80)
+})

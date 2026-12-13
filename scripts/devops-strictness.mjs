@@ -133,11 +133,17 @@ function levelValue(value) {
   return level
 }
 
+/** The dimension that pauses the whole loop, so it is set for the team and never for one role. */
+const TEAM_WIDE = 'sprints'
+
 /** Sets `dimension` (or `all`) to `level` for the team or one role. Only the person's word reaches this. */
 export function setStrictness(dest, { dimension, level, role }) {
-  const names = dimension === ALL ? DIMENSION_NAMES : [dimension]
+  const every = role === undefined ? DIMENSION_NAMES : DIMENSION_NAMES.filter(n => n !== TEAM_WIDE)
+  const names = dimension === ALL ? every : [dimension]
   need(names.every(name => DIMENSION_NAMES.includes(name)),
     `the dimension is ${[...DIMENSION_NAMES, ALL].join(', ')}`)
+  need(role === undefined || !names.includes(TEAM_WIDE),
+    `${TEAM_WIDE} is the whole loop's setting and has no role override`)
   need(role === undefined || standardRoles().includes(role), `unknown role: ${role}`)
   const value = levelValue(level)
   for (const name of names) {
