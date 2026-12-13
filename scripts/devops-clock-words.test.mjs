@@ -278,6 +278,9 @@ test('the lead whose BA attended another team owes a note and records it once', 
   assert.ok(owed, 'one of the two day 2 dailies owes a note')
   assert.deepEqual(owed.forward.due, [2, 32])
   const lead = owed.forward.by
+  const file = path.join(dest, '.devops', 'clock.json')
+  const clock = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, JSON.stringify({ ...clock, now: 36 }))
   const idsOf = () => call(dest, 'schedule-due', lead).forward.map(r => r.id)
   assert.ok(idsOf().includes(owed.id))
   refuses(() => call(dest, 'schedule-forward', SEAT.coder, { meeting: owed.id }),
