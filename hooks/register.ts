@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
-import { CLOCK_FILE, clockPromptLine } from './clock'
+import { CLOCK_LINE_SCRIPT, clockPromptLine } from './clock'
 import { scriptProblem } from './forge'
 import { fencedOutput, untrusted } from './untrusted'
 import {
@@ -1645,8 +1645,8 @@ export const register: Register = on => {
           scope: 'session' as const,
         }]
       : []
-    const stored = await $.fs.read(`${root}/${CLOCK_FILE}`).catch(() => undefined)
-    const clockLine = clockPromptLine(stored)
+    const ranClock = await runPluginScript($, CLOCK_LINE_SCRIPT, [])
+    const clockLine = clockPromptLine(ranClock.out, ranClock.ok)
     const clockSection = clockLine === undefined
       ? []
       : [{ id: `${PLUGIN}:clock`, text: clockLine, scope: 'session' as const }]
