@@ -1172,7 +1172,7 @@ test('with no token the person word is not run and the user is told', async ($, 
   expect(runs.some(argv => argv.some(a => a.endsWith('devops-chain.mjs')))).toBe(false)
 })
 
-test('a refused issue registers the key once and tries again, so push-ok still runs', async ($, on) => {
+test('a refused issue registers the key once and tries again', async ($, on) => {
   const runs: string[][] = []
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, firstIssueFails: true })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -1183,7 +1183,7 @@ test('a refused issue registers the key once and tries again, so push-ok still r
   expect(steps).toEqual(['register', 'issue', 'register', 'issue'])
 })
 
-test('with no token the user is told how to reset the hook key from their own terminal', async ($, on) => {
+test('with no token the user is told how to reset the hook key', async ($, on) => {
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, tokenFails: true })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
