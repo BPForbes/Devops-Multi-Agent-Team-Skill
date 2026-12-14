@@ -85,10 +85,9 @@ export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
 }
 
 /**
- * Frees the hook-key slot so the next hook can register, for a person at a terminal only: the key
- * is lost (the hook's memory was cleared while its process lives), and nothing on disk can tell
- * that hook from an agent. A bound seat is refused, and so is any run without a terminal, which is
- * what an agent's shell tool has. The live token is voided with the key.
+ * Frees the hook-key slot so the next hook can register. A bound seat is refused, and so is
+ * any run without a terminal, which is what a seat's shell tool has. The live token is
+ * voided with the key.
  */
 export function resetHookKey(dest, { tty = false, env = process.env } = {}) {
   need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot reset the hook key')

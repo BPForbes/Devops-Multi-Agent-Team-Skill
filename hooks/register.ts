@@ -432,9 +432,9 @@ function hookKey(): string {
 const HOOK_KEY_SLOT = Symbol.for('devops-multi-agent-team.hook-key')
 
 /**
- * The hook's key for this host process. A reload evaluates this module again in the same process,
- * so the key is kept on globalThis, out of every agent's reach: the reloaded hook then registers
- * the key it already holds, where a fresh random key would be refused while the host lives.
+ * The hook's key for this host process, kept on globalThis and out of every seat's reach.
+ * A reload of this module in the same process registers the same key; a new random key
+ * would be refused while the host lives.
  */
 function sessionHookKey(): string {
   const slot = globalThis as unknown as Record<symbol, string | undefined>
@@ -505,7 +505,6 @@ async function personProof(
   )
   let issued = await issue()
   if (!issued.ok) {
-    // The key may not be registered yet (the slot was reset, or session start missed it): one try.
     await runPluginScript($, TOKEN_SCRIPT, ['register'], HOOK_KEY_ENV)
     issued = await issue()
   }
