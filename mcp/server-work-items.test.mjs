@@ -1,6 +1,7 @@
 // Acceptance: the nine MCP tools of the work-item words.
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -10,9 +11,10 @@ import {
   GOAL, GOAL_B, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, makeProject, patchGoal, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { expectedOrder } from '../scripts/devops-clock-sprint-steps.mjs'
-import { JOINT } from '../scripts/devops-clock.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
-import { boardChange } from '../scripts/devops-orchestrate.mjs'
+import { CLOCK_FILE, JOINT, indexOf, meetingsOf } from '../scripts/devops-clock.mjs'
+import { GATE_ALLOW, GATE_REFUSE, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
+import { boardChange, clockTeams, readClock } from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 import { STATUSES } from '../scripts/devops-status.mjs'
@@ -529,6 +531,17 @@ test('an unbound server does not lend its host to the seat it signs for', async 
   assert.equal(signedRow(dest).host, 'unknown')
 })
 
+/** Moves the clock to `at` with every meeting before it waived, as a sprint that ran there. */
+function waiveUntil(dest, at) {
+  const state = readClock(dest)
+  state.now = indexOf(at)
+  const teams = clockTeams(readBoard(dest), at.sprint)
+  for (const m of meetingsOf(state, teams)) {
+    if (m.start < state.now) state.waived[m.id] = { by: 'client', reason: 'test', at: 't' }
+  }
+  fs.writeFileSync(path.join(dest, CLOCK_FILE), JSON.stringify(state))
+}
+
 /** Runs one tool as `seat` on the project at `dest`; `{ isError, text }`. */
 async function callAs(dest, seat, name, args) {
   let out
@@ -775,14 +788,68 @@ test('clock tools: closed schemas, clock_status read-only, clock_advance for Orc
     assert.equal(out.isError, false, out.text)
     assert.equal(JSON.parse(out.text).stop.kind, 'meeting')
   })
-  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
-    const out = await c.call('work_accept', { dest, id: work.main, agent: SEAT.coder })
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const out = await c.call('work_accept', { dest, id: work.main, agent: SEAT.lead })
     assert.equal(out.isError, true)
-    assert.match(out.text, /cannot be accepted yet: a meeting is due/)
-    const due = await c.call('clock_report', { dest, work: work.main, ticks: 1 })
+    assert.match(out.text, /work_accept waits: a meeting is due/)
+    const due = await c.call('clock_report', { dest, idle: true, ticks: 1 })
     assert.equal(due.isError, true)
-    assert.match(due.text, /meeting is due/)
+    assert.match(due.text, /clock_report waits: a meeting is due/)
   })
+})
+
+test('the meeting gate classifies every write tool once, and names only real tools', async () => {
+  await withServer({}, ({ tools }) => {
+    const names = new Set(tools.map(t => t.name))
+    const refuse = new Set(GATE_REFUSE)
+    for (const name of [...GATE_REFUSE, ...GATE_ALLOW]) assert.ok(names.has(name), name)
+    assert.ok(GATE_ALLOW.every(name => !refuse.has(name)), 'no tool is in both lists')
+    assert.equal(new Set(GATE_ALLOW).size, GATE_ALLOW.length, 'no tool is listed twice')
+    const writes = tools.filter(t => t.annotations?.readOnlyHint !== true)
+    const loose = writes.filter(t => !refuse.has(t.name) && !GATE_ALLOW.includes(t.name))
+    assert.deepEqual(loose.map(t => t.name), [], 'unclassified write tools wait (default-deny)')
+    assert.ok(waitsForMeeting({ name: 'brand_new_tool', annotations: {} }))
+    assert.ok(!waitsForMeeting({ name: 'clock_status', annotations: { readOnlyHint: true } }))
+  })
+})
+
+const GATE_TEXT = /waits: a meeting is due/
+
+test('a coder is not held by a due capacity meeting; a lead is; unbound is strict', async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    const out = await c.call('clock_advance', { dest, ticks: 1 })
+    assert.deepEqual(JSON.parse(out.text).stop.meetings.length, 2, 'both capacity meetings')
+    const strict = await c.call('clock_report', { dest, idle: true, ticks: 1 })
+    assert.match(strict.text, GATE_TEXT, 'an unbound server counts every due meeting')
+  })
+  const coder = await callAs(dest, SEAT.coder, 'clock_report', { work: work.main, ticks: 2 })
+  assert.equal(coder.isError, false, coder.text)
+  assert.equal(JSON.parse(coder.text).recorded, 2)
+  const lead = await callAs(dest, SEAT.lead, 'clock_report', { idle: true, ticks: 1 })
+  assert.match(lead.text, GATE_TEXT)
+})
+
+test('day 10: with the review due, finishing work passes the gate; logging new work waits',
+  async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+  })
+  waiveUntil(dest, { sprint: 1, day: 10, tick: 2 })
+  const status = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
+  assert.deepEqual(status.due.map(m => m.kind), ['review'], 'the joint review is due')
+  const done = await callAs(dest, SEAT.coder, 'work_complete', { id: work.main, agent: SEAT.coder })
+  assert.equal(done.isError, false, `finishing work needs no new log: ${done.text}`)
+  assert.equal(readBoard(dest).assignments[work.main].state, 'done')
+  const asked = {
+    work_hours: { work: work.main, hours: 1 }, clock_report: { work: work.main, ticks: 1 },
+    work_accept: { id: work.main, agent: SEAT.coder },
+  }
+  for (const [name, args] of Object.entries(asked)) {
+    const out = await callAs(dest, SEAT.coder, name, args)
+    assert.match(out.text, GATE_TEXT, `${name} waits for the review`)
+  }
 })
 
 const LEAD_OF = Object.freeze({ [TEAM]: SEAT.lead, [OTHER_TEAM]: SEAT.otherLead })
@@ -841,7 +908,7 @@ test('clock tools step a two-team sprint: meetings come due in calendar order', 
   assert.deepEqual(order, expectedOrder([TEAM, OTHER_TEAM]))
   const after = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
   assert.equal(after.sprint, 2)
-  assert.equal(after.due[0].kind, 'planning', 'sprint 2 opens with planning due')
+  assert.equal(after.due[0].kind, 'capacity', 'sprint 2 opens with its capacity meeting due')
 })
 
 test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {

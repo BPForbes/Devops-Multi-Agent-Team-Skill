@@ -286,10 +286,11 @@ export function setupPayload({ team, lead }, versions = {}) {
 /**
  * Spins up the board from a plan: opens the sprint, puts each stream on the
  * backlog as a goal, records the allocation, and hands every team's lead, the
- * judging team's too, its Sprint Planning (scheduled, for the lead to hold). `goals` maps a
+ * judging team's too, its capacity meeting and Sprint Planning (to hold). `goals` maps a
  * stream to its goal hash; `teams` maps a plan team (A1, Q1, ...) to { team, lead }.
  * Each team's lead also gets a setup payload (setupPayload) with `versions`.
- * Returns { sprint, meetings, setup, board }.
+ * Returns { sprint, meetings, setup, board }: `meetings` lists the plannings,
+ * each with the id of the team's `capacity` meeting, scheduled before it.
  */
 export function spinUp(board, plan, options) {
   const { name, weeks, goals, teams, at, mint, versions } = options
@@ -305,10 +306,12 @@ export function spinUp(board, plan, options) {
   const meetings = []
   for (const t of plan.teams) {
     const { team, lead } = teams[t.name]
+    const capacity = scheduleMeeting(next, { sprint: opened.id, team, kind: 'capacity', lead, at,
+      mint })
     const planning = { sprint: opened.id, team, kind: 'planning', lead, at, mint }
-    const made = scheduleMeeting(next, planning)
+    const made = scheduleMeeting(capacity.board, planning)
     next = made.board
-    meetings.push({ id: made.id, team, lead })
+    meetings.push({ id: made.id, team, lead, capacity: capacity.id })
   }
   const setup = plan.teams.map(t => setupPayload(teams[t.name], versions))
   return { sprint: opened.id, meetings, setup, board: next }

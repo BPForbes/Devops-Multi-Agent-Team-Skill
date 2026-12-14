@@ -90,7 +90,8 @@ test('the plan overlaps the work; the verdicts stay in order: QA, Security, push
 test('spin-up opens the sprint, backlogs each stream, and hands each lead its planning', () => {
   const plan = planAllocation({ task: 'Fix', streams: [{ name: 'parser', files: 2 }] })
   let n = 0
-  const mint = () => ['aaaaaa', 'bbbbbb', 'cccccc', 'dddddd', 'eeeeee'][n++]
+  const ids = ['aaaaaa', '0b0b0b', 'bbbbbb', '0c0c0c', 'cccccc', '0d0d0d', 'dddddd', '0e0e0e']
+  const mint = () => [...ids, 'eeeeee'][n++]
   const teams = {
     A1: { team: 'team-a1a1a1', lead: 'agent-a1a1a1' },
     R1: { team: 'team-b2b2b2', lead: 'agent-b2b2b2' },
@@ -105,6 +106,10 @@ test('spin-up opens the sprint, backlogs each stream, and hands each lead its pl
   assert.equal(up.board.goals['goal-111111'].sprint, '', 'the stream waits on the backlog')
   assert.deepEqual(up.meetings.map(m => m.team), Object.values(teams).map(t => t.team))
   assert.equal(up.board.meetings['meeting-bbbbbb'].state, 'scheduled')
+  for (const m of up.meetings) {
+    assert.equal(up.board.meetings[m.capacity].kind, 'capacity', 'capacity before each planning')
+    assert.equal(up.board.meetings[m.id].kind, 'planning')
+  }
   const record = up.board.allocations[up.sprint].teams
   assert.deepEqual(record.map(t => t.goals), [['goal-111111'], [], [], []])
   const by = job => record.map(t => t[job])

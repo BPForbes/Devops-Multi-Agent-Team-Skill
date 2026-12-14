@@ -118,6 +118,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-treesitter.mjs': 'mindmap-research',
   'devops-markdown.mjs': 'release',
   'devops-meeting-rules.mjs': 'board-state',
+  'devops-meeting-gate.mjs': 'permissions-handoff',
+  'devops-meeting-gate.test.mjs': 'permissions-handoff',
   'devops-meetings.mjs': 'words-comms',
   'devops-meetings.test.mjs': 'words-comms',
   'devops-merge-config.test.mjs': 'setup-config',
