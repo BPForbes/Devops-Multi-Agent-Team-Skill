@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  CLOCK_CONFIG, JOINT, initialClock, join, markHeld, meetingId, meetingSlot, meetingsOf,
+  CLOCK_CONFIG, JOINT, indexOf, initialClock, join, markHeld, meetingId, meetingSlot, meetingsOf,
   normalizeClock, sprintCalendar, waive,
 } from './devops-clock.mjs'
 import { MEETING_RULES } from './devops-meeting-rules.mjs'
@@ -200,7 +200,17 @@ test('planning, refinement and retro keep today\'s behaviour: no BA seat, no not
   const rows = view(THREE).filter(r => ['planning', 'refinement', 'retro'].includes(r.kind))
   assert.ok(rows.length > 0)
   assert.ok(rows.every(r => r.forward === undefined && !r.users.includes(SHARED.ba)))
-  assert.deepEqual(rows.filter(r => r.kind === 'planning').map(r => r.tick), [1, 1, 1])
+  assert.deepEqual(rows.filter(r => r.kind === 'planning').map(r => r.tick), [5, 5, 5])
+})
+
+test('capacity: each lead holds its own; one BA sits in one, the other leads forward', () => {
+  const rows = view(THREE).filter(r => r.kind === 'capacity')
+  assert.deepEqual(rows.map(r => [r.day, r.tick, r.ticks, r.leadsOnly]),
+    THREE.map(() => [1, 1, 4, true]))
+  assert.ok(rows.every((r, i) => r.users.includes(`agent-lead0${i}`)))
+  assert.ok(rows.every(r => !r.users.includes(SHARED.qa)), 'the QA is not wanted at capacity')
+  assert.equal(rows.filter(r => r.users.includes(SHARED.ba)).length, 1)
+  assert.equal(rows.filter(r => r.forward !== undefined).length, THREE.length - 1)
 })
 
 test('skipped and forwarded facts read by the old slot key too, and are written by id', () => {
@@ -220,7 +230,39 @@ test('skipped and forwarded facts read by the old slot key too, and are written 
 
 test('an in-flight human.meeting stored as a slot is read as the id', () => {
   const slot = 's1-d1t1-planning-team-aaaaaa'
-  const state = normalizeClock({ ...initialClock(), human: { meeting: slot, since: 0, at: 't' } })
+  const state = normalizeClock({
+    ...initialClock(), calendars: { 1: 1 }, human: { meeting: slot, since: 0, at: 't' },
+  })
   const row = meetingsOf(state, TEAMS).find(m => m.slot === slot)
   assert.equal(state.human.meeting, row.id)
+})
+
+test('D1: a live sprint 1 clock.json keeps its calendar; sprint 2 opens with capacity', () => {
+  const live = JSON.parse(LEGACY_CLOCK)
+  const state = normalizeClock(live)
+  assert.deepEqual(state.calendars, { 1: 1 })
+  const rows = meetingsOf(state, TEAMS)
+  assert.equal(rows.filter(m => m.kind === 'capacity').length, 0)
+  assert.equal(rowIn(rows, 'planning', TEAMS[0], 1).status, 'held')
+  const next = { ...state, now: indexOf({ sprint: 2, day: 1, tick: 1 }) }
+  const due = meetingsOf(next, TEAMS).filter(m => m.status === 'due')
+  assert.deepEqual(due.map(m => m.kind), ['capacity', 'capacity'])
+  const fresh = normalizeClock({ ...live, now: 0, held: {}, waived: {} })
+  assert.deepEqual(fresh.calendars, {}, 'a clock not yet started takes the new calendar')
+})
+
+test('D1: clock.json calendars fail closed on anything but a known version', () => {
+  for (const calendars of [[], null, 'x', { 1: 3 }, { 0: 1 }, { x: 2 }, { 1: '1' }]) {
+    assert.throws(() => normalizeClock({ ...initialClock(), calendars }), /calendar/)
+  }
+  assert.deepEqual(normalizeClock({ ...initialClock(), calendars: { 3: 2 } }).calendars, { 3: 2 })
+})
+
+test('clock.json held fails closed: a fact is a record, attended a list of seat hashes', () => {
+  const bad = [[], { m: 'x' }, { m: { attended: 'agent-aaaaaa' } }, { m: { attended: ['root'] } }]
+  for (const held of bad) {
+    assert.throws(() => normalizeClock({ ...initialClock(), held }), /clock.json held/)
+  }
+  const good = { m: { by: 'agent-aaaaaa', attended: ['agent-aaaaaa'] } }
+  assert.deepEqual(normalizeClock({ ...initialClock(), held: good }).held, good)
 })

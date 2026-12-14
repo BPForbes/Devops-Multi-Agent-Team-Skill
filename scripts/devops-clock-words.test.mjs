@@ -27,14 +27,15 @@ function holdPlanning(dest, id) {
 
 const WORKING = [SEAT.coder, SEAT.coder2, SEAT.coder3, SEAT.qa, SEAT.reviewer, SEAT.security]
 
-const planningId = team => meetingId(1, { day: 1, tick: 1, kind: 'planning', team })
+const planningId = team => meetingId(1, { day: 1, tick: 5, kind: 'planning', team })
+const capacityId = team => meetingId(1, { day: 1, tick: 1, kind: 'capacity', team })
 
-test('clock shows day 1 tick 1, both plannings due, and every seat with open work', () => {
+test('clock shows day 1 tick 1, both capacity meetings due, and every seat with open work', () => {
   const { dest } = makeProject()
   const view = call(dest, 'clock', SEAT.coder)
   assert.deepEqual([view.sprint, view.day, view.tick], [1, 1, 1])
   assert.match(view.text, /^Sprint 1, day 1 of 10, tick 1 of 32 \(Mon 09:00-09:15\)$/)
-  assert.deepEqual(view.due.map(m => m.kind), ['planning', 'planning'])
+  assert.deepEqual(view.due.map(m => m.kind), ['capacity', 'capacity'])
   assert.deepEqual(view.waiting_on, [...WORKING].sort())
   assert.ok(!view.waiting_on.includes(SEAT.idle), 'a seat with only finished work is idle')
 })
@@ -55,8 +56,7 @@ const started = dest => call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
 test('a seat reports only on its own work, and not while a meeting is due', () => {
   const { dest, work } = makeProject()
   started(dest)
-  refuses(() => call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 }),
-    /meeting is due/)
+  refuses(() => call(dest, 'clock-report', SEAT.lead, { idle: true, ticks: 2 }), /meeting is due/)
   personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
   refuses(() => call(dest, 'clock-report', SEAT.coder2, { work: work.main, ticks: 2 }),
     /not to you/)
@@ -70,6 +70,9 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
 test('lockstep: the clock waits on every working seat; a slow seat comes back delayed', () => {
   const { dest, work } = makeProject()
   personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  for (const team of [TEAM, OTHER_TEAM]) {
+    personCall(dest, 'clock-waive', { meeting: planningId(team), reason: 'test sprint' })
+  }
   for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 3 })
   call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
   const held = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 3 })
@@ -111,7 +114,7 @@ test('a lead holding the board meeting marks the clock meeting held', () => {
   const marked = clockMeetingHeld(dest, 'meeting-c10c00')
   assert.equal(marked, planningId('team-000001'))
   const due = call(dest, 'clock', SEAT.coder).due.map(m => m.id)
-  assert.deepEqual(due, [planningId('team-000002')])
+  assert.deepEqual(due, [capacityId('team-000001'), capacityId('team-000002')])
   assert.equal(clockMeetingHeld(dest, 'meeting-unknown'), undefined)
 })
 
@@ -232,7 +235,7 @@ test('the retros that close a sprint keep its calendar: their ticks pass, then r
   assert.equal(rolled.moved, rest, 'it stops at the new sprint\'s first meeting')
   assert.equal(rolled.stop.kind, 'meeting')
   assert.deepEqual(rolled.stop.meetings, [
-    meetingId(2, { day: 1, tick: 1, kind: 'planning', team: 'team-c10c06' }),
+    meetingId(2, { day: 1, tick: 1, kind: 'capacity', team: 'team-c10c06' }),
   ])
 })
 
@@ -304,4 +307,40 @@ test('the clock holds while the loop waits for the person or a deadlock is with 
     /1 deadlock question\(s\) for the client/)
   boardChange(dest, board => ({ board: { ...board, deadlocks: {} } }))
   assert.equal(call(dest, 'clock-advance', ORCHESTRATION, { ticks: 4 }).stop.kind, 'meeting')
+})
+
+test('capacity takes the leads only: a coder works ticks 1-4 while it is due and held', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  assert.equal(clockMeetingRefusal(dest, SEAT.coder), undefined, 'a coder is not held by it')
+  assert.match(clockMeetingRefusal(dest, SEAT.lead), /meeting is due/)
+  const out = call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 8 })
+  assert.equal(out.recorded, 4, 'the coder stops at planning, tick 5')
+  assert.deepEqual(out.item.start.clock, [1, 1])
+})
+
+test('the clock stores who attended by hash, roster seats only; a stranger is dropped', () => {
+  const { dest } = makeProject()
+  started(dest)
+  boardChange(dest, board => {
+    board.meetings = { ...board.meetings, 'meeting-c10c20': {
+      kind: 'capacity', team: TEAM, lead: SEAT.lead, state: 'held',
+      attendees: [SEAT.lead, 'agent-999999'],
+    } }
+    return { board }
+  })
+  const marked = clockMeetingHeld(dest, 'meeting-c10c20')
+  assert.equal(marked, capacityId(TEAM))
+  assert.deepEqual(readClock(dest).held[marked].attended, [SEAT.lead])
+})
+
+test('log, then attend: a seat that has not reported holds the clock at the meeting start', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 4 })
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
+  const out = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 8 })
+  assert.equal(out.moved, 2)
+  assert.deepEqual(out.stop.seats, [SEAT.coder], 'planning cannot start until the coder logs')
 })

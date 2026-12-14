@@ -1,23 +1,35 @@
 // Pure sprint capacity maths (stage 3). No file access; the board is passed in.
-import { CLOCK_CONFIG, pointsForTicks } from './devops-clock.mjs'
-import { pert, phi, zOf } from './devops-confidence.mjs'
+import { CLOCK_CONFIG, pointsForTicks, sprintCalendar } from './devops-clock.mjs'
+import { pert, phi, rangeOf, zOf } from './devops-confidence.mjs'
 
-/** Working ticks per sprint after the meetings each role attends (client numbers). */
-export const SEAT_TICKS = Object.freeze({ lead: 268, coder: 272 })
+/** The roles a capacity seat takes: its lead sits in every meeting, others skip capacity. */
+export const SEAT_ROLES = Object.freeze(['lead', 'coder'])
+const ONE_TEAM = ['team-000000']
 /** Placeholder focus factor until stage 4 measures it. */
 export const FOCUS_PLACEHOLDER = 0.8
 /** Placeholder sigma_C as a share of C until stage 4 measures it. */
 export const SIGMA_C_SHARE = 0.1
 /** Closed sprints that make a velocity. */
 export const VELOCITY_SPRINTS = 3
+/**
+ * Refinement flags an item to split or spike when its spread sigma/TE is
+ * above this. Placeholder until stage 4 measures the cutoff (plan default).
+ */
+export const SPLIT_CUTOFF = 0.35
 /** Confidence the plan has to reach (Pr(fits) target). */
 export const COMMIT_CONFIDENCE = 0.85
 
-/** Working ticks of one role in a sprint. */
-export function seatTicks(role) {
-  const ticks = SEAT_TICKS[role]
-  if (ticks === undefined) throw new Error(`unknown seat role: ${role}`)
-  return ticks
+/**
+ * Working ticks of one role in a sprint: the sprint's ticks less the meetings
+ * the role sits in, read off one team's calendar (client numbers: lead 268,
+ * coder 272, since a coder keeps working through the leads-only capacity).
+ */
+export function seatTicks(role, config = CLOCK_CONFIG) {
+  if (!SEAT_ROLES.includes(role)) throw new Error(`unknown seat role: ${role}`)
+  const rows = sprintCalendar(ONE_TEAM, config)
+  const meetings = rows.filter(row => role === 'lead' || !row.leadsOnly)
+    .reduce((sum, row) => sum + row.ticks, 0)
+  return config.ticksPerDay * config.daysPerSprint - meetings
 }
 
 /** R: the team's raw points, the sum of its seats' working ticks over ticks per point. */
@@ -73,7 +85,7 @@ export function capacityRecord({ seats, f = FOCUS_PLACEHOLDER, velocity = null, 
     sigma_c: SIGMA_C_SHARE * capacity,
     sigma_source: 'placeholder',
     velocity,
-    plan_against: velocity === null ? 'capacity' : 'velocity',
+    plan_against: velocity !== null && velocity.mean < capacity ? 'velocity' : 'capacity',
     plan_points: planAgainst(capacity, velocity?.mean),
     shared,
   }
@@ -102,4 +114,63 @@ export function commitChance({ capacity, sigmaC, items }) {
     max_te: capacity - zOf(COMMIT_CONFIDENCE) * sigma,
     confidence: COMMIT_CONFIDENCE, below_confidence: prFits < COMMIT_CONFIDENCE,
   }
+}
+
+/**
+ * The seats a team's capacity counts, from the team files (knownSeats): its
+ * lead as `lead`, every other seat of the team as `coder`. The BA floats
+ * between teams and is not counted (stage 3 default).
+ */
+export function capacitySeats(seats, { team, lead, ba }) {
+  return seats.filter(seat => seat.team === team && seat.agent !== ba)
+    .map(seat => ({ agent: seat.agent, role: seat.agent === lead ? 'lead' : 'coder' }))
+}
+
+/**
+ * R7: the goals `team` shares with another team of the sprint's allocation,
+ * each with the teams it is shared with. A shared goal counts in each
+ * sharing team's capacity and plan.
+ */
+export function sharedGoals(board, sprint, team) {
+  const rows = board.allocations?.[sprint]?.teams ?? []
+  const goalsOf = row => new Set([...(row.goals ?? []), ...(row.judged_goals ?? [])])
+  const mine = rows.find(row => row.team === team)
+  if (mine === undefined) return []
+  return [...goalsOf(mine)].map(goal => ({
+    goal, with: rows.filter(row => row.team !== team && goalsOf(row).has(goal)).map(r => r.team),
+  })).filter(row => row.with.length > 0)
+}
+
+/**
+ * The commit block Sprint Planning stores: the chance the chosen goals fit
+ * the capacity record's plan points. A goal takes its range from
+ * `estimates` ({ goal, low, likely, high }), else the cold-start range around
+ * its refined points; a goal with neither is listed as `unsized`.
+ */
+export function planningCommit(board, { capacity, goals, estimates = [] }) {
+  const given = new Map(estimates.map(e => [e.goal, e]))
+  const items = []
+  const unsized = []
+  for (const goal of goals) {
+    const range = given.get(goal) ?? { likely: board.goals[goal]?.points }
+    if (range.likely === undefined) unsized.push(goal)
+    else items.push(rangeOf(range))
+  }
+  const chance = commitChance({
+    capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items,
+  })
+  return { capacity: capacity.plan_points, ...chance, unsized }
+}
+
+/**
+ * The spread of a refined item given as low, points (likely) and high:
+ * sigma/TE, and `split-or-spike` when above SPLIT_CUTOFF. Undefined when the
+ * item gives no range.
+ */
+export function spreadOf({ low, points, high }) {
+  if (low === undefined && high === undefined) return undefined
+  const range = rangeOf({ low, likely: points, high })
+  const { te, sigma } = pert(range.low, range.likely, range.high)
+  const spread = sigma / te
+  return { low, high, spread, ...(spread > SPLIT_CUTOFF ? { flag: 'split-or-spike' } : {}) }
 }

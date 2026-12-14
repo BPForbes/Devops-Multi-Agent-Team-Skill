@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  FOCUS_PLACEHOLDER, capacityRecord, commitChance, deliveredPoints, planAgainst, rawPoints,
+  FOCUS_PLACEHOLDER, capacityRecord, capacitySeats, commitChance, deliveredPoints, planAgainst,
+  planningCommit, rawPoints, sharedGoals,
   seatTicks, velocityOf,
 } from './devops-capacity.mjs'
 
@@ -11,7 +12,7 @@ const TEAM_SEATS = [
 ]
 const CLOSE = 1e-9
 
-test('lead 268 and coder 272 working ticks; an unknown role throws', () => {
+test('lead 268 and coder 272 working ticks, read off the calendar; an unknown role throws', () => {
   assert.equal(seatTicks('lead'), 268)
   assert.equal(seatTicks('coder'), 272)
   assert.throws(() => seatTicks('qa'), /unknown seat role/)
@@ -86,4 +87,38 @@ test('commitChance with no spread is certain when it fits and never NaN', () => 
   const over = commitChance({ capacity: 1, sigmaC: 0, items: [{ low: 2, likely: 2, high: 2 }] })
   assert.equal(over.pr_fits, 0)
   assert.equal(over.below_confidence, true)
+})
+
+test('capacity counts the team lead and its other seats, never the BA or another team', () => {
+  const seats = [
+    { agent: 'agent-lead01', team: 'team-a' }, { agent: 'agent-cod001', team: 'team-a' },
+    { agent: 'agent-ba0001', team: 'team-a' }, { agent: 'agent-cod002', team: 'team-b' },
+  ]
+  const out = capacitySeats(seats, { team: 'team-a', lead: 'agent-lead01', ba: 'agent-ba0001' })
+  assert.deepEqual(out, [
+    { agent: 'agent-lead01', role: 'lead' }, { agent: 'agent-cod001', role: 'coder' },
+  ])
+})
+
+test('R7: a goal two teams share is listed for each, with the other team', () => {
+  const board = { allocations: { s1: { teams: [
+    { team: 'team-a', goals: ['goal-1', 'goal-2'] },
+    { team: 'team-b', goals: ['goal-3'], judged_goals: ['goal-2'] },
+  ] } } }
+  assert.deepEqual(sharedGoals(board, 's1', 'team-a'), [{ goal: 'goal-2', with: ['team-b'] }])
+  assert.deepEqual(sharedGoals(board, 's1', 'team-b'), [{ goal: 'goal-2', with: ['team-a'] }])
+  assert.deepEqual(sharedGoals(board, 's1', 'team-c'), [])
+})
+
+test('planningCommit takes given ranges, else cold ranges on points; unsized goals listed', () => {
+  const board = { goals: { 'goal-1': {}, 'goal-2': { points: 2 }, 'goal-3': {} } }
+  const capacity = { plan_points: 16, sigma_c: 1.6 }
+  const out = planningCommit(board, {
+    capacity, goals: ['goal-1', 'goal-2', 'goal-3'],
+    estimates: [{ goal: 'goal-1', low: 2, likely: 4, high: 9 }],
+  })
+  assert.deepEqual(out.unsized, ['goal-3'])
+  assert.equal(out.capacity, 16)
+  assert.ok(out.pr_fits > 0.85 && out.pr_fits < 1)
+  assert.equal(typeof out.max_te, 'number')
 })
