@@ -3,9 +3,10 @@ import test from 'node:test'
 
 import {
   CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
-  clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingId,
+  STALL_ORDER, clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld,
+  meetingId,
   meetingsOf,
-  positionOf, report, sprintCalendar, takesSeat, ticksForPoints, timeNotes, waive,
+  positionOf, report, sprintCalendar, takesSeat, ticksForPoints, timeNotes, touch, waive,
 } from './devops-clock.mjs'
 import { expectedOrder, stepSprint } from './devops-clock-sprint-steps.mjs'
 
@@ -107,6 +108,22 @@ test('lockstep in the live clock: a seat finishes the tick; a held seat is liste
   out = advance(state, { teams: [], working, ticks: 20 })
   assert.equal(out.moved, 3, 'the clock passes the ticks both seats finished')
   assert.deepEqual(out.stop.seats, [peer])
+})
+
+test('an activity mark is the team front; a seat active in the last 3 ticks is not delayed', () => {
+  const peer = 'agent-222222'
+  const working = [SEAT, peer]
+  let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) }
+  state = report(state, { seat: peer, idle: true, ticks: 3, teams: [] }).state
+  state = touch(state, SEAT)
+  assert.equal(state.agents[SEAT].active, state.agents[peer].through)
+  assert.deepEqual(advance(state, { teams: [], working, ticks: 1 }).delayed, [])
+  state = report(state, { seat: peer, idle: true, ticks: 3, teams: [] }).state
+  const [late] = advance(state, { teams: [], working, ticks: 1 }).delayed
+  assert.deepEqual([late.seat, late.held, late.fire.order], [SEAT, 6, STALL_ORDER])
+  assert.equal(report(state, { seat: SEAT, idle: true, ticks: 1, teams: [] })
+    .state.agents[SEAT].active, state.agents[SEAT].active, 'a report keeps the mark')
+  assert.throws(() => touch(state, ''), /names its seat/)
 })
 
 test('a report counts working ticks per item, 8 a point, and stops before the next meeting', () => {

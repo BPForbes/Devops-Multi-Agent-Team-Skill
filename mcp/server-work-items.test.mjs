@@ -12,8 +12,11 @@ import {
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { expectedOrder } from '../scripts/devops-clock-sprint-steps.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
+import { BOARD_FILE } from '../scripts/devops-board.mjs'
 import { CLOCK_FILE, JOINT, indexOf, meetingsOf } from '../scripts/devops-clock.mjs'
-import { GATE_ALLOW, GATE_REFUSE, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
+import {
+  ACTIVITY_TOOLS, GATE_ALLOW, GATE_REFUSE, waitsForMeeting,
+} from '../scripts/devops-meeting-gate.mjs'
 import { boardChange, clockTeams, readClock } from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
@@ -810,7 +813,24 @@ test('the meeting gate classifies every write tool once, and names only real too
     assert.deepEqual(loose.map(t => t.name), [], 'unclassified write tools wait (default-deny)')
     assert.ok(waitsForMeeting({ name: 'brand_new_tool', annotations: {} }))
     assert.ok(!waitsForMeeting({ name: 'clock_status', annotations: { readOnlyHint: true } }))
+    for (const name of ACTIVITY_TOOLS) assert.ok(names.has(name), `activity tool ${name}`)
   })
+})
+
+test('a comment by a bound seat marks it active on the clock; with no clock nothing is written',
+  async () => {
+  const { dest } = makeProject()
+  const comment = { goal: GOAL, text: 'Which parser do we keep?' }
+  const first = await callAs(dest, SEAT.coder, TOOL.comment, comment)
+  assert.equal(first.isError, false, first.text)
+  assert.equal(fs.existsSync(path.join(dest, CLOCK_FILE)), false, 'no clock file is started')
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+  })
+  assert.equal(readClock(dest).agents[SEAT.coder]?.active, undefined)
+  const again = await callAs(dest, SEAT.coder, TOOL.comment, comment)
+  assert.equal(again.isError, false, again.text)
+  assert.equal(readClock(dest).agents[SEAT.coder].active, readClock(dest).now - 1)
 })
 
 const GATE_TEXT = /waits: a meeting is due/
@@ -909,6 +929,34 @@ test('clock tools step a two-team sprint: meetings come due in calendar order', 
   const after = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
   assert.equal(after.sprint, 2)
   assert.equal(after.due[0].kind, 'capacity', 'sprint 2 opens with its capacity meeting due')
+})
+
+test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
+  async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+  })
+  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  const before = files()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
+    assert.equal(toolOf(tools, 'meeting_brief').annotations.readOnlyHint, true)
+    const status = JSON.parse((await c.call('clock_status', { dest })).text)
+    const due = status.due.find(m => m.team === TEAM)
+    assert.equal(due.kind, 'capacity', 'the lead\'s own capacity meeting is due')
+    const byId = await c.call('meeting_brief', { dest, id: due.id })
+    assert.equal(byId.isError, false, byId.text)
+    const brief = JSON.parse(byId.text)
+    assert.deepEqual([brief.kind, brief.team, brief.f.source], ['capacity', TEAM, 'placeholder'])
+    assert.ok(brief.record.raw_points > 0, 'the preview counts the team file seats')
+    const byKind = await c.call('meeting_brief', { dest, kind: 'retro', team: TEAM })
+    assert.equal(JSON.parse(byKind.text).measured.rho.source, 'placeholder')
+    const unknown = await c.call('meeting_brief', { dest, id: 'meeting-000000' })
+    assert.match(unknown.text, /unknown meeting/)
+    const bare = await c.call('meeting_brief', { dest })
+    assert.match(bare.text, /a kind and a team/)
+  })
+  assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
 test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {

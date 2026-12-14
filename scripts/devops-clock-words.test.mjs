@@ -8,10 +8,11 @@ import {
   ORCHESTRATION, OTHER_TEAM, PERMISSION, SEAT, TEAM, call, makeProject, personCall, refuses,
 } from './devops-acceptance-fixture.mjs'
 import {
-  CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, indexOf, meetingId, meetingsOf,
+  CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, STALL_ORDER, indexOf, meetingId, meetingsOf,
 } from './devops-clock.mjs'
 import {
-  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock,
+  boardChange, clockMeetingHeld, clockMeetingRefusal, clockTouch, inputFor, readBoard, readClock,
+  stampClosedWork,
 } from './devops-orchestrate.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
@@ -67,6 +68,21 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
   assert.deepEqual(out.item.start.clock, [1, 1])
 })
 
+test('a work item closed on the clock stores its actual ticks on the board, once', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 3 })
+  assert.equal(readBoard(dest).assignments[work.main].actual, undefined, 'still open')
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 1, done: true })
+  const { actual } = readBoard(dest).assignments[work.main]
+  assert.equal(actual.ticks, 4)
+  assert.deepEqual([actual.start, actual.end], [[1, 1], [1, 4]])
+  assert.equal(actual.estimate, null, 'no budget was set: ticks only')
+  stampClosedWork(dest, work.main)
+  assert.deepEqual(readBoard(dest).assignments[work.main].actual, actual, 'the first close wins')
+})
+
 test('lockstep: the clock waits on every working seat; a slow seat comes back delayed', () => {
   const { dest, work } = makeProject()
   personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
@@ -84,9 +100,49 @@ test('lockstep: the clock waits on every working seat; a slow seat comes back de
   for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 2 })
   const third = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
   assert.deepEqual(third.delayed.map(d => d.fire), [{
-    seat: SEAT.coder, kind: 'delayed', reason: third.delayed[0].fire.reason,
+    seat: SEAT.coder, kind: 'delayed', reason: third.delayed[0].fire.reason, order: STALL_ORDER,
   }])
   assert.equal(third.ba, SEAT.ba, 'the BA is named to send the fire')
+  const fired = call(dest, 'fire', SEAT.ba, third.delayed[0].fire)
+  assert.equal(fired.fired.seat, SEAT.coder, 'the clock payload fires the seat unchanged')
+  const log = readBoard(dest).fired[SEAT.coder]
+  assert.equal(log.team, TEAM)
+  assert.ok(log.handed.some(row => row.id === work.main && row.team === TEAM),
+    'the BA log names what was handed off')
+  assert.equal(readBoard(dest).seatRoles[fired.fired.replacement].current, log.role)
+})
+
+test('a seat that asks or comments is not idle: its mark keeps it off the delayed list', () => {
+  const { dest, work } = makeProject()
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  for (const team of [TEAM, OTHER_TEAM]) {
+    personCall(dest, 'clock-waive', { meeting: planningId(team), reason: 'test sprint' })
+  }
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
+  for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 5 })
+  clockTouch(dest, SEAT.coder)
+  const asked = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 3 })
+  assert.deepEqual(asked.stop.seats, [SEAT.coder])
+  assert.deepEqual(asked.delayed, [], 'held 3 ticks, but active inside the last 3')
+  for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 3 })
+  const quiet = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+  assert.deepEqual(quiet.delayed.map(d => d.seat), [SEAT.coder], '3 quiet ticks later it is listed')
+})
+
+test('meeting-brief is typed with an id, or a kind and a team; the word reads and writes nothing',
+  () => {
+  const { dest } = makeProject()
+  const env = { DEVOPS_SEAT: SEAT.lead }
+  const typed = words => inputFor(['meeting-brief', '--dest', dest, ...words], env).input
+  assert.equal(typed(['meeting-aaaaaa']).id, 'meeting-aaaaaa')
+  const named = typed(['daily', TEAM])
+  assert.deepEqual([named.kind, named.team, named.sprint], ['daily', TEAM, undefined])
+  const before = JSON.stringify(readBoard(dest))
+  const brief = call(dest, 'meeting-brief', SEAT.coder, { kind: 'daily', team: TEAM })
+  assert.deepEqual([brief.kind, brief.team, brief.over_budget], ['daily', TEAM, []])
+  assert.equal(JSON.stringify(readBoard(dest)), before)
+  const unknown = { id: 'meeting-000000' }
+  refuses(() => call(dest, 'meeting-brief', SEAT.coder, unknown), /unknown meeting/)
 })
 
 test('the person waives, joins and leaves; these words are theirs alone', () => {

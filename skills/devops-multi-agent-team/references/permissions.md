@@ -99,6 +99,7 @@ and a person word typed through a script.
 | `loop-advance` | Orchestration | - | - |
 | `loop-sign` | the Business Analyst | - | - |
 | `loop-status` | anyone | - | - |
+| `meeting-brief` | anyone | - | - |
 | `messages` | anyone | - | showing |
 | `messages.set` | the person (verified token) | - | `messages` with `action` |
 | `open` | anyone | - | - |
@@ -215,4 +216,4 @@ and a person word typed through a script.
 
 ## MCP tools that run a word
 
-`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `budget_suggest` -> `budget-suggest`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`, `clock_status` -> `clock`, `clock_advance` -> `clock-advance`, `clock_report` -> `clock-report`, `schedule_status` -> `schedule`, `schedule_due` -> `schedule-due`, `schedule_skip` -> `schedule-skip`, `schedule_forward` -> `schedule-forward`
+`autopilot_draft` -> `draft`, `autopilot_steer` -> `steer`, `autopilot_allocate` -> `allocate`, `autopilot_status` -> `status`, `goal_vision` -> `goal-vision`, `deadlock_scan` -> `deadlock-scan`, `deadlock_raise` -> `deadlock-raise`, `deadlock_resolve` -> `deadlock-resolve`, `deadlock_forward` -> `deadlock-forward`, `loop_status` -> `loop-status`, `loop_report_sign` -> `loop-sign`, `loop_advance` -> `loop-advance`, `work_comment` -> `comment`, `work_hours` -> `hours`, `work_budget` -> `budget`, `budget_suggest` -> `budget-suggest`, `work_reassign` -> `reassign`, `goal_status` -> `status`, `goal_concern` -> `concern`, `closure_show` -> `closure`, `goal_close` -> `close`, `duty_run` -> `duty`, `roles_balance` -> `roles`, `seat_move` -> `seat-move`, `strictness_show` -> `strictness`, `seat_fire` -> `fire`, `fire_pending` -> `fire`, `clock_status` -> `clock`, `clock_advance` -> `clock-advance`, `clock_report` -> `clock-report`, `schedule_status` -> `schedule`, `schedule_due` -> `schedule-due`, `schedule_skip` -> `schedule-skip`, `schedule_forward` -> `schedule-forward`, `meeting_brief` -> `meeting-brief`

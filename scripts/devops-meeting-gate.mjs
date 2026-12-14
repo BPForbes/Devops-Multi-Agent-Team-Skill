@@ -38,6 +38,26 @@ export const GATE_ALLOW = Object.freeze([
   'story_new', 'story_link', 'story_guidance', 'ghas_plan',
 ])
 
+/**
+ * S-23: the tools that show a seat is not idle. Logging or finishing work,
+ * asking and answering (threads) and circling back (hand-offs) each renew the
+ * seat's activity mark on the clock. Thinking makes no call, so it cannot be
+ * seen: a seat that only thinks is listed after 3 ticks, and the BA decides.
+ */
+export const ACTIVITY_TOOLS = Object.freeze([
+  'work_accept', 'work_hours', 'work_complete', 'work_comment',
+  'thread_open', 'thread_reply', 'thread_resolve',
+  'handoff_send', 'handoff_route', 'handoff_ack',
+  'goal_raise', 'deadlock_raise', 'bug_report',
+])
+const ACTIVE = new Set(ACTIVITY_TOOLS)
+
+/** The /devops words that count as activity, for a seat that types them. */
+export const ACTIVITY_WORDS = Object.freeze(['hours', 'comment'])
+
+/** True when a call of `tool` counts as activity of the calling seat. */
+export const isActivity = tool => ACTIVE.has(tool.name)
+
 /** The /devops words that record work: the same gate on the word path. */
 export const GATE_REFUSE_WORDS = Object.freeze(['hours', 'clock-report'])
 

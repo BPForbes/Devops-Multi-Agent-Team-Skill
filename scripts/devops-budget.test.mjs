@@ -437,6 +437,20 @@ test('only likely: the cold-start range is stored and marked cold', () => {
   })
 })
 
+test('after 8 closed items a cold start uses the measured multipliers', () => {
+  const { work, board } = workBoard()
+  const ratios = [0.5, 0.8, 0.9, 1, 1.1, 1.2, 1.5, 2]
+  ratios.forEach((ratio, i) => {
+    board.assignments[`work-00000${i}`] = {
+      state: 'done', actual: { ticks: 8, points: ratio * 4, sprint: 's', estimate: {
+        low: 2.8, likely: 4, high: 7, cold: true,
+      } },
+    }
+  })
+  const stored = rangeBudget(board, work, { likely: 4 })
+  assert.deepEqual([stored.low, stored.high, stored.cold], [2.84, 6.6, true])
+})
+
 test('bad ranges are refused: order, a lone bound, confidence, decimals, a missing likely', () => {
   const { work, board } = workBoard()
   const refuse = (extra, pattern) =>

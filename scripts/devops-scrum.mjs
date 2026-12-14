@@ -7,6 +7,9 @@ import {
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
+  calibrationFor, closedItems, focusFactor, rangeMultipliers, splitCutoff, sprintScoresOf,
+} from './devops-calibration.mjs'
+import {
   capacityRecord, planningCommit, sharedGoals, spreadOf, velocityOf,
 } from './devops-capacity.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
@@ -225,7 +228,8 @@ function commitOf(board, meeting, goals, estimates) {
   if (held?.record === undefined) return {}
   need(estimates === undefined || (Array.isArray(estimates)
     && estimates.every(e => goals.includes(e?.goal))), 'estimates name chosen goals')
-  return { commit: planningCommit(board, { capacity: held.record, goals, estimates }) }
+  const multipliers = rangeMultipliers(closedItems(board))
+  return { commit: planningCommit(board, { capacity: held.record, goals, estimates, multipliers }) }
 }
 
 /**
@@ -239,7 +243,8 @@ function capacity(next, meeting, record, { seats }) {
     'the capacity meeting needs the team\'s seats from its team file')
   need(seats.some(seat => seat.role === 'lead'), 'the team\'s lead is one of its seats')
   const out = capacityRecord({
-    seats, velocity: velocityOf(next, meeting.team),
+    seats, focus: focusFactor(next, { team: meeting.team }),
+    velocity: velocityOf(next, meeting.team),
     shared: sharedGoals(next, meeting.sprint, meeting.team),
   })
   return { board: next, record: { ...out, ...baField(record) } }
@@ -523,8 +528,9 @@ function refinement(next, meeting, record, options) {
     Object.assign(row, fields, { points: item.points, refined_at: meeting.held_at })
     if (filled(item.notes)) row.notes = String(item.notes).trim()
   }
+  const cutoff = splitCutoff(closedItems(next)).value
   const refined = items.map(i => ({
-    goal: i.goal, points: i.points, priority: i.priority, ...spreadOf(i),
+    goal: i.goal, points: i.points, priority: i.priority, ...spreadOf(i, cutoff),
   }))
   const goals = items.map(i => i.goal)
   const out = {
@@ -695,14 +701,22 @@ function returnToBacklog(next, goal, { at, from }) {
   if (row !== undefined) row.goals = row.goals.filter(g => g !== goal)
 }
 
-/** Sprint Retrospective: what went well, the bottlenecks, and the agreed improvements. */
+/**
+ * Sprint Retrospective: what went well, the bottlenecks, and the agreed
+ * improvements. The record also carries what the retro measured from closed
+ * work (S-21) and the team's per-item z-scores. They are read before the
+ * sprint closes, since closing sends unfinished goals back to the backlog.
+ */
 function retro(next, meeting, record) {
   const actions = texts(record.actions ?? [], 'actions')
   need(actions.length > 0, 'a retrospective agrees one improvement or more')
+  const where = { team: meeting.team, sprint: meeting.sprint }
   const outcome = {
     wentWell: texts(record.wentWell ?? [], 'wentWell'),
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
+    measured: calibrationFor(next, where),
+    ...sprintScoresOf(next, where),
   }
   const row = next.sprints[meeting.sprint]
   row.team_closed = { ...(row.team_closed ?? {}), [meeting.team]: meeting.held_at }
@@ -1910,8 +1924,8 @@ const doneGoals = (board, sprint) =>
 
 /**
  * The items of concern a meeting of `kind` takes up, read off the board
- * (S-10, S-13, S-14). The retro's per-item z-scores need actual ticks
- * (stage 4), so it lists the done goals to measure.
+ * (S-10, S-13, S-14). The retro lists the done goals and the team's closed
+ * items with their z-scores (actual against estimate).
  */
 export function agendaOf(board, { kind, sprint, team }) {
   const next = normalizeBoard(board)
@@ -1925,7 +1939,7 @@ export function agendaOf(board, { kind, sprint, team }) {
     daily: () => dailyAgenda(next, where),
     refinement: () => refinementAgenda(next, where),
     review: () => ({ done: doneGoals(next, sprint) }),
-    retro: () => ({ done: doneGoals(next, sprint), z_scores: 'stage 4 (needs actual ticks)' }),
+    retro: () => ({ done: doneGoals(next, sprint), ...sprintScoresOf(next, where) }),
   }
   return AGENDA[kind]?.() ?? {}
 }

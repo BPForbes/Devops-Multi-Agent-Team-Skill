@@ -672,6 +672,13 @@ test('the retrospective agrees an improvement and closes the sprint after every 
   const record = { wentWell: ['fast review'], bottlenecks: ['CI queue'], actions: ['Cache it'] }
   const retro = meet(state, 'retro', { record })
   assert.equal(retro.board.sprints[retro.sprint].status, 'closed')
+  const [held] = heldMeetings(retro.board, { sprint: retro.sprint, kinds: ['retro'] })
+  const { measured } = held.record
+  assert.deepEqual([measured.f.source, measured.f.have], ['measured', 1],
+    'f is read from this sprint before it closes')
+  assert.equal(measured.rho.source, 'placeholder')
+  assert.equal(measured.multipliers.needs, 8)
+  assert.deepEqual([held.record.items, held.record.far_from_estimate], [[], []])
   assert.equal(meetingsFor(retro.board, { sprint: retro.sprint, team: TEAM }).length, 4,
     'capacity, planning, review, retro')
   const another = { sprint: retro.sprint, team: TEAM, kind: 'daily', lead: LEAD, at: AT }
