@@ -161,6 +161,13 @@ export function planningCommit(board, { capacity, goals, estimates = [] }) {
     if (range.likely === undefined) unsized.push(goal)
     else items.push(rangeOf(range))
   }
+  if (unsized.length > 0) {
+    // A goal with no estimate has no spread: any chance stated would be false.
+    return {
+      capacity: capacity.plan_points, sum_te: null, pr_fits: null, below_confidence: true,
+      confidence: COMMIT_CONFIDENCE, unsized,
+    }
+  }
   const chance = commitChance({
     capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items,
   })

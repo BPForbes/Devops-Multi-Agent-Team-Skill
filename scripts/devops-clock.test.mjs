@@ -5,7 +5,7 @@ import {
   CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
   clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingId,
   meetingsOf,
-  positionOf, report, sprintCalendar, ticksForPoints, timeNotes, waive,
+  positionOf, report, sprintCalendar, takesSeat, ticksForPoints, timeNotes, waive,
 } from './devops-clock.mjs'
 import { expectedOrder, stepSprint } from './devops-clock-sprint-steps.mjs'
 
@@ -341,4 +341,14 @@ test('moving past a week or a sprint end gives one brief note for each', () => {
     'Virtual week 1 of sprint 1 is done.', 'Virtual sprint 1 is done; sprint 2 starts.',
   ])
   assert.deepEqual(timeNotes(0, 31), [], 'a day inside a week gives no note')
+})
+
+test('a leads-only meeting takes its own team\'s lead and BA, not another team\'s', () => {
+  const leads = new Map([['team-aaaaaa', new Set(['agent-a00001'])],
+    ['team-bbbbbb', new Set(['agent-b00001'])]])
+  const mine = { kind: 'capacity', team: 'team-aaaaaa', leadsOnly: true }
+  assert.equal(takesSeat(mine, 'agent-a00001', leads), true)
+  assert.equal(takesSeat(mine, 'agent-b00001', leads), false, 'team B lead is not held by A')
+  assert.equal(takesSeat(mine, 'agent-coder1', leads), false, 'a coder works through it')
+  assert.equal(takesSeat({ ...mine, leadsOnly: false }, 'agent-coder1', leads), true)
 })

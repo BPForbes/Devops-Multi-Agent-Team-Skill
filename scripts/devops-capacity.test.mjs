@@ -120,6 +120,21 @@ test('planningCommit takes given ranges, else cold ranges on points; unsized goa
   })
   assert.deepEqual(out.unsized, ['goal-3'])
   assert.equal(out.capacity, 16)
-  assert.ok(out.pr_fits > 0.85 && out.pr_fits < 1)
-  assert.equal(typeof out.max_te, 'number')
+  assert.equal(out.pr_fits, null, 'an unsized goal leaves the chance unknown, not 100%')
+  assert.equal(out.below_confidence, true)
+  const sized = planningCommit(board, {
+    capacity, goals: ['goal-1', 'goal-2'],
+    estimates: [{ goal: 'goal-1', low: 2, likely: 4, high: 9 }],
+  })
+  assert.ok(sized.pr_fits > 0.85 && sized.pr_fits < 1)
+  assert.equal(typeof sized.max_te, 'number')
+})
+
+test('planningCommit with every goal unsized never reports certainty', () => {
+  const board = { goals: { 'goal-1': {} } }
+  const out = planningCommit(board, {
+    capacity: { plan_points: 16, sigma_c: 0 }, goals: ['goal-1'],
+  })
+  assert.equal(out.pr_fits, null)
+  assert.deepEqual(out.unsized, ['goal-1'])
 })

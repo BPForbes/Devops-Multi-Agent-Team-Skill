@@ -258,11 +258,12 @@ export const dueMeetings = (state, teams, config = CLOCK_CONFIG) =>
 
 /**
  * True when meeting `m` takes `seat`'s time. A leads-only meeting (capacity)
- * takes only the seats in `leads`; with no `leads` given every meeting takes
- * every seat, as before per-seat attendance.
+ * takes only the seats of its own team in `leads` (a Map of team -> Set of
+ * seats); with no `leads` given every meeting takes every seat.
  */
 export const takesSeat = (m, seat, leads) =>
-  !m.leadsOnly || leads === undefined || seat === undefined || leads.has(seat)
+  !m.leadsOnly || leads === undefined || seat === undefined
+  || (leads.get(m.team)?.has(seat) ?? false)
 
 const inside = (m, index) => m.start <= index && index < m.start + m.ticks
 
@@ -273,7 +274,8 @@ const inside = (m, index) => m.start <= index && index < m.start + m.ticks
 function heldAt(state, teams, index, { config, leads }) {
   const held = meetingsOf(state, teams, config).filter(m => m.status === 'held' && inside(m, index))
   const all = held.some(m => !m.leadsOnly) || (held.length > 0 && leads === undefined)
-  return { all, seats: held.length > 0 && !all ? leads : new Set() }
+  const seats = new Set(held.flatMap(m => [...(leads?.get(m.team) ?? [])]))
+  return { all, seats: all ? new Set() : seats }
 }
 
 /**

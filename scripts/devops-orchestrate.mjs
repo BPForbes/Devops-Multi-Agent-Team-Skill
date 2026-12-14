@@ -277,7 +277,8 @@ export function clockMeetingHeld(dest, meetingId) {
   const { board, teams, leads } = clockScope(dest)
   const meeting = board.meetings?.[meetingId]
   if (meeting === undefined || meeting.state !== 'held') return undefined
-  const roster = new Set([...knownSeats(dest, board).seats.map(seat => seat.agent), ...leads()])
+  const roster = new Set([...knownSeats(dest, board).seats.map(seat => seat.agent),
+    ...[...leads().values()].flatMap(seats => [...seats])])
   const attended = (meeting.attendees ?? [])
     .filter(seat => roster.has(seat) || seat === meeting.lead)
   return clockChange(dest, current => {
