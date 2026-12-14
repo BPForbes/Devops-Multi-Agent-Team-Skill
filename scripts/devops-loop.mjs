@@ -120,6 +120,7 @@ export function nextStep(loop, board, { idle = [], seats = [] } = {}) {
   if (loop.pause) return wait(loop.pause.reason)
   const report = latestReport(loop)
   const open = loop.sprints.at(-1)
+  if (open === undefined) return wait('no-sprint')
   if (report?.sprint !== open) {
     const missing = openSeatGaps(loop, board, open, seats)
     return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
@@ -130,6 +131,25 @@ export function nextStep(loop, board, { idle = [], seats = [] } = {}) {
   if (tasks.length === 0) return { action: 'pause', reason: 'nothing-left' }
   return { action: 'draft', tasks, title: `Sprint ${loop.sprints.length + 1}` }
 }
+
+/**
+ * The client sets the sprint limit, the rework limit or both. A limit pause is
+ * lifted once the sprint limit is above the sprints already run.
+ */
+export function setLimits(loop, { sprints, rework }) {
+  need(sprints !== undefined || rework !== undefined, 'name a limit: sprints N or rework N')
+  const limit = sprints ?? loop.limit
+  need(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT,
+    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}`)
+  const reworkLimit = reworkLimitOf({ reworkLimit: rework ?? reworkLimitOf(loop) })
+  const lifted = loop.pause?.reason === 'limit' && loop.sprints.length < limit
+  return { ...loop, limit, reworkLimit, pause: lifted ? null : loop.pause }
+}
+
+/** The limits the loop runs under. */
+export const limitsOf = loop => ({
+  sprints: loop.limit, rework: reworkLimitOf(loop), sprintsRun: loop.sprints.length,
+})
 
 /** Pauses the loop for the client, with why. */
 export function pauseLoop(loop, reason) {

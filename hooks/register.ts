@@ -35,20 +35,21 @@ const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'sprint-waive', 'override',
+  'documents', 'publish-approve', 'sprint-waive', 'override', 'limits', 'package-override',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness',
+  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness', 'limits',
+  'package-override',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
-  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report',
+  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report', 'outcome',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -448,8 +449,31 @@ async function wordRun($: EngineInterface, word: string, args: string[]): Promis
   // The publication words read the gate's checkout, wherever the root is.
   const repo = REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
   const where = repo === undefined ? [] : ['--repo', repo]
+  const since = new Date().toISOString()
   const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args, ...where])
-  return ran.out === undefined ? `/devops ${word} could not be applied` : fencedOutput(ran.out)
+  return ran.out === undefined ? await unknownOutcome($, word, since) : fencedOutput(ran.out)
+}
+
+/**
+ * A word that timed out or printed nothing: its outcome is unknown, so the
+ * word log is read before anyone runs it again.
+ */
+async function unknownOutcome($: EngineInterface, word: string, since: string): Promise<string> {
+  const lead = `/devops ${word} did not answer`
+  const checked = await runPluginScript($, ORCHESTRATE_SCRIPT, ['outcome', word, since])
+  const found = parsedOutcome(checked.out)
+  if (found === 'applied') return `${lead}, but the log shows it was applied. Do not run it again.`
+  if (found === 'refused') return `${lead}; the log shows it was refused, so nothing changed.`
+  return `${lead}, and the log has no record of it, so it was not applied. It may be run again.`
+}
+
+function parsedOutcome(out: string | undefined): string | undefined {
+  try {
+    const outcome = (JSON.parse(out ?? '') as { outcome?: unknown }).outcome
+    return typeof outcome === 'string' ? outcome : undefined
+  } catch {
+    return undefined
+  }
 }
 
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '

@@ -12,7 +12,7 @@ import { commentAudit } from '../scripts/devops-comments.mjs'
 import { parseStatement, scanProject, snapshot } from '../scripts/devops-cleanup.mjs'
 import { formalCheck } from '../scripts/devops-formal.mjs'
 import { isMain } from '../scripts/devops-main.mjs'
-import { lookupPhrase } from '../scripts/devops-dictionary.mjs'
+import { triggersFor } from '../scripts/devops-dictionary.mjs'
 import { lintCheck, lintCommands } from '../scripts/devops-lint.mjs'
 import { changeSetting, getSetting } from '../scripts/devops-config.mjs'
 import { ghasPlan } from '../scripts/devops-ghas.mjs'
@@ -171,6 +171,16 @@ const runAsSeat = (args, word) => orch.runWord(
 )
 
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
+/** The project's clock for a trigger's context, or undefined when there is no project or clock. */
+function clockFor(args) {
+  if (args.dest === undefined) return undefined
+  try {
+    return orch.runWord(projectDir(args), 'clock', {}).now
+  } catch {
+    return undefined
+  }
+}
+
 const NEW_TOOLS = new Set([
   'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
@@ -507,18 +517,23 @@ const TOOLS = [
     description: [
       'The business dictionary: give a phrase a person or seat used (circle back, quick research,',
       'sanity check, escalate, grooming, green light...) and get what it means and the tool it',
-      'starts. Matches whole phrases in `text`, any case; no match is an empty list.',
+      'starts. Matches whole phrases in `text`, any case; no match is an empty list. Each match',
+      'carries a `context` (the phrase, and the `seat`, `item` and clock when given): pass it',
+      'along when calling the tool the phrase starts.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { text: { type: 'string', description: 'What was said or written.' } },
+      properties: {
+        dest, text: { type: 'string', description: 'What was said or written.' },
+        seat: { type: 'string', description: 'The seat that said it.' },
+        item: { type: 'string', description: 'The goal or work item it was said about.' },
+      },
       required: ['text'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => ({
-      matches: lookupPhrase(args.text).map(({ id, phrase, means, tool, starts }) => (
-        { id, phrase, means, tool, starts })),
+      matches: triggersFor(args.text, { seat: args.seat, item: args.item, clock: clockFor(args) }),
     }),
   },
   {
@@ -2363,6 +2378,154 @@ const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'rework-escalate', claimed(args))
     },
+  },
+  {
+    name: 'blocker_note',
+    description: [
+      'A seat (`caller`) notes a blocker on its work item `work`, with what stops it. The',
+      'blocker is',
+      'not mentioned to anyone until the lead raises it at the next daily. One open blocker',
+      'per item.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        reason: { type: 'string' } },
+      required: ['caller', 'work', 'reason'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-note', claimed(args)),
+  },
+  {
+    name: 'blocker_clear',
+    description: [
+      'The work item is unblocked. A blocker that was never raised is removed and never mentioned;',
+      'a raised one is kept as cleared, with `how` it was solved.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        how: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-clear', claimed(args)),
+  },
+  {
+    name: 'blocker_raise',
+    description: [
+      'The team lead (`caller`) raises the noted blockers of `team` at the daily. Returns the',
+      'blockers raised; only these are discussed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, team: { type: 'string' },
+        meeting: { type: 'string' } },
+      required: ['caller', 'team'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
+  },
+  {
+    name: 'blockers_list',
+    description: [
+      'The raised blockers, plus the noted blockers of `caller` itself.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' },  },
+      required: ['caller'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blockers', claimed(args)),
+  },
+  {
+    name: 'package_request',
+    description: [
+      'A seat (`caller`) asks for a package on `goal`: its `name` and `why` it is needed. The loop',
+      'does not pause: work on something else. Security scans it first (package_scan), then the',
+      'team lead confirms the need (package_approve), and only then is it installed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, goal: { type: 'string' },
+        work: { type: 'string' }, name: { type: 'string' }, why: { type: 'string' } },
+      required: ['caller', 'goal', 'name', 'why'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'package-request', claimed(args)),
+  },
+  {
+    name: 'package_scan',
+    description: [
+      'The Security seat (`caller`) records its scan of a requested package: `clear`, or `flagged`',
+      'with what was found in `notes`. A flagged package is refused; only the client can allow it.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, goal: { type: 'string' },
+        id: { type: 'string' }, verdict: { type: 'string', enum: ['clear', 'flagged'] },
+          notes: { type: 'string' } },
+      required: ['caller', 'goal', 'id', 'verdict'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'package-scan', claimed(args)),
+  },
+  {
+    name: 'package_approve',
+    description: [
+      'The team lead (`caller`) says whether a package with a clear scan is `needed` or',
+      '`not-needed`.',
+      'A package that is not needed is refused; only the client can allow it.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, goal: { type: 'string' },
+        id: { type: 'string' }, decision: { type: 'string', enum: ['needed', 'not-needed'] },
+          note: { type: 'string' } },
+      required: ['caller', 'goal', 'id', 'decision'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'package-approve', claimed(args)),
+  },
+  {
+    name: 'package_result',
+    description: [
+      'Orchestration reports the background install of an approved package: `started`, `installed`',
+      'or `failed`. `installed` returns the ping to send the seat that asked; `failed` notes a',
+      'blocker for it, and the seat looks for a similar solution in the meantime.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, id: { type: 'string' },
+        result: { type: 'string', enum: ['started', 'installed', 'failed'] },
+          note: { type: 'string' } },
+      required: ['caller', 'id', 'result'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'package-result', claimed(args)),
+  },
+  {
+    name: 'packages_list',
+    description: [
+      'Every package request with its state, and the approved ones still to install.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' },  },
+      required: ['caller'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'packages', claimed(args)),
   },
   {
     name: 'deadlock_raise',

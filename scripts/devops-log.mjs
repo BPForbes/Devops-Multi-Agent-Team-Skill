@@ -61,6 +61,18 @@ export function recordLog(dest, entry, {
   }
 }
 
+/**
+ * What the log says became of `word` since `since` (an ISO time): `applied`,
+ * `refused` with its error, or `unknown` when no entry records it.
+ */
+export function outcomeOf(entries, { word, since }) {
+  const entry = entries.findLast(e => e.word === word && String(e.at) >= String(since))
+  if (entry === undefined) return { word, outcome: 'unknown' }
+  return entry.ok === true
+    ? { word, outcome: 'applied', at: entry.at }
+    : { word, outcome: 'refused', at: entry.at, ...(entry.error ? { error: entry.error } : {}) }
+}
+
 /** The newest `limit` entries, oldest first; a damaged log reads as empty. */
 export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
   if (limit <= 0) return []

@@ -59,6 +59,8 @@ interface Setup {
   seat?: { value?: string; fails?: boolean }
   tokenFails?: boolean
   wordOut?: string
+  /** A word that never answers, and what the word log then says became of it. */
+  silent?: { word: string; outcome: string }
   echoArgv?: boolean
   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
   runs?: string[][]
@@ -117,6 +119,13 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
     if (argv.some(a => a.endsWith('devops-strictness.mjs'))) {
       const stdout = JSON.stringify({ steps: setup.implied })
       return { value: { exitCode: setup.implied === undefined ? 2 : 0, stdout, stderr: '' } }
+    }
+    const orchestrates = argv.some(a => a.endsWith('devops-orchestrate.mjs'))
+    if (setup.silent !== undefined && orchestrates && argv[2] === 'outcome') {
+      return { value: { exitCode: 0, stdout: `${JSON.stringify(setup.silent)}\n`, stderr: '' } }
+    }
+    if (setup.silent !== undefined && orchestrates && argv[2] === setup.silent.word) {
+      throw new Error('timed out')
     }
     if (argv.some(a => a.endsWith('devops-token.mjs'))) {
       if (tokenFails === true) return { value: { exitCode: 2, stdout: '', stderr: 'no' } }
@@ -1176,6 +1185,35 @@ test('with no token the person word is not run and the user is told', async ($, 
   expect(approved.text).toContain('No push granted')
   expect(loopRuns(runs)).toEqual([])
   expect(runs.some(argv => argv.some(a => a.endsWith('devops-chain.mjs')))).toBe(false)
+})
+
+const SILENT_CASES = [
+  ['applied', 'Do not run it again'], ['refused', 'nothing changed'],
+  ['unknown', 'may be run again'],
+]
+for (const [outcome, said] of SILENT_CASES) {
+  test(`a word that times out is checked against the log: ${outcome}`, async ($, on) => {
+    const runs: string[][] = []
+    const silent = { word: 'continue', outcome }
+    engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs, silent })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    const ran = await $.command.run({ ...PERSON, args: 'continue keep going' })
+    expect(ran.text).toContain('did not answer')
+    expect(ran.text).toContain(said)
+    const checked = runs.find(argv => argv[2] === 'outcome') ?? []
+    expect(checked[3]).toBe('continue')
+  })
+}
+
+test('the person sets the loop limits by typing them; a seat may not', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const seat = await $.command.run({ command: 'devops', origin: { kind: 'agent' },
+    args: 'limits rework 9' })
+  expect(seat.text).toContain('only the person can run it')
+  await $.command.run({ ...PERSON, args: 'limits sprints 20 rework 5' })
+  expect(loopRuns(runs)).toEqual([['limits', 'sprints', '20', 'rework', '5']])
 })
 
 test('two person words in a row each get their own token', async ($, on) => {

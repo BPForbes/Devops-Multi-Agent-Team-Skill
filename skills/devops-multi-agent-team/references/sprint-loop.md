@@ -78,3 +78,53 @@ until the seat is back or the client waives it with `/devops sprint-waive
 TEAM SPRINT seats REASON` (`docs/orchestrator-design.md` 16.31).
 
 Pushes still need the client's `/devops push-ok`, as always.
+
+## Limits the client sets
+
+The client types the limits; nobody edits `.devops/loop.json`.
+
+| Typed | Does |
+|-------|------|
+| `/devops limits` | shows the sprint limit, the rework limit and the sprints run |
+| `/devops limits sprints N` | sets the sprint limit (1 to 100); a `limit` pause lifts once N is above the sprints run |
+| `/devops limits rework N` | sets how many sends back a goal takes before its lead climbs the ladder (1 to 10) |
+
+## A word that does not answer
+
+When a typed word times out, the hook reads the word log (`outcome`) before
+anyone runs it again. It says the word was applied (do not run it again),
+was refused (nothing changed), or left no record (it may be run again).
+
+## Blockers
+
+A seat notes a blocker on its work item with `blocker_note`. Nobody is told
+yet. If the work is unblocked first, `blocker_clear` removes the blocker and
+it is never mentioned. Otherwise the lead raises the team's noted blockers
+at the next daily with `blocker_raise`; a raised blocker that clears is kept
+as cleared, with how.
+
+## Packages
+
+The loop does not pause for a missing package or tool: the seat works on
+something else.
+
+1. The seat asks with `package_request` (the name and why).
+2. Security scans it first: `package_scan` (`clear` or `flagged`).
+3. The team lead confirms the need: `package_approve` (`needed` or
+   `not-needed`).
+4. Only an approved package is installed. Orchestration installs it in the
+   background and reports with `package_result`.
+5. `installed` returns the ping for the seat: finish at a good stopping
+   place, then return to the work that needed the package.
+6. `failed` notes a blocker for the seat, which looks for a similar
+   solution in the meantime.
+
+A flagged or not-needed package is refused. The seat may take the refusal
+to the client, who alone can allow it: `/devops package-override ID REASON`.
+
+## Meeting keys
+
+A meeting's key is its position id with `meeting-` in front:
+`meeting-s1-d3t2-refinement-team-1a2b3c`. Every word that takes a meeting
+accepts the key or the bare position id, and stored records keep the
+position id.

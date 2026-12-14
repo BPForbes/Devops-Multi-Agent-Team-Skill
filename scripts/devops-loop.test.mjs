@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import {
   DEFAULT_SPRINT_LIMIT, addReport, clientDecision, nextStep, nextTasks, pauseLoop, publicationReady,
-  recordAllocation, signReport, sprintReport, startLoop,
+  limitsOf, recordAllocation, setLimits, signReport, sprintReport, startLoop,
 } from './devops-loop.mjs'
 
 const BA = 'agent-0b0b0b'
@@ -136,4 +136,29 @@ test('a loop carries its rework limit: 3 by default, its own from 1 to 10', () =
   assert.equal(startLoop({ ba: BA, reworkLimit: 5, at: AT }).reworkLimit, 5)
   assert.throws(() => startLoop({ ba: BA, reworkLimit: 0, at: AT }), /rework limit/)
   assert.throws(() => startLoop({ ba: BA, reworkLimit: 11, at: AT }), /rework limit/)
+})
+
+test('a loop with no sprint yet waits instead of throwing', () => {
+  const loop = startLoop({ ba: BA, at: AT })
+  assert.deepEqual(nextStep(loop, { goals: {}, sprints: {} }), { action: 'wait',
+    reason: 'no-sprint', idle: [] })
+})
+
+test('the client sets the sprint and rework limits; bad values are refused', () => {
+  const loop = startLoop({ ba: BA, at: AT })
+  assert.deepEqual(limitsOf(loop), { sprints: 10, rework: 3, sprintsRun: 0 })
+  const next = setLimits(loop, { sprints: 25, rework: 5 })
+  assert.deepEqual(limitsOf(next), { sprints: 25, rework: 5, sprintsRun: 0 })
+  assert.equal(setLimits(next, { rework: 2 }).limit, 25, 'a limit not named is kept')
+  assert.throws(() => setLimits(loop, {}), /name a limit/)
+  assert.throws(() => setLimits(loop, { sprints: 0 }), /sprint limit is 1 to 100/)
+  assert.throws(() => setLimits(loop, { rework: 11 }), /rework limit/)
+})
+
+test('raising the sprint limit lifts a limit pause; other pauses stay', () => {
+  const ran = { ...startLoop({ ba: BA, limit: 1, at: AT }), sprints: [SPRINT] }
+  const paused = pauseLoop(ran, 'limit')
+  assert.equal(setLimits(paused, { sprints: 1 }).pause.reason, 'limit')
+  assert.equal(setLimits(paused, { sprints: 2 }).pause, null)
+  assert.equal(setLimits(pauseLoop(ran, 'ask-client'), { sprints: 2 }).pause.reason, 'ask-client')
 })

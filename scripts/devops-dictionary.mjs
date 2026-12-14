@@ -26,8 +26,16 @@ export const DICTIONARY = Object.freeze([
   },
   {
     id: 'blocker', phrases: ['blocker', 'stuck', 'waiting on'],
-    means: 'Something stops progress', tool: null,
-    starts: 'Mention it at the next daily (1 tick); stuck after the rework limit climbs the ladder',
+    means: 'Something stops progress', tool: 'blocker_note',
+    starts: 'Noted now and raised at the next daily (1 tick); removed without mention if it'
+      + ' clears first',
+  },
+  {
+    id: 'package', phrases: ['need a package', 'install a package', 'add a library',
+      'missing tool'],
+    means: 'The work needs a package or tool that is not installed', tool: 'package_request',
+    starts: 'Security scans it, the team lead confirms the need, then it is installed in the'
+      + ' background; work on something else meanwhile',
   },
   {
     id: 'status', phrases: ['status update', 'heads up'],
@@ -127,6 +135,17 @@ export function lookupPhrase(text) {
     const phrase = entry.phrases.find(p => new RegExp(`(?<![\\w-])${escaped(p)}(?![\\w-])`, 'i').test(heard))
     return phrase === undefined ? [] : [{ ...entry, phrase }]
   })
+}
+
+/**
+ * What a phrase starts, with the context its tool is called with: the phrase
+ * heard, the seat that said it, the item it was said about and the clock.
+ */
+export function triggersFor(text, { seat, item, clock } = {}) {
+  const given = Object.fromEntries(Object.entries({ seat, item, clock })
+    .filter(([, value]) => value !== undefined && value !== null && value !== ''))
+  return lookupPhrase(text).map(({ id, phrase, means, tool, starts }) => (
+    { id, phrase, means, tool, starts, context: { phrase, ...given } }))
 }
 
 /** The dictionary as a markdown table: the text of `references/business-dictionary.md`. */

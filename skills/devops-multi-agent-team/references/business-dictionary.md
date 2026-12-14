@@ -14,7 +14,8 @@ are the three rungs of the ladder in [deadlock.md](deadlock.md).
 | circle back, loop in, sync with, touch base | Peer consult on an item, zero ticks | Open a thread with the other seats; after the rework limit it is the circle-back rung (rework_escalate) | `thread_open` |
 | quick research, look into, spike | Short look-up before a decision | After the rework limit, the research rung; the result goes to the BA | `rework_escalate` |
 | feedback, second pair of eyes, sanity check | Ask a seat for review | A review thread to the Reviewer, Security or QA seat by topic | `thread_open` |
-| blocker, stuck, waiting on | Something stops progress | Mention it at the next daily (1 tick); stuck after the rework limit climbs the ladder | - |
+| blocker, stuck, waiting on | Something stops progress | Noted now and raised at the next daily (1 tick); removed without mention if it clears first | `blocker_note` |
+| need a package, install a package, add a library, missing tool | The work needs a package or tool that is not installed | Security scans it, the team lead confirms the need, then it is installed in the background; work on something else meanwhile | `package_request` |
 | status update, heads up | Short progress note | A check-in comment on the goal, read at the next daily | `work_comment` |
 | park it, backlog it, defer | Not now | The item goes to refinement | - |
 | alternative approach, pivot, better solution, scope creep | A change to the approved approach | A change proposal: the team lead, then the BA, then the client through the BA | - |

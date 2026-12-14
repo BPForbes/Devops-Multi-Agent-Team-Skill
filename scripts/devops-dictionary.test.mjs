@@ -40,3 +40,14 @@ test('the reference file holds exactly the dictionary table', () => {
   assert.ok(fs.readFileSync(DOC, 'utf8').includes(dictionaryTable()),
     'regenerate it: node scripts/devops-dictionary.mjs table')
 })
+
+test('a trigger passes its context to the tool it starts', async () => {
+  const { triggersFor } = await import('./devops-dictionary.mjs')
+  const [hit] = triggersFor('I am stuck on the parser', { seat: 'agent-0a0a0a',
+    item: 'work-000001' })
+  assert.equal(hit.tool, 'blocker_note')
+  assert.deepEqual(hit.context, { phrase: 'stuck', seat: 'agent-0a0a0a', item: 'work-000001' })
+  assert.deepEqual(triggersFor('we need a package for this')[0].context,
+    { phrase: 'need a package' })
+  assert.equal(triggersFor('we need a package for this')[0].tool, 'package_request')
+})

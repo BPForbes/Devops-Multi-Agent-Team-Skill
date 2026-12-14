@@ -151,6 +151,16 @@ export function sprintCalendar(teams, config = CLOCK_CONFIG) {
 export const meetingId = (sprint, row) =>
   `s${sprint}-d${row.day}t${row.tick}-${row.kind}-${row.team}`
 
+const MEETING_PREFIX = 'meeting-'
+
+/** A meeting's key: its position id with `meeting-` in front. */
+export const meetingKey = id => (String(id).startsWith(MEETING_PREFIX)
+  ? id : `${MEETING_PREFIX}${id}`)
+
+/** The position id of a meeting named by its key or by the position id itself. */
+export const slotOf = id => (typeof id === 'string' && id.startsWith(MEETING_PREFIX)
+  ? id.slice(MEETING_PREFIX.length) : id)
+
 /** The current sprint's calendar rows with their ids, absolute start and status. */
 export function meetingsOf(state, teams, config = CLOCK_CONFIG) {
   const { sprint } = positionOf(state.now, config)
@@ -160,7 +170,7 @@ export function meetingsOf(state, teams, config = CLOCK_CONFIG) {
     const status = state.held[id] !== undefined ? 'held'
       : state.waived[id] !== undefined ? 'waived'
         : start <= state.now ? 'due' : 'upcoming'
-    return { id, sprint, ...row, start, status }
+    return { id, key: meetingKey(id), sprint, ...row, start, status }
   })
 }
 
@@ -387,7 +397,7 @@ export function waive(state, { teams, meeting, reason, at, config = CLOCK_CONFIG
   need(typeof reason === 'string' && reason.trim() !== '', 'a waiver says why')
   const rows = meetingsOf(state, teams, config)
   const chosen = meeting === 'due' ? rows.filter(m => m.status === 'due')
-    : rows.filter(m => m.id === meeting)
+    : rows.filter(m => m.id === slotOf(meeting))
   need(chosen.length > 0, meeting === 'due' ? 'no meeting is due'
     : `unknown meeting in this sprint: ${meeting}`)
   for (const m of chosen) need(m.status !== 'held', `${m.id} was already held`)
@@ -400,7 +410,7 @@ export function waive(state, { teams, meeting, reason, at, config = CLOCK_CONFIG
 /** The person joins a meeting that has started: the clock waits until they leave. */
 export function join(state, { teams, meeting, at, config = CLOCK_CONFIG }) {
   need(state.human === null, `the person is already in ${state.human?.meeting}`)
-  const row = meetingsOf(state, teams, config).find(m => m.id === meeting)
+  const row = meetingsOf(state, teams, config).find(m => m.id === slotOf(meeting))
   need(row !== undefined, `unknown meeting in this sprint: ${meeting}`)
   need(row.start <= state.now, `${meeting} has not started yet`)
   need(state.now < row.start + row.ticks || row.status === 'due', `${meeting} is over`)

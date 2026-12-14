@@ -32,7 +32,11 @@ test('the short words resolve to their loop and deadlock words', () => {
 })
 
 /** Words only the MCP server runs; the hook has no typed form for them. */
-const MCP_ONLY = ['status', 'loop-status', 'goal-vision', 'rework-escalate']
+const MCP_ONLY = [
+  'status', 'loop-status', 'goal-vision', 'rework-escalate',
+  'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers',
+  'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
+]
 
 /** The WORDS keys the hook can reach: its sets, with short words mapped to their keys. */
 function hookReach() {
@@ -51,4 +55,46 @@ test('each MCP-only word is run by a tool in the MCP server', () => {
   const unused = MCP_ONLY.filter(word => !server.includes(`runWord(projectDir(args), '${word}'`))
   assert.deepEqual(unused, [], 'the MCP-only list names a word no tool runs')
   assert.deepEqual(MCP_ONLY.filter(word => !hasWord(word)), [], 'a listed word does not exist')
+})
+
+test('a failed install notes a blocker; clearing it before the daily leaves nothing to raise',
+  () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const file = path.join(dest, '.devops', 'package-requests.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ requests: { 'package-00000a': {
+    id: 'package-00000a', goal: 'goal-3c9e41', work: 'work-000001', name: 'zod',
+    by: 'agent-0a0a0a', why: 'validation', state: 'approved',
+  } } }))
+  assert.deepEqual(runWord(dest, 'packages', {}).toInstall, ['package-00000a'])
+  const failed = runWord(dest, 'package-result', { ...orch, id: 'package-00000a',
+    result: 'failed' })
+  assert.equal(failed.state, 'failed')
+  assert.match(failed.blocker, /^blocker-/)
+  assert.match(failed.advice, /similar solution/)
+  assert.deepEqual(runWord(dest, 'blockers', { caller: 'agent-0a0a0a' }).blockers.length, 1)
+  assert.deepEqual(runWord(dest, 'blocker-clear', { ...orch, work: 'work-000001' }),
+    { cleared: true })
+  assert.deepEqual(runWord(dest, 'blocker-raise', { ...orch, team: 'team-1a2b3c' }).raised, [])
+  assert.deepEqual(runWord(dest, 'blockers', { caller: 'agent-0a0a0a' }).blockers, [])
+})
+
+test('only the person sets the limits or overrides a refused package', () => {
+  const dest = tempDir('words-')
+  assert.throws(() => runWord(dest, 'limits', { caller: 'orchestration', sprints: 20 }),
+    /needs client/)
+  assert.throws(() => runWord(dest, 'package-override', { caller: 'orchestration',
+    id: 'package-00000a' }),
+    /needs client/)
+  assert.throws(() => runWord(dest, 'limits', { sprints: 20 }, { person: true }),
+    /no sprint loop yet/)
+})
+
+test('the outcome word reads the log for a word that ran', () => {
+  const dest = tempDir('words-')
+  const since = new Date(Date.now() - 1000).toISOString()
+  runWord(dest, 'scan', {})
+  assert.equal(runWord(dest, 'outcome', { word: 'scan', since }).outcome, 'applied')
+  assert.equal(runWord(dest, 'outcome', { word: 'satisfied', since }).outcome, 'unknown')
 })
