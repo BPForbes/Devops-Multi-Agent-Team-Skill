@@ -65,7 +65,8 @@ export const DICTIONARY = Object.freeze([
   {
     id: 'escalate', phrases: ['escalate'],
     means: 'Raise to the next level', tool: 'deadlock_raise',
-    starts: 'The team lead raises it to the BA; a reworked goal climbs research and circle-back first',
+    starts: 'The team lead raises it to the BA; a reworked goal climbs research and'
+      + ' circle-back first',
   },
   {
     id: 'handoff', phrases: ['hand off', 'pass the baton', 'handover', 'transition', 'onboarding'],
