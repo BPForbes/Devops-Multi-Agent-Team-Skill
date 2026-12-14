@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
-import { CLOCK_FILE, clockPromptLine } from './clock'
+import { CLOCK_LINE_SCRIPT, clockPromptLine } from './clock'
 import { scriptProblem } from './forge'
 import { fencedOutput, untrusted } from './untrusted'
 import {
@@ -48,8 +48,10 @@ const PERSON_WORDS = new Set([
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
-  'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
+  'comment', 'hours', 'budget', 'budget-suggest', 'reassign', 'status', 'concern', 'close', 'duty',
+  'roles', 'open',
   'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report', 'outcome',
+  'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'meeting-brief',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -432,7 +434,22 @@ function hookKey(): string {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(HOOK_KEY_BYTES))
   return [...bytes].map(b => b.toString(HEX_RADIX).padStart(2, '0')).join('')
 }
-const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: hookKey() }
+const HOOK_KEY_SLOT = Symbol.for('devops-multi-agent-team.hook-key')
+
+/**
+ * The hook's key for this host process, kept on globalThis and out of every seat's reach.
+ * A reload of this module in the same process registers the same key; a new random key
+ * would be refused while the host lives.
+ */
+function sessionHookKey(): string {
+  const slot = globalThis as unknown as Record<symbol, string | undefined>
+  const held = slot[HOOK_KEY_SLOT]
+  if (typeof held === 'string') return held
+  const fresh = hookKey()
+  slot[HOOK_KEY_SLOT] = fresh
+  return fresh
+}
+const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: sessionHookKey() }
 const TOKEN_FLAG = '--person-token'
 const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
 const PROTECTED_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] as const
@@ -479,7 +496,9 @@ function parsedOutcome(out: string | undefined): string | undefined {
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '
   + 'environment (printenv exits 1 for both). Run /devops identity once inside a seat session '
   + 'to confirm the seat shows as a bound seat.'
-const NO_TOKEN = 'the person token could not be issued, so nothing was run'
+const NO_TOKEN = 'the person token could not be issued, so nothing was run. If the hook was '
+  + 'reloaded and lost its key, run `node scripts/devops-token.mjs reset --dest <project>` from '
+  + 'the plugin folder in your own terminal (an agent cannot), then type the command again'
 
 /** The argument list the script hashes: the word's args, repo flags, then `--dest`. */
 async function boundArgs($: EngineInterface, args: string[], word?: string): Promise<string[]> {
@@ -509,9 +528,14 @@ const seatWord = ($: EngineInterface, word: string, rest: string): Promise<strin
 async function personProof(
   $: EngineInterface, word: string, bound: string[],
 ): Promise<string[] | undefined> {
-  const issued = await runPluginScript(
+  const issue = () => runPluginScript(
     $, TOKEN_SCRIPT, ['issue', '--word', word, '--args', JSON.stringify(bound)], HOOK_KEY_ENV,
   )
+  let issued = await issue()
+  if (!issued.ok) {
+    await runPluginScript($, TOKEN_SCRIPT, ['register'], HOOK_KEY_ENV)
+    issued = await issue()
+  }
   return issued.ok && issued.out !== undefined ? [TOKEN_FLAG, issued.out] : undefined
 }
 
@@ -1673,8 +1697,8 @@ export const register: Register = on => {
           scope: 'session' as const,
         }]
       : []
-    const stored = await $.fs.read(`${root}/${CLOCK_FILE}`).catch(() => undefined)
-    const clockLine = clockPromptLine(stored)
+    const ranClock = await runPluginScript($, CLOCK_LINE_SCRIPT, [])
+    const clockLine = clockPromptLine(ranClock.out, ranClock.ok)
     const clockSection = clockLine === undefined
       ? []
       : [{ id: `${PLUGIN}:clock`, text: clockLine, scope: 'session' as const }]

@@ -8,15 +8,21 @@ import { need } from './devops-store.mjs'
 import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
 
 export const LOOP_FILE = path.join('.devops', 'loop.json')
+/** Sprints a `continue` adds past a limit the client set; the loop itself has no limit. */
 export const DEFAULT_SPRINT_LIMIT = 10
 export const MAX_SPRINT_LIMIT = 100
+/** Signed sprints in a row that finish no goal before the loop pauses as stalled. */
+export const STALL_SPRINTS = 2
 
 const filled = text => typeof text === 'string' && text.trim() !== ''
 
-/** A new loop, started when the first sprint is allocated. */
-export function startLoop({ ba, limit = DEFAULT_SPRINT_LIMIT, reworkLimit = REWORK_LIMIT, at }) {
-  need(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT,
-    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}`)
+/**
+ * A new loop, started when the first sprint is allocated. With no `limit` it
+ * runs until the requested work is done; a limit is the client's own cap.
+ */
+export function startLoop({ ba, limit = null, reworkLimit = REWORK_LIMIT, at }) {
+  need(limit === null || (Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT),
+    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}, or none`)
   reworkLimitOf({ reworkLimit })
   return {
     state: 'running', ba, limit, reworkLimit, started: at, sprints: [], reports: {},
@@ -89,7 +95,14 @@ export function clientDecision(loop, { decision, note, more, at }) {
   if (decision === 'satisfied') return { ...loop, reports, state: 'satisfied', pause: null }
   const extra = more ?? (loop.pause?.reason === 'limit' ? DEFAULT_SPRINT_LIMIT : 0)
   need(Number.isInteger(extra) && extra >= 0, 'more is a whole number of sprints')
-  return { ...loop, reports, pause: null, limit: loop.limit + extra }
+  return { ...loop, reports, pause: null, limit: raisedLimit(loop, extra, more !== undefined) }
+}
+
+/** The limit after a `continue`: no limit stays none unless the client names more sprints. */
+function raisedLimit(loop, extra, named) {
+  const limit = loop.limit ?? null
+  if (limit !== null) return limit + extra
+  return named ? loop.sprints.length + extra : null
 }
 
 /** Backlog goals with no sprint, plus tasks the loop deferred. */
@@ -113,22 +126,38 @@ function openSeatGaps(loop, board, sprint, seats) {
   return seatGaps(teams, seats, { ba: loop.ba }).filter(gap => !waived(gap))
 }
 
-/** What the loop does next: nothing once the client is satisfied. */
-export function nextStep(loop, board, { idle = [], seats = [] } = {}) {
+/** The latest signed reports finished no goal, and the client has not answered since. */
+function stalled(loop) {
+  const signed = loop.sprints.map(s => loop.reports[s]).filter(r => r?.ba != null)
+  const recent = signed.slice(-STALL_SPRINTS)
+  return recent.length === STALL_SPRINTS && recent.at(-1).client == null
+    && recent.every(report => report.done.length === 0)
+}
+
+/**
+ * What the loop does next: nothing once the client is satisfied. It runs on
+ * its own until the requested work is done, and pauses whenever it needs the
+ * person: a question, a limit they set, a stall, or, when `continueEachSprint`
+ * (high `sprints` strictness), the end of every sprint.
+ */
+export function nextStep(loop, board, { idle = [], seats = [], continueEachSprint = false } = {}) {
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
   const wait = reason => ({ action: 'wait', reason, idle })
   if (loop.pause) return wait(loop.pause.reason)
-  const report = latestReport(loop)
   const open = loop.sprints.at(-1)
   if (open === undefined) return wait('no-sprint')
+  const report = latestReport(loop)
   if (report?.sprint !== open) {
     const missing = openSeatGaps(loop, board, open, seats)
     return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
   }
   if (report.ba === null) return wait('ba-signature')
-  if (loop.sprints.length >= loop.limit) return { action: 'pause', reason: 'limit' }
+  const pause = reason => ({ action: 'pause', reason })
+  if (loop.limit != null && loop.sprints.length >= loop.limit) return pause('limit')
   const tasks = nextTasks(board, loop)
-  if (tasks.length === 0) return { action: 'pause', reason: 'nothing-left' }
+  if (tasks.length === 0) return pause('nothing-left')
+  if (stalled(loop)) return pause('no-progress')
+  if (continueEachSprint && report.client == null) return pause('sprint-end')
   return { action: 'draft', tasks, title: `Sprint ${loop.sprints.length + 1}` }
 }
 
@@ -138,17 +167,18 @@ export function nextStep(loop, board, { idle = [], seats = [] } = {}) {
  */
 export function setLimits(loop, { sprints, rework }) {
   need(sprints !== undefined || rework !== undefined, 'name a limit: sprints N or rework N')
-  const limit = sprints ?? loop.limit
-  need(Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT,
-    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}`)
+  const limit = sprints === undefined ? loop.limit ?? null : sprints
+  need(limit === null || (Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT),
+    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}, or none`)
   const reworkLimit = reworkLimitOf({ reworkLimit: rework ?? reworkLimitOf(loop) })
-  const lifted = loop.pause?.reason === 'limit' && loop.sprints.length < limit
+  const under = limit === null || loop.sprints.length < limit
+  const lifted = loop.pause?.reason === 'limit' && under
   return { ...loop, limit, reworkLimit, pause: lifted ? null : loop.pause }
 }
 
-/** The limits the loop runs under. */
+/** The limits the loop runs under; `sprints` is `none` when the client set no cap. */
 export const limitsOf = loop => ({
-  sprints: loop.limit, rework: reworkLimitOf(loop), sprintsRun: loop.sprints.length,
+  sprints: loop.limit ?? 'none', rework: reworkLimitOf(loop), sprintsRun: loop.sprints.length,
 })
 
 /** Pauses the loop for the client, with why. */

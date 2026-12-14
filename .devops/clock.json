@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "now": 16,
+  "agents": {
+    "agent-03bafe": {
+      "through": 15,
+      "held": 0
+    },
+    "agent-14ee72": {
+      "through": 15,
+      "held": 0
+    },
+    "agent-2162d4": {
+      "through": 15,
+      "held": 0
+    },
+    "agent-584a73": {
+      "through": 15,
+      "held": 0
+    },
+    "agent-8f9548": {
+      "through": 15,
+      "held": 0
+    },
+    "agent-cd9928": {
+      "through": 15,
+      "held": 0
+    }
+  },
+  "items": {},
+  "held": {
+    "s1-d1t1-planning-team-bb08d8": {
+      "by": "agent-584a73",
+      "at": "2026-12-10T22:02:23.768Z",
+      "clock": 0,
+      "board": "meeting-6b4013"
+    },
+    "s1-d1t1-planning-team-93977d": {
+      "by": "agent-106879",
+      "at": "2026-12-10T22:02:23.786Z",
+      "clock": 0,
+      "board": "meeting-667372"
+    },
+    "s1-d1t1-planning-team-7c2638": {
+      "by": "agent-4f63de",
+      "at": "2026-12-10T22:02:23.803Z",
+      "clock": 0,
+      "board": "meeting-70ebf2"
+    },
+    "s1-d1t1-planning-team-0ee166": {
+      "by": "agent-41ff61",
+      "at": "2026-12-10T22:02:23.822Z",
+      "clock": 0,
+      "board": "meeting-e75edd"
+    },
+    "s1-d1t17-daily-team-bb08d8": {
+      "by": "agent-584a73",
+      "at": "2026-12-10T22:02:53.371Z",
+      "clock": 16,
+      "board": "meeting-16c1f3"
+    },
+    "s1-d1t17-daily-team-93977d": {
+      "by": "agent-106879",
+      "at": "2026-12-10T22:02:53.396Z",
+      "clock": 16,
+      "board": "meeting-6e84c4"
+    },
+    "s1-d1t17-daily-team-7c2638": {
+      "by": "agent-4f63de",
+      "at": "2026-12-10T22:02:53.426Z",
+      "clock": 16,
+      "board": "meeting-ca0b53"
+    },
+    "s1-d1t17-daily-team-0ee166": {
+      "by": "agent-41ff61",
+      "at": "2026-12-10T22:02:53.459Z",
+      "clock": 16,
+      "board": "meeting-5c76ec"
+    }
+  },
+  "waived": {},
+  "human": null,
+  "carried": [],
+  "log": [
+    {
+      "at": 0,
+      "event": "held",
+      "meeting": "s1-d1t1-planning-team-bb08d8",
+      "by": "agent-584a73"
+    },
+    {
+      "at": 0,
+      "event": "held",
+      "meeting": "s1-d1t1-planning-team-93977d",
+      "by": "agent-106879"
+    },
+    {
+      "at": 0,
+      "event": "held",
+      "meeting": "s1-d1t1-planning-team-7c2638",
+      "by": "agent-4f63de"
+    },
+    {
+      "at": 0,
+      "event": "held",
+      "meeting": "s1-d1t1-planning-team-0ee166",
+      "by": "agent-41ff61"
+    },
+    {
+      "at": 16,
+      "event": "advance",
+      "moved": 16,
+      "stop": "moved"
+    },
+    {
+      "at": 16,
+      "event": "held",
+      "meeting": "s1-d1t17-daily-team-bb08d8",
+      "by": "agent-584a73"
+    },
+    {
+      "at": 16,
+      "event": "held",
+      "meeting": "s1-d1t17-daily-team-93977d",
+      "by": "agent-106879"
+    },
+    {
+      "at": 16,
+      "event": "held",
+      "meeting": "s1-d1t17-daily-team-7c2638",
+      "by": "agent-4f63de"
+    },
+    {
+      "at": 16,
+      "event": "held",
+      "meeting": "s1-d1t17-daily-team-0ee166",
+      "by": "agent-41ff61"
+    }
+  ]
+}

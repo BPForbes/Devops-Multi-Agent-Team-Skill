@@ -54,11 +54,84 @@ themselves.
 
 | Meeting | When on the clock | Ticks |
 |---------|-------------------|-------|
-| Sprint Planning (per team) | day 1, tick 1 | 16 (2 hours a sprint week) |
-| Daily Scrum (per team) | day 1 after planning (tick 17), then tick 1 of days 2 to 10 | 1 |
+| Capacity (per team: its lead and the BA) | day 1, tick 1 | 4 |
+| Sprint Planning (per team) | day 1, tick 5 | 16 (2 hours a sprint week) |
+| Daily Scrum (per team) | day 1 after planning (tick 21), then tick 1 of days 2 to 10 | 1 |
 | Backlog Refinement (per team) | days 3 and 8, tick 2 (once a virtual week) | 4 |
 | Sprint Review (joint) | day 10, tick 2 | 8 |
 | Sprint Retrospective (per team) | day 10, tick 10 | 6 |
+
+A sprint keeps the calendar it opened with (`calendars` in clock.json): a
+sprint that started before the capacity meeting existed keeps planning at
+tick 1 and its daily at tick 17, so meetings already held keep their ids.
+
+**Capacity meeting.** The lead and the BA meet first; coders do not attend
+and keep working through its 4 ticks (lead 268 working ticks a sprint,
+coder 272). `meeting_hold` stores a record the server computes from the
+team file seats, never typed by the lead: each seat's working ticks, raw
+points R (ticks over 8), the focus factor f (0.8 until a retro measures
+it), capacity C = f x R, sigma_C (10% of C until three velocities exist,
+then their sample deviation), velocity
+(mean and sample sd of the last 3 closed sprints, once there are 3) and
+`plan_points` = the smaller of C and the mean velocity. The BA floats
+between teams and is not counted in C; a BA wanted by several teams at
+once sits in one, and the other leads forward their notes. A goal shared
+with another team (R7) counts in each team's plan. Sprint Planning is
+refused until the team holds its capacity meeting (or the client waives the
+team's `meetings` gate), and stores `commit`: Pr(fits) of the chosen goals
+against `plan_points`, the most TE that fits at 85%, and
+`below_confidence` when Pr(fits) is under 85% (stored, not refused).
+Ranges come from `record.estimates`, else the cold-start range around each
+goal's refined points.
+
+**Log, then attend.** While a meeting that takes a seat is due, that seat's
+`work_accept`, `work_hours` and `clock_report` are refused; finishing and
+judging work already taken (`work_complete`, `goal_*`, hand-offs, threads)
+stays open so the day 10 review never deadlocks. The gate keys on the
+bound seat; an unbound server counts every due meeting. `clock_status`
+lists each due meeting's items of concern: blockers and work done since the
+last daily, unsized and split-or-spike goals for refinement (an item whose
+range has sigma/TE above the split cutoff is flagged), done goals for the
+review, and for the retro the team's closed items with their z-scores. The
+clock stores who attended each meeting, by hash.
+
+**Brief.** `meeting_brief` (read-only) gives the lead the numbers for one
+meeting: its items of concern and, by kind, the capacity preview, the
+candidate goals with a suggested budget each, work over budget, the split
+cutoff, or the measured figures. It takes a meeting id (board or clock), or
+a kind and a team. It changes nothing and no tool waits on it.
+
+**Actual against estimate.** When a seat reports a work item done on the
+clock, the item's actual ticks are stored on its work row beside the
+estimate in force (the first close wins). An item with a budget gets a
+z-score: (actual points - TE) / sigma. The dashboard lists the newest
+closed items.
+
+**What a retro measures.** Each figure stays a placeholder until closed
+work can replace it, and is labelled `placeholder` or `measured` with what
+it needs and has:
+
+| Figure | Placeholder | Measured from | Needs |
+| --- | --- | --- | --- |
+| Focus factor f (per team) | 0.8 | delivered points over raw points R, mean of the last 3 sprints | 1 sprint with a capacity record |
+| sigma_C (per team) | 10% of C | sample deviation of the last 3 velocities | 3 closed sprints |
+| rho | 0.3 | sum(S^2 - n) / sum n(n - 1) over sprints, S the summed z-scores of a sprint's n items | 3 sprints with 2 items or more |
+| Range multipliers | 0.7 and 1.75 | 10th and 90th percentile of actual over likely | 8 closed items |
+| Split cutoff | 0.35 | 75th percentile of sigma/TE, at least 0.25 | 8 closed items with a given range |
+
+The retro record stores them (`measured`) with the team's per-item
+z-scores and the items more than 2 sigmas from their estimate. Capacity,
+planning, refinement and new budgets read the measured values once they
+exist. rho is reported; the commit chance does not use it yet.
+
+**Idle seats.** A seat is listed for firing when it held the clock for 3
+ticks and showed no activity for as long. Logging or finishing work,
+comments, threads and hand-offs each mark the seat active, so a seat that
+is asking or circling back is not idle. Thinking makes no call and cannot
+be seen. The clock only lists the seat, with the payload (`seat`, `kind`,
+`reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
+logs the fired seat, its team, its replacement (same role) and the work
+handed off.
 
 Orchestration moves the clock with `clock_advance`. A tick passes only when
 every seat with open work has reported it (`clock_report`, lockstep); idle
@@ -82,6 +155,22 @@ retros close it keeps its calendar until the clock leaves that virtual
 sprint, so the held retros' ticks still pass; a sprint allocated after day 1
 tick 1 joins the clock at the next virtual sprint. At a sprint rollover the
 unfinished items come back as `carry` for the next Sprint Planning.
+
+### Meeting ids and the schedule
+
+A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`), and a
+`slot`, the older `s1-d3t2-refinement-team-ab12cd` form. Every word and tool
+that takes a meeting (`clock-waive`, `clock-join`, `schedule_skip`,
+`schedule_forward`) accepts either for one release; records are written under
+the id, and older `clock.json` files with slot keys still read as held or
+waived. The schedule (`schedule_status`, `schedule_due`, and the `due` and
+`next` rows of `clock_status`) is derived on every call from the board, the
+rosters and the clock; only `held`, `waived`, `skipped` and `forwarded` are
+stored. The BA and QA attend one team at a time at the dailies (rotating by
+day) and both attend the joint review; the other leads forward their notes by
+tick 32 of the day (`schedule_forward`). A note not sent by then shows as
+`overdue` and does not stop the clock. Planning, refinement and retro are
+unchanged.
 
 ## Daily Scrum: stress, strain and reallocation
 

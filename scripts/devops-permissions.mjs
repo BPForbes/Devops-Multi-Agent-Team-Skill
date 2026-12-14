@@ -49,9 +49,12 @@ export const VERBS = Object.freeze({
   clock: open(), 'clock-advance': row('none', 'orch'), 'clock-report': row('none', 'seat'),
   'clock-waive': row('none', 'client'), 'clock-join': row('none', 'client'),
   'clock-leave': row('none', 'client'),
+  'meeting-brief': open(),
+  schedule: open(), 'schedule-due': open(), 'schedule-skip': row('none', 'seat'),
+  'schedule-forward': row('none', 'seat'),
   messages: open(), 'messages.set': row('none', 'client'),
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
-  budget: row('work', 'lead', 'orch'), reassign: row('work', 'lead'),
+  budget: row('work', 'lead', 'orch'), 'budget-suggest': open(), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
   strictness: open(), 'strictness.set': row('none', 'client'),
   packages_report: open(), project_map: open(), symbol_find: open(),
@@ -115,11 +118,14 @@ export const TOOL_VERB = Object.freeze({
   deadlock_forward: 'deadlock-forward', loop_status: 'loop-status',
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
+  budget_suggest: 'budget-suggest',
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
   seat_move: 'seat-move', strictness_show: 'strictness',
   seat_fire: 'fire', fire_pending: 'fire',
   clock_status: 'clock', clock_advance: 'clock-advance', clock_report: 'clock-report',
+  schedule_status: 'schedule', schedule_due: 'schedule-due', schedule_skip: 'schedule-skip',
+  schedule_forward: 'schedule-forward', meeting_brief: 'meeting-brief',
 })
 
 export const SETTERS = Object.freeze({
