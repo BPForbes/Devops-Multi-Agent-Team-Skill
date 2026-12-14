@@ -383,6 +383,32 @@ test('a seat that is not on a goal cannot comment on it through thread_open', as
   })
 })
 
+test('a circle back: thread_open to one seat adds it and costs no ticks', async () => {
+  const { dest, work } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+  })
+  const before = JSON.stringify(readClock(dest).items)
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
+    const out = await c.call('thread_open', {
+      dest, goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM,
+      body: 'Which parser do we keep?', to: SEAT.coder2,
+    })
+    assert.equal(out.isError, false, out.text)
+    const id = JSON.parse(out.text).thread
+    const board = readBoard(dest)
+    assert.equal(board.threads[id].to, SEAT.coder2)
+    assert.ok(board.threads[id].participants.includes(SEAT.coder2))
+    const bad = await c.call('thread_open', {
+      dest, goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'x',
+      to: 'not-a-hash',
+    })
+    assert.equal(bad.isError, true)
+  })
+  assert.equal(JSON.stringify(readClock(dest).items), before, 'the circle back spends no ticks')
+  assert.equal(typeof work.main, 'string')
+})
+
 test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
   const { dest } = makeProject()
   const review = tree => makeHandoff('coder-to-review', {

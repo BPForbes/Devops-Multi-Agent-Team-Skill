@@ -500,8 +500,9 @@ export function report(state, {
     next.log = logged(next, { event: 'idle', seat, ticks: recorded })
     return { state: next, recorded, deferred: ticks - recorded, item: undefined }
   }
-  const item = next.items[work] ?? { seat, start: next.now, ticks: 0 }
+  const item = next.items[work] ?? { seat, start: next.now, ticks: 0, spans: [] }
   if (recorded > 0 && item.ticks === 0) item.start = start
+  if (recorded > 0) item.spans = [...(item.spans ?? []), [start, start + recorded - 1]]
   item.ticks += recorded
   item.seat = seat
   const finished = done && recorded === ticks
@@ -510,6 +511,23 @@ export function report(state, {
   next.agents[seat] = { ...row, through, held: 0, active: Math.max(row.active ?? -1, through) }
   next.log = logged(next, { event: 'report', seat, work, ticks: recorded, done: finished })
   return { state: next, recorded, deferred: ticks - recorded, item: itemView(work, item, config) }
+}
+
+/**
+ * The ticks the spans cover, each tick once: several seats working on one
+ * item at the same time (S-31) are charged the elapsed ticks a single time.
+ * A span is [first, last] tick index, inclusive.
+ */
+export function chargedTicks(spans) {
+  const sorted = [...spans].sort((a, b) => a[0] - b[0])
+  let total = 0
+  let reach = -Infinity
+  for (const [first, last] of sorted) {
+    const from = Math.max(first, reach + 1)
+    if (last >= from) total += last - from + 1
+    reach = Math.max(reach, last)
+  }
+  return total
 }
 
 /** An item's record with its [day, tick] start and end and its points. */

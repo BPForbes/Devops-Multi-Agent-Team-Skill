@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
+  CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance,
+  chargedTicks, clockLine,
   STALL_ORDER, clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld,
   meetingId,
   meetingsOf,
@@ -368,4 +369,16 @@ test('a leads-only meeting takes its own team\'s lead and BA, not another team\'
   assert.equal(takesSeat(mine, 'agent-b00001', leads), false, 'team B lead is not held by A')
   assert.equal(takesSeat(mine, 'agent-coder1', leads), false, 'a coder works through it')
   assert.equal(takesSeat({ ...mine, leadsOnly: false }, 'agent-coder1', leads), true)
+})
+
+test('two seats on one goal in the same ticks are charged the elapsed ticks once (S-31)', () => {
+  assert.equal(chargedTicks([[0, 7], [0, 7]]), 8)
+  assert.equal(chargedTicks([[0, 7], [4, 11]]), 12)
+  assert.equal(chargedTicks([[0, 3], [8, 9]]), 6)
+  assert.equal(chargedTicks([]), 0)
+  let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 3, tick: 6 }) }
+  state = report(state, { seat: 'agent-111111', work: 'work-aaaaaa', ticks: 4, teams: [] }).state
+  state = report(state, { seat: 'agent-222222', work: 'work-bbbbbb', ticks: 4, teams: [] }).state
+  const spans = Object.values(state.items).flatMap(item => item.spans)
+  assert.equal(chargedTicks(spans), 4, 'both seats worked the same four ticks')
 })

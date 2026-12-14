@@ -282,10 +282,17 @@ function markActive(dest, caller) {
  * with no clock file or while the item is open.
  */
 export function stampClosedWork(dest, work) {
-  const item = storedClock(dest)?.items?.[work]
+  const clock = storedClock(dest)
+  const item = clock?.items?.[work]
   if (item?.end === undefined) return
   if (readBoard(dest).assignments?.[work]?.actual !== undefined) return
-  boardChange(dest, board => ({ board: stampActual(board, { work, item: itemView(work, item) }) }))
+  boardChange(dest, board => {
+    const goal = board.assignments?.[work]?.goal
+    const goalSpans = Object.entries(clock.items)
+      .filter(([id]) => board.assignments?.[id]?.goal === goal)
+      .flatMap(([, other]) => other.spans ?? [])
+    return { board: stampActual(board, { work, item: itemView(work, item), goalSpans }) }
+  })
 }
 
 /**

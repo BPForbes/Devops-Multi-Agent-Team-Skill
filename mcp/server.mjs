@@ -1317,7 +1317,8 @@ const TOOLS = [
     name: 'thread_open',
     description: [
       'Open a virtual PR thread on a goal (and optionally one of its items): a question,',
-      'review point or check-in. The server stamps your role.',
+      'review point or check-in. The server stamps your role. `to` names the seat the thread',
+      'is opened to (a circle back with another agent): it joins the thread and costs no ticks.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1329,7 +1330,7 @@ const TOOLS = [
         agent: { type: 'string' },
         team: { type: 'string' },
         body: { type: 'string' },
-        kind: { enum: COMMENT_KINDS },
+        kind: { enum: COMMENT_KINDS }, to: { type: 'string' },
       },
       required: ['goal', 'topic', 'agent', 'team', 'body'],
       additionalProperties: false,
@@ -1338,7 +1339,7 @@ const TOOLS = [
     run: (args, { role }) => boardChange(args, board => {
       const done = commentOn(board, {
         goal: args.goal, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
-        at: now(),
+        to: args.to, at: now(),
       })
       return { ...done, board: titledThread(done, args) }
     }),

@@ -176,6 +176,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-schedule.test.mjs': 'board-state',
   'devops-scrum.mjs': 'planning',
   'devops-scrum.test.mjs': 'planning',
+  'devops-communication.test.mjs': 'planning',
   'devops-fire.mjs': 'people',
   'devops-fire.test.mjs': 'people',
   'devops-productivity.mjs': 'people',

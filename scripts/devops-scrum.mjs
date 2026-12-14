@@ -1761,7 +1761,7 @@ function settleHeld(next, id, { by, decision, reason, at }) {
 
 export const MAX_COMMENT = 10000
 
-const ROLE_KINDS = Object.freeze({
+export const ROLE_KINDS = Object.freeze({
   assignee: ['discussion', 'checkin', 'bug', 'repro'],
   lead: THREAD_KINDS,
   ba: ['discussion', 'checkin'],
@@ -1821,6 +1821,19 @@ function interested(next, goal) {
 }
 
 /** Adds the interested seats to a thread's participants, so it reaches their inboxes. */
+/**
+ * S-24: a thread opened to one seat, which joins its participants. The thread
+ * stays in the board (no clock ticks, no meeting): a circle back is recorded
+ * here and not in the schedule.
+ */
+function addRecipient(next, thread, to) {
+  need(isAgentId(to), `not an agent hash: ${to}`)
+  const row = next.threads[thread]
+  row.to = to
+  row.participants = [...new Set([...row.participants, to])]
+  return next
+}
+
 function addInterested(next, thread, goal) {
   const row = next.threads[thread]
   row.participants = [...new Set([...row.participants, ...interested(next, goal)])]
@@ -1833,7 +1846,7 @@ const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, T
 
 /** The one gate in front of openThread and replyThread. */
 export function commentOn(board, args) {
-  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve } = args
+  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve, to } = args
   need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
   const next = normalizeBoard(board)
   need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
@@ -1851,15 +1864,19 @@ export function commentOn(board, args) {
   const said = { agent, team: speakerTeam(next, goalId, agent, row), body: clean,
     role: stamped, checkin: sent, at }
   need(resolve !== true || thread !== undefined, 'only a reply on a thread resolves it')
-  if (thread !== undefined) {
-    const replied = replyThread(next, { thread, ...said, kind: asked })
-    const message = replied.threads[thread].messages.at(-1)
-    const out = resolve === true ? resolveOn(replied, { thread, agent, role, at }) : replied
-    return { board: out, thread, message }
-  }
+  if (thread === undefined) return openedComment(next, { goal, asked, clean, work, said, mint, to })
+  const replied = replyThread(next, { thread, ...said, kind: asked })
+  const message = replied.threads[thread].messages.at(-1)
+  const out = resolve === true ? resolveOn(replied, { thread, agent, role, at }) : replied
+  return { board: out, thread, message }
+}
+
+/** Opens a thread for a comment on a goal, with its interested seats and an optional recipient. */
+function openedComment(next, { goal, asked, clean, work, said, mint, to }) {
   const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
     work, ...said, mint })
   const board2 = addInterested(opened.board, opened.id, goal)
+  if (to !== undefined) addRecipient(board2, opened.id, to)
   return { board: board2, thread: opened.id, message: board2.threads[opened.id].messages[0] }
 }
 

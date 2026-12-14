@@ -4,7 +4,7 @@
 import {
   FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, deliveredPoints, velocityOf,
 } from './devops-capacity.mjs'
-import { CLOCK_CONFIG } from './devops-clock.mjs'
+import { CLOCK_CONFIG, chargedTicks } from './devops-clock.mjs'
 import { COLD_HIGH, COLD_LOW, pert, rangeOf } from './devops-confidence.mjs'
 
 const MINUTES_PER_HOUR = 60
@@ -58,14 +58,14 @@ export function estimateOf(row) {
  * the clock file can be absent, so the board keeps its own copy. The first
  * close wins: a second call changes nothing.
  */
-export function stampActual(board, { work, item }) {
+export function stampActual(board, { work, item, goalSpans = [] }) {
   const row = board.assignments?.[work]
   if (row === undefined || item?.end === undefined || row.actual !== undefined) return board
   const next = structuredClone(board)
   next.assignments[work].actual = {
     ticks: item.ticks, points: item.points, start: item.start.clock, end: item.end.clock,
     clock_sprint: item.end.sprint, sprint: board.goals?.[row.goal]?.sprint ?? '',
-    estimate: estimateOf(row),
+    estimate: estimateOf(row), goal_charged_ticks: chargedTicks(goalSpans),
   }
   return next
 }
