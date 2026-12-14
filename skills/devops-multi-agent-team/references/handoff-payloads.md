@@ -16,6 +16,25 @@ authoring team. The only exception is one Orchestration allowance for that
 goal and that team, recorded with a reason
 ([board.md](board.md), Independence). Use it only when resources are low.
 
+## Handoff policy: the receiving team answers
+
+A hand-off is a request from one team to another. The client's order
+(2026-12-10): the client is never asked to move a hand-off along; only a push
+needs the client.
+
+1. Each seat acts through its own seat agent. Orchestration routes and records;
+   it never calls a tool as another seat.
+2. The sending team clears its request first. A member who did not write the
+   goal approves it (`handoff_lead_decide`); the author never approves its own.
+3. The receiving team's lead then approves or denies. A denial is a send-back
+   with a one-line reason and a blame tag; the author fixes and resends.
+4. The chain runs on, each step as soon as the one before is recorded:
+   `coder-to-review`, `review-to-qa`, `qa-to-security`, `security-signoff`,
+   then the Done chain.
+5. If the seat holding a request is idle, Orchestration spawns it and hands it
+   the request.
+6. Only an action the permission layer blocks goes to the person.
+
 ## Transport: the orchestration server
 
 Seats do not message each other, and do not write handoff files for

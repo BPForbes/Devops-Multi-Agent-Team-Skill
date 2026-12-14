@@ -46,7 +46,7 @@ import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
 import { demandedRole } from '../scripts/devops-duty.mjs'
-import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
+import { isAgentId, isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { afterHandoff, memoryTools } from './memory-tools.mjs'
@@ -62,6 +62,7 @@ import {
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
+import { isActivity, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
 import {
   addVisionNote, forwardDeadlock, raiseDeadlock, resolveDeadlock, stalledGoals, teamOfGoal,
 } from '../scripts/devops-vision.mjs'
@@ -171,11 +172,12 @@ const runAsSeat = (args, word) => orch.runWord(
 
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
-  'work_comment', 'work_hours', 'work_budget', 'work_reassign', 'goal_status', 'goal_concern',
+  'work_comment', 'work_hours', 'work_budget', 'budget_suggest', 'work_reassign', 'goal_status',
+  'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
-  'memory_override_record', 'clock_status', 'clock_advance', 'clock_report',
+  'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -499,6 +501,13 @@ const acceptWorkOn = args => boardChange(args, board => ({
     id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
   }),
 }))
+
+const RANGE_PROPERTIES = {
+  low: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+  likely: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+  high: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
+  confidence: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1 },
+}
 
 const TOOLS = [
   {
@@ -1308,7 +1317,8 @@ const TOOLS = [
     name: 'thread_open',
     description: [
       'Open a virtual PR thread on a goal (and optionally one of its items): a question,',
-      'review point or check-in. The server stamps your role.',
+      'review point or check-in. The server stamps your role. `to` names the seat the thread',
+      'is opened to (a circle back with another agent): it joins the thread and costs no ticks.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1320,7 +1330,7 @@ const TOOLS = [
         agent: { type: 'string' },
         team: { type: 'string' },
         body: { type: 'string' },
-        kind: { enum: COMMENT_KINDS },
+        kind: { enum: COMMENT_KINDS }, to: { type: 'string' },
       },
       required: ['goal', 'topic', 'agent', 'team', 'body'],
       additionalProperties: false,
@@ -1329,7 +1339,7 @@ const TOOLS = [
     run: (args, { role }) => boardChange(args, board => {
       const done = commentOn(board, {
         goal: args.goal, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
-        at: now(),
+        to: args.to, at: now(),
       })
       return { ...done, board: titledThread(done, args) }
     }),
@@ -1456,7 +1466,10 @@ const TOOLS = [
     name: 'meeting_hold',
     description: [
       'The team lead (`caller`) holds a scheduled meeting: attendees, minutes (within its',
-      'timebox) and the record its kind needs (scrum-meetings.md, client-and-agile.md).',
+      'timebox) and its record. Capacity (leads and the BA, before planning) stores a record',
+      'the server computes from the team file seats: R, f, C, sigma_C, velocity; planning is',
+      'refused without it and stores commit (Pr(fits)); record.estimates optional.',
+      '(scrum-meetings.md, client-and-agile.md).',
       'Daily: stress/strain + reallocations (no repro by default). Review: one joint',
       'review, refused until every goal of the sprint (every team\'s) is done; demos of',
       'features/improvements; the roster lists every Done goal. The retro follows it.',
@@ -1491,11 +1504,12 @@ const TOOLS = [
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
-          loopBa: orch.analystOf(dirOf(args)),
+          loopBa: orch.analystOf(dirOf(args)), seats: orch.capacitySeatsFor(dirOf(args), args.id),
         }),
       }))
       const clock = orch.clockMeetingHeld(dirOf(args), args.id)
-      const marked = clock === undefined ? held : { ...held, clockMeeting: clock }
+      const marked = clock === undefined
+        ? held : { ...held, clockMeeting: clock, note: orch.meetingNote(dirOf(args), args.id) }
       const report = orch.reportClosed(dirOf(args), args.id)
       return report === undefined ? marked : { ...marked, sprintReport: report }
     },
@@ -1914,11 +1928,7 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => {
-      const meeting = orch.clockMeetingRefusal(dirOf(args))
-      if (meeting !== undefined) throw new Error(`${args.id} cannot be accepted yet: ${meeting}`)
-      return acceptWorkOn(args)
-    },
+    run: args => acceptWorkOn(args),
   },
   {
     name: 'work_complete',
@@ -1930,12 +1940,16 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => {
-      const known = knownSeats(dirOf(args), board).seats
-      const nextRole = (after, done) => demandedRole(after, { ...done, known })
-      const { id, agent } = args
-      return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
-    }),
+    run: args => {
+      const out = boardChange(args, board => {
+        const known = knownSeats(dirOf(args), board).seats
+        const nextRole = (after, done) => demandedRole(after, { ...done, known })
+        const { id, agent } = args
+        return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
+      })
+      orch.stampClosedWork(dirOf(args), args.id)
+      return out
+    },
   },
   {
     name: 'team_board_open',
@@ -2198,7 +2212,10 @@ const TOOLS = [
         replace: { type: 'boolean', description: 'Replace a draft that is still being steered.' },
         sprintLimit: {
           type: 'integer', minimum: 1, maximum: MAX_SPRINT_LIMIT,
-          description: 'Sprints the loop runs before it pauses to ask the client (default 10).',
+          description: [
+            'A cap on the sprints the loop runs before it pauses to ask the client.',
+            'Default: none; the loop runs until the requested work is done.',
+          ].join(' '),
         },
       },
       required: ['ba', 'tasks'],
@@ -2405,7 +2422,9 @@ const TOOLS = [
       'with its view of how the vision was carried out (`notes`). When the vision is',
       'unclear, `askClient` asks the client and pauses the loop until they answer with',
       '/devops continue. Otherwise the loop moves on at once: it drafts the next sprint from',
-      'the backlog and allocates it, or pauses at the sprint limit or when nothing is left.',
+      'the backlog and allocates it, or pauses when the requested work is done, after 2',
+      'sprints in a row that finish nothing, at a sprint limit the client set, or, at',
+      '`sprints` strictness above 66, after every sprint.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2570,7 +2589,8 @@ const TOOLS = [
     name: 'clock_status',
     description: [
       'The shared virtual clock: sprint, day (1-10, Mon-Fri), tick (15 virtual minutes, 32 a',
-      'day, 9 to 5), the meetings due now and next, and the seats the clock waits on. It is the',
+      'day, 9 to 5), the meetings due now and next (each with its id `meeting-xxxxxx`, its old',
+      '`slot` and who attends), and the seats the clock waits on. It is the',
       'one source of truth for the day and the sprint: quote it, never state a day yourself.',
       '`started` is false while the project has no clock file: then skip clock_report.',
     ].join(' '),
@@ -2581,15 +2601,42 @@ const TOOLS = [
     run: args => runAsSeat(args, 'clock'),
   },
   {
+    name: 'meeting_brief',
+    description: [
+      'Read-only: the brief a lead walks into a meeting with. Give `id` (a board meeting id or',
+      'a clock meeting id), or `kind` and `team` (the team\'s open sprint unless `sprint` is',
+      'given). Every kind returns its items of concern. Capacity adds f, the velocity and the',
+      'record the meeting would store; planning adds the capacity record, the candidate goals',
+      'with a suggested budget each and the stored commit chance; daily adds work over budget;',
+      'refinement adds the split cutoff and items far from their estimate; retro adds the',
+      'measured figures, each labelled placeholder or measured. It changes nothing and no',
+      'tool waits on it.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, kind: { enum: [...MEETING_KINDS] },
+        team: { type: 'string' }, sprint: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'meeting-brief'),
+  },
+  {
     name: 'clock_advance',
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
-      'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
-      'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
+      'is due, the person is not in a meeting, and the team is not waiting for the person',
+      '(stop `paused`: the loop is paused or a deadlock is with the client).',
+      'It stops at a due meeting: the team lead',
+      'holds it with meeting_hold, or the person waives it (/devops clock-waive MEETING, by id',
+      'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
       '`delayed` with the fire payload the BA sends;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
+      '`notes` names each virtual week and sprint that ended: relay each in one line.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2627,10 +2674,63 @@ const TOOLS = [
     run: args => runAsSeat(args, 'clock-report'),
   },
   {
+    name: 'schedule_status',
+    description: [
+      'The meeting schedule of the sprint, derived from the board, the rosters and the clock:',
+      'each meeting with its `id` (meeting-xxxxxx) and `slot`, its teams, who attends (leads, and',
+      'the BA and QA, who attend one team at a time), and the note the other leads forward by',
+      'tick 32. Read-only; only held, waived, skipped and forwarded are stored.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule'),
+  },
+  {
+    name: 'schedule_due',
+    description: [
+      'What you attend now (meetings due that list you) and the notes you still owe as a lead',
+      '(forwards not yet sent). Read-only.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-due'),
+  },
+  {
+    name: 'schedule_skip',
+    description: [
+      'An attendee skips a meeting that is not yet held, with the reason; stores the `skipped`',
+      'fact under the meeting id. `meeting` is the id or the old slot.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, meeting: { type: 'string' }, reason: { type: 'string' } },
+      required: ['meeting', 'reason'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-skip'),
+  },
+  {
+    name: 'schedule_forward',
+    description: [
+      'The lead of a team records that it forwarded the notes of a meeting whose BA or QA',
+      'was at another team (due by tick 32 of its day); stores the `forwarded` fact.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, meeting: { type: 'string' } },
+      required: ['meeting'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-forward'),
+  },
+  {
     name: 'work_budget',
     description: [
       'Set the budget of one assignment row in points (default) or hours; the lead of its',
-      'team or Orchestration only.',
+      'team or Orchestration only. `amount` is the figure over-budget checks use; the optional',
+      'low, likely, high (likely required with them) and confidence are stored beside it.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2638,12 +2738,35 @@ const TOOLS = [
         dest, work: { type: 'string' },
         amount: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
         unit: { enum: ['points', 'hours'] },
+        ...RANGE_PROPERTIES,
       },
       required: ['work', 'amount'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'budget'),
+  },
+  {
+    name: 'budget_suggest',
+    description: [
+      'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
+      '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
+      'times likely until 8 closed items measure the multipliers). Returns amount, points,',
+      'ticks (rounded up), percent, low, likely, high,',
+      'confidence and cold. An estimate until measured; store it with work_budget.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, likely: RANGE_PROPERTIES.likely, low: RANGE_PROPERTIES.low,
+        high: RANGE_PROPERTIES.high, confidence: RANGE_PROPERTIES.confidence,
+        unit: { enum: ['points', 'hours'] },
+      },
+      required: ['likely'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'budget-suggest'),
   },
   {
     name: 'work_reassign',
@@ -2833,7 +2956,7 @@ const TOOLS = [
   {
     name: 'strictness_show',
     description: [
-      'The strictness levels in force (security, review, qa, prereqs; 1 lenient to 100',
+      'The strictness levels in force (security, review, qa, prereqs, sprints; 1 lenient to 100',
       'strictest) for the team or one role, with what each level asks of a seat. Only the',
       'person sets them, by typing /devops strictness.',
     ].join(' '),
@@ -3299,8 +3422,36 @@ function refuseOutOfScope(tool, args, board, ctx) {
   if (!verdict.ok) throw new Error(`${tool.name}: ${BOUND_SEAT} has no part in ${args.goal}`)
 }
 
+/**
+ * S-09, log then attend: refuses a tool that records work (or a write tool the
+ * gate table does not name) while a meeting that takes the calling seat is
+ * due. The seat is the bound one, never a typed caller; an unbound server is
+ * strict, so every due meeting counts there. No clock file, no gate.
+ */
+function meetingGate(tool, args) {
+  if (!waitsForMeeting(tool)) return
+  const due = orch.clockMeetingRefusal(dirOf(args), BOUND_SEAT)
+  if (due !== undefined) throw new Error(`${tool.name} waits: ${due}`)
+}
+
+/**
+ * Marks the calling seat active on the clock after a tool that shows it is
+ * not idle (S-23). The mark never fails the call it follows.
+ */
+function markActive(tool, args) {
+  if (!isActivity(tool)) return
+  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  if (!isAgentId(seat)) return
+  try {
+    orch.clockTouch(dirOf(args), seat)
+  } catch {
+    // The work is recorded; a clock that cannot take the mark changes nothing.
+  }
+}
+
 /** Asks the permission table whether the caller may run this tool; returns the role that allowed it. */
 function authorizeCall(tool, args) {
+  meetingGate(tool, args)
   if (tool.annotations?.readOnlyHint && !boundToSeat()) return {}
   const dir = dirOf(args)
   const board = orch.readBoard(dir)
@@ -3333,6 +3484,7 @@ function callTool(id, params) {
     }
     checkArguments(tool, args)
     const result = tool.run(args, authorizeCall(tool, args))
+    markActive(tool, args)
     reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
   } catch (error) {
     reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })

@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Found } from '../types'
-import { CLOCK_FILE, clockPromptLine } from './clock'
+import { CLOCK_LINE_SCRIPT, clockPromptLine } from './clock'
 import { scriptProblem } from './forge'
 import { fencedOutput, untrusted } from './untrusted'
 import {
@@ -47,8 +47,10 @@ const PERSON_WORDS = new Set([
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
-  'comment', 'hours', 'budget', 'reassign', 'status', 'concern', 'close', 'duty', 'roles', 'open',
+  'comment', 'hours', 'budget', 'budget-suggest', 'reassign', 'status', 'concern', 'close', 'duty',
+  'roles', 'open',
   'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report',
+  'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'meeting-brief',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -1668,8 +1670,8 @@ export const register: Register = on => {
           scope: 'session' as const,
         }]
       : []
-    const stored = await $.fs.read(`${root}/${CLOCK_FILE}`).catch(() => undefined)
-    const clockLine = clockPromptLine(stored)
+    const ranClock = await runPluginScript($, CLOCK_LINE_SCRIPT, [])
+    const clockLine = clockPromptLine(ranClock.out, ranClock.ok)
     const clockSection = clockLine === undefined
       ? []
       : [{ id: `${PLUGIN}:clock`, text: clockLine, scope: 'session' as const }]

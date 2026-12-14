@@ -85,7 +85,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 124)
+    assert.equal(tools.length, 130)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -651,12 +651,25 @@ const SPIN = {
   },
 }
 
+/** Holds a spun-up team's capacity meeting, which comes before its planning. */
+async function holdCapacity(c, root, { capacity, lead }) {
+  const held = await c.call('meeting_hold', {
+    dest: root, caller: lead, id: capacity, minutes: 30, attendees: [lead],
+  })
+  assert.notEqual(held.isError, true, held.text)
+  const board = JSON.parse(fs.readFileSync(path.join(root, BOARD), 'utf8'))
+  const { record } = board.meetings[capacity]
+  assert.equal(record.seats[0].agent, lead, 'the lead counts even without a team file')
+  return held
+}
+
 test('meeting_hold again by its lead after a failed clock write marks the clock once',
   async () => {
   const root = tmp()
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
     const up = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
+    await holdCapacity(c, root, up.meetings[0])
     const clockPath = path.join(root, CLOCK_FILE)
     fs.mkdirSync(clockPath, { recursive: true })
     const args = {
@@ -674,7 +687,7 @@ test('meeting_hold again by its lead after a failed clock write marks the clock 
     const again = await c.call('meeting_hold', args)
     assert.notEqual(again.isError, true, again.text)
     assert.equal(again.json().retried, true, 'the board kept the hold; only the clock runs')
-    assert.match(again.json().clockMeeting, /^s1-d1t1-planning-/)
+    assert.match(again.json().clockMeeting, /^meeting-[0-9a-f]{6}$/)
     const twice = await c.call('meeting_hold', args)
     assert.equal(twice.json().clockMeeting, again.json().clockMeeting)
     const clock = JSON.parse(fs.readFileSync(clockPath, 'utf8'))
@@ -694,6 +707,7 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   const { sprint, meetings, setup } = up.json()
   assert.equal(meetings.length, 4, 'every team lead gets a Sprint Planning')
   assert.equal(setup[0].body.versions.node, process.versions.node, 'and a setup payload')
+  await holdCapacity(c, root, meetings[0])
   const held = await c.call('meeting_hold', {
     dest: root, caller: 'agent-a1a1a1', id: meetings[0].id, minutes: 60,
     attendees: ['agent-a1a1a1', 'agent-b1b1b1'],
@@ -1200,6 +1214,7 @@ test('thread_resolve and thread_reply through the server: meeting questions and 
     try {
       const { meetings } = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
       const lead = 'agent-a1a1a1'
+      await holdCapacity(c, root, meetings[0])
       const ask = { openQuestions: ['Is an empty config valid?'], askClient: true }
       const held = await c.call('meeting_hold', {
         dest: root, caller: lead, id: meetings[0].id, minutes: 60, attendees: [lead],

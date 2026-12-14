@@ -18,7 +18,10 @@ const DEV = 'agent-c0c0c0'
 const BA = 'agent-b1b1b1'
 const GOAL = 'goal-111111'
 
-/** A sprint whose allocation names TEAM (`Parsers`, led by LEAD) building GOAL. */
+/**
+ * A sprint whose allocation names TEAM (`Parsers`, led by LEAD) building GOAL,
+ * opened before the capacity meeting: these tests are about the minutes.
+ */
 function sprintBoard() {
   const opened = createSprint(emptyBoard(), { name: 'Sprint 1', at: AT, mint: () => 'aaaaaa' })
   const board = addGoal(opened.board, { goal: GOAL, title: 'Parser', at: AT })
@@ -27,6 +30,7 @@ function sprintBoard() {
   })
   const team = { name: 'Parsers', team: TEAM, lead: LEAD, goals: [GOAL], judges: [] }
   board.allocations[opened.id] = { task: 'fix', teams: [team] }
+  delete board.sprints[opened.id].calendar
   return { sprint: opened.id, board }
 }
 

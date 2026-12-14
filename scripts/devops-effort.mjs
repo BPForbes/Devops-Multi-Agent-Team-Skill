@@ -3,10 +3,14 @@
 // session transcript. These figures only calibrate: virtual time comes from
 // story points on the clock (devops-clock.mjs), never from them.
 import fs from 'node:fs'
+import path from 'node:path'
 
-import { CLOCK_CONFIG } from './devops-clock.mjs'
+import { CLOCK_CONFIG, CLOCK_FILE } from './devops-clock.mjs'
 import { argOf, isMain } from './devops-main.mjs'
-import { need } from './devops-store.mjs'
+import { need, projectPath } from './devops-store.mjs'
+
+/** Where the stop hook appends its effort records, one JSON line each. */
+export const EFFORT_FILE = path.join('.devops', 'effort.jsonl')
 
 const MINUTE_MS = 60000
 /** Gaps longer than this between transcript entries count as this long (the seat waited). */
@@ -107,11 +111,68 @@ function usage(argv) {
   return effortBetween(parseTranscript(fs.readFileSync(file, 'utf8')), from, to)
 }
 
+/** The end of the last record this session wrote to `file`, in ms; undefined when none. */
+function lastStop(file, session) {
+  if (!fs.existsSync(file)) return undefined
+  const mine = fs.readFileSync(file, 'utf8').split('\n').filter(line => line.trim() !== '')
+    .map(line => JSON.parse(line)).filter(row => row.session === session)
+  return mine.length === 0 ? undefined : Date.parse(mine.at(-1).to)
+}
+
+/**
+ * The effort record for a Stop or SubagentStop hook input: tokens and active
+ * time since the session's last record (or its first entry) up to its newest
+ * transcript entry. Undefined when the transcript has nothing new.
+ */
+export function hookRecord(input, { since, seat } = {}) {
+  const entries = parseTranscript(fs.readFileSync(input.transcript_path, 'utf8'))
+  if (entries.length === 0) return undefined
+  const from = since === undefined ? entries[0].ms : since
+  const to = entries.at(-1).ms
+  if (to <= from && since !== undefined) return undefined
+  // The entry at the last stop was counted then: tokens start just after it.
+  const tokens = tokensBetween(entries, since === undefined ? from : since + 1, to)
+  return {
+    session: input.session_id ?? null, event: input.hook_event_name ?? null,
+    seat: seat ?? null, ...effortBetween(entries, from, to), tokens,
+  }
+}
+
+/**
+ * Appends one effort record for the hook input in `text` to the project's
+ * effort file. Only a project that has started its clock is measured. These
+ * figures calibrate; they never move the clock. Returns the record, or
+ * undefined when nothing was written.
+ */
+export function recordStop(text, env = process.env) {
+  const input = JSON.parse(text)
+  const dest = input.cwd ?? env.CLAUDE_PROJECT_DIR ?? process.cwd()
+  if (!fs.existsSync(projectPath(dest, CLOCK_FILE))) return undefined
+  const file = projectPath(dest, EFFORT_FILE)
+  const since = lastStop(file, input.session_id ?? null)
+  const record = hookRecord(input, { since, seat: env.DEVOPS_SEAT })
+  if (record !== undefined) fs.appendFileSync(file, `${JSON.stringify(record)}\n`)
+  return record
+}
+
+/** The hook entry point: it never blocks or fails the session it measures. */
+function hook() {
+  try {
+    recordStop(fs.readFileSync(0, 'utf8'))
+  } catch {
+    // A session that cannot be measured still stops normally.
+  }
+}
+
+const USAGE = 'usage: devops-effort usage --transcript FILE --from ISO --to ISO'
+  + ' | devops-effort hook'
+
 if (isMain(import.meta.url)) {
   try {
     const [word, ...rest] = process.argv.slice(2)
-    need(word === 'usage', 'usage: devops-effort usage --transcript FILE --from ISO --to ISO')
-    console.log(JSON.stringify(usage(rest)))
+    need(word === 'usage' || word === 'hook', USAGE)
+    if (word === 'hook') hook()
+    else console.log(JSON.stringify(usage(rest)))
   } catch (error) {
     console.error(`devops-effort: ${error.message}`)
     process.exitCode = 2

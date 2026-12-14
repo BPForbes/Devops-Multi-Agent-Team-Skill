@@ -260,7 +260,11 @@ Computed from the event log, shown on the board, never stored as truth:
 ## 5. Check-ins and meetings
 
 Every meeting is a typed exchange. Each one is logged and summarised on
-the board. A seat runs no meeting outside the server's tick schedule.
+the board. A seat runs no meeting outside the server's tick schedule, which
+`devops-schedule.mjs` derives on each call from the board, the rosters and the clock
+(rules in `devops-meeting-rules.mjs`, ids `meeting-` plus 6 hex of the slot), so
+the BA and QA attend one team at a time and the other leads forward their notes
+by tick 32.
 
 ### 5.1 Progress check-in
 
@@ -819,6 +823,9 @@ same change.
    is an arbitrary, agreed unit of virtual time. A team lead may set one row's
    budget in hours instead, and the assignee then logs hours
    ([work-items.md](../skills/devops-multi-agent-team/references/work-items.md)).
+   A budget may also carry a low, likely, high and a confidence; `budget_suggest`
+   (`scripts/devops-confidence.mjs`, PERT) turns them into the `amount` that
+   over-budget checks use.
 3. **Cycles and turns.** A **cycle** runs research to security, once through
    the whole chain. A **turn** is one hand-off hop, for example coder to
    reviewer. Every send-back adds one turn to the count, because it sends work
@@ -1112,8 +1119,8 @@ the no-file-access rule). Names and tests carry the rest.
 
 - `devops-allocation.mjs`: turn what the research seats found about a task into
   teams and seats (`references/allocation-research.md`).
-- `devops-assign.mjs`: assignment and leases (sections 4 and 16). The server
-  picks a seat for an item, grants a lease, and returns lapsed items to the queue.
+- `devops-assign.mjs`: assignment (sections 4 and 16). The server picks the
+  least-loaded eligible seat for an item and grants it as primary or secondary.
 - `devops-autopilot.mjs`: autopilot for the first sprint (`references/autopilot.md`).
   Tasks are measured against the mind map, planned into one team per module,
   steered by the Business Analyst, then allocated in one step.
@@ -1196,21 +1203,26 @@ nothing, or leaves persistence to the caller.
 
 - `devops-signatures.mjs`: publication signatures, kept in an LRU cache per
   sprint (`devops-lru.mjs`).
-- `devops-sprint.mjs`: sprint planning, review and retrospective (sections 5.4,
-  5.6 and 5.7). Work is committed within each seat's capacity, committed work is
-  compared with what finished, and retro actions become owned backlog items.
 - `devops-status.mjs`: the client's status words for a work item (a goal),
   derived from the board.
 - `devops-store.mjs`: atomic writes, locks and an idempotent event log (sections
   4.3 and 9).
 - `devops-teams.mjs`: per-team boards (sections 3 and 10). Each team keeps its
   own board.
-- `devops-ticks.mjs`: the server's tick counter (sections 1, 9 and 16.6).
 - `devops-clock.mjs`: the shared [day, tick] virtual clock, its meeting calendar,
   lockstep advance, work reports and waivers (`clock_status`, `clock_advance`,
-  `clock_report`); it supersedes the tick counter for virtual time.
+  `clock_report`). The prompt hook runs `devops-clock-line.mjs`, which prints
+  `clockLine` of the same view.
 - `devops-effort.mjs`: agent active time and tokens read from a session
-  transcript, and the rolling observed ratio (calibration only).
+  transcript, and the rolling observed ratio (calibration only). Its `hook`
+  command takes a Stop or SubagentStop hook input and appends one record
+  (tokens and active time since the session's last record) to
+  `.devops/effort.jsonl`; it is not registered in `hooks/hooks.json` yet.
+- `devops-calibration.mjs`: each closed item's actual ticks beside its
+  estimate, and the figures a retro measures from closed work (f, sigma_C,
+  rho, range multipliers, split cutoff), each labelled placeholder or
+  measured. Derived from the board on every call.
+- `devops-brief.mjs`: the read-only `meeting_brief` for each meeting kind.
 - `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).
 
 ## 16.29 Comments moved out of hooks

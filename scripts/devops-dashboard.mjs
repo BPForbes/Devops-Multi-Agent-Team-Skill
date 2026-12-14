@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { BOARD_FILE, activeGoals, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
+import { closedItems } from './devops-calibration.mjs'
 import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
@@ -122,13 +123,14 @@ function seatSection(board, known) {
   return `## Seats and duty\n\n${table(head, rows)}\nIdle: ${idle}. ${duty.line}.\n\n`
 }
 
-/** The seats fired for not doing what the person said, and who replaced them; none, no section. */
+/** The BA's log of fired seats: who replaced each and what was handed over; none, no section. */
 function firedSection(board) {
   const rows = Object.entries(board.fired ?? {}).map(([seat, f]) => [
     seat, f.role, f.team ?? '-', f.replacement, f.by, f.at, cell(f.reason),
+    (f.handed ?? []).map(row => `${row.id} (${row.goal}, ${row.job})`).join(', ') || '-',
   ])
   if (rows.length === 0) return []
-  const head = ['Seat', 'Role', 'Team', 'Replaced by', 'Fired by', 'At', 'Reason']
+  const head = ['Seat', 'Role', 'Team', 'Replaced by', 'Fired by', 'At', 'Reason', 'Handed off']
   return [`## Fired seats\n\n${table(head, rows)}\n`]
 }
 
@@ -150,6 +152,21 @@ function effortSection(board) {
     .sort((a, b) => a.team.localeCompare(b.team) || a.job.localeCompare(b.job))
     .map(sum => [sum.team, sum.job, toCents(sum.points), toCents(sum.hours)])
   return `## Effort by team and role\n\n${table(['Team', 'Role', 'Points', 'Hours'], rows)}\n`
+}
+
+const CLOSED_SHOWN = 10
+const shown = value => (value === null || value === undefined ? '-' : toCents(value))
+
+/** The newest closed items: actual points beside the estimate, and the z-score. */
+function closedSection(board) {
+  const items = closedItems(board).slice(-CLOSED_SHOWN)
+  if (items.length === 0) return []
+  const rows = items.map(item => [
+    item.work, item.team, shown(item.estimate?.likely), item.ticks, toCents(item.points),
+    shown(item.z),
+  ])
+  const head = ['Work', 'Team', 'Estimate (points)', 'Actual ticks', 'Actual (points)', 'z']
+  return [`## Closed items: actual against estimate\n\n${table(head, rows)}\n`]
 }
 
 function sprintSection(board, loop) {
@@ -182,6 +199,7 @@ export function renderDashboard({
     seatSection(board, known),
     ...firedSection(board),
     effortSection(board),
+    ...closedSection(board),
     ...(note === '' ? [] : [note]),
     goalsSection(board),
     '',

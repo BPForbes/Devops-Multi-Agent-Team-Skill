@@ -8,9 +8,15 @@ import {
   BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import {
-  CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
-  positionOf, report, ticksForPoints, waive,
+  CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, itemView, join,
+  leave, markHeld, meetingsOf, touch,
+  normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
+import { meetingBrief } from './devops-brief.mjs'
+import { closedItems, rangeMultipliers, stampActual } from './devops-calibration.mjs'
+import { capacitySeats } from './devops-capacity.mjs'
+import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
+import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
@@ -40,12 +46,14 @@ import {
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
-import { leadOf } from './devops-roster.mjs'
-import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
+import { analystFor, leadOf } from './devops-roster.mjs'
+import { agendaOf, candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
-import { setStrictness, strictnessView } from './devops-strictness.mjs'
+import {
+  continuesEachSprint, setStrictness, strictnessOf, strictnessView,
+} from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
 import {
@@ -53,7 +61,9 @@ import {
 } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
-import { readMembers, TEAM_DIR } from './devops-teams.mjs'
+import { dueFor, leadSeatsOf, scheduleOf, showRow } from './devops-schedule-load.mjs'
+import { recordForward, recordSkip } from './devops-schedule.mjs'
+import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
   stalledGoals, teamOfGoal,
@@ -134,9 +144,13 @@ export const boardChange = (dest, change) => stateChange(
     return { value: board, ...rest }
   },
 )
-export const readClock = dest => readState(dest, CLOCK_FILE, initialClock())
-const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(), change)
-const storedClock = dest => readState(dest, CLOCK_FILE, undefined)
+export const readClock = dest => normalizeClock(readState(dest, CLOCK_FILE, initialClock()))
+const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(),
+  current => change(normalizeClock(current)))
+const storedClock = dest => {
+  const stored = readState(dest, CLOCK_FILE, undefined)
+  return stored === undefined ? undefined : normalizeClock(stored)
+}
 
 /** What a board change compares against: the allocated sprints and each sprint's status. */
 const sprintsBefore = current => ({
@@ -188,30 +202,111 @@ export function workingSeats(board) {
 /**
  * The board, the clock's teams now and the working seats; `teamsOf` gives the
  * teams of any virtual sprint, for an advance that crosses a rollover.
+ * `leads()` reads the team files for the seats a leads-only meeting takes.
  */
 const clockScope = dest => {
   const board = readBoard(dest)
   const virtual = positionOf(readClock(dest).now).sprint
   const teamsOf = sprint => clockTeams(board, sprint)
-  return { board, teams: teamsOf(virtual), teamsOf, working: workingSeats(board) }
+  const teams = teamsOf(virtual)
+  const rowsOf = team => readMemberRows(teamFile(dest, team))
+  const leads = () => leadSeatsOf(board, teams, { rowsOf })
+  return { board, teams, teamsOf, working: workingSeats(board), leads }
+}
+
+/** The schedule rows of `state` for the clock's teams now: who attends, who forwards. */
+function scheduleRows(dest, state) {
+  const { board, teams } = clockScope(dest)
+  const rowsOf = team => readMemberRows(teamFile(dest, team))
+  return scheduleOf(state, { board, teams, rowsOf })
+}
+
+/** The open board sprint `team` is allocated to (any open one for the joint review). */
+function boardSprintOf(board, team) {
+  const open = Object.entries(board.allocations ?? {})
+    .filter(([id]) => board.sprints?.[id] !== undefined && board.sprints[id].status !== 'closed')
+  const mine = open.find(([, a]) => team === JOINT || a.teams.some(t => t.team === team))
+  return mine?.[0]
+}
+
+/** The items of concern a due meeting takes up (agendaOf), for its board sprint. */
+function itemsOf(board, m) {
+  const sprint = boardSprintOf(board, m.team)
+  return sprint === undefined ? {} : agendaOf(board, { kind: m.kind, sprint, team: m.team })
 }
 
 /** The clock as clock_status shows it; `started` is false until a clock file exists. */
 export function clockNow(dest) {
-  const { teams, working } = clockScope(dest)
-  const view = clockView(readClock(dest), { teams, working })
-  return { ...view, started: storedClock(dest) !== undefined }
+  const { board, teams, working } = clockScope(dest)
+  const state = readClock(dest)
+  const view = clockView(state, { teams, working })
+  const rows = new Map(scheduleRows(dest, state).map(row => [row.id, showRow(row)]))
+  const withUsers = list => list.map(m => ({ ...m, ...rows.get(m.id) }))
+  const due = withUsers(view.due).map(m => ({ ...m, items: itemsOf(board, m) }))
+  return {
+    ...view, due, next: withUsers(view.next),
+    started: storedClock(dest) !== undefined,
+  }
 }
 
 /**
- * The refusal for new work while a clock meeting is due. Undefined when the
- * clock was never started here (no clock file) or nothing is due.
+ * Marks `seat` active on the clock (S-23). Written only when the clock was
+ * started here and the mark would move; the dashboard is left alone.
  */
-export function clockMeetingRefusal(dest) {
+export function clockTouch(dest, seat) {
+  const stored = storedClock(dest)
+  if (stored === undefined) return
+  if (touch(stored, seat).agents[seat].active === stored.agents[seat]?.active) return
+  changeFile(dest, CLOCK_FILE, initialClock(),
+    current => ({ value: touch(normalizeClock(current), seat) }))
+}
+
+/**
+ * Marks a seat active after a word that shows it is not idle. Only a seat
+ * hash is marked, and the mark never fails the word it follows: the word's
+ * own change is already written.
+ */
+function markActive(dest, caller) {
+  if (!isAgentId(caller)) return
+  try {
+    clockTouch(dest, caller)
+  } catch {
+    // A clock that cannot take the mark leaves the word's result as it is.
+  }
+}
+
+/**
+ * Copies a closed clock item's actual ticks onto its work row (S-20). The
+ * clock is read first and the board written after, so the two locks are
+ * never held together. Safe to repeat: the first close wins. Nothing happens
+ * with no clock file or while the item is open.
+ */
+export function stampClosedWork(dest, work) {
+  const clock = storedClock(dest)
+  const item = clock?.items?.[work]
+  if (item?.end === undefined) return
+  if (readBoard(dest).assignments?.[work]?.actual !== undefined) return
+  boardChange(dest, board => {
+    const goal = board.assignments?.[work]?.goal
+    const goalSpans = Object.entries(clock.items)
+      .filter(([id]) => board.assignments?.[id]?.goal === goal)
+      .flatMap(([, other]) => other.spans ?? [])
+    return { board: stampActual(board, { work, item: itemView(work, item), goalSpans }) }
+  })
+}
+
+/**
+ * The refusal for new work while a clock meeting is due that takes `seat`
+ * (a coder is not held by a leads-only capacity meeting; with no seat every
+ * due meeting counts). Undefined when the clock was never started here (no
+ * clock file) or nothing is due.
+ */
+export function clockMeetingRefusal(dest, seat) {
   const stored = storedClock(dest)
   if (stored === undefined) return undefined
-  const { teams } = clockScope(dest)
-  const due = dueMeetings(stored, teams)
+  const { teams, leads } = clockScope(dest)
+  const seats = leads()
+  const due = dueMeetings(stored, teams).filter(m => takesSeat(m, seat, seats))
   if (due.length === 0) return undefined
   return `a meeting is due (${due.map(m => m.id).join(', ')}): the team lead holds it with `
     + 'meeting_hold, or the person waives it with /devops clock-waive due REASON'
@@ -221,20 +316,47 @@ export function clockMeetingRefusal(dest) {
  * Marks the clock's meeting for a board meeting the lead just held; undefined
  * when none matched or the project has no clock file (none is created here).
  * A sprint its final retro just closed still counts (clockTeams), and marking
- * twice for one board meeting marks nothing new, so a retry is safe.
+ * twice for one board meeting marks nothing new, so a retry is safe. The
+ * clock stores the attendees by hash, only those on the roster (team files,
+ * leads and the BA); a typed stranger is dropped.
  */
 export function clockMeetingHeld(dest, meetingId) {
   if (storedClock(dest) === undefined) return undefined
-  const { board, teams } = clockScope(dest)
+  const { board, teams, leads } = clockScope(dest)
   const meeting = board.meetings?.[meetingId]
   if (meeting === undefined || meeting.state !== 'held') return undefined
+  const roster = new Set([...knownSeats(dest, board).seats.map(seat => seat.agent),
+    ...[...leads().values()].flatMap(seats => [...seats])])
+  const attended = (meeting.attendees ?? [])
+    .filter(seat => roster.has(seat) || seat === meeting.lead)
   return clockChange(dest, current => {
     const out = markHeld(current, {
       teams, kind: meeting.kind, team: meeting.team, by: meeting.lead, at: now(),
-      board: meetingId,
+      board: meetingId, attended: meeting.attendees === undefined ? undefined : attended,
     })
     return { value: out.state, meeting: out.meeting }
   }).meeting
+}
+
+/**
+ * The reason the team waits for the person, which holds the shared clock: the
+ * loop is paused, or a deadlock is with the client. Undefined when nothing waits.
+ */
+export function personPause(dest) {
+  const loop = readLoop(dest)
+  const paused = loop?.state === 'running' && loop.pause != null
+  if (paused) return `the loop is paused (${loop.pause.reason})`
+  const asked = Object.values(readBoard(dest).deadlocks ?? {})
+    .filter(d => d.state === 'with_client')
+  return asked.length > 0 ? `${asked.length} deadlock question(s) for the client` : undefined
+}
+
+/** The brief note for a meeting the clock just marked held. */
+export function meetingNote(dest, meetingId) {
+  const meeting = readBoard(dest).meetings?.[meetingId]
+  if (meeting === undefined) return undefined
+  const team = meeting.team ? ` (${meeting.team})` : ''
+  return `Meeting held: ${meeting.kind}${team}; ${clockNow(dest).text}.`
 }
 
 /** The working ticks a clock report names: `ticks`, or `points` at 8 ticks a point. */
@@ -360,6 +482,49 @@ export const analystOf = dest => {
   return ba === undefined ? undefined : successorOf(readBoard(dest), ba)
 }
 
+/**
+ * The seats a capacity meeting counts, read from the team files (knownSeats,
+ * the only source of coder seats before planning): its team's seats with the
+ * lead marked and the BA left out. Undefined for any other meeting.
+ */
+export function capacitySeatsFor(dest, meetingId) {
+  const board = readBoard(dest)
+  const meeting = board.meetings?.[meetingId]
+  if (meeting?.kind !== 'capacity') return undefined
+  return teamCapacitySeats(dest, board, meeting.team)
+}
+
+/** The seats `team`'s capacity counts, read from the team files; its lead is always one. */
+function teamCapacitySeats(dest, board, team) {
+  const ba = analystFor(board, team, { loopBa: analystOf(dest) })
+  const lead = leadOf(board, team)
+  const { seats } = knownSeats(dest, board)
+  const counted = capacitySeats(seats, { team, lead, ba })
+  return counted.some(seat => seat.agent === lead)
+    ? counted : [{ agent: lead, role: 'lead' }, ...counted]
+}
+
+/**
+ * The meeting a brief is for: a board meeting id, a clock meeting id (its
+ * team's open sprint), or a kind and a team (the team's open sprint unless
+ * one is named).
+ */
+function briefTarget(dest, board, { id, kind, team, sprint }) {
+  const onBoard = id === undefined ? undefined : board.meetings?.[id]
+  if (onBoard !== undefined) {
+    return { kind: onBoard.kind, team: onBoard.team, sprint: onBoard.sprint }
+  }
+  const stored = id === undefined ? undefined : storedClock(dest)
+  const row = stored && meetingsOf(stored, clockScope(dest).teams).find(m => m.id === id)
+  need(id === undefined || row !== undefined, `unknown meeting: ${id}`)
+  const where = row ?? { kind, team }
+  const named = where.kind !== undefined && where.team !== undefined
+  need(named, 'name a meeting id, or a kind and a team')
+  const open = sprint ?? boardSprintOf(board, where.team)
+  need(open !== undefined, `team ${where.team} has no open sprint`)
+  return { kind: where.kind, team: where.team, sprint: open }
+}
+
 /** `mayJudge` bound to the seats registered on the project's team boards. */
 export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {}) => {
   const seats = knownSeats(dest, board).seats
@@ -372,6 +537,12 @@ function seatsNow(dest) {
   const board = readBoard(dest)
   const { seats } = knownSeats(dest, board)
   return { idle: idleSeats(board, seats), seats }
+}
+
+/** What the loop's next step weighs: the seats, and whether the person continues each sprint. */
+function stepContext(dest, repo = dest) {
+  const continueEachSprint = continuesEachSprint(strictnessOf(repo, 'sprints'))
+  return { ...seatsNow(dest), continueEachSprint }
 }
 
 function draftView(draft) {
@@ -594,7 +765,7 @@ function advanceLoop(dest, roots, repo = dest) {
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
-  const step = nextStep(loop, readBoard(dest), seatsNow(dest))
+  const step = nextStep(loop, readBoard(dest), stepContext(dest, repo))
   if (step.action === 'pause') {
     loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
     return { action: 'paused', reason: step.reason }
@@ -617,7 +788,7 @@ function stepLoop(dest, roots, repo = dest) {
   const draft = readDraft(dest)
   const loop = readLoop(dest)
   const open = loop !== undefined
-    && nextStep(loop, readBoard(dest), seatsNow(dest)).action === 'draft'
+    && nextStep(loop, readBoard(dest), stepContext(dest, repo)).action === 'draft'
   if (draft?.state === 'steering' && draft.questions.length === 0 && open) {
     return { action: 'allocated', ...allocateDraft(dest, roots, draft.ba, repo) }
   }
@@ -639,10 +810,12 @@ const WORDS = {
   // Orchestration moves the clock as far as lockstep, meetings and the
   // person allow.
   'clock-advance'({ dest, input }) {
-    const { teamsOf, working } = clockScope(dest)
+    const { teamsOf, working, leads } = clockScope(dest)
     const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
+    const pause = personPause(dest)
+    const seats = leads()
     const out = clockChange(dest, current => {
-      const moved = advance(current, { teams: teamsOf, working, ticks })
+      const moved = advance(current, { teams: teamsOf, working, ticks, pause, leads: seats })
       const { state, ...rest } = moved
       return { value: state, ...rest }
     })
@@ -651,14 +824,14 @@ const WORDS = {
     return {
       moved: out.moved, stop: out.stop, clock: view.text, due: view.due,
       waiting_on: view.waiting_on,
-      delayed: out.delayed, carry: out.carry, ...(ba === undefined ? {} : { ba }),
+      delayed: out.delayed, carry: out.carry, notes: out.notes, ...(ba === undefined ? {} : { ba }),
     }
   },
   // A seat records its working ticks on its own work, or idle ticks.
   // No clock file: the project runs without one, and none is started here.
   'clock-report'({ dest, input }) {
     if (storedClock(dest) === undefined) return { skipped: 'no clock' }
-    const { board, teams } = clockScope(dest)
+    const { board, teams, leads } = clockScope(dest)
     const idle = input.idle === true
     if (!idle) {
       const row = board.assignments?.[input.work]
@@ -669,10 +842,12 @@ const WORDS = {
     const out = clockChange(dest, current => {
       const made = report(current, {
         seat: input.caller, work: input.work, ticks, done: input.done === true, idle, teams,
+        leads: leads(),
       })
       const { state, ...rest } = made
       return { value: state, ...rest }
     })
+    if (out.item?.end !== undefined) stampClosedWork(dest, input.work)
     return { ...out, clock: clockNow(dest).text }
   },
   // The person waives a clock meeting, or every due one with "due".
@@ -692,6 +867,46 @@ const WORDS = {
       value: join(current, { teams, meeting: input.meeting, at: now() }).state,
     }))
     return { joined: input.meeting, clock: clockNow(dest).text }
+  },
+  // The brief for one meeting, read-only: nothing is stored or waits on it.
+  'meeting-brief'({ dest, input }) {
+    const board = readBoard(dest)
+    const where = briefTarget(dest, board, input)
+    const lead = where.kind === 'capacity' && leadOf(board, where.team) !== undefined
+    const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
+    return meetingBrief(board, { ...where, seats })
+  },
+  // The derived schedule of the sprint, read-only: nothing is stored for it.
+  schedule({ dest }) {
+    return { schedule: scheduleRows(dest, readClock(dest)).map(showRow) }
+  },
+  // What the calling seat attends now and the notes it still owes.
+  'schedule-due'({ dest, input }) {
+    const due = dueFor(scheduleRows(dest, readClock(dest)), input.caller)
+    return { attend: due.attend.map(showRow), forward: due.forward.map(showRow) }
+  },
+  // An attendee skips a meeting: stores the `skipped` fact.
+  'schedule-skip'({ dest, input }) {
+    need(storedClock(dest) !== undefined, 'no clock is running here')
+    const out = clockChange(dest, current => {
+      const { meeting, reason } = input
+      const rows = scheduleRows(dest, current)
+      const made = recordSkip(current, { rows, meeting, by: input.caller, reason, at: now() })
+      return { value: made.state, meeting: made.meeting }
+    })
+    return { skipped: out.meeting }
+  },
+  // A lead forwards the notes a meeting owed: stores the `forwarded` fact.
+  'schedule-forward'({ dest, input }) {
+    need(storedClock(dest) !== undefined, 'no clock is running here')
+    const out = clockChange(dest, current => {
+      const rows = scheduleRows(dest, current)
+      const made = recordForward(current, {
+        rows, meeting: input.meeting, by: input.caller, at: now(),
+      })
+      return { value: made.state, meeting: made.meeting }
+    })
+    return { forwarded: out.meeting }
   },
   'clock-leave'({ dest }) {
     clockChange(dest, current => ({ value: leave(current, { at: now() }).state }))
@@ -828,11 +1043,15 @@ const WORDS = {
   budget({ dest, input }) {
     const out = boardChange(dest, board => {
       const next = setBudget(board, {
-        work: input.work, amount: input.amount, unit: input.unit, by: input.caller, at: now(),
+        ...input, by: input.caller, at: now(),
       })
       return { board: next, budget: budgetOf(next, input.work).budget }
     })
     return { work: input.work, budget: out.budget }
+  },
+  // Read-only: a suggested budget from a likely value and an optional range.
+  'budget-suggest'({ dest, input }) {
+    return suggest(input, rangeMultipliers(closedItems(readBoard(dest))))
   },
   // The stalled goals come from the board the change holds, inside the lock.
   reassign({ dest, input }) {
@@ -957,11 +1176,11 @@ const WORDS = {
     })
     return { passed: out.passed }
   },
-  'loop-status'({ dest }) {
+  'loop-status'({ dest, input }) {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    const next = nextStep(loop, readBoard(dest), seatsNow(dest))
+    const next = nextStep(loop, readBoard(dest), stepContext(dest, repoOf(dest, input)))
     return { ...shown, next, team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
@@ -1111,7 +1330,8 @@ const WORD_FLAGS = Object.freeze({
     '--resolve': 0,
   },
   hours: { '--points': 1, '--note': Infinity },
-  budget: { '--unit': 1 },
+  budget: { '--unit': 1, '--low': 1, '--likely': 1, '--high': 1, '--confidence': 1 },
+  budgetSuggest: { '--unit': 1, '--low': 1, '--high': 1, '--confidence': 1 },
   concern: { '--tree': 1 },
   reassign: { '--reason': Infinity },
   duty: { '--assign': 0, '--signer': 1, '--lend': 1 },
@@ -1169,10 +1389,23 @@ function hoursInput(words) {
   }
 }
 
-/** `budget WORK AMOUNT [--unit points|hours]` (the unit may also follow the amount). */
+/** `budget WORK AMOUNT [--unit points|hours] [--low N --likely N --high N --confidence P]`. */
 function budgetInput(words) {
   const { rest, flag } = splitFlags(words, WORD_FLAGS.budget)
-  return { work: rest[0], amount: Number(rest[1]), unit: flag('--unit') ?? rest[2] }
+  return {
+    work: rest[0], amount: Number(rest[1]), unit: flag('--unit') ?? rest[2],
+    low: numberOf(flag('--low')), likely: numberOf(flag('--likely')),
+    high: numberOf(flag('--high')), confidence: numberOf(flag('--confidence')),
+  }
+}
+
+/** `budget-suggest LIKELY [--low N --high N --confidence P --unit points|hours]`. */
+function budgetSuggestInput(words) {
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.budgetSuggest)
+  return {
+    likely: numberOf(rest[0]), low: numberOf(flag('--low')), high: numberOf(flag('--high')),
+    confidence: numberOf(flag('--confidence')), unit: flag('--unit'),
+  }
 }
 
 /** `concern GOAL found|fixed BRANCH COMMIT [--tree T]`. */
@@ -1229,6 +1462,7 @@ function workItemInput(word, words) {
     case 'comment': return commentInput(words)
     case 'hours': return hoursInput(words)
     case 'budget': return budgetInput(words)
+    case 'budget-suggest': return budgetSuggestInput(words)
     case 'reassign': return reassignInput(words)
     case 'concern': return concernInput(words)
     case 'close': return { goal: words[0] }
@@ -1241,12 +1475,21 @@ function workItemInput(word, words) {
   }
 }
 
+/** `meeting-brief ID`, or `meeting-brief KIND TEAM [SPRINT]`. */
+function briefInput([first, team, sprint]) {
+  if (team === undefined) return { id: first }
+  return { kind: first, team, ...(sprint === undefined ? {} : { sprint }) }
+}
+
 /** The input a clock word takes from what is typed after it; undefined for other words. */
 function clockInput(word, words) {
   const [first, ...rest] = words
   switch (word) {
     case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
     case 'clock-join': return { meeting: first }
+    case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
+    case 'schedule-forward': return { meeting: first }
+    case 'meeting-brief': return briefInput(words)
     case 'clock-report': {
       const ticks = rest[0] === undefined ? undefined : Number(rest[0])
       return { work: first, ticks, done: words.includes('--done') }
@@ -1396,16 +1639,24 @@ if (isMain(import.meta.url)) {
 }
 
 
-/** Runs one /devops word on the project at `dest`, logging the outcome. */
+/**
+ * Runs one /devops word on the project at `dest`, logging the outcome. A word that records work waits while a meeting that
+ * takes the caller is due (S-09, as authorizeCall does for the tools).
+ */
 export function runWord(dest, word, input = {}, { roots, person = false } = {}) {
   const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)
   const caller = input.caller ?? null
   try {
+    if (GATE_REFUSE_WORDS.includes(wordOf(word))) {
+      const due = clockMeetingRefusal(dest, input.caller)
+      need(due === undefined, `${wordOf(word)} waits: ${due}`)
+    }
     const role = guard(readBoard(dest), wordOf(word), input, {
       person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
     })
     const result = run({ dest, roots, input: { ...input, granted: role } })
+    if (ACTIVITY_WORDS.includes(wordOf(word))) markActive(dest, caller)
     recordLog(dest, { word, caller, ok: true })
     return result
   } catch (error) {
