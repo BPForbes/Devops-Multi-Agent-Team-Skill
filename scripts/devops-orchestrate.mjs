@@ -1242,8 +1242,10 @@ const WORDS = {
     const lead = leadOf(board, team)
     need(lead !== undefined && lead === input.caller,
       `only the lead of the goal's team (${lead ?? 'none'}) raises a deadlock`)
+    const limit = reworkLimitOf(readLoop(dest))
     return boardChange(dest, current => raiseDeadlock(current, {
       goal: input.goal, team, lead: input.caller, reason: input.reason, at: now(), mint: mintFresh,
+      limit,
     }))
   },
   'deadlock-resolve'({ dest, input }) {
@@ -1333,8 +1335,10 @@ const WORDS = {
   // The lead raises the team's noted blockers at the daily; only these are
   // ever mentioned.
   'blocker-raise'({ dest, input }) {
-    const rows = Object.entries(readBoard(dest).assignments ?? {})
-    const items = rows.filter(([, w]) => w.team === input.team).map(([id]) => id)
+    const board = readBoard(dest)
+    const rows = Object.entries(board.assignments ?? {})
+    const goals = Object.keys(board.goals).filter(g => teamOfGoal(board, g) === input.team)
+    const items = [...rows.filter(([, w]) => w.team === input.team).map(([id]) => id), ...goals]
     const out = blockersChange(dest, state => raiseBlockers(state, {
       items, meeting: input.meeting, at: now(),
     }))

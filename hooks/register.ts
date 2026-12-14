@@ -481,7 +481,7 @@ async function unknownOutcome($: EngineInterface, word: string, since: string): 
   const found = parsedOutcome(checked.out)
   if (found === 'applied') return `${lead}, but the log shows it was applied. Do not run it again.`
   if (found === 'refused') return `${lead}; the log shows it was refused, so nothing changed.`
-  return `${lead}, and the log has no record of it, so it was not applied. It may be run again.`
+  return `${lead}, and the log has no record of it. A log write can fail, so check the state before running it again.`
 }
 
 function parsedOutcome(out: string | undefined): string | undefined {

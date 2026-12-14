@@ -178,3 +178,13 @@ test('the dashboard shows the vision and the files with hashes, deadlocks first'
   const row = /\| deadlock-[0-9a-f]{6} \| goal-3c9e41 \|/
   assert.match(text, row)
 })
+
+test('a reworked goal climbs research and circle-back before its lead raises it', () => {
+  const board = boardWith({ returns: 3 })
+  assert.throws(() => raise(board, { limit: 3 }), /record research first/)
+  const climbed = ['research', 'circle-back'].reduce((b, rung) => escalateGoal(b, {
+    goal: GOAL, rung, by: LEAD, limit: 3, note: 'asked', at: AT,
+  }), board)
+  assert.match(raise(climbed, { limit: 3 }).id, /^deadlock-/)
+  assert.match(raise(boardWith({ standups: 2 }), { limit: 3 }).id, /^deadlock-/)
+})

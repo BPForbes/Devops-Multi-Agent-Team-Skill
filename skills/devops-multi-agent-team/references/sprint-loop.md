@@ -129,7 +129,7 @@ The client types the limits; nobody edits `.devops/loop.json`.
 
 When a typed word times out, the hook reads the word log (`outcome`) before
 anyone runs it again. It says the word was applied (do not run it again),
-was refused (nothing changed), or left no record (it may be run again).
+was refused (nothing changed), or left no record (check the state before running it again, since a log write can fail).
 
 ## 10. Blockers
 

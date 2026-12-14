@@ -1197,7 +1197,7 @@ test('with no token the person word is not run and the user is told', async ($, 
 
 const SILENT_CASES = [
   ['applied', 'Do not run it again'], ['refused', 'nothing changed'],
-  ['unknown', 'may be run again'],
+  ['unknown', 'check the state before running it again'],
 ]
 for (const [outcome, said] of SILENT_CASES) {
   test(`a word that times out is checked against the log: ${outcome}`, async ($, on) => {

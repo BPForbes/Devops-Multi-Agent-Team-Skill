@@ -109,10 +109,16 @@ export function escalateGoal(board, { goal, rung, by, limit, note, at }) {
   return next
 }
 
-/** The team lead raises a stalled goal. */
-export function raiseDeadlock(board, { goal, team, lead, reason, at, mint }) {
+/**
+ * The team lead raises a stalled goal. A goal sent back `limit` times has climbed the research and
+ * circle-back rungs first; one stalled only by standups raises directly.
+ */
+export function raiseDeadlock(board, { goal, team, lead, reason, at, mint, limit }) {
   const next = structuredClone(board)
   need(next.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
+  const reworked = limit !== undefined && returnsOf(next.goals[goal]) >= limit
+  need(!reworked || nextRung(next.goals[goal]) === 'raise',
+    `${goal} was sent back ${limit} times or more; record ${nextRung(next.goals[goal])} first`)
   need(filled(reason), 'a deadlock needs a reason')
   const deadlocks = next.deadlocks ?? {}
   const open = Object.values(deadlocks).find(d => d.goal === goal && d.state !== 'forwarded')

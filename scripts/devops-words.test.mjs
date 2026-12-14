@@ -5,6 +5,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { tempDir } from './devops-test-tmp.mjs'
+import { BOARD_FILE } from './devops-board.mjs'
 import { hasWord, runWord, WORD_NAMES, wordOf } from './devops-orchestrate.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -78,6 +79,25 @@ test('a failed install notes a blocker; clearing it before the daily leaves noth
     { cleared: true })
   assert.deepEqual(runWord(dest, 'blocker-raise', { ...orch, team: 'team-1a2b3c' }).raised, [])
   assert.deepEqual(runWord(dest, 'blockers', { caller: 'agent-0a0a0a' }).blockers, [])
+})
+
+test('a failed install on a goal alone is still raised at its team daily', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const file = path.join(dest, '.devops', 'package-requests.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ requests: { 'package-00000b': {
+    id: 'package-00000b', goal: 'goal-3c9e41', name: 'zod', by: 'agent-0a0a0a',
+    why: 'validation', state: 'approved',
+  } } }))
+  fs.mkdirSync(path.dirname(path.join(dest, BOARD_FILE)), { recursive: true })
+  fs.writeFileSync(path.join(dest, BOARD_FILE), JSON.stringify({
+    goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    allocations: { 'sprint-000001': { teams: [{ team: 'team-1a2b3c', goals: ['goal-3c9e41'] }] } },
+  }))
+  runWord(dest, 'package-result', { ...orch, id: 'package-00000b', result: 'failed' })
+  const raised = runWord(dest, 'blocker-raise', { ...orch, team: 'team-1a2b3c' }).raised
+  assert.deepEqual(raised.map(b => b.item), ['goal-3c9e41'])
 })
 
 test('only the person sets the limits or overrides a refused package', () => {
