@@ -70,7 +70,7 @@ const EXISTING_ORCHESTRATION_ONLY = {
   board_allow_same_team: /goal is not on the board: x/,
   work_assign: /goal is not on the board: x/,
   autopilot_draft: /is an agent hash: x/,
-  loop_advance: /Cannot read properties of undefined/,
+  loop_advance: /no-sprint/,
   catalog_finalize: /x is not final/,
 }
 
