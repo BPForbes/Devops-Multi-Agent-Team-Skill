@@ -202,7 +202,8 @@ test('a push is refused when no QA note exists', async ($, on) => {
   expect(noQa.isError ?? noQa.deny).toBeTruthy()
 })
 
-test('every refusal on the publish path tells the agent to stop, not to find another route', async ($, on) => {
+test('every refusal on the publish path tells the agent to stop, not to find another route',
+  async ($, on) => {
   const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const noGrant = await $.tool.call({ tool: 'Bash', command: 'git push origin HEAD' })
@@ -210,7 +211,8 @@ test('every refusal on the publish path tells the agent to stop, not to find ano
   state.set('pushAuthorized', TREE)
   const written = await $.tool.call({ tool: 'mcp__github__push_files', owner: 'o', repo: 'r' })
   expect(String(written.deny)).toContain('Stop: do not try another')
-  const other = await $.tool.call({ tool: 'mcp__github__create_pull_request', owner: 'x', repo: 'y' })
+  const other = await $.tool.call({ tool: 'mcp__github__create_pull_request', owner: 'x',
+    repo: 'y' })
   expect(String(other.deny)).toContain('Stop: do not try another')
 })
 

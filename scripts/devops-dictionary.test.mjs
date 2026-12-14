@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { DICTIONARY, dictionaryTable, lookupPhrase } from './devops-dictionary.mjs'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DOC = path.join(root, 'skills', 'devops-multi-agent-team', 'references', 'business-dictionary.md')
+const DOC = path.join(root, 'skills', 'devops-multi-agent-team', 'references',
+  'business-dictionary.md')
 
 test('every tool the dictionary starts is a real tool of the MCP server', () => {
   const server = fs.readFileSync(path.join(root, 'mcp', 'server.mjs'), 'utf8')
@@ -32,7 +33,8 @@ test('the rework ladder is reachable by its lingo', () => {
 test('a phrase matches whole and in any case; no match is an empty list', () => {
   assert.equal(lookupPhrase('CIRCLE BACK tomorrow')[0].phrase, 'circle back')
   assert.deepEqual(lookupPhrase('nothing to see here'), [])
-  assert.deepEqual(lookupPhrase('the spiked drink'), [], 'a phrase inside a longer word is no match')
+  assert.deepEqual(lookupPhrase('the spiked drink'), [],
+    'a phrase inside a longer word is no match')
   assert.deepEqual(lookupPhrase(undefined), [])
 })
 

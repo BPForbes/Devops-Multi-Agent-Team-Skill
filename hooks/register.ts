@@ -229,7 +229,7 @@ async function chatPush($: EngineInterface): Promise<string> {
   return grantPush($, ids, IMPLIED_RISK, [], steps)
 }
 
-/** Ends a refusal on the publish path: the agent stops, it does not look for another route. */
+/** The end of a refusal on the publish path: no other route is to be tried. */
 const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to get around this; '
   + 'report it and wait for the person.'
 

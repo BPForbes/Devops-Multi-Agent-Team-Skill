@@ -11,6 +11,7 @@ import { readLog } from './devops-log.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
+import { REWORK_LIMIT } from './devops-vision.mjs'
 
 export { readBoard, readLog }
 
@@ -371,8 +372,8 @@ export function setReport(dest, goal, state) {
   })
 }
 
-/** Adds `count` send-backs (the rework limit, 3) to a goal's history, which makes it stalled. */
-export function stall(dest, goal, count = 3) {
+/** Adds `count` send-backs (the rework limit by default) to a goal's history: it is stalled. */
+export function stall(dest, goal, count = REWORK_LIMIT) {
   const entries = Array.from({ length: count }, () => ({ at: AT, event: 'returned' }))
   boardChange(dest, board => {
     board.goals[goal].history.push(...entries)

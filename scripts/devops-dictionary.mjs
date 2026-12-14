@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// The business dictionary: team lingo, and the part of the MCP each phrase starts.
+// The business dictionary: team lingo, and the part of the MCP each phrase
+// starts.
 import { argOf, isMain } from './devops-main.mjs'
 
 /**
@@ -132,7 +133,8 @@ const escaped = phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 export function lookupPhrase(text) {
   const heard = String(text ?? '')
   return DICTIONARY.flatMap(entry => {
-    const phrase = entry.phrases.find(p => new RegExp(`(?<![\\w-])${escaped(p)}(?![\\w-])`, 'i').test(heard))
+    const phrase = entry.phrases.find(p => new RegExp(`(?<![\\w-])${escaped(p)}(?![\\w-])`,
+      'i').test(heard))
     return phrase === undefined ? [] : [{ ...entry, phrase }]
   })
 }
@@ -159,7 +161,8 @@ export function dictionaryTable() {
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2)
   if (argv[0] === 'table') console.log(dictionaryTable())
-  else if (argv[0] === 'lookup') console.log(JSON.stringify(lookupPhrase(argOf(argv, '--text')), null, 2))
+  else if (argv[0] === 'lookup') console.log(JSON.stringify(lookupPhrase(argOf(argv, '--text')),
+    null, 2))
   else {
     console.error('usage: devops-dictionary table | lookup --text TEXT')
     process.exitCode = 2

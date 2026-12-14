@@ -81,7 +81,8 @@ test('the loop may set its own rework limit, from 1 to 10, and the scan follows 
 })
 
 const climb = (board, rung, extra = {}) => escalateGoal(board, {
-  goal: GOAL, rung, by: LEAD, limit: 3, note: 'asked the researcher about the parser', at: LATER, ...extra,
+  goal: GOAL, rung, by: LEAD, limit: 3, note: 'asked the researcher about the parser', at: LATER,
+    ...extra,
 })
 
 test('after the limit the lead climbs research, circle-back, then raise, in order and once', () => {
@@ -100,9 +101,11 @@ test('after the limit the lead climbs research, circle-back, then raise, in orde
 })
 
 test('a rung needs the limit reached, a note, and a goal on the board', () => {
-  assert.throws(() => climb(boardWith({ returns: 2 }), 'research'), /sent back 2 times; the limit is 3/)
+  assert.throws(() => climb(boardWith({ returns: 2 }), 'research'),
+    /sent back 2 times; the limit is 3/)
   assert.throws(() => climb(boardWith({ returns: 3 }), 'research', { note: ' ' }), /what was asked/)
-  assert.throws(() => climb(boardWith({ returns: 3 }), 'research', { goal: 'goal-ffffff' }), /not on the board/)
+  assert.throws(() => climb(boardWith({ returns: 3 }), 'research', { goal: 'goal-ffffff' }),
+    /not on the board/)
 })
 
 test('the lead raises; the BA gives the vision; feedback goes to the lead', () => {

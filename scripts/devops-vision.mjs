@@ -67,7 +67,8 @@ export function nextRung(row) {
 }
 
 /** The goals that have stopped moving: unchanged across `standups` held standups of their team. */
-export function stalledGoals(board, { standups = STALL_STANDUPS, reworkLimit = REWORK_LIMIT } = {}) {
+export function stalledGoals(board, { standups = STALL_STANDUPS,
+  reworkLimit = REWORK_LIMIT } = {}) {
   const open = new Set(Object.values(board.deadlocks ?? {})
     .filter(d => d.state !== 'forwarded').map(d => d.goal))
   const found = []
