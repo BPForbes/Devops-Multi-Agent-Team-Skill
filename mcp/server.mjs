@@ -46,7 +46,7 @@ import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
 import { demandedRole } from '../scripts/devops-duty.mjs'
-import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
+import { isAgentId, isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { afterHandoff, memoryTools } from './memory-tools.mjs'
@@ -2750,7 +2750,8 @@ const TOOLS = [
     description: [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
-      'times likely). Returns amount, points, ticks (rounded up), percent, low, likely, high,',
+      'times likely until 8 closed items measure the multipliers). Returns amount, points,',
+      'ticks (rounded up), percent, low, likely, high,',
       'confidence and cold. An estimate until measured; store it with work_budget.',
     ].join(' '),
     inputSchema: {
@@ -3438,8 +3439,8 @@ function meetingGate(tool, args) {
  */
 function markActive(tool, args) {
   if (!isActivity(tool)) return
-  const seat = claimedCaller(args)
-  if (seat === 'orchestration') return
+  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args)
+  if (!isAgentId(seat)) return
   try {
     orch.clockTouch(dirOf(args), seat)
   } catch {

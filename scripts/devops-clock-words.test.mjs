@@ -418,3 +418,18 @@ test('a corrupt clock file fails closed: a gated word errors instead of passing'
   fs.writeFileSync(path.join(dest, CLOCK_FILE), JSON.stringify({ now: 0, calendars: { 1: 9 } }))
   assert.throws(() => call(dest, 'hours', SEAT.coder, { work: work.main, hours: 1 }), /calendar/)
 })
+
+test('the activity mark never fails the word it follows, and marks seat hashes only', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const goal = Object.keys(readBoard(dest).goals)[0]
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  call(dest, 'comment', SEAT.coder, { goal, text: 'a question' })
+  assert.equal(readClock(dest).agents[SEAT.coder].active, readClock(dest).now - 1)
+  call(dest, 'comment', ORCHESTRATION, { goal, text: 'a note' })
+  assert.equal(readClock(dest).agents[ORCHESTRATION], undefined, 'not a seat: no row')
+  fs.writeFileSync(path.join(dest, CLOCK_FILE), '{ not json')
+  const before = Object.keys(readBoard(dest).threads).length
+  call(dest, 'comment', SEAT.coder, { goal, text: 'posted with a broken clock' })
+  assert.equal(Object.keys(readBoard(dest).threads).length, before + 1)
+})

@@ -112,8 +112,8 @@ export function percentile(values, p) {
   return sorted[below] + (sorted[above] - sorted[below]) * (at - below)
 }
 
-const sourced = ({ have, needs }) => ({
-  source: have >= needs ? MEASURED : PLACEHOLDER, needs, have,
+const sourced = ({ have, needs, ...rest }) => ({
+  source: have >= needs ? MEASURED : PLACEHOLDER, needs, have, ...rest,
 })
 const labelled = (value, have) => ({ value, ...sourced(have) })
 
@@ -133,14 +133,25 @@ function focusSprints(board, team, current) {
     .map(([id]) => id).slice(-VELOCITY_SPRINTS)
 }
 
+/** True when every goal `team` finished in `sprint` has points: its delivery can be counted. */
+function sized(board, sprint, team) {
+  const row = (board.allocations?.[sprint]?.teams ?? []).find(t => t.team === team)
+  return (row?.goals ?? []).map(goal => board.goals[goal])
+    .filter(goal => goal?.state === 'done' && goal.sprint === sprint)
+    .every(goal => goal.points !== undefined)
+}
+
 /**
  * The focus factor f of `team`: delivered points over raw points R, the mean
  * of its last three sprints with a capacity record (one is enough). The plan
  * text divides by capacity points, which already hold f; raw points are used.
+ * A sprint with a done goal that was never sized is left out and counted in
+ * `unsized_sprints`: its delivery would read as too low.
  */
 export function focusFactor(board, { team, sprint }) {
-  const sprints = focusSprints(board, team, sprint)
-  const have = { have: sprints.length, needs: 1 }
+  const all = focusSprints(board, team, sprint)
+  const sprints = all.filter(id => sized(board, id, team))
+  const have = { have: sprints.length, needs: 1, unsized_sprints: all.length - sprints.length }
   if (sprints.length === 0) return labelled(FOCUS_PLACEHOLDER, have)
   const shares = sprints.map(id =>
     deliveredPoints(board, id, team) / capacityOf(board, id, team).raw_points)
@@ -150,12 +161,15 @@ export function focusFactor(board, { team, sprint }) {
 
 /**
  * The capacity spread sigma_C of `team`: the sample deviation of its last
- * three velocities, else the placeholder share of `capacity`.
+ * three velocities, else the placeholder share of `capacity` (null when no
+ * capacity is known). Velocities count closed sprints only, so a sprint whose
+ * retro is running joins at the next one.
  */
 export function capacitySpread(board, { team, capacity }) {
   const velocity = velocityOf(board, team)
   const have = { have: velocity === null ? 0 : VELOCITY_SPRINTS, needs: VELOCITY_SPRINTS }
-  return labelled(velocity === null ? SIGMA_C_SHARE * capacity : velocity.sd, have)
+  const share = capacity === undefined ? null : SIGMA_C_SHARE * capacity
+  return labelled(velocity === null ? share : velocity.sd, have)
 }
 
 /** The z-scores of the closed items of each sprint with two or more of them. */
@@ -225,8 +239,10 @@ export function splitCutoff(items) {
  */
 export function calibrationFor(board, { team, sprint } = {}) {
   const items = closedItems(board)
+  const capacity = capacityOf(board, sprint, team)?.capacity_points
   return {
     f: focusFactor(board, { team, sprint }),
+    sigma_c: capacitySpread(board, { team, capacity }),
     rho: correlation(items),
     multipliers: rangeMultipliers(items),
     split_cutoff: splitCutoff(items),

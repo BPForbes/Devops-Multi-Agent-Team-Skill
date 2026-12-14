@@ -59,7 +59,7 @@ function sampleSd(values, mean) {
 
 /** Mean and sd of delivered points over the last three closed sprints; null before that. */
 export function velocityOf(board, team) {
-  const closed = Object.entries(board.sprints)
+  const closed = Object.entries(board.sprints ?? {})
     .filter(([id, row]) => row.status === 'closed' && teamPlayed(board, id, team))
     .slice(-VELOCITY_SPRINTS)
   if (closed.length < VELOCITY_SPRINTS) return null

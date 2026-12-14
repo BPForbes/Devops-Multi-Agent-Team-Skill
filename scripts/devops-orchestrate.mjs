@@ -262,6 +262,20 @@ export function clockTouch(dest, seat) {
 }
 
 /**
+ * Marks a seat active after a word that shows it is not idle. Only a seat
+ * hash is marked, and the mark never fails the word it follows: the word's
+ * own change is already written.
+ */
+function markActive(dest, caller) {
+  if (!isAgentId(caller)) return
+  try {
+    clockTouch(dest, caller)
+  } catch {
+    // A clock that cannot take the mark leaves the word's result as it is.
+  }
+}
+
+/**
  * Copies a closed clock item's actual ticks onto its work row (S-20). The
  * clock is read first and the board written after, so the two locks are
  * never held together. Safe to repeat: the first close wins. Nothing happens
@@ -1635,7 +1649,7 @@ export function runWord(dest, word, input = {}, { roots, person = false } = {}) 
       person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
     })
     const result = run({ dest, roots, input: { ...input, granted: role } })
-    if (caller !== null && ACTIVITY_WORDS.includes(wordOf(word))) clockTouch(dest, caller)
+    if (ACTIVITY_WORDS.includes(wordOf(word))) markActive(dest, caller)
     recordLog(dest, { word, caller, ok: true })
     return result
   } catch (error) {

@@ -101,7 +101,8 @@ A budget may carry `low`, `likely`, `high` (low <= likely <= high; `likely` is
 required with the others) and a `confidence` between 0 and 1, stored beside
 `amount`, which stays the figure over-budget checks use. Get an `amount` with
 `budget_suggest` (read-only, PERT: mean + z * spread; with only `likely` it
-uses 0.7 and 1.75 times it at 85%, marked `cold`), then store it with
+uses the cold-start multipliers at 85%, marked `cold`: 0.7 and 1.75 until 8
+closed items measure them), then store it with
 `work_budget`. It is an estimate until measured.
 
 A log entry is hours (above 0, at most 24) or points (above 0, at most

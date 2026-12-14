@@ -139,9 +139,10 @@ function sprintBoard(rows, open = []) {
 
 test('f is delivered over raw points, the mean of the last 3 sprints with a record', () => {
   const none = focusFactor(sprintBoard([]), { team: 'A' })
-  assert.deepEqual(none, { value: FOCUS_PLACEHOLDER, source: 'placeholder', needs: 1, have: 0 })
+  assert.deepEqual(none,
+    { value: FOCUS_PLACEHOLDER, source: 'placeholder', needs: 1, have: 0, unsized_sprints: 0 })
   const one = focusFactor(sprintBoard([[50, 100]]), { team: 'A' })
-  assert.deepEqual(one, { value: 0.5, source: 'measured', needs: 1, have: 1 })
+  assert.deepEqual(one, { value: 0.5, source: 'measured', needs: 1, have: 1, unsized_sprints: 0 })
   near(focusFactor(sprintBoard([[50, 100], [70, 100]]), { team: 'A' }).value, 0.6)
   const four = focusFactor(sprintBoard([[10, 100], [50, 100], [60, 100], [70, 100]]), { team: 'A' })
   near(four.value, 0.6)
@@ -157,12 +158,24 @@ test('f skips a sprint with no record, floors at 0.05 and counts the open sprint
   assert.equal(focusFactor(open, { team: 'B', sprint: 's2' }).source, 'placeholder')
 })
 
+test('a sprint with a done goal that was never sized does not measure f', () => {
+  const board = sprintBoard([[50, 100], [0, 100]])
+  delete board.goals.g1.points
+  const f = focusFactor(board, { team: 'A' })
+  assert.deepEqual([f.value, f.have, f.unsized_sprints], [0.5, 1, 1])
+  delete board.goals.g0.points
+  const none = focusFactor(board, { team: 'A' })
+  assert.deepEqual([none.value, none.source, none.unsized_sprints],
+    [FOCUS_PLACEHOLDER, 'placeholder', 2])
+})
+
 test('sigma_C is the deviation of 3 velocities, else the placeholder share of C', () => {
   const two = capacitySpread(sprintBoard([[20, 100], [30, 100]]), { team: 'A', capacity: 100 })
   assert.deepEqual(two, { value: 10, source: 'placeholder', needs: 3, have: 0 })
   const three = capacitySpread(sprintBoard([[20, 100], [30, 100], [40, 100]]),
     { team: 'A', capacity: 100 })
   assert.deepEqual(three, { value: 10, source: 'measured', needs: 3, have: 3 })
+  assert.equal(capacitySpread(sprintBoard([]), { team: 'A' }).value, null, 'no capacity known')
 })
 
 test('the calibration bundle labels every figure and lists far items for the retro', () => {
@@ -170,6 +183,7 @@ test('the calibration bundle labels every figure and lists far items for the ret
   const measured = calibrationFor(board, { team: 'team-aaaaaa' })
   assert.equal(measured.f.source, 'placeholder')
   assert.equal(measured.rho.source, 'placeholder')
+  assert.deepEqual([measured.sigma_c.value, measured.sigma_c.source], [null, 'placeholder'])
   assert.equal(measured.multipliers.have, 1)
   assert.equal(measured.split_cutoff.have, 1)
   assert.equal(measured.items, 1)
