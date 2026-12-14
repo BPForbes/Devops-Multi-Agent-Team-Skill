@@ -129,9 +129,18 @@ function legacyCalendars(state) {
   return now > 0 || touched ? { [positionOf(now).sprint]: LEGACY_CALENDAR } : {}
 }
 
-/** `calendars` of a stored clock: sprint -> known version. Anything else fails closed. */
+/**
+ * `calendars` of a stored clock: sprint -> known version, with the current
+ * sprint stamped (the newest version when it has none), so the next write
+ * keeps it on the calendar it opened with. Anything else fails closed.
+ */
 function calendarsOf(state) {
-  if (state.calendars === undefined) return legacyCalendars(state)
+  const sprint = positionOf(state.now ?? 0).sprint
+  const stored = state.calendars === undefined ? legacyCalendars(state) : checkCalendars(state)
+  return { [sprint]: CAPACITY_CALENDAR, ...stored }
+}
+
+function checkCalendars(state) {
   const { calendars } = state
   need(isRecord(calendars), 'clock.json calendars must map a sprint to a calendar version')
   for (const [sprint, version] of Object.entries(calendars)) {

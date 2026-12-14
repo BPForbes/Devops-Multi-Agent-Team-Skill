@@ -248,14 +248,17 @@ test('D1: a live sprint 1 clock.json keeps its calendar; sprint 2 opens with cap
   const due = meetingsOf(next, TEAMS).filter(m => m.status === 'due')
   assert.deepEqual(due.map(m => m.kind), ['capacity', 'capacity'])
   const fresh = normalizeClock({ ...live, now: 0, held: {}, waived: {} })
-  assert.deepEqual(fresh.calendars, {}, 'a clock not yet started takes the new calendar')
+  assert.deepEqual(fresh.calendars, { 1: 2 }, 'a clock not yet started takes the new calendar')
+  const later = normalizeClock({ ...state, now: indexOf({ sprint: 2, day: 1, tick: 1 }) })
+  assert.deepEqual(later.calendars, { 1: 1, 2: 2 }, 'each sprint is stamped as it is read')
 })
 
 test('D1: clock.json calendars fail closed on anything but a known version', () => {
   for (const calendars of [[], null, 'x', { 1: 3 }, { 0: 1 }, { x: 2 }, { 1: '1' }]) {
     assert.throws(() => normalizeClock({ ...initialClock(), calendars }), /calendar/)
   }
-  assert.deepEqual(normalizeClock({ ...initialClock(), calendars: { 3: 2 } }).calendars, { 3: 2 })
+  assert.deepEqual(normalizeClock({ ...initialClock(), calendars: { 3: 2 } }).calendars,
+    { 1: 2, 3: 2 })
 })
 
 test('clock.json held fails closed: a fact is a record, attended a list of seat hashes', () => {

@@ -344,3 +344,21 @@ test('log, then attend: a seat that has not reported holds the clock at the meet
   assert.equal(out.moved, 2)
   assert.deepEqual(out.stop.seats, [SEAT.coder], 'planning cannot start until the coder logs')
 })
+
+test('the word path waits too: hours and clock-report refuse a seat a due meeting takes', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  refuses(() => call(dest, 'hours', SEAT.lead, { work: work.main, hours: 1 }), /hours waits/)
+  refuses(() => call(dest, 'clock-report', SEAT.lead, { idle: true, ticks: 1 }), /meeting is due/)
+  const coder = call(dest, 'hours', SEAT.coder, { work: work.main, hours: 1 })
+  assert.equal(coder.work, work.main, 'capacity does not take the coder')
+})
+
+test('a corrupt clock file fails closed: a gated word errors instead of passing', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  fs.writeFileSync(path.join(dest, CLOCK_FILE), '{ not json')
+  assert.throws(() => call(dest, 'hours', SEAT.coder, { work: work.main, hours: 1 }))
+  fs.writeFileSync(path.join(dest, CLOCK_FILE), JSON.stringify({ now: 0, calendars: { 1: 9 } }))
+  assert.throws(() => call(dest, 'hours', SEAT.coder, { work: work.main, hours: 1 }), /calendar/)
+})

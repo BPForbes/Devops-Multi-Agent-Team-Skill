@@ -38,6 +38,9 @@ export const GATE_ALLOW = Object.freeze([
   'story_new', 'story_link', 'story_guidance', 'ghas_plan',
 ])
 
+/** The /devops words that record work: the same gate on the word path. */
+export const GATE_REFUSE_WORDS = Object.freeze(['hours', 'clock-report'])
+
 const REFUSED = new Set(GATE_REFUSE)
 const ALLOWED = new Set(GATE_ALLOW)
 

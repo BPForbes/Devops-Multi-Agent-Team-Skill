@@ -93,6 +93,7 @@ test('capacity counts the team lead and its other seats, never the BA or another
   const seats = [
     { agent: 'agent-lead01', team: 'team-a' }, { agent: 'agent-cod001', team: 'team-a' },
     { agent: 'agent-ba0001', team: 'team-a' }, { agent: 'agent-cod002', team: 'team-b' },
+    { agent: 'agent-ba0002', team: 'team-a', roles: ['business-analyst'] },
   ]
   const out = capacitySeats(seats, { team: 'team-a', lead: 'agent-lead01', ba: 'agent-ba0001' })
   assert.deepEqual(out, [

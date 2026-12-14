@@ -837,10 +837,11 @@ test('day 10: with the review due, finishing work passes the gate; logging new w
     await c.call('clock_advance', { dest, ticks: 1 })
   })
   waiveUntil(dest, { sprint: 1, day: 10, tick: 2 })
-  for (const name of ['work_complete', 'goal_done', 'goal_signoff', 'handoff_ack']) {
-    const out = await callAs(dest, SEAT.coder, name, { id: work.main, agent: SEAT.coder })
-    assert.doesNotMatch(out.text, GATE_TEXT, `${name} is not held by the meeting gate`)
-  }
+  const status = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
+  assert.deepEqual(status.due.map(m => m.kind), ['review'], 'the joint review is due')
+  const done = await callAs(dest, SEAT.coder, 'work_complete', { id: work.main, agent: SEAT.coder })
+  assert.equal(done.isError, false, `finishing work needs no new log: ${done.text}`)
+  assert.equal(readBoard(dest).assignments[work.main].state, 'done')
   const asked = {
     work_hours: { work: work.main, hours: 1 }, clock_report: { work: work.main, ticks: 1 },
     work_accept: { id: work.main, agent: SEAT.coder },

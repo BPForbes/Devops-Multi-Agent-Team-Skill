@@ -116,13 +116,18 @@ export function commitChance({ capacity, sigmaC, items }) {
   }
 }
 
+const BA_ROLE = 'business-analyst'
+
 /**
  * The seats a team's capacity counts, from the team files (knownSeats): its
- * lead as `lead`, every other seat of the team as `coder`. The BA floats
- * between teams and is not counted (stage 3 default).
+ * lead as `lead`, every other seat of the team as `coder`. The BA (the one
+ * named, or any seat with the BA role) floats between teams and is not
+ * counted (stage 3 default).
  */
+
 export function capacitySeats(seats, { team, lead, ba }) {
-  return seats.filter(seat => seat.team === team && seat.agent !== ba)
+  const isBa = seat => seat.agent === ba || (seat.roles ?? []).includes(BA_ROLE)
+  return seats.filter(seat => seat.team === team && !isBa(seat))
     .map(seat => ({ agent: seat.agent, role: seat.agent === lead ? 'lead' : 'coder' }))
 }
 

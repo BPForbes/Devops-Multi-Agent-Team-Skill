@@ -13,6 +13,7 @@ import {
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { capacitySeats } from './devops-capacity.mjs'
+import { GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
@@ -1547,12 +1548,19 @@ if (isMain(import.meta.url)) {
 }
 
 
-/** Runs one /devops word on the project at `dest`, logging the outcome. */
+/**
+ * Runs one /devops word on the project at `dest`, logging the outcome. A word that records work waits while a meeting that
+ * takes the caller is due (S-09, as authorizeCall does for the tools).
+ */
 export function runWord(dest, word, input = {}, { roots, person = false } = {}) {
   const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)
   const caller = input.caller ?? null
   try {
+    if (GATE_REFUSE_WORDS.includes(wordOf(word))) {
+      const due = clockMeetingRefusal(dest, input.caller)
+      need(due === undefined, `${wordOf(word)} waits: ${due}`)
+    }
     const role = guard(readBoard(dest), wordOf(word), input, {
       person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
     })
