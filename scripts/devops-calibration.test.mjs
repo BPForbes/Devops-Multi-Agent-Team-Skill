@@ -193,3 +193,21 @@ test('the calibration bundle labels every figure and lists far items for the ret
   assert.deepEqual(sprintScoresOf(board, { team: 'team-bbbbbb', sprint: 'sprint-aaaaaa' }),
     { items: [], far_from_estimate: [] })
 })
+
+test('closed items keep the newest closes, not the newest assignments', () => {
+  const row = (ticks, end) => ({
+    goal: 'goal-a', team: 'team-a', state: 'done',
+    actual: {
+      ticks, points: 1, start: [1, 1], end, clock_sprint: 1, sprint: 'sprint-1', estimate: null,
+    },
+  })
+  const board = {
+    assignments: {
+      'work-old-assignment': row(3, [2, 5]),
+      'work-recent-close': row(4, [3, 1]),
+      'work-early-close': row(2, [1, 2]),
+    },
+  }
+  assert.deepEqual(closedItems(board).map(item => item.work),
+    ['work-early-close', 'work-old-assignment', 'work-recent-close'])
+})

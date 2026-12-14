@@ -89,12 +89,20 @@ function scoreOf(actual) {
 export function closedItems(board) {
   return Object.entries(board.assignments ?? {})
     .filter(([, row]) => row.actual !== undefined)
+    .sort(([, a], [, b]) => closeOrder(a.actual, b.actual))
     .map(([work, row]) => ({
       work, goal: row.goal, team: row.team, sprint: row.actual.sprint,
       ticks: row.actual.ticks, points: row.actual.points, estimate: row.actual.estimate,
       ...scoreOf(row.actual),
     }))
     .slice(-MAX_CLOSED)
+}
+
+/** Orders two stamped actuals by the clock position where each closed. */
+function closeOrder(a, b) {
+  const at = actual => [actual.clock_sprint ?? 0, actual.end?.[0] ?? 0, actual.end?.[1] ?? 0]
+  const [x, y] = [at(a), at(b)]
+  return (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2])
 }
 
 /** Done work rows that cannot be measured: no actual ticks, or no estimate. */

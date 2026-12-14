@@ -3440,7 +3440,7 @@ function meetingGate(tool, args) {
  */
 function markActive(tool, args) {
   if (!isActivity(tool)) return
-  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args)
+  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
   if (!isAgentId(seat)) return
   try {
     orch.clockTouch(dirOf(args), seat)
