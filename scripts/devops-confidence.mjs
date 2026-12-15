@@ -76,6 +76,9 @@ export function checkRange({ low, likely, high }) {
   need(likely <= high, 'likely is at most high')
 }
 
+/** The name the stories use for the range check of one item (S-15). */
+export const checkItem = checkRange
+
 const COLD = Object.freeze({ low: COLD_LOW, high: COLD_HIGH })
 
 /**
