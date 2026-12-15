@@ -15,6 +15,7 @@ export const GATE_REFUSE = Object.freeze(['work_accept', 'work_hours', 'clock_re
 export const GATE_ALLOW = Object.freeze([
   // The meeting and the clock.
   'meeting_hold', 'meeting_schedule', 'clock_advance', 'schedule_skip', 'schedule_forward',
+  'schedule_book', 'schedule_hold',
   // Finishing and judging work already taken.
   'work_complete', 'work_decide', 'work_comment', 'work_assign', 'work_budget', 'work_reassign',
   'goal_merge', 'goal_scan', 'goal_done', 'goal_raise', 'goal_signoff', 'goal_vision',
