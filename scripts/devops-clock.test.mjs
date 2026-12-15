@@ -5,7 +5,7 @@ import {
   CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
   clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingId,
   meetingsOf,
-  positionOf, report, sprintCalendar, ticksForPoints, waive,
+  positionOf, report, sprintCalendar, ticksForPoints, timeNotes, waive,
 } from './devops-clock.mjs'
 import { expectedOrder, stepSprint } from './devops-clock-sprint-steps.mjs'
 
@@ -311,4 +311,26 @@ test('markHeld with a board meeting id marks once, so a retry marks nothing new'
   const again = markHeld(first.state, { ...plan, board: 'meeting-aaaaaa' })
   assert.equal(again.meeting, first.meeting)
   assert.equal(again.state, first.state, 'the second refinement stays unmarked')
+})
+
+test('the clock holds while the team waits for the person, and says why', () => {
+  const out = advance(initialClock(), {
+    teams: [], working: [], ticks: 5, pause: 'the loop is paused (ask-client)',
+  })
+  assert.equal(out.moved, 0)
+  assert.equal(out.stop.kind, 'paused')
+  assert.match(out.stop.detail, /waits for the person: the loop is paused \(ask-client\)/)
+  assert.equal(advance(initialClock(), { teams: [], working: [], ticks: 5 }).moved, 5)
+})
+
+test('moving past a week or a sprint end gives one brief note for each', () => {
+  const state = { ...initialClock(), now: indexOf({ sprint: 1, day: 5, tick: 32 }) }
+  const week = advance(state, { teams: [], working: [], ticks: 1 })
+  assert.deepEqual(week.notes, ['Virtual week 1 of sprint 1 is done.'])
+  const end = indexOf({ sprint: 1, day: 10, tick: 32 })
+  assert.deepEqual(timeNotes(end, end + 1), ['Virtual sprint 1 is done; sprint 2 starts.'])
+  assert.deepEqual(timeNotes(0, indexOf({ sprint: 2, day: 1, tick: 1 })), [
+    'Virtual week 1 of sprint 1 is done.', 'Virtual sprint 1 is done; sprint 2 starts.',
+  ])
+  assert.deepEqual(timeNotes(0, 31), [], 'a day inside a week gives no note')
 })
