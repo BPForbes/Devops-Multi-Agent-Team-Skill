@@ -335,15 +335,32 @@ export function settleLoans(given, at) {
   return { board: next, returned, skipped }
 }
 
-/** Goals waiting for a job nobody holds, closest to done first. */
+/** How many unfinished goals each team still has, by the team that answers each. */
+function teamLoad(board, goals) {
+  const load = new Map()
+  for (const goal of goals) {
+    const job = STAGE_JOB[board.goals[goal]?.state]
+    const team = job === undefined ? undefined : needTeam(board, { goal, job })
+    if (team !== undefined) load.set(team, (load.get(team) ?? 0) + 1)
+  }
+  return load
+}
+
+/**
+ * Goals waiting for a job nobody holds. The team with the most work left comes
+ * first, so a team that finishes goes to help the busiest one; within a team
+ * the goal closest to done comes first.
+ */
 export function openNeeds(board, goals) {
+  const load = teamLoad(board, goals)
+  const heft = entry => load.get(needTeam(board, entry)) ?? 0
   const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
   return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))
     .filter(({ state }) => STAGE_JOB[state] !== undefined)
     .map(({ goal, state }) => ({ goal, job: STAGE_JOB[state], rank: STAGES.indexOf(state) }))
     .filter(entry => !taken.has(`${entry.goal}/${entry.job}`))
-    .sort((a, b) => b.rank - a.rank || a.goal.localeCompare(b.goal))
+    .sort((a, b) => heft(b) - heft(a) || b.rank - a.rank || a.goal.localeCompare(b.goal))
 }
 
 /** The role each open goal's stage calls for, under the team that answers it. */

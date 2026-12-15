@@ -441,3 +441,15 @@ test('an allowance still refuses when an author has no known team', () => {
   stray.goals[G1].author_agents = ['agent-0000a9']
   assert.equal(mayJudgeAllowed(stray, B, G1, { team: TEAM }), false, 'an author of unknown team')
 })
+
+test('an idle seat goes to the team with the most work left, then the next busiest', () => {
+  const G3 = 'goal-000003'
+  const board = boardWith(G1, G2, G3)
+  board.sprints['sprint-000001'] = { status: 'active', goals: [G1, G2, G3] }
+  board.allocations['sprint-000001'] = { teams: [
+    { team: TEAM, goals: [G1], judged_goals: [] },
+    { team: OTHER, goals: [G2, G3], judged_goals: [] },
+  ] }
+  const plan = dutyPlan(board, undefined, { known: [FRESH, { ...FRESH, agent: C }] })
+  assert.deepEqual(plan.map(({ goal }) => goal), [G2, G3])
+})

@@ -167,7 +167,8 @@ unfinished items come back as `carry` for the next Sprint Planning.
 
 ### Meeting ids and the schedule
 
-A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`), and a
+A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`; every id
+is a hex, see [role-identity.md](role-identity.md)), and a
 `slot`, the older `s1-d3t2-refinement-team-ab12cd` form. Every word and tool
 that takes a meeting (`clock-waive`, `clock-join`, `schedule_skip`,
 `schedule_forward`) accepts either for one release; records are written under

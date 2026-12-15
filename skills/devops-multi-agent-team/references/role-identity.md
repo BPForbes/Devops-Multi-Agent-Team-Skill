@@ -43,6 +43,19 @@ a capital letter or a bare number. This section is the one
 definition; other files point here. The helper
 `scripts/devops-ids.mjs` mints and checks the same forms.
 
+### 0. Every id is a hex
+
+Every id in the skill is `<kind>-<6 hex chars>`: six lowercase hex digits
+after a fixed kind word, with no other characters. This covers teams
+(`team-`), agents and seats (`agent-`), work items (`item-`), goals
+(`goal-`), assignments (`work-`), sprints (`sprint-`), meetings
+(`meeting-`), blockers (`blocker-`), reports (`report-`) and the position
+(slot) a meeting falls in. Anything described by an id is a hex: a person or
+a role is named by its agent hash, never by a label or a number. The six hex
+digits are minted at random (`scripts/devops-ids.mjs`), except a meeting,
+whose six hex digits are taken from its position so that the same position
+always gives the same id.
+
 ### 1. Team (pod) hash
 
 Each **team** (one per work item / pod) gets a **team hash** shared

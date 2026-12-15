@@ -687,7 +687,8 @@ These supersede the text they touch. Each one answers a question from section 14
 
 ### 16.1 Task identity (Q3): it already exists
 
-Three identifiers already exist and cover the task identity:
+Three identifiers already exist and cover the task identity. Every id is
+`<kind>-<6 hex>`: six hex digits after a fixed kind word.
 
 - `goal-<6 hex>`: a goal in the goal memory file (`goal-hashes.md`).
 - `item-<6 hex>`: a work item in handoffs, threads and the board.
