@@ -70,7 +70,7 @@ import {
 } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
-  raiseBlockers,
+  raisedOnGoal, raiseBlockers,
 } from './devops-blockers.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
@@ -1148,7 +1148,12 @@ const WORDS = {
   },
   status({ dest, input }) {
     if (input.goal !== undefined) {
-      return { goal: input.goal, status: statusOf(readBoard(dest), input.goal) }
+      const board = readBoard(dest)
+      const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
+      const stopped = raisedOnGoal(held, board, input.goal)
+        .map(b => ({ id: b.id, item: b.item, reason: b.reason }))
+      return { goal: input.goal, status: statusOf(board, input.goal),
+        ...(stopped.length > 0 ? { blockers: stopped } : {}) }
     }
     const draft = readDraft(dest)
     const view = draft === undefined ? { state: 'none' } : draftView(draft)

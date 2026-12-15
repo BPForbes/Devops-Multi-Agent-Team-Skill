@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { BLOCKERS_FILE, emptyBlockers } from './devops-blockers.mjs'
 import { BOARD_FILE, activeGoals, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import { closedItems } from './devops-calibration.mjs'
@@ -184,8 +185,13 @@ function registryNote(skipped) {
   return `## Seat registry\n\nThe scan skipped ${skipped.length}:\n\n${lines.join('\n')}\n`
 }
 
+function blockerSection(raised) {
+  const rows = raised.map(b => [b.id, b.item, b.reason, b.raised ?? '-'])
+  return `## Blockers\n\n${table(['Blocker', 'Item', 'Reason', 'Raised'], rows)}`
+}
+
 export function renderDashboard({
-  board, ledger, loop, project = 'project', known = [], skipped = [],
+  board, ledger, loop, project = 'project', known = [], skipped = [], blockers = [],
 }) {
   const note = registryNote(skipped)
   return [
@@ -193,6 +199,8 @@ export function renderDashboard({
     'Generated from the board on each change. Do not edit: the board and the client\'s',
     'notes are the source of truth.\n',
     deadlockSection(board),
+    '',
+    blockerSection(blockers),
     '',
     sprintSection(board, loop),
     meetingsSection(board),
@@ -214,8 +222,10 @@ export function writeDashboard(dest) {
   const ledger = readJson(projectPath(dest, CATALOG_FILE), emptyLedger())
   const loop = readJson(projectPath(dest, LOOP_FILE), undefined)
   const { seats: known, skipped } = knownSeats(dest, board)
+  const held = readJson(projectPath(dest, BLOCKERS_FILE), emptyBlockers())
+  const blockers = Object.values(held.blockers).filter(b => b.state === 'raised')
   const text = renderDashboard({
-    board, ledger, loop, project: path.basename(dest), known, skipped,
+    board, ledger, loop, project: path.basename(dest), known, skipped, blockers,
   })
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })
