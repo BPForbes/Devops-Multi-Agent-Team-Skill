@@ -727,10 +727,11 @@ test('a server bound to a seat refuses a typed agent that is another seat', asyn
   })
 })
 
-test('schedule tools: closed schemas, status and due read-only, no booking tool', async () => {
+test('schedule tools: closed schemas, status and due read-only', async () => {
   const { dest } = makeProject()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c, tools }) => {
-    const names = ['schedule_status', 'schedule_due', 'schedule_skip', 'schedule_forward']
+    const names = ['schedule_status', 'schedule_due', 'schedule_skip', 'schedule_forward',
+      'schedule_book', 'schedule_hold']
     for (const name of names) {
       const { inputSchema, annotations } = toolOf(tools, name)
       assert.equal(inputSchema.additionalProperties, false, `${name} schema is closed`)
@@ -738,7 +739,6 @@ test('schedule tools: closed schemas, status and due read-only, no booking tool'
       assert.equal(annotations.readOnlyHint, name.endsWith('status') || name.endsWith('due'))
       assert.equal(TOOL_VERB[name] in VERBS, true, `${name} maps to a verb`)
     }
-    assert.equal(tools.some(t => t.name === 'schedule_book'), false)
     const status = await c.call('schedule_status', { dest })
     assert.equal(status.isError, false, status.text)
     assert.ok(JSON.parse(status.text).schedule.length > 0)
