@@ -507,6 +507,28 @@ export function checkToolchain(dest, ids) {
   })
 }
 
+const PROFILE_ID = /^\| [^|]*\(`([a-z][a-z0-9-]*)`\) \|/
+
+/** The language ids in the project's profile table (.devops/project.md). */
+export function profileIds(dest) {
+  const file = path.join(dest, '.devops', 'project.md')
+  if (!fs.existsSync(file)) return []
+  const ids = fs.readFileSync(file, 'utf8').split('\n').map(line => PROFILE_ID.exec(line)?.[1])
+  return [...new Set(ids.filter(id => id !== undefined))]
+}
+
+/**
+ * The profile's languages whose tool is not on this machine, each with its
+ * install lines. A language with no version check is not counted.
+ */
+export function missingTools(dest, { check = checkToolchain } = {}) {
+  const ids = profileIds(dest)
+  if (ids.length === 0) return []
+  const byId = new Map(loadLanguages(dest).languages.map(l => [l.id, l]))
+  return check(dest, ids).filter(row => row.checked === true && row.installed === false)
+    .map(({ id, reason }) => ({ id, reason, install: byId.get(id)?.toolchain?.install ?? [] }))
+}
+
 export function addLocalLanguage(destInput, entry, { apply = false } = {}) {
   const dest = resolveDest(destInput)
   const config = loadLanguages(dest)

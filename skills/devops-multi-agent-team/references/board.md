@@ -154,6 +154,30 @@ promotes it, and a seat never judges a goal it worked on. `seatRoles` keeps
 the primary, current and temporary role. The rules are in
 [work-items.md](work-items.md), Idle seats.
 
+## Staffing plan and report
+
+`staffing_plan` (Orchestration) stores who the board is staffed with: each
+team with its lead and seats, and the shared seats. A seat has an agent
+hash and one primary role. The team lead is one of the team's own seats
+with `also: ["lead"]`, so the lead duty is carried by a working seat and an
+agent is counted once. A plan that names an agent twice, a team without its
+lead among its seats, or an unknown role is refused.
+
+`staffing_report` is read-only and returns:
+
+| Field | Holds |
+|---|---|
+| `plan.headcount`, `plan.have` | Agents in the plan and how many of them sit on the board |
+| `plan.seats` | Seats per role in the plan |
+| `plan.shortfall` | Roles with fewer live seats than the plan, with the count missing |
+| `idle` | Seats with no open work |
+| `unowned` | Work with no owner, per team, most first |
+| `moves` | Where each idle seat would be lent: seat, goal and job |
+
+A fired seat counts as filled only through a live replacement. The report
+changes nothing: `duty_run` makes the moves, under the rules of Idle seats
+above.
+
 ## Identity
 
 The caller of a word is a bound seat (its agent hash, from `DEVOPS_SEAT`),

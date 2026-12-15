@@ -106,6 +106,19 @@ test('commitChance follows the worked vector through the confidence module', () 
   assert.equal(tight.below_confidence, true)
 })
 
+test('S-21: a measured rho widens the spread and lowers the chance; none changes nothing', () => {
+  const none = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
+  const tied = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS, rho: 0.5 })
+  const sigmas = ITEMS.map(({ low, high }) => (high - low) / 6)
+  const squares = sigmas.reduce((sum, s) => sum + s ** 2, 0)
+  const total = sigmas.reduce((sum, s) => sum + s, 0)
+  assert.ok(Math.abs(tied.sigma_i - Math.sqrt(0.5 * squares + 0.5 * total ** 2)) < 1e-9)
+  assert.equal(none.rho, 0)
+  assert.ok(tied.sigma_i > none.sigma_i && tied.pr_fits < none.pr_fits)
+  const full = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS, rho: 1 })
+  assert.ok(Math.abs(full.sigma_i - total) < 1e-9)
+})
+
 test('commitChance with no spread is certain when it fits and never NaN', () => {
   const empty = commitChance({ capacity: 0, sigmaC: 0, items: [] })
   assert.equal(empty.pr_fits, 1)

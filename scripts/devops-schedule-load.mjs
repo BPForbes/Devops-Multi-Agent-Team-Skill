@@ -1,7 +1,7 @@
 // The one place that turns the board, the team member files and the clock into
 // the schedule: orchestrate hands in what it read, this file composes it.
 import { teamSeats } from './devops-board.mjs'
-import { dueIndexed, scheduleIndex } from './devops-schedule-index.mjs'
+import { dueIndexed, forwardIndexed, indexFor } from './devops-schedule-index.mjs'
 import { scheduleView, rosterOf } from './devops-schedule.mjs'
 
 /**
@@ -36,11 +36,8 @@ export function bookingScope(board, teams, { rowsOf }) {
  * the due meetings come from the index (S-08), O(log k) per seat once built.
  */
 export function dueFor(rows, seat, now) {
-  return {
-    attend: dueIndexed(scheduleIndex(rows, now), seat),
-    forward: rows.filter(row => row.forward?.by === seat && row.forward.status !== 'sent'
-      && row.status !== 'waived'),
-  }
+  const index = indexFor(rows, now)
+  return { attend: dueIndexed(index, seat), forward: forwardIndexed(index, seat) }
 }
 
 /** A schedule row as the words and tools show it: no internal start offset. */

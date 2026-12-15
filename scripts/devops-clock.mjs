@@ -9,7 +9,7 @@ import {
   REFINEMENT_DAYS,
 } from './devops-meeting-rules.mjs'
 import { isAgentId } from './devops-ids.mjs'
-import { need } from './devops-store.mjs'
+import { isRecord, need } from './devops-store.mjs'
 
 export const CLOCK_FILE = path.join('.devops', 'clock.json')
 
@@ -149,8 +149,6 @@ function checkCalendars(state) {
   }
   return { ...calendars }
 }
-
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /**
  * Refuses a stored `held` that is not meeting -> fact, or a fact whose
@@ -409,7 +407,8 @@ export function touch(state, seat) {
   need(typeof seat === 'string' && seat !== '', 'activity names its seat')
   const next = structuredClone(state)
   const row = next.agents[seat] ?? { through: -1, held: 0 }
-  next.agents[seat] = { ...row, active: frontOf(next) }
+  const active = frontOf(next)
+  next.agents[seat] = { ...row, active, lease_expires_tick: active + STALL_TICKS }
   return next
 }
 

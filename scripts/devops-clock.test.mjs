@@ -118,6 +118,7 @@ test('an activity mark is the team front; a seat active in the last 3 ticks is n
   state = report(state, { seat: peer, idle: true, ticks: 3, teams: [] }).state
   state = touch(state, SEAT)
   assert.equal(state.agents[SEAT].active, state.agents[peer].through)
+  assert.equal(state.agents[SEAT].lease_expires_tick, state.agents[SEAT].active + 3)
   assert.deepEqual(advance(state, { teams: [], working, ticks: 1 }).delayed, [])
   state = report(state, { seat: peer, idle: true, ticks: 3, teams: [] }).state
   const [late] = advance(state, { teams: [], working, ticks: 1 }).delayed

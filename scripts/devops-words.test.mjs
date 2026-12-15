@@ -120,6 +120,22 @@ test('the outcome word reads the log for a word that ran', () => {
   assert.equal(runWord(dest, 'outcome', { word: 'satisfied', since }).outcome, 'unknown')
 })
 
+test('an unknown outcome is decided from the state: rerun when nothing was written', () => {
+  const dest = tempDir('words-')
+  runWord(dest, 'clock-advance', { caller: 'orchestration', ticks: 1 })
+  const later = new Date(Date.now() + 60000).toISOString()
+  const quiet = runWord(dest, 'outcome', { word: 'satisfied', since: later })
+  assert.deepEqual([quiet.outcome, quiet.decision, quiet.state.changed], ['unknown', 'rerun', []])
+  assert.equal(typeof quiet.state.clock.tick, 'number')
+  assert.equal(quiet.state.tree, null, 'not a git checkout')
+  const before = new Date(Date.now() - 60000).toISOString()
+  const moved = runWord(dest, 'outcome', { word: 'satisfied', since: before })
+  assert.equal(moved.decision, 'hold', 'the clock was written, so the state is read first')
+  assert.ok(moved.state.changed.includes('clock'))
+  const ran = runWord(dest, 'outcome', { word: 'clock-advance', since: before })
+  assert.deepEqual([ran.outcome, ran.decision], ['applied', 'done'])
+})
+
 test('a seat going in circles is replanned twice, then the loop pauses; continue clears it', () => {
   const dest = tempDir('words-')
   const caller = 'agent-0a0a0a'

@@ -234,6 +234,10 @@ async function chatPush($: EngineInterface): Promise<string> {
 const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to get around this; '
   + 'report it and wait for the person.'
 
+/** A refusal that ends with the stop note once: the person decides, no other route is tried. */
+const refused = (text: string): { deny: string } =>
+  ({ deny: text.includes(STOP_NOTE) ? text : `${text}${STOP_NOTE}` })
+
 /** The refusal for a missing verdict a chat "push" may not pass over at this strictness. */
 async function impliedVerdictDenial(
   $: EngineInterface, tree: string, rules: { rule: string }[],
@@ -479,17 +483,22 @@ async function wordRun($: EngineInterface, word: string, args: string[]): Promis
 async function unknownOutcome($: EngineInterface, word: string, since: string): Promise<string> {
   const lead = `/devops ${word} did not answer`
   const checked = await runPluginScript($, ORCHESTRATE_SCRIPT, ['outcome', word, since])
-  const found = parsedOutcome(checked.out)
+  const found = parsedOutcome(checked.out, 'outcome')
   if (found === 'applied') return `${lead}, but the log shows it was applied. Do not run it again.`
   if (found === 'refused') return `${lead}; the log shows it was refused, so nothing changed.`
+  const decision = parsedOutcome(checked.out, 'decision')
+  if (decision === 'rerun') {
+    return `${lead}, and the log has no record of it. The board, the clock and the loop were `
+      + 'not written since it started, so nothing changed and it may be run again.'
+  }
   return `${lead}, and the log has no record of it. A log write can fail, so check the `
     + 'state before running it again.'
 }
 
-function parsedOutcome(out: string | undefined): string | undefined {
+function parsedOutcome(out: string | undefined, key: 'outcome' | 'decision'): string | undefined {
   try {
-    const outcome = (JSON.parse(out ?? '') as { outcome?: unknown }).outcome
-    return typeof outcome === 'string' ? outcome : undefined
+    const value = (JSON.parse(out ?? '') as Record<string, unknown>)[key]
+    return typeof value === 'string' ? value : undefined
   } catch {
     return undefined
   }
@@ -1502,7 +1511,7 @@ export const register: Register = on => {
     const input = e as { owner?: unknown; repo?: unknown }
     const denied = await githubTargetDenial($, tool, input.owner, input.repo)
       ?? await publishDenial($, `GitHub ${tool}`)
-    if (denied !== undefined) return { deny: denied }
+    if (denied !== undefined) return refused(denied)
     const ran = await next(e)
     if (ran.deny === undefined) await consumeGrant($)
     return ran
@@ -1512,7 +1521,7 @@ export const register: Register = on => {
     on('tool.call', { tool: `mcp__github__${tool}` }, async ($, e, next) => {
       if (!(await skillActive($))) return next(e)
       const denied = await publishDenial($, `GitHub ${tool}`)
-      if (denied !== undefined) return { deny: denied }
+      if (denied !== undefined) return refused(denied)
       const ran = await next(e)
       if (ran.deny === undefined) await consumeGrant($)
       return ran
@@ -1524,23 +1533,23 @@ export const register: Register = on => {
     on('tool.call', { tool }, async ($, e, next) => {
       if (!(await skillActive($))) return next(e)
       const fired = await firedDenial($)
-      if (fired !== undefined) return { deny: fired }
+      if (fired !== undefined) return refused(fired)
       const target = fileTargetOf(e)
       const guarded = target === undefined || isProtectedLocation(target)
       if (!guarded) return next(e)
       if (!(await seatIsBound($))) return next(e)
-      if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }
-      return { deny: `${PLUGIN}: ${PROTECTED_REASON}.` }
+      if (target === undefined) return refused(`${PLUGIN}: ${UNKNOWN_TARGET}.`)
+      return refused(`${PLUGIN}: ${PROTECTED_REASON}.`)
     })
   }
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
     const fired = await firedDenial($)
-    if (fired !== undefined) return { deny: fired }
+    if (fired !== undefined) return refused(fired)
     const named = seatSealDenial(e.command)
     const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
-    if (sealed !== undefined) return { deny: `${PLUGIN}: ${sealed}.` }
+    if (sealed !== undefined) return refused(`${PLUGIN}: ${sealed}.`)
     const gatesOn = ((
       await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)
     ).value ?? true) !== false
@@ -1556,7 +1565,10 @@ export const register: Register = on => {
         if (action.name !== undefined && allowed.includes(action.name)) continue
         if (action.name !== undefined && (await impliedBranch($, action.name))) continue
         return {
-          deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. Stay on the current branch and use a detached worktree (git worktree add --detach) for side work; the person can allow a branch with /devops allow-branch NAME.`,
+          deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. `
+            + 'Stay on the current branch and use a detached worktree '
+            + '(git worktree add --detach) for side work; the person can allow a branch '
+            + `with /devops allow-branch NAME.${STOP_NOTE}`,
         }
       }
     }
@@ -1564,23 +1576,23 @@ export const register: Register = on => {
     const aliases = pushAliasesIn(aliasBodies, e.command)
     if (aliases.length > 0) {
       const names = aliases.join(', ')
-      return { deny: `${PLUGIN}: git alias ${names} is refused: it pushes or runs a shell.` }
+      return refused(`${PLUGIN}: git alias ${names} is refused: it pushes or runs a shell.`)
     }
     const reading = read(e.command, aliasBodies)
     const settings = configProblem(reading) ?? configFileProblem(reading)
-    if (settings !== undefined) return { deny: `${PLUGIN}: ${settings}.` }
+    if (settings !== undefined) return refused(`${PLUGIN}: ${settings}.`)
 // A merge onto the publication branch needs the person's push-ok.
     const merged = await mergeGate($, e.command, reading)
-    if (merged.deny !== undefined) return { deny: merged.deny }
+    if (merged.deny !== undefined) return refused(merged.deny)
     if (merged.consume) consumeAuthorization = true
     const personWord = scriptProblem(e.command, PERSON_WORDS)
-    if (personWord !== undefined) return { deny: `${PLUGIN}: ${personWord}` }
+    if (personWord !== undefined) return refused(`${PLUGIN}: ${personWord}`)
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
       // The specific reason goes first.
       const scoped = publish.find(a => a.kind === 'publish' && a.problem !== undefined)
       if (scoped?.kind === 'publish') {
-        return { deny: `${PLUGIN}: ${scoped.what} is refused: ${scoped.problem}.` }
+        return refused(`${PLUGIN}: ${scoped.what} is refused: ${scoped.problem}.`)
       }
       if (!isSingleCommand(e.command)) {
         return {
@@ -1597,12 +1609,12 @@ export const register: Register = on => {
       if (publicationTarget !== undefined
         && (pushTarget(e.command) ?? await currentBranch($)) === publicationTarget) {
         const gated = await gateDenial($)
-        if (gated !== undefined) return { deny: gated }
+        if (gated !== undefined) return refused(gated)
       }
       const denied = await pushSetupDenial($, what)
         ?? (target === undefined ? undefined : await repoDenial($, what, target))
         ?? (side ? undefined : await publishDenial($, what))
-      if (denied !== undefined) return { deny: denied }
+      if (denied !== undefined) return refused(denied)
       consumeAuthorization = !side
       // Only a real git push records reports; a gh write does not.
       markPushed = !side && what === 'git push'
@@ -1666,7 +1678,8 @@ export const register: Register = on => {
     return { ...ran, context: [...(ran.context ?? []), context] }
   }).catch(($, e, next) =>
     next.called ? next(e) : {
-      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`,
+      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`
+        + STOP_NOTE,
     },
   )
 

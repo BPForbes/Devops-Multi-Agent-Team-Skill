@@ -3,7 +3,7 @@ import {
   normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
 import { closedItems, rangeMultipliers } from './devops-calibration.mjs'
-import { checkRange, rangeOf } from './devops-confidence.mjs'
+import { checkItem, rangeOf } from './devops-confidence.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
 export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
@@ -41,8 +41,9 @@ const RANGE_FIELDS = Object.freeze(['low', 'likely', 'high'])
 function rangeFields({ low, likely, high, confidence }, multipliers) {
   const given = [low, likely, high, confidence].some(value => value !== undefined)
   if (!given) return {}
-  need(likely !== undefined, 'a range or a confidence needs likely, the middle value')
-  checkRange({ low, likely, high })
+  need(likely !== undefined,
+    'a range or a confidence needs likely, the middle value, or a goal with points')
+  checkItem({ low, likely, high })
   const { cold, ...range } = rangeOf({ low, likely, high }, multipliers)
   for (const field of RANGE_FIELDS) hundredths(range[field], { what: field, max: MAX_BUDGET })
   if (cold) range.cold = true
@@ -52,13 +53,23 @@ function rangeFields({ low, likely, high, confidence }, multipliers) {
   return { ...range, confidence }
 }
 
-/** Sets a work row's budget: `amount` in `unit`, with an optional range and confidence. */
+/** M when the caller gives none: the points of the row's goal, for a budget in points. */
+function goalPoints(board, work, unit) {
+  const points = board.goals?.[workRow(board, work).goal]?.points
+  return unit === 'points' && Number.isFinite(points) && points > 0 ? points : undefined
+}
+
+/**
+ * Sets a work row's budget: `amount` in `unit`. M (likely) is the caller's,
+ * else the goal's points; O and P are `low` and `high`, else the cold start.
+ */
 export function setBudget(board, args) {
   const { work, amount, unit = 'points', by, at } = args
   workRow(board, work)
   need(BUDGET_UNITS.includes(unit), `a budget is counted in ${BUDGET_UNITS.join(' or ')}`)
   hundredths(amount, { what: 'a budget', max: MAX_BUDGET })
-  const range = rangeFields(args, rangeMultipliers(closedItems(board)))
+  const likely = args.likely ?? goalPoints(board, work, unit)
+  const range = rangeFields({ ...args, likely }, rangeMultipliers(closedItems(board)))
   const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
   need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
   const next = normalizeBoard(structuredClone(board))

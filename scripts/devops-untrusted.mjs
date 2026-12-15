@@ -9,6 +9,7 @@ import { STATUSES } from './devops-status.mjs'
 import { MEMBER_ROLES } from './devops-teams.mjs'
 
 export const MAX_UNTRUSTED_CHARS = 4000
+import { COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS } from './devops-story-board.mjs'
 const CUT_MARK = '[cut]'
 const SOURCE_CHARS = /[^a-z0-9._-]/gi
 const MAX_LABEL = 64
@@ -69,15 +70,16 @@ const FIXED_SPEAKERS = new Set(['client', 'orchestration', 'none', JOINT])
 const BOARD_STATES = ['assigned', 'accepted', 'held', 'done', 'released', 'declined', 'carried',
   'open', 'resolved', 'denied', 'approved', 'reworked', 'awaiting_ba', 'ba_signed', 'preparing',
   'to_orchestration', 'to_person', 'reopened', 'forwarded', 'scheduled', 'closed', 'active',
-  'failed', 'running', 'satisfied', 'blocked']
+  'failed', 'running', 'satisfied', 'blocked', 'entered', 'ready_for_review', 'sent_back']
 const ENUMS = {
   state: new Set([...GOAL_STATES, ...BOARD_STATES]),
   job: new Set(JOBS),
   kind: new Set([...Object.keys(HANDOFF_KINDS), ...THREAD_KINDS, 'feature', 'bug',
-    ...Object.keys(MEETING_TICKS), ...CLOCK_STOPS]),
+    ...Object.keys(MEETING_TICKS), ...CLOCK_STOPS, ...STORY_KINDS]),
   role: new Set([...MEMBER_ROLES, 'orch', 'ba', 'client', 'seat', 'lead', 'assignee', 'sender',
     'party']),
-  level: new Set(CLOSURE_LEVELS),
+  level: new Set([...CLOSURE_LEVELS, ...STORY_LEVELS]),
+  counterpart: new Set(Object.values(COUNTERPART_RULES)),
 }
 /** Known words that pass under their key whatever their length. */
 const WORDS = { status: new Set(STATUSES) }

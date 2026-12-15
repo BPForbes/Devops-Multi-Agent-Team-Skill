@@ -47,6 +47,10 @@ test('the BA\'s payload fires a seat: a new hash takes its open work and its rol
   assert.ok(isFired(board, SEAT.coder))
   assert.equal(board.fired[SEAT.coder].by, SEAT.ba)
   assert.equal(board.fired[SEAT.coder].breach.kind, 'delayed')
+  const logged = board.fired[SEAT.coder]
+  assert.match(logged.team, /^team-[0-9a-f]{6}$/, 'the firing names the team')
+  assert.deepEqual(logged.handed.map(row => row.id).sort(), before.map(([id]) => id).sort())
+  assert.ok(logged.handed.every(row => row.team === logged.team && row.goal && row.job))
   assert.equal(board.seatRoles[replacement].current, board.fired[SEAT.coder].role)
   for (const [id] of before) {
     assert.equal(board.assignments[id].agent, replacement)

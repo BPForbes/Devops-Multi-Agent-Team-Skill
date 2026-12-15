@@ -216,6 +216,18 @@ test('every refusal on the publish path tells the agent to stop, not to find ano
   expect(String(other.deny)).toContain('Stop: do not try another')
 })
 
+test('a refused branch and a refused protected write also say stop and name the person',
+  async ($, on) => {
+  engine(on, PASS_NOTE, { security: CLEAR_NOTE, seat: { fails: true } })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const branch = await $.tool.call({ tool: 'Bash', command: 'git checkout -b topic' })
+  expect(String(branch.deny)).toContain('Stop: do not try another')
+  expect(String(branch.deny)).toContain('wait for the person')
+  const write = await $.tool.call({ tool: 'Write', file_path: '/work/.git/config' })
+  expect(String(write.deny)).toContain('wait for the person')
+  expect(String(write.deny).split('Stop: do not try another').length).toBe(2)
+})
+
 test('a PASS on this tree and push-ok allow one push; the grant is consumed', async ($, on) => {
   const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })

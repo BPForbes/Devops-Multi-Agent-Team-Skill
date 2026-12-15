@@ -73,6 +73,18 @@ export function outcomeOf(entries, { word, since }) {
     : { word, outcome: 'refused', at: entry.at, ...(entry.error ? { error: entry.error } : {}) }
 }
 
+/**
+ * What to do after a word whose outcome the log may not know: `done` when it
+ * was applied, `fix` when it was refused, and for an unknown outcome `rerun`
+ * when no state file changed since it started, else `hold`: the state moved,
+ * so it is read and reported before anything runs again.
+ */
+export function decideOutcome(found, changed) {
+  if (found.outcome === 'applied') return 'done'
+  if (found.outcome === 'refused') return 'fix'
+  return changed.length === 0 ? 'rerun' : 'hold'
+}
+
 /** The newest `limit` entries, oldest first; a damaged log reads as empty. */
 export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
   if (limit <= 0) return []

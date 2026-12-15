@@ -156,6 +156,13 @@ export function need(ok, message) {
   if (!ok) throw new Error(message)
 }
 
+/** Whether `text` is a string with something besides spaces in it. */
+export const filled = text => typeof text === 'string' && text.trim() !== ''
+
+/** Whether `value` is an object, not null or a list. */
+export const isRecord = value =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
 /** The current time as an ISO string, the stamp each record carries. */
 export const now = () => new Date().toISOString()
 

@@ -108,7 +108,9 @@ required with the others) and a `confidence` between 0 and 1, stored beside
 `budget_suggest` (read-only, PERT: mean + z * spread; with only `likely` it
 uses the cold-start multipliers at 85%, marked `cold`: 0.7 and 1.75 until 8
 closed items measure them), then store it with `work_budget`. It is an
-estimate until measured. A flat range (low = likely = high) is certain: the
+estimate until measured. When the caller gives no `likely`, a budget in
+points takes the goal's points as M, so the range is stored beside every
+budget of a sized goal. A flat range (low = likely = high) is certain: the
 amount is that value and `percent` is 100, while `confidence` stays the one
 asked for, so `work_budget` can store it.
 

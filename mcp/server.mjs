@@ -64,7 +64,9 @@ import {
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
-import { isActivity, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
+import {
+  BOARD_WORD_TOOLS, isActivity, waitsForMeeting,
+} from '../scripts/devops-meeting-gate.mjs'
 import {
   addVisionNote, forwardDeadlock, raiseDeadlock, resolveDeadlock, stalledGoals, teamOfGoal,
 } from '../scripts/devops-vision.mjs'
@@ -83,6 +85,17 @@ import {
   teamSignOff,
 } from '../scripts/devops-teams.mjs'
 
+import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
+import {
+  COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS, baCheckCriterion, checkCriterion, enterStory,
+  importIssues, linkIssue, needCounterpart, planStories, pullResource, storiesView,
+} from '../scripts/devops-story-board.mjs'
+import { bandOf, strictnessOf } from '../scripts/devops-strictness.mjs'
+import {
+  analystDecides, ideaBrief, ideasView, leadDecides, raiseIdea,
+} from '../scripts/devops-ideas.mjs'
+import { analystStep, forwardToAnalyst, messagesView } from '../scripts/devops-client-route.mjs'
+import { checkPlan, staffingReport } from '../scripts/devops-staffing.mjs'
 const PKG = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
@@ -134,6 +147,9 @@ const hostOf = caller => (BOUND_SEAT !== undefined && BOUND_SEAT === caller
 const seatCaller = () => BOUND_SEAT ?? 'orchestration'
 
 /** The seat a tool call acts as: the bound seat, else the caller it names. */
+const WORD_NAME_CHARS = 64
+const ISO_TIME_CHARS = 40
+
 const claimedCaller = (args, orchOnly = false) =>
   BOUND_SEAT ?? args.caller ?? (orchOnly ? undefined : args.agent) ?? 'orchestration'
 
@@ -193,6 +209,7 @@ const NEW_TOOLS = new Set([
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
   'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
+  ...BOARD_WORD_TOOLS,
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -335,15 +352,15 @@ const listOf = (maxItems, properties) => ({
 })
 const optionalBool = (args, key, fallback) => (args[key] === undefined ? fallback : args[key] === true)
 
-/** True for a plain JSON object: the only shape structuredContent may hold. */
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-
-/** A tool result: the JSON as text, and as structuredContent when it is an object. */
+/**
+ * A tool result: the JSON as text and as structuredContent. A list, a text or
+ * a bare value is wrapped under one key there, so the content is an object.
+ */
 const text = value => ({
   content: [{
     type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2),
   }],
-  ...(isRecord(value) ? { structuredContent: value } : {}),
+  structuredContent: structured(value),
 })
 
 const dest = { type: 'string', description: 'Project folder. Defaults to the first folder the client opened (or DEVOPS_MCP_ROOTS).' }
@@ -535,11 +552,11 @@ const seatModuleProps = {
 }
 
 /** work_accept's board change, once no clock meeting is due. */
-const acceptWorkOn = args => boardChange(args, board => ({
-  board: acceptWork(board, {
-    id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
-  }),
-}))
+const acceptWorkOn = args => boardChange(args, board => {
+  needCounterpart(board, args.id)
+  const base = baseCommitOf(dirOf(args))
+  return { board: acceptWork(board, { id: args.id, agent: args.agent, at: now(), base }) }
+})
 
 const RANGE_PROPERTIES = {
   low: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
@@ -1383,6 +1400,8 @@ const TOOLS = [
       'Open a virtual PR thread on a goal (and optionally one of its items): a question,',
       'review point or check-in. The server stamps your role. `to` names the seat the thread',
       'is opened to (a circle back with another agent): it joins the thread and costs no ticks.',
+      'With `needs` (a job such as researcher or reviewer) and no `to`, Orchestration routes it:',
+      'the seat acting in that job with the least open work, never you.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1395,6 +1414,7 @@ const TOOLS = [
         team: { type: 'string' },
         body: { type: 'string' },
         kind: { enum: COMMENT_KINDS }, to: { type: 'string' },
+        needs: { type: 'string', description: 'The job to route the circle back to.' },
       },
       required: ['goal', 'topic', 'agent', 'team', 'body'],
       additionalProperties: false,
@@ -1403,7 +1423,7 @@ const TOOLS = [
     run: (args, { role }) => boardChange(args, board => {
       const done = commentOn(board, {
         goal: args.goal, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
-        to: args.to, at: now(),
+        to: args.to, needs: args.needs, at: now(),
       })
       return { ...done, board: titledThread(done, args) }
     }),
@@ -1991,7 +2011,8 @@ const TOOLS = [
     name: 'work_accept',
     description: [
       'The assigned seat accepts the work it was given. Refused while a clock meeting is due',
-      '(clock_status): the lead holds it or the person waives it first.',
+      '(clock_status): the lead holds it or the person waives it first. Refused too while',
+      'a story on the goal waits for its real issue under the `before-work` rule (S-39).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2662,6 +2683,35 @@ const TOOLS = [
     },
   },
   {
+    name: 'word_outcome',
+    description: [
+      'After a call that timed out or gave no clear answer: what became of that word since',
+      '`since`. The log is read first (applied, refused or unknown). The board, the clock,',
+      'the loop and the tree are then read, and `decision` says what to do: `done`, `fix`,',
+      '`rerun` (nothing was written, so running it again is safe) or `hold` (the state',
+      'moved: read it and report before anything runs again). Changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        word: {
+          type: 'string', maxLength: WORD_NAME_CHARS, description: 'The word, e.g. loop-advance.',
+        },
+        since: {
+          type: 'string', maxLength: ISO_TIME_CHARS, description: 'ISO time the call started.',
+        },
+      },
+      required: ['word'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...input } = args
+      return orch.runWord(projectDir(args), 'outcome', { ...claimed(args), ...input })
+    },
+  },
+  {
     name: 'loop_report_sign',
     description: [
       'The Business Analyst (`caller`) signs the Orchestrator\'s report on a closed sprint,',
@@ -3262,7 +3312,7 @@ const TOOLS = [
   {
     name: 'strictness_show',
     description: [
-      'The strictness levels in force (security, review, qa, prereqs, sprints; 1 lenient to 100',
+      'The strictness levels in force (security, review, qa, prereqs, sprints, stories; 1 to 100',
       'strictest) for the team or one role, with what each level asks of a seat. Only the',
       'person sets them, by typing /devops strictness.',
     ].join(' '),
@@ -3778,6 +3828,472 @@ function authorizeCall(tool, args) {
   }
 }
 
+const STORY_TEXT_CHARS = 400
+const STORY_LIST_ITEMS = 50
+const HASH_TEXT_CHARS = 64
+const storyText = { type: 'string', maxLength: STORY_TEXT_CHARS }
+const storyIssue = {
+  type: 'object',
+  description: 'The real issue: its service (github, gitlab, ...) and its external id.',
+  properties: {
+    service: storyText, id: storyText, status: storyText,
+    text: { type: 'string', description: 'The issue text; only its hash is stored.' },
+  },
+  required: ['service', 'id'],
+  additionalProperties: false,
+}
+const storyEstimate = {
+  type: 'object',
+  description: 'Points: likely, or low, likely and high together.',
+  properties: { low: { type: 'number' }, likely: { type: 'number' }, high: { type: 'number' } },
+  required: ['likely'],
+  additionalProperties: false,
+}
+const storyCriteria = { type: 'array', items: storyText, maxItems: STORY_LIST_ITEMS }
+const storyTeam = { type: 'string', description: 'The team hash of the lead who plans this.' }
+const storyFields = {
+  title: storyText, level: { type: 'string', enum: [...STORY_LEVELS] },
+  parent: {
+    type: 'string',
+    description: 'The item hash one level or more up. Required for a story: its epic.',
+  },
+  criteria: storyCriteria, estimate: storyEstimate,
+}
+
+/** The counterpart rule the project's `stories` strictness asks for. */
+const counterpartRule = args => COUNTERPART_RULES[bandOf(strictnessOf(dirOf(args), 'stories'))]
+
+/** What a 12 hex hash names in the saved mind map: a file, a document or a module. */
+function mapEntry(args, hash) {
+  const map = loadSaved(dirOf(args))
+  const kinds = [['file', map?.files], ['doc', map?.docs], ['module', map?.modules]]
+  for (const [source, rows] of kinds) {
+    const name = Object.keys(rows ?? {}).find(key => rows[key].hash === hash)
+    if (name !== undefined) return { source: `mindmap ${source}`, name }
+  }
+  return undefined
+}
+
+/** What a resource hash names: a board document id, or a mind map content hash. */
+function resourceOf(args, board) {
+  const doc = board.documents?.[args.hash]
+  return doc === undefined ? mapEntry(args, args.hash) : { source: 'document', name: doc.title }
+}
+
+const STORY_TOOLS = [
+  {
+    name: 'board_story_enter',
+    description: [
+      'Enter one story on the board (S-38). The board mints its item hash (item-<6 hex>) and',
+      'stores the parent hash, the acceptance criteria and the estimate. A story (the default',
+      'level) is refused without `parent`, the item hash of its epic. A story made here is',
+      'virtual; the `stories` strictness says when it needs a real issue as its counterpart',
+      '(none, before review, or before any work, when it is entered as held).',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam, ...storyFields, goal: { type: 'string' },
+        kind: { type: 'string', enum: [...STORY_KINDS] }, issue: storyIssue,
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, team: _team, ...entry } = args
+      let made
+      boardChange(args, board => {
+        made = enterStory(board, {
+          ...entry, by: seatCaller(), rule: counterpartRule(args), at: now(),
+        })
+        return { board: made.board }
+      })
+      return storiesView(made.board).stories.find(row => row.id === made.id)
+    },
+  },
+  {
+    name: 'board_story_import',
+    description: [
+      'Import real issues the caller read from Git or GitHub (S-32, S-36). A new issue becomes a',
+      'real story with its external id and its item hash; a new one needs `parent`, its epic',
+      '(or a `level` other than story). An issue already on the board is',
+      'compared: a change of status or text is returned and noted for the BA. Posts nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam,
+        issues: {
+          type: 'array', maxItems: STORY_LIST_ITEMS,
+          items: {
+            type: 'object',
+            properties: { ...storyIssue.properties, ...storyFields },
+            required: ['service', 'id', 'title'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['issues'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      let out
+      boardChange(args, board => {
+        out = importIssues(board, {
+          issues: args.issues, by: seatCaller(), rule: counterpartRule(args), at: now(),
+        })
+        return { board: out.board }
+      })
+      return { entered: out.entered, changed: out.changed }
+    },
+  },
+  {
+    name: 'board_story_plan',
+    description: [
+      'Make a virtual story for each goal that has none (S-32): the named goals, else every',
+      'goal on the board. Goals that already have a story are left as they are. The new',
+      'stories go under the epic `parent`; without it nothing is made.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam,
+        goals: { type: 'array', items: { type: 'string' }, maxItems: STORY_LIST_ITEMS },
+        parent: { type: 'string', description: 'The item hash of the epic for the new stories.' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      let out
+      boardChange(args, board => {
+        out = planStories(board, {
+          goals: args.goals, parent: args.parent, by: seatCaller(),
+          rule: counterpartRule(args), at: now(),
+        })
+        return { board: out.board }
+      })
+      return { made: out.made }
+    },
+  },
+  {
+    name: 'board_story_issue',
+    description: [
+      'Link a story to its real issue (S-36, S-39): the item hash and the external id are stored',
+      'together, and a held virtual story is released. This records the link only; making the',
+      'issue on the outside service is a GitHub write, which waits for the person.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, team: storyTeam, id: { type: 'string' }, issue: storyIssue },
+      required: ['id', 'issue'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => {
+      let next
+      boardChange(args, board => {
+        next = linkIssue(board, { id: args.id, issue: args.issue, by: seatCaller(), at: now() })
+        return { board: next }
+      })
+      return storiesView(next).stories.find(row => row.id === args.id)
+    },
+  },
+  {
+    name: 'board_story_resource',
+    description: [
+      'Pull a resource for a story by its hash (S-33): a board document id (doc-<hex>) or the',
+      'content hash of a file, document or module in the saved mind map. `why` is required and',
+      'is stored with the resource. An unknown hash is refused.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam, id: { type: 'string' },
+        hash: { type: 'string', maxLength: HASH_TEXT_CHARS }, why: storyText,
+      },
+      required: ['id', 'hash', 'why'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      let next
+      boardChange(args, board => {
+        const pull = { id: args.id, hash: args.hash, why: args.why, by: seatCaller(), at: now() }
+        next = pullResource(board, { ...pull, found: resourceOf(args, board) })
+        return { board: next }
+      })
+      return { id: args.id, resources: next.stories[args.id].resources }
+    },
+  },
+  {
+    name: 'board_story_criterion',
+    description: [
+      'QA checks one acceptance criterion of a story (S-37), by its number from 1. Only a seat',
+      'acting as QA may. A failed criterion needs a note and sends the story back with the',
+      'criterion named. The story is ready for review only once every criterion has passed.',
+      'With `as: "ba"` the Business Analyst records its own check of the criterion (S-36),',
+      'kept beside the QA check; it does not change the state of the story.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, criterion: { type: 'integer', minimum: 1 },
+        ok: { type: 'boolean' }, note: storyText,
+        as: { type: 'string', enum: ['qa', 'ba'], description: 'Whose check (default qa).' },
+      },
+      required: ['id', 'criterion', 'ok'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => {
+      const { dest: _dest, as, ...check } = args
+      let out
+      boardChange(args, board => {
+        const made = { ...check, by: seatCaller(), at: now() }
+        out = as === 'ba'
+          ? baCheckCriterion(board, { ...made, ba: orch.analystOf(dirOf(args)) })
+          : checkCriterion(board, made)
+        return { board: out.board }
+      })
+      const { board: _board, ...shown } = out
+      return { id: args.id, ...shown }
+    },
+  },
+  {
+    name: 'board_stories',
+    description: [
+      'The stories on the board (S-34, S-35): each with its state, issue link, criteria checks,',
+      'pulled resources and roll-up (expected points, hours and variance summed from its',
+      'children). Lists the stories awaiting the BA\'s review, the held and sent-back ones and',
+      'the notices of issue changes, and in `needs_epic` stored stories with no epic. With',
+      '`budget` (points), each top story shows its chance of',
+      'fitting it. Changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, budget: { type: 'number', description: 'A budget in points.' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => storiesView(readBoard(args), { budget: args.budget }),
+  },
+]
+
+TOOLS.push(...STORY_TOOLS)
+
+const LONG_TEXT_CHARS = 4000
+const longText = { type: 'string', maxLength: LONG_TEXT_CHARS }
+
+/** The seats the team files name, as the report's options. */
+const knownOf = (args, board) => ({ known: knownSeats(dirOf(args), board).seats })
+const planSeat = {
+  type: 'object',
+  properties: {
+    agent: { type: 'string' }, primary: { type: 'string' },
+    also: { type: 'array', items: { type: 'string' }, maxItems: 1 },
+  },
+  required: ['agent', 'primary'],
+  additionalProperties: false,
+}
+const planTeam = {
+  type: 'object',
+  properties: {
+    team: { type: 'string' }, lead: { type: 'string' },
+    seats: { type: 'array', items: planSeat, maxItems: STORY_LIST_ITEMS },
+  },
+  required: ['team', 'lead', 'seats'],
+  additionalProperties: false,
+}
+
+/** Runs one board change and returns what `view` shows of the new board. */
+function changedBoard(args, change, view) {
+  let next
+  boardChange(args, board => {
+    next = change(board)
+    return { board: next.board ?? next }
+  })
+  return view(next.board ?? next, next)
+}
+
+const CHANGE_TOOLS = [
+  {
+    name: 'idea_raise',
+    description: [
+      'Raise a better idea on a goal before changing course (S-26). It goes to the team lead,',
+      'then the BA, then the client through the BA if needed. Nothing on the goal changes: the',
+      'approved objective goes on while the idea is weighed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, goal: { type: 'string' }, text: longText },
+      required: ['goal', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => changedBoard(args,
+      board => raiseIdea(board, { goal: args.goal, text: args.text, by: seatCaller(), at: now() }),
+      (board, made) => board.ideas[made.id]),
+  },
+  {
+    name: 'idea_lead_decide',
+    description: [
+      'The team lead forwards an idea to the BA (`forward`) or declines it with a reason',
+      '(`decline`).',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, decision: { type: 'string', enum: ['forward', 'decline'] },
+        note: longText,
+      },
+      required: ['id', 'decision'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...decided } = args
+      return changedBoard(args,
+        board => leadDecides(board, { ...decided, by: seatCaller(), at: now() }),
+        board => board.ideas[args.id])
+    },
+  },
+  {
+    name: 'idea_ba_decide',
+    description: [
+      'The BA decides an idea after checking its records and the product vision (read them with',
+      'ideas_list and the idea id). `basis` says what the decision rests on. `approve` updates',
+      'the goal\'s vision; `ask-client` asks the client, who answers with /devops answer',
+      'IDEA yes|no.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' },
+        decision: { type: 'string', enum: ['approve', 'decline', 'ask-client'] },
+        basis: longText, question: longText,
+      },
+      required: ['id', 'decision', 'basis'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...decided } = args
+      return changedBoard(args,
+        board => analystDecides(board, { ...decided, by: seatCaller(), at: now() }),
+        board => board.ideas[args.id])
+    },
+  },
+  {
+    name: 'ideas_list',
+    description: [
+      'The ideas on the board and whose turn each is. With `id`: that idea with the goal\'s',
+      'vision notes and the BA\'s documents, which the BA reads before deciding. Changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object', properties: { dest, id: { type: 'string' } }, additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => (args.id === undefined
+      ? ideasView(readBoard(args)) : ideaBrief(readBoard(args), args.id)),
+  },
+  {
+    name: 'client_message',
+    description: [
+      'Orchestration forwards something the client said to the BA (S-27), on a goal when it is',
+      'about one. The BA then looks in the sprint documents, asks the team leads, and only then',
+      'asks the client.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, text: longText, goal: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => changedBoard(args,
+      board => forwardToAnalyst(board, {
+        text: args.text, goal: args.goal ?? null, ba: orch.analystOf(dirOf(args)), at: now(),
+      }),
+      (board, made) => board.clientMessages[made.id]),
+  },
+  {
+    name: 'client_message_step',
+    description: [
+      'One step of the BA\'s lookup for a client message, in order: `docs` (the sprint',
+      'documents), then `leads` (the team leads), then `client`. With `found` and `answer` the',
+      'message is answered and the notes are updated (a BA document, and a vision note on the',
+      'goal). Without `found` the source is marked checked. `client` needs `question`; the',
+      'client answers with /devops answer MESSAGE TEXT.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, source: { type: 'string', enum: ['docs', 'leads', 'client'] },
+        found: { type: 'boolean' }, answer: longText, note: longText, question: longText,
+      },
+      required: ['id', 'source'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...stepped } = args
+      return changedBoard(args,
+        board => analystStep(board, { ...stepped, by: seatCaller(), at: now() }),
+        board => board.clientMessages[args.id])
+    },
+  },
+  {
+    name: 'client_messages',
+    description:
+      'The client\'s messages, those the BA still works and those waiting for the client.',
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => messagesView(readBoard(args)),
+  },
+  {
+    name: 'staffing_plan',
+    description: [
+      'Orchestration stores the staffing plan (S-29): each team with its lead and seats, and',
+      'the shared seats. A seat has an agent hash and a primary role; the lead is one of its',
+      'team\'s seats with `also: ["lead"]`, so an agent is counted once.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, teams: { type: 'array', items: planTeam, maxItems: STORY_LIST_ITEMS },
+        shared: { type: 'array', items: planSeat, maxItems: STORY_LIST_ITEMS },
+      },
+      required: ['teams'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => {
+      const plan = checkPlan({ teams: args.teams, shared: args.shared ?? [] })
+      return changedBoard(args, board => ({ ...board, staffing: plan }),
+        board => staffingReport(board, board.staffing, knownOf(args, board)).plan)
+    },
+  },
+  {
+    name: 'staffing_report',
+    description: [
+      'Read-only (S-29, S-30): headcount against the staffing plan, the roles below plan, the',
+      'idle seats, the unowned work per team (most first) and the moves suggested for the idle',
+      'seats. duty_run makes the moves; this changes nothing.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      const board = readBoard(args)
+      return staffingReport(board, board.staffing ?? null, knownOf(args, board))
+    },
+  },
+]
+
+TOOLS.push(...CHANGE_TOOLS)
+
 /** The tools whose results are structure the plugin itself computes (language and service tables. */
 const STRUCTURAL_RESULT_TOOLS = new Set([
   'list_languages', 'get_language', 'list_services', 'get_service', 'detect_project',
@@ -3821,7 +4337,10 @@ function callTool(id, params) {
     checkArguments(tool, args)
     const result = tool.run(args, authorizeCall(tool, args))
     markActive(tool, args)
-    reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
+    const shown = STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)
+    const problem = outputProblem(tool.name, shown)
+    need(problem === undefined, `the call ran, but its result breaks the agreed format: ${problem}`)
+    reply(id, text(shown))
   } catch (error) {
     reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })
   }
@@ -3832,7 +4351,8 @@ function callTool(id, params) {
  * each says it is closed-world unless it names itself open.
  */
 const listed = ({ run, argumentRules, ...tool }) => ({
-  ...tool, annotations: { openWorldHint: false, ...tool.annotations },
+  ...tool, outputSchema: outputSchemaOf(tool.name),
+  annotations: { openWorldHint: false, ...tool.annotations },
 })
 
 function toolMethod(id, method, params) {

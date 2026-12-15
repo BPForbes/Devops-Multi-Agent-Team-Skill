@@ -27,7 +27,8 @@ import { writeDashboard } from './devops-dashboard.mjs'
 import { batchItems, messagePolicy, MESSAGES_FILE } from './devops-messages.mjs'
 import {
   LOOP_FILE, MAX_REPLANS, addReport, clientDecision, nextStep, pauseLoop, publicationReady,
-  recordAllocation, limitsOf, setLimits, signReport, sprintReport, stallStep, startLoop,
+  recordAllocation, redChecks, limitsOf, setLimits, signReport, sprintReport, stallStep,
+  startLoop,
 } from './devops-loop.mjs'
 import {
   ensurePublication, publicationOf, pushScopeOf, setPublication, setPushScope, treeOf,
@@ -51,6 +52,9 @@ import { guard, needsPerson } from './devops-permissions.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { agendaOf, candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
+import { missingTools } from './devops-setup.mjs'
+import { clientAnswersIdea } from './devops-ideas.mjs'
+import { clientAnswersMessage } from './devops-client-route.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import {
@@ -61,7 +65,9 @@ import { whoami } from './devops-whoami.mjs'
 import {
   need, now, projectPath, readJson, updateJson, UNFENCED, withLock, writeAtomic,
 } from './devops-store.mjs'
-import { outcomeOf, readLog, recordLog, stuckCallers } from './devops-log.mjs'
+import {
+  decideOutcome, outcomeOf, readLog, recordLog, stuckCallers,
+} from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
   raiseBlockers,
@@ -74,6 +80,7 @@ import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
 } from './devops-schedule-load.mjs'
+import { keptWhileUnchanged } from './devops-schedule-cache.mjs'
 import {
   bookMeeting, holdBooked, notesFor, recordForward, recordSkip,
 } from './devops-schedule.mjs'
@@ -263,6 +270,25 @@ function scheduleRows(dest, state) {
   const { board, teams } = clockScope(dest)
   const rowsOf = team => readMemberRows(teamFile(dest, team))
   return scheduleOf(state, { board, teams, rowsOf })
+}
+
+/**
+ * What schedule-due looks up: the clock and its schedule rows, the same
+ * objects until a state file they came from changes (S-08), so the rows'
+ * index is reused too.
+ */
+export const dueState = dest => keptWhileUnchanged(dest, rel => fileOf(dest, rel), read => {
+  const board = normalizeBoard(read(BOARD_FILE) ?? emptyBoard())
+  const clock = normalizeClock(read(CLOCK_FILE) ?? initialClock())
+  const teams = clockTeams(board, positionOf(clock.now).sprint)
+  const rowsOf = team => read(teamRel(team))?.members
+  return { clock, rows: scheduleOf(clock, { board, teams, rowsOf }), notes: new Map() }
+})
+
+/** The notes forwarded to `seat`, found once per seat for one due state. */
+function keptNotes({ clock, rows, notes }, seat) {
+  if (!notes.has(seat)) notes.set(seat, notesFor(clock, rows, seat))
+  return notes.get(seat)
 }
 
 /** Stores the fact `change(state, rows)` makes about a meeting; returns the meeting's id. */
@@ -495,9 +521,12 @@ export const ledgerChange = (dest, change) => stateChange(
 )
 
 /** A team's own board file. */
-export const teamFile = (dest, team) => {
+export const teamFile = (dest, team) => fileOf(dest, teamRel(team))
+
+/** A team file's path inside the project. */
+function teamRel(team) {
   need(/^team-[0-9a-f]{6}$/.test(team ?? ''), 'team must look like team-<hex>')
-  return fileOf(dest, path.join(TEAM_DIR, `${team}.json`))
+  return path.join(TEAM_DIR, `${team}.json`)
 }
 
 /** One team-board change: `change` returns { board, error }; an error is thrown. */
@@ -644,10 +673,39 @@ function seatsNow(dest) {
   return { idle: idleSeats(board, seats), seats }
 }
 
-/** What the loop's next step weighs: the seats, and whether the person continues each sprint. */
+const STATE_FILES = { board: BOARD_FILE, clock: CLOCK_FILE, loop: LOOP_FILE }
+const MTIME_SLACK_MS = 1000
+
+/** Whether a state file was written at or after `since`; a coarse file time counts as after. */
+function writtenSince(dest, rel, since) {
+  const file = fileOf(dest, rel)
+  if (!fs.existsSync(file)) return false
+  const from = Date.parse(since)
+  return Number.isNaN(from) || fs.statSync(file).mtimeMs >= from - MTIME_SLACK_MS
+}
+
+/** The state after an unclear run: the files written since it started, the clock and the tree. */
+function stateSince(dest, repo, since) {
+  const changed = Object.keys(STATE_FILES)
+    .filter(name => writtenSince(dest, STATE_FILES[name], since))
+  const { day, tick, sprint } = clockNow(dest)
+  return { changed, clock: { sprint, day, tick }, tree: treeNow(repo) ?? null }
+}
+
+const CHECK_LEDGER = path.join('devops-skill', 'thoughts', 'non-final', 'check-ledger.md')
+
+/** The checks failing now, from the monitor's ledger; none when there is no ledger. */
+function checksNow(repo) {
+  const file = fileOf(repo, CHECK_LEDGER)
+  return fs.existsSync(file) ? redChecks(fs.readFileSync(file, 'utf8')) : []
+}
+
+/** What the loop's next step weighs: seats, missing tools, red checks, a stop at sprint end. */
 function stepContext(dest, repo = dest) {
   const continueEachSprint = continuesEachSprint(strictnessOf(repo, 'sprints'))
-  return { ...seatsNow(dest), continueEachSprint }
+  return {
+    ...seatsNow(dest), continueEachSprint, tools: missingTools(repo), checks: checksNow(repo),
+  }
 }
 
 function draftView(draft) {
@@ -803,7 +861,7 @@ function reportSprint(dest, sprint) {
   const inLoop = loop !== undefined && loop.state === 'running' && loop.sprints.includes(sprint)
   if (!inLoop || loop.reports[sprint] !== undefined) return undefined
   if (board.sprints[sprint]?.status !== 'closed') return undefined
-  const report = sprintReport(board, { sprint, at: now() })
+  const report = sprintReport(board, { sprint, at: now(), checks: checksNow(dest) })
   loopChange(dest, current => ({ loop: addReport(current, report) }))
   return report
 }
@@ -863,6 +921,7 @@ function keepSeatsBusy(dest) {
 }
 
 const NO_LENDING = new Set(['none', 'paused'])
+const HALTING_WAITS = new Set(['tools-missing', 'checks-red'])
 
 /**
  * A seat refused the same way three times running is going in circles. Its
@@ -1009,14 +1068,14 @@ const WORDS = {
   },
   // What the seat attends now, the notes it still owes and those sent to it.
   'schedule-due'({ dest, input }) {
-    const clock = readClock(dest)
-    const rows = scheduleRows(dest, clock)
-    const due = dueFor(rows, input.caller, clock.now)
-    const notes = notesFor(clock, rows, input.caller)
-    return {
+    const state = dueState(dest)
+    const due = dueFor(state.rows, input.caller, state.clock.now)
+    const notes = keptNotes(state, input.caller)
+    // A copy: a caller cannot change the kept rows.
+    return structuredClone({
       attend: due.attend.map(showRow), forward: due.forward.map(showRow),
       ...(notes.length === 0 ? {} : { notes }),
-    }
+    })
   },
   // An attendee skips a meeting: stores the `skipped` fact.
   'schedule-skip'({ dest, input: { caller: by, meeting, reason } }) {
@@ -1111,7 +1170,7 @@ const WORDS = {
       : publicationTree(dest, input, { given: true })
     return {
       branch: publicationOf(repo) ?? null,
-      ...publicationReady(loop, board),
+      ...publicationReady(loop, board, { checks: checksNow(repo) }),
       gate: tree === undefined
         ? null
         : chainGate(board, loop?.sprints.at(-1), tree),
@@ -1166,7 +1225,7 @@ const WORDS = {
     const out = boardChange(dest, board => commentOn(board, {
       goal: input.goal, thread: input.thread, kind: input.kind, role: input.granted,
       caller: input.caller, text: input.text, checkin: input.checkin, at: now(),
-      resolve: input.resolve === true || undefined,
+      resolve: input.resolve === true || undefined, to: input.to, needs: input.needs,
     }))
     return { thread: out.thread, message: out.message }
   },
@@ -1326,7 +1385,7 @@ const WORDS = {
       return {
         loop: signReport(loop, {
           sprint: input.sprint, by: input.caller, notes: input.notes,
-          askClient: input.askClient, at: now(),
+          askClient: input.askClient, at: now(), checks: checksNow(repoOf(dest, input)),
         }),
       }
     })
@@ -1344,7 +1403,8 @@ const WORDS = {
   // Lends idle seats work after the step, unless the client is done.
   'loop-advance'({ dest, roots, input }) {
     const step = stepLoop(dest, roots, repoOf(dest, input))
-    if (NO_LENDING.has(step.action) || readLoop(dest)?.pause != null) return { ...step, busy: [] }
+    const halted = NO_LENDING.has(step.action) || HALTING_WAITS.has(step.reason)
+    if (halted || readLoop(dest)?.pause != null) return { ...step, busy: [] }
     const lent = keepSeatsBusy(dest)
     return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
   },
@@ -1417,10 +1477,13 @@ const WORDS = {
       return { board: next, goal: input.goal, notes: next.goals[input.goal].vision.length }
     })
   },
+  // The client's answer to what the BA asked: a deadlock, an idea or a message.
   answer({ dest, input }) {
-    return boardChange(dest, board => ({
-      board: answerDeadlock(board, { id: input.id, answer: input.text, at: now() }),
-    }))
+    const given = { id: input.id, answer: input.text, at: now() }
+    const kind = String(input.id).split('-')[0]
+    const answers = { idea: clientAnswersIdea, msg: clientAnswersMessage }
+    const apply = answers[kind] ?? answerDeadlock
+    return boardChange(dest, board => ({ board: apply(board, given) }))
   },
   satisfied({ dest, input }) {
     return loopSignOff(dest, 'satisfied', input)
@@ -1441,11 +1504,15 @@ const WORDS = {
     writeDashboard(dest)
     return limitsOf(next)
   },
-  // Read-only: what the log says became of a word, for a run whose outcome is
-  // unknown.
+  // Read-only: what became of a word whose run gave no clear answer. The log
+  // is read first; when it has no record, the board, the clock, the loop and
+  // the tree are read and the decision comes from them.
   outcome({ dest, input }) {
     need(typeof input.word === 'string' && input.word !== '', 'outcome names the word')
-    return outcomeOf(readLog(dest), { word: input.word, since: input.since ?? '' })
+    const since = input.since ?? ''
+    const found = outcomeOf(readLog(dest), { word: input.word, since })
+    const state = stateSince(dest, repoOf(dest, input), since)
+    return { ...found, state, decision: decideOutcome(found, state.changed) }
   },
   'blocker-note'({ dest, input }) {
     const out = blockersChange(dest, state => noteBlocker(state, {
@@ -1561,9 +1628,11 @@ function limitsInput(words) {
 
 /** The client's sign-off on the loop; `continue` may allow more sprints past the limit. */
 function loopSignOff(dest, decision, input) {
+  const checks = checksNow(repoOf(dest, input))
   const next = updateJson(fileOf(dest, LOOP_FILE), null, loop => {
     need(loop !== null, 'no sprint loop yet: it starts when the first sprint is allocated')
-    return clientDecision(loop, { decision, note: input.note ?? '', more: input.more, at: now() })
+    const { note = '', more } = input
+    return clientDecision(loop, { decision, note, more, checks, at: now() })
   }, UNFENCED)
   writeDashboard(dest)
   return { state: next.state, limit: next.limit }
