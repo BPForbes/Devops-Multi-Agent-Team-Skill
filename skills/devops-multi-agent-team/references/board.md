@@ -155,10 +155,12 @@ the primary, current and temporary role. The rules are in
 [work-items.md](work-items.md), Idle seats.
 
 **Finished teams help the busiest team.** When a team has no work left, its
-seats are lent to the team with the most unfinished goals; where two teams
-tie, the goal closest to done comes first. When that work ends, the next
-advance lends the seats again, so teams A and B move on to team C together
-and the helpers keep merging until every goal is done. Team and goal ids are
+seats are lent to the team with the most unfinished goals per working seat,
+so helpers spread out: if A already helps B, a finished C goes to D, not B.
+Where two teams tie, the goal closest to done comes first. Each loan is
+logged as `<team> joined <team>`. When that work ends, the next advance
+lends the seats again, and the helpers keep merging until every goal is
+done. Team and goal ids are
 hex like every other id ([role-identity.md](role-identity.md)).
 
 ## Identity

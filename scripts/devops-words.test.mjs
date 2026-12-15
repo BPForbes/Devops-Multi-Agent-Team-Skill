@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
 import { hasWord, runWord, WORD_NAMES, wordOf } from './devops-orchestrate.mjs'
+import { clientDecision } from './devops-loop.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -324,6 +325,13 @@ test('the advance pauses on a seat going in circles; continue lets the loop go o
   const out = runWord(dest, 'loop-advance', { caller: 'orchestration' })
   assert.deepEqual([out.action, out.reason], ['paused', 'repeating'])
   assert.equal(out.detail.caller, caller)
-  const paused = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
+  const file = path.join(dest, '.devops', 'loop.json')
+  const paused = JSON.parse(fs.readFileSync(file, 'utf8'))
   assert.equal(paused.pause.reason, 'repeating')
+  const resumed = clientDecision(paused, { decision: 'continue', at: new Date().toISOString() })
+  assert.equal(resumed.pause, null)
+  assert.ok(resumed.stuckAfter)
+  fs.writeFileSync(file, JSON.stringify(resumed))
+  const again = runWord(dest, 'loop-advance', { caller: 'orchestration' })
+  assert.notEqual(again.reason, 'repeating')
 })

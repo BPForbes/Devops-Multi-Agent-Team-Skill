@@ -5,7 +5,8 @@ import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal, roleView,
 } from './devops-board.mjs'
 import {
-  applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, mayJudge, mayJudgeAllowed,
+  applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, lendIdle, mayJudge,
+  mayJudgeAllowed,
   releaseTemporary, settleLoans,
   temporaryWork,
 } from './devops-duty.mjs'
@@ -452,4 +453,23 @@ test('an idle seat goes to the team with the most work left, then the next busie
   ] }
   const plan = dutyPlan(board, undefined, { known: [FRESH, { ...FRESH, agent: C }] })
   assert.deepEqual(plan.map(({ goal }) => goal), [G2, G3])
+})
+
+test('a finished team joins the team with the most work per seat, not one already helped', () => {
+  const [B1, B2, B3, D1, D2] = ['goal-0000b1', 'goal-0000b2', 'goal-0000b3', 'goal-0000d1',
+    'goal-0000d2']
+  const board = boardWith(B1, B2, B3, D1, D2)
+  board.sprints['sprint-000001'] = { status: 'active', goals: [B1, B2, B3, D1, D2] }
+  board.allocations['sprint-000001'] = { teams: [
+    { team: 'team-00000b', goals: [B1, B2, B3], judged_goals: [] },
+    { team: 'team-00000d', goals: [D1, D2], judged_goals: [] },
+  ] }
+  const seat = (agent, team) => ({ agent, team, teams: [team], roles: ['researcher'] })
+  const known = [seat('agent-00000a', 'team-00000a'), seat('agent-00000c', 'team-00000c')]
+  const plan = dutyPlan(board, undefined, { known })
+  assert.deepEqual(plan.map(({ seat: who, from, team }) => `${who} ${from}>${team}`), [
+    'agent-00000a team-00000a>team-00000b', 'agent-00000c team-00000c>team-00000d',
+  ])
+  const lent = lendIdle(board, { at: AT, mint, known })
+  assert.ok(lent.log.some(line => line.note.startsWith('team-00000c joined team-00000d')))
 })

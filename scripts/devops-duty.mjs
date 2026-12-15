@@ -349,21 +349,41 @@ function teamLoad(board, goals) {
   return load
 }
 
+/** How many seats hold open work under each team. */
+function teamSeats(board) {
+  const seats = new Map()
+  for (const [, row] of rowsOf(board).filter(([, each]) => OPEN.has(each.state))) {
+    if (row.team === undefined) continue
+    seats.set(row.team, (seats.get(row.team) ?? new Set()).add(row.agent))
+  }
+  return new Map([...seats].map(([team, agents]) => [team, agents.size]))
+}
+
+/** Unfinished goals per working seat: a team's share of the work still to do. */
+const shareOf = (load, seats, team) => (load.get(team) ?? 0) / (1 + (seats.get(team) ?? 0))
+
+/** The needs ordered by their team's share, largest first; ties keep their order. */
+const byShare = (needs, load, seats) => needs.map((entry, at) => ({ entry, at }))
+  .sort((a, b) => shareOf(load, seats, b.entry.team) - shareOf(load, seats, a.entry.team)
+    || a.at - b.at)
+  .map(({ entry }) => entry)
+
 /**
- * Goals waiting for a job nobody holds. The team with the most work left comes
- * first, so a team that finishes goes to help the busiest one; within a team
- * the goal closest to done comes first.
+ * Goals waiting for a job nobody holds. The team with the most work left per
+ * working seat comes first, so a team that finishes goes to help the one that
+ * needs it most; within a team the goal closest to done comes first.
  */
 export function openNeeds(board, goals) {
   const load = teamLoad(board, goals)
+  const seats = teamSeats(board)
   const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
   return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))
     .filter(({ state }) => STAGE_JOB[state] !== undefined)
     .map(({ goal, state }) => ({ goal, job: STAGE_JOB[state], rank: STAGES.indexOf(state) }))
     .filter(entry => !taken.has(`${entry.goal}/${entry.job}`))
-    .map(entry => ({ entry, heft: load.get(needTeam(board, entry)) ?? 0 }))
-    .sort((a, b) => b.heft - a.heft || b.entry.rank - a.entry.rank
+    .map(entry => ({ entry, share: shareOf(load, seats, needTeam(board, entry)) }))
+    .sort((a, b) => b.share - a.share || b.entry.rank - a.entry.rank
       || a.entry.goal.localeCompare(b.entry.goal))
     .map(({ entry }) => entry)
 }
@@ -485,17 +505,26 @@ export function dutyPlan(given, goals = Object.keys(given.goals), options = {}) 
     'dutyPlan options are { limit, known }, not a number')
   const { limit = Infinity, known = [] } = options
   const board = settleLoans(given).board
-  let needs = openNeeds(board, goals)
+  const load = teamLoad(board, goals)
+  const seats = teamSeats(board)
+  let needs = openNeeds(board, goals).map(entry => ({ ...entry, team: needTeam(board, entry) }))
   const plan = []
   for (const seat of idleSeats(board, known)) {
     if (plan.length >= limit) break
-    const pick = bestFor(board, seat, needs, known)
+    const pick = bestFor(board, seat, byShare(needs, load, seats), known)
     if (pick === undefined) continue
     needs = needs.filter(entry => entry !== pick)
-    const description = `Temporary ${pick.job} work on ${pick.goal}`
-    plan.push({ seat, goal: pick.goal, job: pick.job, description, temporary: true })
+    if (pick.team !== undefined) seats.set(pick.team, (seats.get(pick.team) ?? 0) + 1)
+    plan.push(planEntry(board, seat, pick, known))
   }
   return plan
+}
+
+/** One loan in the plan, naming the team the seat leaves and the one it joins. */
+function planEntry(board, seat, { goal, job, team }, known) {
+  const description = `Temporary ${job} work on ${goal}`
+  const from = seatTeam(board, seat, known)
+  return { seat, goal, job, description, temporary: true, from, team }
 }
 
 /** Applies a plan with temporaryWork, one seat at a time. */
@@ -535,7 +564,11 @@ export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_AD
   const applied = applyDuty(after.board, plan, { at, mint, known })
   const back = after.returned.map(({ seat, to }) => ({ note: `seat ${seat} returned to ${to}` }))
   const lent = plan.filter(({ seat }) => applied.assigned.some(entry => entry.seat === seat))
-    .map(({ seat, goal, job }) => ({ note: `seat ${seat} lent to ${job} on goal ${goal}` }))
+    .flatMap(({ seat, goal, job, from, team }) => [
+      { note: `seat ${seat} lent to ${job} on goal ${goal}` },
+      ...(from !== undefined && team !== undefined && from !== team
+        ? [{ note: `${from} joined ${team}: seat ${seat} on goal ${goal}` }] : []),
+    ])
   const left = [...after.skipped, ...applied.skipped].map(({ seat, reason }) => ({
     note: `seat ${seat} skipped: ${reason}`,
   }))
