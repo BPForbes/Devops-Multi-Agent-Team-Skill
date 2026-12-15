@@ -83,3 +83,25 @@ export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
     return []
   }
 }
+
+export const STUCK_RUNS = 3
+
+/**
+ * The callers going in circles: each one's last `runs` entries are the same
+ * word refused with the same error. One success ends a run.
+ */
+export function stuckCallers(entries, { runs = STUCK_RUNS } = {}) {
+  const byCaller = new Map()
+  for (const entry of entries.filter(e => e.caller)) {
+    byCaller.set(entry.caller, [...(byCaller.get(entry.caller) ?? []), entry])
+  }
+  const stuck = []
+  for (const [caller, own] of byCaller) {
+    const last = own.at(-1)
+    const run = own.slice(-runs)
+    const same = run.length === runs
+      && run.every(e => e.word === last.word && e.ok !== true && e.error === last.error)
+    if (same) stuck.push({ caller, word: last.word, error: last.error ?? '', count: runs })
+  }
+  return stuck
+}
