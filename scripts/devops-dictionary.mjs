@@ -112,7 +112,7 @@ export const DICTIONARY = Object.freeze([
     means: 'Look back at the sprint', tool: 'meeting_hold', starts: 'The retro',
   },
   {
-    id: 'done', phrases: ['shipped', 'delivered'],
+    id: 'done', phrases: ['done', 'shipped', 'delivered'],
     means: 'Item finished', tool: 'goal_done', starts: 'Close the item; it appears in review',
   },
   {
