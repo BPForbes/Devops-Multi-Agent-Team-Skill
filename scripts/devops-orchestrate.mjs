@@ -815,7 +815,7 @@ function advanceLoop(dest, roots, repo = dest) {
   const loop = readLoop(dest)
   const step = nextStep(loop, readBoard(dest), stepContext(dest, repo))
   if (step.action === 'pause') {
-    loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
+    loopChange(dest, current => ({ loop: pauseLoop(current, step.reason, step.detail) }))
     return { action: 'paused', reason: step.reason }
   }
   if (step.action !== 'draft') return step
