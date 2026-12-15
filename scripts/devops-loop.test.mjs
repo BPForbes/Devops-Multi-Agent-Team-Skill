@@ -89,6 +89,8 @@ test('the client being satisfied ends the loop', () => {
   assert.equal(loop.state, 'satisfied')
   assert.equal(nextStep(loop, board).action, 'none')
   assert.throws(() => clientDecision(loop, { decision: 'continue', at: AT }), /already satisfied/)
+  const more = () => recordAllocation(loop, { sprint: 'sprint-000002', carry: {}, deferred: [] })
+  assert.throws(more, /no new sprint is allocated/)
 })
 
 test('the loop pauses at the sprint limit, and continue allows more sprints', () => {

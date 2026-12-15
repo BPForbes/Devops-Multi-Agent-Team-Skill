@@ -985,6 +985,26 @@ test('meeting_brief is read-only, takes a clock or board id, and no due meeting 
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
+test('a refused write names what failed and leaves every file byte for byte', async () => {
+  const { dest, work } = makeProject()
+  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+  })
+  const before = files()
+  const route = { id: 'handoff-000000', agent: SEAT.coder, team: TEAM }
+  const routed = await callAs(dest, ORCHESTRATION, 'handoff_route', route)
+  assert.equal(routed.isError, true)
+  assert.match(routed.text, /unknown handoff: handoff-000000/)
+  const range = { work: work.main, amount: 3, low: 5, likely: 4, high: 9 }
+  const budget = await callAs(dest, SEAT.lead, TOOL.budget, range)
+  assert.equal(budget.isError, true)
+  const done = await callAs(dest, SEAT.lead, 'goal_status', { goal: 'goal-000000' })
+  assert.equal(done.isError, true)
+  assert.match(done.text, /goal-000000/)
+  assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
+})
+
 test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {
   const { dest, work } = makeProject()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
