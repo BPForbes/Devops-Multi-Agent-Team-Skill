@@ -37,6 +37,7 @@ const MCP_ONLY = [
   'status', 'loop-status', 'goal-vision', 'rework-escalate',
   'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers', 'blocker-research',
   'blocker-try', 'blocker-pair', 'blocker-pass',
+  'blocker-consult', 'blocker-advice',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -147,4 +148,30 @@ test('research finds a documented answer, and its solutions are tried one at a t
   assert.equal(ended.next, null)
   assert.throws(() => runWord(dest, 'blocker-research', { ...orch, work: 'work-000009' }),
     /no open blocker/)
+})
+
+test('a paired seat consults the advisor once; Orchestration stores the options unsigned', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const coder = 'agent-0a0a0a'
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put(BOARD_FILE, { goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    assignments: { 'work-000001': { goal: 'goal-3c9e41', agent: coder, job: 'coder',
+      state: 'accepted', team: 'team-1a2b3c' } } })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: coder, state: 'raised', reason: 'stuck',
+    pair: [coder, 'agent-0b0b0b'],
+    research: { solutions: [{ id: 's1', source: 'documents', text: 'x', result: 'failed' }] },
+  } } })
+  const asked = runWord(dest, 'blocker-consult', { caller: coder, work: 'work-000001' })
+  assert.equal(asked.model, 'opus')
+  assert.deepEqual(asked.brief.tried, [{ solution: 's1', source: 'documents', result: 'failed' }])
+  assert.throws(() => runWord(dest, 'blocker-consult', { caller: coder, work: 'work-000001' }),
+    /already consulted once/)
+  const stored = runWord(dest, 'blocker-advice', { ...orch, work: 'work-000001',
+    options: [{ text: 'ask the vault owner' }] })
+  assert.equal(stored.state, 'unsigned')
 })

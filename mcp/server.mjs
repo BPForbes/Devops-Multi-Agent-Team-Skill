@@ -336,6 +336,7 @@ const optionalBool = (args, key, fallback) => (args[key] === undefined ? fallbac
 
 const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], ...(typeof value === 'object' ? { structuredContent: value } : {}) })
 
+const ADVICE_OPTIONS = 5
 const dest = { type: 'string', description: 'Project folder. Defaults to the first folder the client opened (or DEVOPS_MCP_ROOTS).' }
 const langs = { description: '"auto" (detect) or a list of language ids from list_languages. Layers do not restrict: any id works anywhere.', anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string' } }] }
 const svcs = { description: '"auto" (detect), "none", or a list of service ids from list_services (docker, ollama, aws, ...).', anyOf: [{ type: 'string', enum: ['auto', 'none'] }, { type: 'array', items: { type: 'string' } }] }
@@ -2448,6 +2449,41 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
+  },
+  {
+    name: 'blocker_consult',
+    description: [
+      'The one consult with the advisor model for the blocker of work item `work`, a last',
+      'resort: a seat paired on the blocker, or a reviewer on a stalled review, after the',
+      'research found nothing that worked. Returns the model and a brief of ids and results;',
+      'a second consult is refused.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-consult', claimed(args)),
+  },
+  {
+    name: 'blocker_advice',
+    description: [
+      'Store the advisor\'s `options` (each with `text`) for the blocker of work item `work`:',
+      'Y1 to Yn, never a replacement solution. They are unsigned until the lead and the BA sign.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        options: { type: 'array', items: { type: 'object',
+          properties: { text: { type: 'string' } }, required: ['text'],
+          additionalProperties: false }, minItems: 1, maxItems: ADVICE_OPTIONS } },
+      required: ['caller', 'work', 'options'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-advice', claimed(args)),
   },
   {
     name: 'blocker_pair',

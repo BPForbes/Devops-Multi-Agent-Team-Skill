@@ -46,6 +46,8 @@ import {
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { researchReaders } from './devops-blocker-readers.mjs'
+import { recordAdvice, requestConsult } from './devops-advice.mjs'
+import { advisorModel } from './devops-config.mjs'
 import {
   nextSolution, recordTry, researchBlocker, startTry, storeResearch,
 } from './devops-blocker-research.mjs'
@@ -1412,6 +1414,27 @@ const WORDS = {
     blockersChange(dest, state => ({ state: pairBlocker(state, {
       id: open.id, seats: input.seats, board, at: now() }) }))
     return { blocker: open.id, pair: input.seats }
+  },
+  // One advisor consult per blocker: the brief by reference, plus the model.
+  'blocker-consult'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const board = readBoard(dest)
+    const goal = board.assignments?.[open.item]?.goal ?? open.item
+    const reviewer = Object.values(board.assignments ?? {}).some(row => row.goal === goal
+      && row.agent === input.caller && row.job === 'reviewer')
+    const stalled = stalledGoals(board).some(row => row.goal === goal)
+    const out = blockersChange(dest, state => requestConsult(state, {
+      id: open.id, by: input.caller, reviewer, stalled, model: advisorModel(dest), at: now() }))
+    return { blocker: open.id, model: advisorModel(dest), brief: out.brief }
+  },
+  // Orchestration stores the advisor's options, unsigned, on the blocker.
+  'blocker-advice'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: recordAdvice(state, {
+      id: open.id, options: input.options, at: now() }) }))
+    return { blocker: open.id, state: 'unsigned' }
   },
   // A severe blocker reaches the lead the same day, outside a daily.
   'blocker-pass'({ dest, input }) {
