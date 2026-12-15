@@ -58,7 +58,7 @@ import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import {
-  continuesEachSprint, setStrictness, strictnessOf, strictnessView,
+  asksAllowed, bandOf, continuesEachSprint, setStrictness, strictnessOf, strictnessView,
 } from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
@@ -68,7 +68,8 @@ import {
 import { outcomeOf, readLog, recordLog } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
-  pairBlocker, passBlocker, raisedOnGoal, raiseBlockers,
+  answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
+  raiseBlockers,
 } from './devops-blockers.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
@@ -1436,6 +1437,33 @@ const WORDS = {
       id: open.id, options: input.options, at: now() }) }))
     return { blocker: open.id, state: 'unsigned' }
   },
+  // The BA marks a blocker as the client's; only such a blocker is parked.
+  'blocker-concern'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: markClientConcern(state, {
+      id: open.id, by: input.caller, ba: analystOf(dest), at: now() }) }))
+    return { blocker: open.id, concerns_client: true }
+  },
+  // The BA parks a marked blocker for the client. Nothing else waits: no loop
+  // pause is set, so the shared clock and the other goals keep moving.
+  'blocker-park'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const sprint = readLoop(dest)?.sprints.at(-1) ?? 'none'
+    const allowed = asksAllowed(bandOf(strictnessOf(dest, 'sprints', 'ba')))
+    blockersChange(dest, state => ({ state: parkBlocker(state, {
+      id: open.id, sprint, question: input.question, allowed, at: now() }) }))
+    return { blocker: open.id, state: 'parked', sprint }
+  },
+  // The client answers a parked blocker; it returns to the raised ones.
+  'blocker-answer'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: answerParked(state, {
+      id: open.id, answer: input.answer, at: now() }) }))
+    return { blocker: open.id, state: 'raised' }
+  },
   // A severe blocker reaches the lead the same day, outside a daily.
   'blocker-pass'({ dest, input }) {
     const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
@@ -1789,6 +1817,7 @@ function clockInput(word, words) {
     case 'limits': return limitsInput(words)
     case 'outcome': return { word: first, since: rest[0] }
     case 'package-override': return { id: first, reason: rest.join(' ') }
+    case 'blocker-answer': return { work: first, answer: rest.join(' ') }
     default: return undefined
   }
 }

@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import {
   blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, pairBlocker,
-  passBlocker, raisedOnGoal, raiseBlockers,
+  passBlocker, raisedOnGoal, raiseBlockers, markClientConcern, parkBlocker, answerParked,
 } from './devops-blockers.mjs'
 
 const SEAT = 'agent-0a0a0a'
@@ -98,4 +98,43 @@ test('only a severe blocker is passed before the daily', () => {
   const out = passBlocker(severe.state, { id: severe.id, at: AT })
   assert.equal(out.blockers[severe.id].state, 'raised')
   assert.equal(out.blockers[severe.id].passed, true)
+})
+
+const BA = 'agent-0d0d0d'
+const parkable = (id = 'work-000001') => {
+  const first = noted(emptyBlockers(), id)
+  const marked = markClientConcern(first.state, { id: first.id, by: BA, ba: BA, at: AT })
+  return { id: first.id, state: marked }
+}
+
+test('only the BA marks a blocker, and only a marked one is parked for the client', () => {
+  const first = noted()
+  assert.throws(() => markClientConcern(first.state, { id: first.id, by: SEAT, ba: BA, at: AT }),
+    /only the Business Analyst/)
+  assert.throws(() => parkBlocker(first.state, { id: first.id, sprint: 's1', question: 'ok?',
+    allowed: 3, at: AT }), /marked as the client's/)
+  const { id, state } = parkable()
+  const out = parkBlocker(state, { id, sprint: 's1', question: 'ship it?', allowed: 3, at: AT })
+  assert.equal(out.blockers[id].state, 'parked')
+  assert.ok(blockersFor(out, OTHER).some(b => b.id === id))
+  const back = answerParked(out, { id, answer: 'yes, ship', at: AT })
+  assert.equal(back.blockers[id].state, 'raised')
+  assert.equal(back.blockers[id].answer.text, 'yes, ship')
+})
+
+test('the asks in a sprint stop at the level\'s allowance; another sprint starts again', () => {
+  let held = emptyBlockers()
+  const ids = []
+  for (const item of ['work-000001', 'work-000002']) {
+    const made = noted(held, item)
+    held = markClientConcern(made.state, { id: made.id, by: BA, ba: BA, at: AT })
+    ids.push(made.id)
+  }
+  held = parkBlocker(held, { id: ids[0], sprint: 's1', question: 'a?', allowed: 1, at: AT })
+  assert.throws(() => parkBlocker(held, { id: ids[1], sprint: 's1', question: 'b?', allowed: 1,
+    at: AT }), /used its 1 client asks/)
+  assert.doesNotThrow(() => parkBlocker(held, { id: ids[1], sprint: 's2', question: 'b?',
+    allowed: 1, at: AT }))
+  assert.throws(() => parkBlocker(held, { id: ids[0], sprint: 's2', question: 'again?',
+    allowed: 3, at: AT }), /already parked/)
 })

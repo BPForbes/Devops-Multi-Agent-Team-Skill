@@ -29,6 +29,7 @@ export const GATE_ALLOW = Object.freeze([
   // Blockers are raised at the daily; a package request records no work.
   'blocker_note', 'blocker_clear', 'blocker_raise', 'blocker_research', 'blocker_try',
   'blocker_pair', 'blocker_pass', 'blocker_consult', 'blocker_advice',
+  'blocker_concern', 'blocker_park',
   'package_request', 'package_scan', 'package_approve', 'package_result',
   // The board, the loop and the seats.
   'board_create_sprint', 'board_add_goal', 'board_move_goal', 'board_spin_up',

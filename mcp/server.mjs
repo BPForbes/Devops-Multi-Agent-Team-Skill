@@ -2451,6 +2451,38 @@ const TOOLS = [
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
   },
   {
+    name: 'blocker_concern',
+    description: [
+      'The Business Analyst marks the blocker of work item `work` as one that concerns the',
+      'client. Only a marked blocker may be parked for the client.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-concern', claimed(args)),
+  },
+  {
+    name: 'blocker_park',
+    description: [
+      'The Business Analyst parks a marked blocker for the client with a `question`. Only that',
+      'item waits: the shared clock and the other goals keep moving. The asks in a sprint',
+      'follow the sprints level (1 low, 3 mid, none limited above).',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        question: { type: 'string' } },
+      required: ['caller', 'work', 'question'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-park', claimed(args)),
+  },
+  {
     name: 'blocker_consult',
     description: [
       'The one consult with the advisor model for the blocker of work item `work`, a last',

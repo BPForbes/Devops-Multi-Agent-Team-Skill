@@ -109,3 +109,11 @@ test('sprints has no role override: it is refused, and "all" for a role leaves i
   assert.equal(strictnessOf(dest, 'sprints'), strictnessOf(dest, 'sprints', 'coder'))
   assert.equal(strictnessOf(dest, 'qa', 'coder'), 80)
 })
+
+test('the client asks one sprint allows follow the sprints level', async () => {
+  const { asksAllowed, bandOf } = await import('./devops-strictness.mjs')
+  assert.equal(asksAllowed(bandOf(1)), 1)
+  assert.equal(asksAllowed('mid'), 3)
+  assert.equal(asksAllowed('high'), Infinity)
+  assert.equal(asksAllowed('max'), Infinity)
+})

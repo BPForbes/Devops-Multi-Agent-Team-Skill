@@ -10,7 +10,7 @@ export const BLOCKERS_FILE = path.join('.devops', 'blockers.json')
 export const emptyBlockers = () => ({ blockers: {} })
 
 const filled = text => typeof text === 'string' && text.trim() !== ''
-const OPEN = new Set(['noted', 'raised'])
+const OPEN = new Set(['noted', 'raised', 'parked'])
 
 /** The open blocker on `item`, if any. */
 export const openBlockerOn = (state, item) => Object.values(state.blockers)
@@ -55,10 +55,11 @@ export function raiseBlockers(state, { items, meeting, at }) {
   return { state: { blockers }, raised: raised.map(b => blockers[b.id]) }
 }
 
-/** What a caller may see: raised blockers, plus its own noted ones. */
+/** What a caller may see: raised and parked blockers, plus its own noted ones. */
 export function blockersFor(state, caller) {
   return Object.values(state.blockers)
-    .filter(b => b.state === 'raised' || (b.state === 'noted' && b.by === caller))
+    .filter(b => b.state === 'raised' || b.state === 'parked'
+      || (b.state === 'noted' && b.by === caller))
 }
 
 /** The raised blockers that stop work on `goal`: on the goal itself or on one of its assignments. */
@@ -90,4 +91,40 @@ export function passBlocker(state, { id, at }) {
   need(blocker.severe === true, 'only a severe blocker is passed before the daily')
   const passed = { ...blocker, state: 'raised', raised: at, passed: true }
   return { blockers: { ...state.blockers, [id]: passed } }
+}
+
+/** The Business Analyst marks a blocker as one that concerns the client. */
+export function markClientConcern(state, { id, by, ba, at }) {
+  need(by === ba, `only the Business Analyst (${ba}) marks a blocker as the client's`)
+  const blocker = state.blockers[id]
+  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
+  const marked = { ...blocker, concerns_client: true, marked: at }
+  return { blockers: { ...state.blockers, [id]: marked } }
+}
+
+const asksIn = (state, sprint) => Object.values(state.blockers)
+  .filter(b => b.asked?.sprint === sprint).length
+
+/**
+ * Only a blocker marked as the client's is parked for the client, and the asks
+ * in a sprint stop at `allowed`. Nothing else waits: parking holds no clock.
+ */
+export function parkBlocker(state, { id, sprint, question, allowed, at }) {
+  const blocker = state.blockers[id]
+  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
+  need(blocker.concerns_client === true, 'only a blocker marked as the client\'s is parked')
+  need(blocker.state !== 'parked', `blocker ${id} is already parked`)
+  need(filled(question), 'the client is asked a question')
+  need(asksIn(state, sprint) < allowed, `sprint ${sprint} has used its ${allowed} client asks`)
+  const parked = { ...blocker, state: 'parked', asked: { sprint, question: question.trim(), at } }
+  return { blockers: { ...state.blockers, [id]: parked } }
+}
+
+/** The client's answer ends the parking: the blocker is raised again with the answer. */
+export function answerParked(state, { id, answer, at }) {
+  const blocker = state.blockers[id]
+  need(blocker?.state === 'parked', `blocker ${id} is not parked`)
+  need(filled(answer), 'the answer says something')
+  const back = { ...blocker, state: 'raised', answer: { text: answer.trim(), at } }
+  return { blockers: { ...state.blockers, [id]: back } }
 }

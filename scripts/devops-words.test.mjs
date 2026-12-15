@@ -38,6 +38,7 @@ const MCP_ONLY = [
   'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers', 'blocker-research',
   'blocker-try', 'blocker-pair', 'blocker-pass',
   'blocker-consult', 'blocker-advice',
+  'blocker-concern', 'blocker-park',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -174,4 +175,33 @@ test('a paired seat consults the advisor once; Orchestration stores the options 
   const stored = runWord(dest, 'blocker-advice', { ...orch, work: 'work-000001',
     options: [{ text: 'ask the vault owner' }] })
   assert.equal(stored.state, 'unsigned')
+})
+
+test('the BA parks a client blocker; no loop pause is set, and the client answers it', () => {
+  const dest = tempDir('words-')
+  const ba = 'agent-0d0d0d'
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  const loop = { state: 'running', ba, limit: null, reworkLimit: 3, sprints: ['sprint-000001'],
+    reports: {}, carry: {}, scopes: {}, deferred: [], pause: null, waivers: {} }
+  put('.devops/loop.json', loop)
+  put(BOARD_FILE, { goals: {} })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: 'agent-0a0a0a', state: 'raised', reason: 'scope',
+  } } })
+  const work = 'work-000001'
+  assert.throws(() => runWord(dest, 'blocker-park', { caller: ba, work, question: 'ok?' }),
+    /marked as the client's/)
+  runWord(dest, 'blocker-concern', { caller: ba, work })
+  const parked = runWord(dest, 'blocker-park', { caller: ba, work, question: 'ship scope A?' })
+  assert.equal(parked.state, 'parked')
+  assert.throws(() => runWord(dest, 'blocker-answer', { caller: ba, work, answer: 'yes' }),
+    /needs client/)
+  const after = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
+  assert.equal(after.pause, null)
+  const answered = runWord(dest, 'blocker-answer', { work, answer: 'yes, scope A' },
+    { person: true })
+  assert.equal(answered.state, 'raised')
 })
