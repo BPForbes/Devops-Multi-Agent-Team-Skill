@@ -45,6 +45,10 @@ import {
 } from './devops-duty.mjs'
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
+import { researchReaders } from './devops-blocker-readers.mjs'
+import {
+  nextSolution, recordTry, researchBlocker, startTry, storeResearch,
+} from './devops-blocker-research.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { agendaOf, candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
@@ -1399,6 +1403,34 @@ const WORDS = {
     }))
     return { team: input.team, raised: out.raised }
   },
+  // The temporary research on an open blocker: searched once, kept on it.
+  'blocker-research'({ dest, input }) {
+    const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
+    const open = openBlockerOn(held, input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const research = researchBlocker(open, researchReaders(dest, readBoard(dest)))
+    blockersChange(dest, state => ({ state: storeResearch(state, {
+      id: open.id, research, at: now() }) }))
+    return { blocker: open.id, sources: research.sources, solutions: research.solutions,
+      none: research.none }
+  },
+  // One solution at a time: no result starts the next, a result ends it.
+  'blocker-try'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    if (input.result === undefined) {
+      const out = blockersChange(dest, state => {
+        const started = startTry(state, { id: open.id, at: now() })
+        return { state: started.state, solution: started.solution }
+      })
+      return { blocker: open.id, trying: out.solution }
+    }
+    const { solution, result, note } = input
+    blockersChange(dest, state => ({ state: recordTry(state, {
+      id: open.id, solution, result, note, at: now() }) }))
+    const after = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    return { blocker: open.id, recorded: input.solution, next: nextSolution(after) ?? null }
+  },
   blockers({ dest, input }) {
     const state = readState(dest, BLOCKERS_FILE, emptyBlockers())
     return { blockers: blockersFor(state, input.caller) }
@@ -1471,6 +1503,8 @@ const ruleChange = (dest, rel, empty, change) => changeFile(dest, rel, empty, cu
   const { state, ...rest } = change(current)
   return { value: state, ...rest }
 })
+
+
 const blockersChange = (dest, change) => ruleChange(dest, BLOCKERS_FILE, emptyBlockers(), change)
 const requestsChange = (dest, change) => ruleChange(
   dest, PACKAGE_REQUESTS_FILE, emptyRequests(), change)

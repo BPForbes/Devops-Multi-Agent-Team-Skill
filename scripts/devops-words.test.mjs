@@ -35,7 +35,8 @@ test('the short words resolve to their loop and deadlock words', () => {
 /** Words only the MCP server runs; the hook has no typed form for them. */
 const MCP_ONLY = [
   'status', 'loop-status', 'goal-vision', 'rework-escalate',
-  'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers',
+  'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers', 'blocker-research',
+  'blocker-try',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -117,4 +118,33 @@ test('the outcome word reads the log for a word that ran', () => {
   runWord(dest, 'scan', {})
   assert.equal(runWord(dest, 'outcome', { word: 'scan', since }).outcome, 'applied')
   assert.equal(runWord(dest, 'outcome', { word: 'satisfied', since }).outcome, 'unknown')
+})
+
+test('research finds a documented answer, and its solutions are tried one at a time', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put(BOARD_FILE, { goals: {}, documents: { 'doc-000001': {
+    id: 'doc-000001', kind: 'decision', title: 'Keys', body: 'the vault holds every key',
+    state: 'passed',
+  } } })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: 'agent-0a0a0a', state: 'raised',
+    reason: 'the vault key is missing', noted: '2026-12-15T10:00:00Z',
+  } } })
+  const found = runWord(dest, 'blocker-research', { ...orch, work: 'work-000001' })
+  assert.equal(found.none, false)
+  assert.equal(found.solutions[0].source, 'documents')
+  const first = runWord(dest, 'blocker-try', { ...orch, work: 'work-000001' })
+  assert.equal(first.trying.id, 's1')
+  assert.throws(() => runWord(dest, 'blocker-try', { ...orch, work: 'work-000001' }),
+    /no solution to try now/)
+  const ended = runWord(dest, 'blocker-try', { ...orch, work: 'work-000001', solution: 's1',
+    result: 'failed' })
+  assert.equal(ended.next, null)
+  assert.throws(() => runWord(dest, 'blocker-research', { ...orch, work: 'work-000009' }),
+    /no open blocker/)
 })

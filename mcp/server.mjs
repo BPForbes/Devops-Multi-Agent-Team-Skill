@@ -2450,6 +2450,40 @@ const TOOLS = [
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
   },
   {
+    name: 'blocker_research',
+    description: [
+      'The temporary research on a blocker of work item `work` (lead or Orchestration): searches',
+      'the mind map, the documents, the client\'s wishes and the board, and returns solutions',
+      'or none. The list is stored on the blocker.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-research', claimed(args)),
+  },
+  {
+    name: 'blocker_try',
+    description: [
+      'Solutions are tried one at a time. Without `result` the next solution starts; with',
+      '`solution` and `result` (worked or failed) the one being tried ends and its result is',
+      'stored.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        solution: { type: 'string' }, result: { type: 'string', enum: ['worked', 'failed'] },
+        note: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-try', claimed(args)),
+  },
+  {
     name: 'blockers_list',
     description: [
       'The raised blockers, plus the noted blockers of `caller` itself.',
