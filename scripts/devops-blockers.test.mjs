@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, raiseBlockers,
+  blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, raisedOnGoal,
+  raiseBlockers,
 } from './devops-blockers.mjs'
 
 const SEAT = 'agent-0a0a0a'
@@ -56,4 +57,17 @@ test('a raised blocker that clears is kept as cleared, with how', () => {
   assert.equal(out.state.blockers[id].how, 'the key was added')
   assert.equal(openBlockerOn(out.state, 'work-000001'), undefined)
   assert.throws(() => clearBlocker(out.state, { id, at: AT }), /no open blocker/)
+})
+
+test('goal status lists the raised blockers of the goal and of its assignments', () => {
+  const board = { assignments: {
+    'work-000001': { goal: 'goal-a' }, 'work-000002': { goal: 'goal-b' },
+  } }
+  const first = noted()
+  const second = noted(first.state, 'work-000002')
+  assert.deepEqual(raisedOnGoal(second.state, board, 'goal-a'), [])
+  const items = ['work-000001', 'work-000002']
+  const raised = raiseBlockers(second.state, { items, at: AT }).state
+  assert.deepEqual(raisedOnGoal(raised, board, 'goal-a').map(b => b.item), ['work-000001'])
+  assert.deepEqual(raisedOnGoal(raised, board, 'goal-c'), [])
 })

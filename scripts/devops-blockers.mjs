@@ -59,3 +59,8 @@ export function blockersFor(state, caller) {
   return Object.values(state.blockers)
     .filter(b => b.state === 'raised' || (b.state === 'noted' && b.by === caller))
 }
+
+/** The raised blockers that stop work on `goal`: on the goal itself or on one of its assignments. */
+export const raisedOnGoal = (state, board, goal) => Object.values(state.blockers)
+  .filter(b => b.state === 'raised'
+    && (b.item === goal || board.assignments?.[b.item]?.goal === goal))
