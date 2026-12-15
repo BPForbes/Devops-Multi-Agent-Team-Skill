@@ -16,7 +16,7 @@ function seeded() {
 const SEATS = [{ agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'coder' }]
 
 const FIELDS = {
-  capacity: ['shared', 'f', 'velocity', 'record'],
+  capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
   planning: ['plan_points', 'backlog', 'capacity', 'multipliers', 'goals', 'commit'],
   daily: ['blockers', 'done_since', 'over_budget'],
   refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate'],
@@ -44,6 +44,19 @@ test('the capacity brief previews the record for the seats given, with labelled 
   assert.equal(brief.record.sigma_source, 'placeholder')
 })
 
+test('S-16: the capacity brief flags a goal whose 85% budget is more than one seat can do', () => {
+  const { board, sprint } = seeded()
+  const [goal] = board.allocations[sprint].teams.find(t => t.team === TEAM).goals
+  board.goals[goal].points = 4
+  assert.deepEqual(meetingBrief(board, { kind: 'capacity', sprint, team: TEAM }).oversized, [])
+  board.goals[goal].points = 30
+  const [row] = meetingBrief(board, { kind: 'capacity', sprint, team: TEAM }).oversized
+  assert.equal(row.goal, goal)
+  assert.equal(row.limit, 34, 'a coder works 272 ticks a sprint')
+  assert.ok(row.budget > 34)
+  assert.equal(row.flag, 'split-or-spike')
+})
+
 test('the planning brief suggests a budget for each sized goal', () => {
   const { board, sprint } = seeded()
   const [goal] = board.allocations[sprint].teams.find(t => t.team === TEAM).goals
@@ -51,6 +64,8 @@ test('the planning brief suggests a budget for each sized goal', () => {
   const brief = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
   const row = brief.goals.find(g => g.goal === goal)
   assert.deepEqual(row.suggested, { amount: 5.03, low: 2.8, high: 7 })
+  assert.ok(row.efficiency > 0 && row.efficiency < 1)
+  assert.ok(row.buffer_limit > row.suggested.amount, 'the 85% budget still pays')
   assert.equal(brief.multipliers.source, 'placeholder')
   assert.equal(brief.commit, null, 'planning is not held yet')
 })

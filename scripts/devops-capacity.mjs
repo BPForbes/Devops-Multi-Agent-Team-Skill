@@ -1,6 +1,6 @@
 // Pure sprint capacity maths (stage 3). No file access; the board is passed in.
 import { CLOCK_CONFIG, pointsForTicks, sprintCalendar } from './devops-clock.mjs'
-import { pert, phi, rangeOf, zOf } from './devops-confidence.mjs'
+import { boxBudget, boxOf, pert, phi, rangeOf, zOf } from './devops-confidence.mjs'
 
 /** The roles a capacity seat takes: its lead sits in every meeting, others skip capacity. */
 export const SEAT_ROLES = Object.freeze(['lead', 'coder'])
@@ -181,7 +181,37 @@ export function planningCommit(board, { capacity, goals, estimates = [], multipl
   const chance = commitChance({
     capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items,
   })
-  return { capacity: capacity.plan_points, ...chance, unsized }
+  const budgets = goals.map((goal, i) => ({ goal, ...goalBudget(items[i]) }))
+  return { capacity: capacity.plan_points, ...chance, budgets, unsized }
+}
+
+/**
+ * S-16: one goal's budget at the commit confidence (capacityFor over its
+ * range), with the corner floor, the efficiency of the next point and the
+ * buffer limit past which a point buys under half the best gain.
+ */
+export function goalBudget(range) {
+  const out = boxBudget(boxOf(range), COMMIT_CONFIDENCE)
+  return {
+    budget: out.budget, ticks: out.ticks, floor: out.floor, efficiency: out.efficiency,
+    buffer_limit: out.buffer_limit,
+  }
+}
+
+/** One coder seat's points in a sprint: a goal budgeted above it is a split-or-spike candidate. */
+export const seatSprintPoints = (config = CLOCK_CONFIG) =>
+  pointsForTicks(seatTicks('coder', config), config)
+
+/**
+ * S-16, capacity meeting: the sized goals whose budget at the commit
+ * confidence is more than one seat can do in the sprint, to split or spike.
+ */
+export function oversizedGoals(board, goals, multipliers) {
+  const limit = seatSprintPoints()
+  return goals.filter(goal => board.goals[goal]?.points !== undefined).map(goal => ({
+    goal, ...goalBudget(rangeOf({ likely: board.goals[goal].points }, multipliers)),
+  })).filter(row => row.budget > limit).map(row => ({ goal: row.goal, budget: row.budget,
+    limit, flag: 'split-or-spike' }))
 }
 
 /**
