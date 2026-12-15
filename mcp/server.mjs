@@ -40,7 +40,7 @@ import {
   mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
-  CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS,
+  CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS, MEETING_TICKS,
 } from '../scripts/devops-clock.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -151,6 +151,9 @@ const MAX_LOG_NOTE = 500
 const MAX_BUDGET = 100000
 /** A clock report records at most one day. */
 const MAX_REPORT_POINTS = MAX_REPORT_TICKS / CLOCK_CONFIG.ticksPerPoint
+/** The most teams and attendees one booked meeting names. */
+const MAX_BOOKED_TEAMS = 20
+const MAX_BOOKED_USERS = 50
 const MAX_REASSIGN_SEATS = 8
 const MAX_BRANCH_NAME = 200
 const MAX_EVIDENCE = 20
@@ -2687,6 +2690,59 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'schedule-forward'),
+  },
+  {
+    name: 'schedule_book',
+    description: [
+      'The lead or the BA of `team` books a meeting of any kind in the current sprint: its',
+      'day (1 to 10), tick (1 to 32), attendees (`users`, agent hashes on the rosters of',
+      '`team` and the teams in `with`) and the goal or work item it is about. `ticks`',
+      'defaults to the kind\'s length. Refused in the past, across the end of a day, or over',
+      'a meeting an attendee already has. When due it stops the clock like the calendar\'s',
+      'own meetings; hold it with schedule_hold, or the person waives it.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: { type: 'string' },
+        with: { type: 'array', items: { type: 'string' }, maxItems: MAX_BOOKED_TEAMS },
+        kind: { type: 'string', enum: Object.keys(MEETING_TICKS) },
+        day: { type: 'integer', minimum: 1, maximum: CLOCK_CONFIG.daysPerSprint },
+        tick: { type: 'integer', minimum: 1, maximum: CLOCK_CONFIG.ticksPerDay },
+        ticks: { type: 'integer', minimum: 1, maximum: CLOCK_CONFIG.ticksPerDay },
+        users: {
+          type: 'array', items: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+          minItems: 1, maxItems: MAX_BOOKED_USERS,
+        },
+        goal: { type: 'string' }, work: { type: 'string' },
+      },
+      required: ['team', 'kind', 'day', 'tick', 'users'],
+      additionalProperties: false,
+    },
+    argumentRules: { oneOf: [{ required: ['goal'] }, { required: ['work'] }] },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-book'),
+  },
+  {
+    name: 'schedule_hold',
+    description: [
+      'The seat that booked a meeting, or one of its attendees, records it held once it is',
+      'due, with who attended (default: the caller). Calendar meetings use meeting_hold.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, meeting: { type: 'string' },
+        attended: {
+          type: 'array', items: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+          maxItems: MAX_BOOKED_USERS,
+        },
+      },
+      required: ['meeting'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-hold'),
   },
   {
     name: 'work_budget',

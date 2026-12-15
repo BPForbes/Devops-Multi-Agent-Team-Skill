@@ -126,6 +126,7 @@
     "scripts/devops-meeting-rules.mjs",
     "scripts/devops-schedule.mjs",
     "scripts/devops-schedule-load.mjs",
+    "scripts/devops-schedule-index.mjs",
     "scripts/devops-effort.mjs",
     "scripts/devops-items.mjs",
     "scripts/devops-assign.mjs",

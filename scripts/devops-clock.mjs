@@ -105,7 +105,7 @@ export function indexOf({ sprint, day, tick }, config = CLOCK_CONFIG) {
 export function initialClock() {
   return {
     version: 1, now: 0, agents: {}, items: {}, held: {}, waived: {}, skipped: {}, forwarded: {},
-    human: null, carried: [], log: [],
+    booked: {}, human: null, carried: [], log: [],
   }
 }
 
@@ -173,17 +173,34 @@ function assertUniqueIds(rows) {
 /** The current sprint's calendar rows with their id, slot, absolute start and status. */
 export function meetingsOf(state, teams, config = CLOCK_CONFIG) {
   const { sprint } = positionOf(state.now, config)
-  const rows = sprintCalendar(teams, config).map(row => {
-    const withId = { ...row, id: meetingId(sprint, row), slot: meetingSlot(sprint, row) }
+  const standing = sprintCalendar(teams, config)
+    .map(row => ({ ...row, id: meetingId(sprint, row), slot: meetingSlot(sprint, row) }))
+  const rows = [...standing, ...bookedOf(state, sprint)].map(row => {
     const start = indexOf({ sprint, day: row.day, tick: row.tick }, config)
-    const status = factFor(state.held, withId) !== undefined ? 'held'
-      : factFor(state.waived, withId) !== undefined ? 'waived'
-        : start <= state.now ? 'due' : 'upcoming'
-    return { ...withId, sprint, start, status }
+    return { ...row, sprint, start, status: statusOf(state, row, start) }
   })
   assertUniqueIds(rows)
   return rows
 }
+
+/** Held, waived, due (started) or upcoming. */
+function statusOf(state, row, start) {
+  if (factFor(state.held, row) !== undefined) return 'held'
+  if (factFor(state.waived, row) !== undefined) return 'waived'
+  return start <= state.now ? 'due' : 'upcoming'
+}
+
+/**
+ * S-06: the meetings a lead or the BA booked in `sprint`, as calendar rows.
+ * A booked row takes only its own attendees (`users`).
+ */
+const bookedOf = (state, sprint) => Object.values(state.booked ?? {})
+  .filter(row => row.sprint === sprint)
+  .map(row => ({
+    id: row.id, slot: row.slot, kind: row.kind, team: row.team, teams: row.teams,
+    users: row.users, subject: row.subject, day: row.day, tick: row.tick, ticks: row.ticks,
+    by: row.by, booked: true,
+  }))
 
 /** The meetings due now: started and neither held nor waived, oldest first. */
 export const dueMeetings = (state, teams, config = CLOCK_CONFIG) =>
@@ -389,7 +406,8 @@ export function markHeld(state, { teams, kind, team, by, at, board, config = CLO
   if (already !== undefined) return { state, meeting: already[0] }
   const who = kind === 'review' ? JOINT : team
   const today = positionOf(state.now, config).day
-  const open = meetingsOf(state, teams, config).filter(m => m.kind === kind && m.team === who
+  const open = meetingsOf(state, teams, config).filter(m => !m.booked && m.kind === kind
+    && m.team === who
     && (m.status === 'due' || m.status === 'upcoming')
     && (kind !== 'daily' || m.day <= today))
   const meeting = open[0]
