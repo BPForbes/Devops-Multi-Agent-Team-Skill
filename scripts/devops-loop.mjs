@@ -97,9 +97,9 @@ export function clientDecision(loop, { decision, note, more, at }) {
   const extra = more ?? (loop.pause?.reason === 'limit' ? DEFAULT_SPRINT_LIMIT : 0)
   need(Number.isInteger(extra) && extra >= 0, 'more is a whole number of sprints')
   const accepted = acceptedOverruns(loop)
-  const quiet = loop.pause?.reason === 'repeating' ? { stuckAfter: at } : {}
-  return { ...loop, ...quiet, reports, pause: null, overrunOk: accepted,
-    limit: raisedLimit(loop, extra, more !== undefined) }
+  const fresh = loop.pause?.reason === 'repeating' ? { stuckAfter: at, replans: 0 } : {}
+  const limit = raisedLimit(loop, extra, more !== undefined)
+  return { ...loop, ...fresh, reports, pause: null, overrunOk: accepted, limit }
 }
 
 /** The sprints whose overrun the client has accepted, with this pause's when it is one. */
@@ -193,7 +193,23 @@ export const limitsOf = loop => ({
 
 /** Pauses the loop for the client, with why. */
 export function pauseLoop(loop, reason, detail) {
-  return { ...loop, pause: { reason, sprint: loop.sprints.at(-1), ...(detail ? { detail } : {}) } }
+  const pause = { reason, sprint: loop.sprints.at(-1), ...(detail ? { detail } : {}) }
+  return { ...loop, pause }
+}
+
+export const MAX_REPLANS = 2
+
+/**
+ * A seat going in circles: the lead replans its work, at most MAX_REPLANS
+ * times; after that the loop pauses as `repeating` for the client. Refusals
+ * up to `at` no longer count.
+ */
+export function stallStep(loop, stuck, at) {
+  const replans = loop.replans ?? 0
+  if (replans >= MAX_REPLANS) {
+    return { action: 'paused', loop: pauseLoop(loop, 'repeating', { ...stuck, replans }) }
+  }
+  return { action: 'replan', loop: { ...loop, replans: replans + 1, stuckAfter: at } }
 }
 
 const OPEN_STATES = new Set(['assigned', 'accepted', 'held'])

@@ -84,18 +84,12 @@ test('the outcome of a word is read from the log: applied, refused or unknown', 
     'unknown', 'an older run of the same word does not count')
 })
 
-test('a caller refused the same way three times in a row is stuck; one success ends it', () => {
-  const refused = (caller, word = 'blocker-note', error = 'no such work') =>
-    ({ caller, word, ok: false, error })
-  const loop = Array.from({ length: 3 }, () => refused('agent-0a0a0a'))
-  assert.deepEqual(stuckCallers(loop), [
-    { caller: 'agent-0a0a0a', word: 'blocker-note', error: 'no such work', count: 3 },
-  ])
-  const mixed = [refused('agent-0a0a0a'), refused('agent-0b0b0b'), refused('agent-0a0a0a'),
-    refused('agent-0b0b0b', 'status'), refused('agent-0a0a0a')]
-  assert.deepEqual(stuckCallers(mixed).map(s => s.caller), ['agent-0a0a0a'])
-  assert.deepEqual(stuckCallers([...loop, { caller: 'agent-0a0a0a', word: 'x', ok: true }]), [])
-  assert.deepEqual(stuckCallers([refused('agent-0a0a0a'), refused('agent-0a0a0a', 'other')]), [])
-  const differs = [refused('a'), refused('a', 'blocker-note', 'other'), refused('a')]
-  assert.deepEqual(stuckCallers(differs), [])
+test('a caller refused the same way three times running is stuck; one success ends the run', () => {
+  const refused = { caller: 'agent-0a0a0a', word: 'work-accept', ok: false, error: 'no' }
+  assert.deepEqual(stuckCallers([refused, refused]), [])
+  assert.deepEqual(stuckCallers([refused, refused, refused]),
+    [{ caller: 'agent-0a0a0a', word: 'work-accept', error: 'no', count: 3 }])
+  assert.deepEqual(stuckCallers([refused, refused, { ...refused, ok: true }, refused]), [])
+  assert.deepEqual(stuckCallers([refused, refused, { ...refused, error: 'other' }]), [])
+  assert.deepEqual(stuckCallers([refused, { ...refused, caller: 'agent-0b0b0b' }, refused]), [])
 })

@@ -84,13 +84,11 @@ export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
   }
 }
 
-/** Identical refusals in a row by one caller that mark it as going round in circles. */
 export const STUCK_RUNS = 3
 
 /**
- * The callers whose newest entries are the same refused word with the same
- * error, `runs` times in a row: a loop going nowhere. Their other entries
- * between do not count, and one success ends the run.
+ * The callers going in circles: each one's last `runs` entries are the same
+ * word refused with the same error. One success ends a run.
  */
 export function stuckCallers(entries, { runs = STUCK_RUNS } = {}) {
   const byCaller = new Map()
@@ -100,7 +98,7 @@ export function stuckCallers(entries, { runs = STUCK_RUNS } = {}) {
   const stuck = []
   for (const [caller, own] of byCaller) {
     const last = own.at(-1)
-    if (last.ok === true) continue
+
     const run = own.slice(-runs)
     const same = run.length === runs
       && run.every(e => e.word === last.word && e.ok !== true && e.error === last.error)

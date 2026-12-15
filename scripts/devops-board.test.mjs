@@ -1062,3 +1062,19 @@ test('releasing work clears doing or moves it to another open assignment', () =>
   assert.equal(roleView(cleared)[0].doing, null)
   assert.equal(roleView(cleared)[0].promotions, 0)
 })
+
+test('assigned work keeps its brief; a brief needs an objective and an output', () => {
+  const { board } = withGoal()
+  const base = {
+    goal: GOAL, job: 'coder', agent: CODER, team: T_CODER,
+    description: 'Do it', by: QA, at: AT, mint: () => '777777',
+  }
+  const brief = { objective: ' Fix the gate ', output: 'A commit SHA', tools: 'lint_check' }
+  const made = assignWork(board, { ...base, brief })
+  assert.deepEqual(made.board.assignments['work-777777'].brief,
+    { objective: 'Fix the gate', output: 'A commit SHA', tools: 'lint_check' })
+  assert.equal(assignWork(board, base).board.assignments['work-777777'].brief, undefined)
+  assert.throws(() => assignWork(board, { ...base, brief: { objective: 'x' } }), /an output/)
+  assert.throws(() => assignWork(board, { ...base, brief: { ...brief, extra: 'y' } }), /no extra/)
+  assert.throws(() => assignWork(board, { ...base, brief: { ...brief, tools: ' ' } }), /not empty/)
+})

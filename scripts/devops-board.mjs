@@ -858,8 +858,28 @@ export const OPEN_WORK_STATES = new Set(['assigned', 'accepted'])
 
 export const OPEN_WORK_LIMIT = 3
 
+const BRIEF_KEYS = Object.freeze(['objective', 'output', 'tools', 'boundaries'])
+
+/** The delegation brief as stored: its known keys, trimmed; undefined when none is given. */
+function briefOf(brief) {
+  if (brief === undefined) return undefined
+  need(brief !== null && typeof brief === 'object' && !Array.isArray(brief),
+    'a brief is an object: { objective, output, tools, boundaries }')
+  const unknown = Object.keys(brief).find(key => !BRIEF_KEYS.includes(key))
+  need(unknown === undefined, `a brief has no ${unknown}`)
+  const kept = BRIEF_KEYS.filter(key => brief[key] !== undefined)
+    .map(key => [key, String(brief[key]).trim()])
+  need(kept.every(([, value]) => value !== ''), 'a brief entry is not empty')
+  const stored = Object.fromEntries(kept)
+  need(stored.objective !== undefined && stored.output !== undefined,
+    'a brief needs an objective and an output')
+  return stored
+}
+
 /** Gives a seat a piece of work on a goal, with what it has to do. */
-export function assignWork(board, { goal, job, agent, team, description, by, at, mint }) {
+export function assignWork(board, input) {
+  const { goal, job, agent, team, description, by, at, mint } = input
+  const brief = briefOf(input.brief)
   need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(isJob(job), `not a job: ${job}`)
   need(isAgentId(agent), `not an agent hash: ${agent}`)
@@ -882,6 +902,7 @@ export function assignWork(board, { goal, job, agent, team, description, by, at,
     goal, job, agent, team, description: description.trim(), state: held ? 'held' : 'assigned',
     assigned_by: by, assigned_at: at, accepted_at: null, done_at: null,
     ...(held ? { held: { open, limit: OPEN_WORK_LIMIT, at } } : {}),
+    ...(brief === undefined ? {} : { brief }),
   }
   if (!held) setSeatRole(next, agent, { current: job, doing: description.trim(), since: at })
   return { id, board: next, held }

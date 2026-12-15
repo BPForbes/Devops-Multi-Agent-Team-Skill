@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
+import { clientDecision, MAX_REPLANS } from './devops-loop.mjs'
 import { hasWord, runWord, WORD_NAMES, wordOf } from './devops-orchestrate.mjs'
-import { clientDecision } from './devops-loop.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -311,27 +311,31 @@ test('the advance raises a noted blocker the same day when a seat is free', asyn
   assert.deepEqual(raiseSameDay(dest), [])
 })
 
-test('the advance pauses on a seat going in circles; continue lets the loop go on', () => {
+test('a seat going in circles is replanned twice, then the loop pauses; continue clears it', () => {
   const dest = tempDir('words-')
   const caller = 'agent-0a0a0a'
+  const file = path.join(dest, '.devops', 'loop.json')
   const loop = { state: 'running', ba: 'agent-0d0d0d', limit: null, reworkLimit: 3,
     sprints: ['sprint-000001'], reports: {}, carry: {}, scopes: {}, deferred: [], pause: null,
     waivers: {} }
-  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
-  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(loop))
-  for (let i = 0; i < 3; i += 1) {
-    assert.throws(() => runWord(dest, 'blocker-note', { caller, work: 'work-000001', reason: 'x' }))
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(loop))
+  const circle = () => {
+    for (let i = 0; i < 3; i += 1) {
+      assert.throws(() => runWord(dest, 'blocker-note', { caller, work: 'work-000001' }))
+    }
+    return runWord(dest, 'loop-advance', { caller: 'orchestration' })
   }
-  const out = runWord(dest, 'loop-advance', { caller: 'orchestration' })
+  for (let round = 1; round <= MAX_REPLANS; round += 1) {
+    const out = circle()
+    assert.deepEqual([out.action, out.replans, out.stuck.caller], ['replan', round, caller])
+  }
+  const out = circle()
   assert.deepEqual([out.action, out.reason], ['paused', 'repeating'])
-  assert.equal(out.detail.caller, caller)
-  const file = path.join(dest, '.devops', 'loop.json')
   const paused = JSON.parse(fs.readFileSync(file, 'utf8'))
-  assert.equal(paused.pause.reason, 'repeating')
+  assert.equal(paused.pause.detail.caller, caller)
   const resumed = clientDecision(paused, { decision: 'continue', at: new Date().toISOString() })
-  assert.equal(resumed.pause, null)
-  assert.ok(resumed.stuckAfter)
+  assert.deepEqual([resumed.pause, resumed.replans], [null, 0])
   fs.writeFileSync(file, JSON.stringify(resumed))
-  const again = runWord(dest, 'loop-advance', { caller: 'orchestration' })
-  assert.notEqual(again.reason, 'repeating')
+  assert.notEqual(runWord(dest, 'loop-advance', { caller: 'orchestration' }).action, 'replan')
 })

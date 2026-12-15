@@ -24,8 +24,8 @@ import {
 import { writeDashboard } from './devops-dashboard.mjs'
 import { batchItems, messagePolicy, MESSAGES_FILE } from './devops-messages.mjs'
 import {
-  LOOP_FILE, addReport, clientDecision, nextStep, pauseLoop, publicationReady, recordAllocation,
-  limitsOf, setLimits, signReport, sprintReport, startLoop,
+  LOOP_FILE, MAX_REPLANS, addReport, clientDecision, nextStep, pauseLoop, publicationReady,
+  recordAllocation, limitsOf, setLimits, signReport, sprintReport, stallStep, startLoop,
 } from './devops-loop.mjs'
 import {
   ensurePublication, publicationOf, pushScopeOf, setPublication, setPushScope, treeOf,
@@ -808,16 +808,21 @@ function keepSeatsBusy(dest) {
 const NO_LENDING = new Set(['none', 'paused'])
 
 /**
- * A seat refused the same way three times in a row is going in circles: the
- * loop stops and escalates to the client instead of letting it go on.
+ * A seat refused the same way three times running is going in circles. Its
+ * lead replans first; past the replan limit the loop pauses for the client.
  */
-function repeatingPause(dest, loop) {
+function stallOf(dest, loop) {
   if (loop.pause) return undefined
   const since = String(loop.stuckAfter ?? '')
   const [stuck] = stuckCallers(readLog(dest).filter(entry => String(entry.at) > since))
   if (stuck === undefined) return undefined
-  loopChange(dest, current => ({ loop: pauseLoop(current, 'repeating', stuck) }))
-  return { action: 'paused', reason: 'repeating', detail: stuck }
+  const out = loopChange(dest, current => {
+    const made = stallStep(current, stuck, now())
+    return { loop: made.loop, action: made.action, replans: made.loop.replans ?? 0 }
+  })
+  if (out.action === 'paused') return { action: 'paused', reason: 'repeating', detail: stuck }
+  const next = 'the lead gives the seat a new plan: rework_escalate, or reassign the work'
+  return { action: 'replan', stuck, replans: out.replans, limit: MAX_REPLANS, next }
 }
 
 /** Moves the loop on: pauses it at the sprint limit or when nothing is left. */
@@ -826,7 +831,7 @@ function advanceLoop(dest, roots, repo = dest) {
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
-  const circling = repeatingPause(dest, loop)
+  const circling = stallOf(dest, loop)
   if (circling !== undefined) return circling
   const step = nextStep(loop, readBoard(dest), stepContext(dest, repo))
   if (step.action === 'pause') {

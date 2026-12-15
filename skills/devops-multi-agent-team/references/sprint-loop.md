@@ -71,16 +71,22 @@ Once the BA has signed, the loop moves on at once, with no further step:
 
 ## 5. When the loop pauses
 
+**A seat going in circles.** When one seat is refused the same way three
+times in a row, `loop_advance` answers `replan` and names the seat, the word
+and the error: its lead gives it a new plan (`rework_escalate`, or the work
+is reassigned). This happens at most twice. The third time the loop pauses
+as `repeating` for the client.
+
 | Pause | Why | Lifted by |
 |-------|-----|-----------|
 | `ask-client` | the BA asked the client about the vision | `/devops continue ANSWER` |
 | `nothing-left` | the requested work is done: the backlog is empty and nothing was deferred | `/devops satisfied`, or new goals and `/devops continue` |
 | `no-progress` | 2 signed sprints in a row finished no goal | `/devops continue` (after you steer the work), or `/devops satisfied` |
 | `sprint-end` | `sprints` strictness is above 66, so the person starts each sprint | `/devops continue` |
+| `repeating` | one seat was refused the same way three times in a row, and its lead already replanned twice; the report names the seat, the word and the error | change what the seat is doing, then `/devops continue` (earlier refusals no longer count and the replans start again) |
 | `limit` | the loop reached the sprint limit the client set (`sprintLimit` on `autopilot_draft`; none by default) | `/devops continue` (10 more), or `--more N` |
 | `budget` | the closed work of a sprint took more ticks, over every seat, than the 85% goal budgets planning stored; the pause carries the budget and what was spent | `/devops continue` accepts that sprint's overrun once |
 | `retry-limit` | a step was retried past `retry.limit` (3 by default, `config_set retry.limit`); the report names the step | fix the cause, clear the step with `retry_step` and `done`, then `/devops continue` |
-| `repeating` | one seat was refused the same way three times in a row; the report names the seat, the word and the error | change what the seat is doing, then `/devops continue` (the loop ignores the earlier refusals) |
 
 `--more N` on a `continue` also caps a loop with no limit at N more sprints.
 A loop file written before this change keeps the limit stored in it.
