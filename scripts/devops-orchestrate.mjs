@@ -8,9 +8,12 @@ import {
   BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import {
-  CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
-  normalizeClock, positionOf, report, ticksForPoints, waive,
+  CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, join, leave,
+  markHeld,
+  normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
+import { capacitySeats } from './devops-capacity.mjs'
+import { GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
@@ -41,8 +44,8 @@ import {
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
-import { leadOf } from './devops-roster.mjs'
-import { candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
+import { analystFor, leadOf } from './devops-roster.mjs'
+import { agendaOf, candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
@@ -56,7 +59,9 @@ import {
 } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
-import { bookingScope, dueFor, scheduleOf, showRow } from './devops-schedule-load.mjs'
+import {
+  bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
+} from './devops-schedule-load.mjs'
 import { bookMeeting, holdBooked, recordForward, recordSkip } from './devops-schedule.mjs'
 import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
@@ -197,12 +202,16 @@ export function workingSeats(board) {
 /**
  * The board, the clock's teams now and the working seats; `teamsOf` gives the
  * teams of any virtual sprint, for an advance that crosses a rollover.
+ * `leads()` reads the team files for the seats a leads-only meeting takes.
  */
 const clockScope = dest => {
   const board = readBoard(dest)
   const virtual = positionOf(readClock(dest).now).sprint
   const teamsOf = sprint => clockTeams(board, sprint)
-  return { board, teams: teamsOf(virtual), teamsOf, working: workingSeats(board) }
+  const teams = teamsOf(virtual)
+  const rowsOf = team => readMemberRows(teamFile(dest, team))
+  const leads = () => leadSeatsOf(board, teams, { rowsOf })
+  return { board, teams, teamsOf, working: workingSeats(board), leads }
 }
 
 /** A booking's subject is one goal or one work item on the board. */
@@ -231,28 +240,46 @@ function scheduleRows(dest, state) {
   return scheduleOf(state, { board, teams, rowsOf })
 }
 
+/** The open board sprint `team` is allocated to (any open one for the joint review). */
+function boardSprintOf(board, team) {
+  const open = Object.entries(board.allocations ?? {})
+    .filter(([id]) => board.sprints?.[id] !== undefined && board.sprints[id].status !== 'closed')
+  const mine = open.find(([, a]) => team === JOINT || a.teams.some(t => t.team === team))
+  return mine?.[0]
+}
+
+/** The items of concern a due meeting takes up (agendaOf), for its board sprint. */
+function itemsOf(board, m) {
+  const sprint = boardSprintOf(board, m.team)
+  return sprint === undefined ? {} : agendaOf(board, { kind: m.kind, sprint, team: m.team })
+}
+
 /** The clock as clock_status shows it; `started` is false until a clock file exists. */
 export function clockNow(dest) {
-  const { teams, working } = clockScope(dest)
+  const { board, teams, working } = clockScope(dest)
   const state = readClock(dest)
   const view = clockView(state, { teams, working })
   const rows = new Map(scheduleRows(dest, state).map(row => [row.id, showRow(row)]))
   const withUsers = list => list.map(m => ({ ...m, ...rows.get(m.id) }))
+  const due = withUsers(view.due).map(m => ({ ...m, items: itemsOf(board, m) }))
   return {
-    ...view, due: withUsers(view.due), next: withUsers(view.next),
+    ...view, due, next: withUsers(view.next),
     started: storedClock(dest) !== undefined,
   }
 }
 
 /**
- * The refusal for new work while a clock meeting is due. Undefined when the
- * clock was never started here (no clock file) or nothing is due.
+ * The refusal for new work while a clock meeting is due that takes `seat`
+ * (a coder is not held by a leads-only capacity meeting; with no seat every
+ * due meeting counts). Undefined when the clock was never started here (no
+ * clock file) or nothing is due.
  */
-export function clockMeetingRefusal(dest) {
+export function clockMeetingRefusal(dest, seat) {
   const stored = storedClock(dest)
   if (stored === undefined) return undefined
-  const { teams } = clockScope(dest)
-  const due = dueMeetings(stored, teams)
+  const { teams, leads } = clockScope(dest)
+  const seats = leads()
+  const due = dueMeetings(stored, teams).filter(m => takesSeat(m, seat, seats))
   if (due.length === 0) return undefined
   return `a meeting is due (${due.map(m => m.id).join(', ')}): the team lead holds it with `
     + 'meeting_hold, or the person waives it with /devops clock-waive due REASON'
@@ -262,17 +289,23 @@ export function clockMeetingRefusal(dest) {
  * Marks the clock's meeting for a board meeting the lead just held; undefined
  * when none matched or the project has no clock file (none is created here).
  * A sprint its final retro just closed still counts (clockTeams), and marking
- * twice for one board meeting marks nothing new, so a retry is safe.
+ * twice for one board meeting marks nothing new, so a retry is safe. The
+ * clock stores the attendees by hash, only those on the roster (team files,
+ * leads and the BA); a typed stranger is dropped.
  */
 export function clockMeetingHeld(dest, meetingId) {
   if (storedClock(dest) === undefined) return undefined
-  const { board, teams } = clockScope(dest)
+  const { board, teams, leads } = clockScope(dest)
   const meeting = board.meetings?.[meetingId]
   if (meeting === undefined || meeting.state !== 'held') return undefined
+  const roster = new Set([...knownSeats(dest, board).seats.map(seat => seat.agent),
+    ...[...leads().values()].flatMap(seats => [...seats])])
+  const attended = (meeting.attendees ?? [])
+    .filter(seat => roster.has(seat) || seat === meeting.lead)
   return clockChange(dest, current => {
     const out = markHeld(current, {
       teams, kind: meeting.kind, team: meeting.team, by: meeting.lead, at: now(),
-      board: meetingId,
+      board: meetingId, attended: meeting.attendees === undefined ? undefined : attended,
     })
     return { value: out.state, meeting: out.meeting }
   }).meeting
@@ -420,6 +453,23 @@ export function deliverModule(dest, roots, { work, module }) {
 export const analystOf = dest => {
   const ba = readLoop(dest)?.ba ?? readDraft(dest)?.ba
   return ba === undefined ? undefined : successorOf(readBoard(dest), ba)
+}
+
+/**
+ * The seats a capacity meeting counts, read from the team files (knownSeats,
+ * the only source of coder seats before planning): its team's seats with the
+ * lead marked and the BA left out. Undefined for any other meeting.
+ */
+export function capacitySeatsFor(dest, meetingId) {
+  const board = readBoard(dest)
+  const meeting = board.meetings?.[meetingId]
+  if (meeting?.kind !== 'capacity') return undefined
+  const ba = analystFor(board, meeting.team, { loopBa: analystOf(dest) })
+  const lead = leadOf(board, meeting.team)
+  const { seats } = knownSeats(dest, board)
+  const counted = capacitySeats(seats, { team: meeting.team, lead, ba })
+  return counted.some(seat => seat.agent === lead)
+    ? counted : [{ agent: lead, role: 'lead' }, ...counted]
 }
 
 /** `mayJudge` bound to the seats registered on the project's team boards. */
@@ -707,11 +757,12 @@ const WORDS = {
   // Orchestration moves the clock as far as lockstep, meetings and the
   // person allow.
   'clock-advance'({ dest, input }) {
-    const { teamsOf, working } = clockScope(dest)
+    const { teamsOf, working, leads } = clockScope(dest)
     const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
     const pause = personPause(dest)
+    const seats = leads()
     const out = clockChange(dest, current => {
-      const moved = advance(current, { teams: teamsOf, working, ticks, pause })
+      const moved = advance(current, { teams: teamsOf, working, ticks, pause, leads: seats })
       const { state, ...rest } = moved
       return { value: state, ...rest }
     })
@@ -727,7 +778,7 @@ const WORDS = {
   // No clock file: the project runs without one, and none is started here.
   'clock-report'({ dest, input }) {
     if (storedClock(dest) === undefined) return { skipped: 'no clock' }
-    const { board, teams } = clockScope(dest)
+    const { board, teams, leads } = clockScope(dest)
     const idle = input.idle === true
     if (!idle) {
       const row = board.assignments?.[input.work]
@@ -738,6 +789,7 @@ const WORDS = {
     const out = clockChange(dest, current => {
       const made = report(current, {
         seat: input.caller, work: input.work, ticks, done: input.done === true, idle, teams,
+        leads: leads(),
       })
       const { state, ...rest } = made
       return { value: state, ...rest }
@@ -1568,12 +1620,19 @@ if (isMain(import.meta.url)) {
 }
 
 
-/** Runs one /devops word on the project at `dest`, logging the outcome. */
+/**
+ * Runs one /devops word on the project at `dest`, logging the outcome. A word that records work waits while a meeting that
+ * takes the caller is due (S-09, as authorizeCall does for the tools).
+ */
 export function runWord(dest, word, input = {}, { roots, person = false } = {}) {
   const run = WORDS[wordOf(word)]
   need(run !== undefined, `unknown /devops word: ${word}`)
   const caller = input.caller ?? null
   try {
+    if (GATE_REFUSE_WORDS.includes(wordOf(word))) {
+      const due = clockMeetingRefusal(dest, input.caller)
+      need(due === undefined, `${wordOf(word)} waits: ${due}`)
+    }
     const role = guard(readBoard(dest), wordOf(word), input, {
       person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
     })

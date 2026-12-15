@@ -148,7 +148,7 @@ const SPECS: ModeSpec[] = [
   {
     word: 'meet',
     aliases: ['meeting', 'scrum'],
-    modes: ['planning', 'daily', 'refinement', 'review', 'retro'],
+    modes: ['capacity', 'planning', 'daily', 'refinement', 'review', 'retro'],
     defaultMode: 'daily',
     skill: 'Scrum meetings; client (human) is supreme (client-and-agile.md, scrum-meetings.md)',
     tools: [

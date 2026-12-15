@@ -54,11 +54,49 @@ themselves.
 
 | Meeting | When on the clock | Ticks |
 |---------|-------------------|-------|
-| Sprint Planning (per team) | day 1, tick 1 | 16 (2 hours a sprint week) |
-| Daily Scrum (per team) | day 1 after planning (tick 17), then tick 1 of days 2 to 10 | 1 |
+| Capacity (per team: its lead and the BA) | day 1, tick 1 | 4 |
+| Sprint Planning (per team) | day 1, tick 5 | 16 (2 hours a sprint week) |
+| Daily Scrum (per team) | day 1 after planning (tick 21), then tick 1 of days 2 to 10 | 1 |
 | Backlog Refinement (per team) | days 3 and 8, tick 2 (once a virtual week) | 4 |
 | Sprint Review (joint) | day 10, tick 2 | 8 |
 | Sprint Retrospective (per team) | day 10, tick 10 | 6 |
+
+A sprint keeps the calendar it opened with (`calendars` in clock.json): a
+sprint that started before the capacity meeting existed keeps planning at
+tick 1 and its daily at tick 17, so meetings already held keep their ids.
+
+**Capacity meeting.** The lead and the BA meet first; coders do not attend
+and keep working through its 4 ticks (lead 268 working ticks a sprint,
+coder 272). `meeting_hold` stores a record the server computes from the
+team file seats, never typed by the lead: each seat's working ticks, raw
+points R (ticks over 8), the focus factor f (0.8, a placeholder until
+measured), capacity C = f x R, sigma_C (10% of C, placeholder), velocity
+(mean and sample sd of the last 3 closed sprints, once there are 3) and
+`plan_points` = the smaller of C and the mean velocity. The BA floats
+between teams and is not counted in C; a BA wanted by several teams at
+once sits in one, and the other leads forward their notes. A goal shared
+with another team (R7) counts in each team's plan. Sprint Planning is
+refused until the team holds its capacity meeting (or the client waives the
+team's `meetings` gate), and stores `commit`: Pr(fits) of the chosen goals
+against `plan_points`, the most TE that fits at 85%, and
+`below_confidence` when Pr(fits) is under 85% (stored, not refused).
+Ranges come from `record.estimates`, else the cold-start range around each
+goal's refined points. `commit.budgets` gives each goal its 85% budget
+(`capacityFor` over its range, in points and ticks), the corner floor, the
+efficiency of the next point (1 at the most a point can buy, 0.5 at the
+buffer limit) and `buffer_limit`, past which each point buys under half the
+best gain. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
+tab of the plan).
+
+**Log, then attend.** While a meeting that takes a seat is due, that seat's
+`work_accept`, `work_hours` and `clock_report` are refused; finishing and
+judging work already taken (`work_complete`, `goal_*`, hand-offs, threads)
+stays open so the day 10 review never deadlocks. The gate keys on the
+bound seat; an unbound server counts every due meeting. `clock_status`
+lists each due meeting's items of concern: blockers and work done since the
+last daily, unsized and split-or-spike goals for refinement (an item whose
+range has sigma/TE above 0.35 is flagged), done goals for the review and
+retro. The clock stores who attended each meeting, by hash.
 
 Orchestration moves the clock with `clock_advance`. A tick passes only when
 every seat with open work has reported it (`clock_report`, lockstep); idle

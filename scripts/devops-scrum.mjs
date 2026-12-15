@@ -6,20 +6,35 @@ import {
   resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
+import {
+  capacityRecord, planningCommit, sharedGoals, spreadOf, velocityOf,
+} from './devops-capacity.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
+import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
 import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
 import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
 import { heldByPerson } from './devops-status.mjs'
 
-const MINUTES_PER_WEEK = Object.freeze({ planning: 120, refinement: 60, review: 60, retro: 45 })
+/** Capacity is 30 a week: 4 ticks (one virtual hour) of a two-week sprint. */
+const CAPACITY_MINUTES = 30
+const PLANNING_MINUTES = 120
+const HOUR_MINUTES = 60
+const RETRO_MINUTES = 45
+/** Scrum timeboxes per sprint week. */
+const MINUTES_PER_WEEK = Object.freeze({
+  capacity: CAPACITY_MINUTES, planning: PLANNING_MINUTES, refinement: HOUR_MINUTES,
+  review: HOUR_MINUTES, retro: RETRO_MINUTES,
+})
 const DAILY_MINUTES = 15
 const POINTS_MAX = 13
 const MEETING_RE = /^meeting-[0-9a-f]{6}$/
 
-export const MEETING_KINDS = Object.freeze(['planning', 'daily', 'refinement', 'review', 'retro'])
+export const MEETING_KINDS = Object.freeze([
+  'capacity', 'planning', 'daily', 'refinement', 'review', 'retro',
+])
 
 const filled = value => String(value ?? '').trim() !== ''
 const nonEmpty = list => Array.isArray(list) && list.length > 0
@@ -64,15 +79,39 @@ function checkSprintDone(next, sprint, refusal) {
 const firstHeld = (next, sprint, kind, team) =>
   heldMeetings(next, { sprint, team, kinds: [kind] })[0]
 
+/** True when the sprint opened on the calendar that puts capacity before planning. */
+const needsCapacity = (board, sprint) =>
+  (board.sprints[sprint]?.calendar ?? 1) >= CAPACITY_CALENDAR
+
 /**
- * Refuses a meeting out of order: planning first; one joint review per sprint,
- * once every goal is done; the retro last. Dailies and refinement wait on no
- * other team (16.36).
+ * Refuses the capacity meeting out of order (once, before planning) and
+ * planning without it on a sprint that needs one, unless the client waived
+ * the team's `meetings` gate.
  */
-function checkOrder(kinds, kind, { board, sprint, team } = {}) {
+function checkCapacity(has, kind, { board, sprint, team, waivers }) {
+  if (kind === 'capacity') {
+    need(!has('capacity'), 'this team already held its capacity meeting')
+    need(!has('planning'), 'the capacity meeting comes before Sprint Planning')
+    return
+  }
+  if (kind !== 'planning' || has('capacity') || !needsCapacity(board, sprint)) return
+  if (isWaived(waivers, { sprint, teams: team, gate: 'meetings' })) return
+  need(false, 'hold the capacity meeting first: Sprint Planning plans against its record'
+    + waiverHint(team, sprint, 'meetings'))
+}
+
+/**
+ * Refuses a meeting out of order: capacity, then planning; one joint review
+ * per sprint, once every goal is done; the retro last. Dailies and refinement
+ * wait on no other team (16.36).
+ */
+function checkOrder(kinds, kind, { board, sprint, team, waivers } = {}) {
   const has = k => kinds.includes(k)
+  checkCapacity(has, kind, { board, sprint, team, waivers })
   if (kind === 'planning') need(!has('planning'), 'this team already held its Sprint Planning')
-  else if (kind !== 'retro') need(has('planning'), 'hold Sprint Planning first')
+  else if (kind !== 'retro' && kind !== 'capacity') {
+    need(has('planning'), 'hold Sprint Planning first')
+  }
   if (kind === 'review') {
     need(firstHeld(board, sprint, 'review') === undefined,
       'this sprint already held its joint Sprint Review')
@@ -171,8 +210,39 @@ function planning(next, meeting, record, options) {
   const row = board.sprints[meeting.sprint]
   row.team_goals = { ...(row.team_goals ?? {}), [meeting.team]: sprintGoal }
   const tasks = record.tasks.map(t => ({ goal: t.goal, job: t.job, title: t.title.trim() }))
-  const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen) }
+  const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen),
+    ...commitOf(board, meeting, chosen, record.estimates) }
   return askAnalyst(board, meeting, { record, out, goals: chosen, ...options })
+}
+
+/**
+ * The `commit` block of Sprint Planning: Pr(fits) of the chosen goals against
+ * the team's capacity record, stored with `below_confidence` when under 85%
+ * (stage 3 stores it and does not refuse). None when no capacity was held.
+ */
+function commitOf(board, meeting, goals, estimates) {
+  const held = firstHeld(board, meeting.sprint, 'capacity', meeting.team)
+  if (held?.record === undefined) return {}
+  need(estimates === undefined || (Array.isArray(estimates)
+    && estimates.every(e => goals.includes(e?.goal))), 'estimates name chosen goals')
+  return { commit: planningCommit(board, { capacity: held.record, goals, estimates }) }
+}
+
+/**
+ * The capacity meeting (leads and the BA). The record is computed here from
+ * the team's seats (`seats`, read from the team files by the server) and the
+ * board's closed sprints; the lead types none of it.
+ */
+function capacity(next, meeting, record, { seats }) {
+  requireBa(meeting, record, 'the capacity meeting')
+  need(Array.isArray(seats) && seats.length > 0,
+    'the capacity meeting needs the team\'s seats from its team file')
+  need(seats.some(seat => seat.role === 'lead'), 'the team\'s lead is one of its seats')
+  const out = capacityRecord({
+    seats, velocity: velocityOf(next, meeting.team),
+    shared: sharedGoals(next, meeting.sprint, meeting.team),
+  })
+  return { board: next, record: { ...out, ...baField(record) } }
 }
 
 /** Refuses a build task on a goal the team only judges. */
@@ -453,7 +523,9 @@ function refinement(next, meeting, record, options) {
     Object.assign(row, fields, { points: item.points, refined_at: meeting.held_at })
     if (filled(item.notes)) row.notes = String(item.notes).trim()
   }
-  const refined = items.map(i => ({ goal: i.goal, points: i.points, priority: i.priority }))
+  const refined = items.map(i => ({
+    goal: i.goal, points: i.points, priority: i.priority, ...spreadOf(i),
+  }))
   const goals = items.map(i => i.goal)
   const out = {
     items: refined,
@@ -638,7 +710,7 @@ function retro(next, meeting, record) {
   return { board: next, record: outcome }
 }
 
-const HOLD = { planning, daily, refinement, review, retro }
+const HOLD = { capacity, planning, daily, refinement, review, retro }
 
 /** Refuses a meeting held by someone other than its lead, or past its timebox. */
 function checkHolding(next, meeting, { by, minutes, attendees }) {
@@ -653,17 +725,17 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
 
 /** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
 export function holdMeeting(board, args) {
-  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint } = args
+  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint, seats } = args
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
   openSprint(next, meeting.sprint)
   checkHolding(next, meeting, { by, minutes, attendees })
   const { sprint, team } = meeting
-  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team })
+  checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team, waivers })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
-  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id })
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats })
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
   return done.board
 }
@@ -1809,4 +1881,51 @@ export function budgetPings(board, { lead } = {}) {
       goal: w.goal, work, step: 'budget', lead: teamLead(next, w.team), by: w.agent,
     }))
     .filter(p => lead === undefined || p.lead === lead)
+}
+
+/** The team's held meetings of `kind` in the sprint, latest last. */
+const heldOf = (board, { sprint, team }, kind) =>
+  heldMeetings(board, { sprint, team, kinds: [kind] })
+
+/** Daily: the blockers raised at the team's last daily and work done since it. */
+function dailyAgenda(board, where) {
+  const last = heldOf(board, where, 'daily').at(-1)
+  const since = timeOf(last?.held_at ?? heldOf(board, where, 'planning')[0]?.held_at)
+  const done = Object.entries(board.assignments).filter(([, w]) => w.team === where.team
+    && w.state === 'done' && timeOf(w.done_at) > since).map(([id]) => id)
+  return { blockers: last?.record?.blockers ?? [], done_since: done }
+}
+
+/** Refinement: the team's upcoming goals still unsized, and those flagged to split or spike. */
+function refinementAgenda(board, { sprint, team }) {
+  const row = (board.allocations[sprint]?.teams ?? []).find(t => t.team === team)
+  const upcoming = (row?.goals ?? []).filter(g => board.goals[g]?.sprint !== sprint)
+  const flagged = heldOf(board, { sprint, team }, 'refinement')
+    .flatMap(m => m.record?.items ?? []).filter(i => i.flag !== undefined).map(i => i.goal)
+  return { unsized: upcoming.filter(g => board.goals[g]?.points === undefined), flagged }
+}
+
+const doneGoals = (board, sprint) =>
+  (board.sprints[sprint]?.goals ?? []).filter(g => board.goals[g]?.state === 'done')
+
+/**
+ * The items of concern a meeting of `kind` takes up, read off the board
+ * (S-10, S-13, S-14). The retro's per-item z-scores need actual ticks
+ * (stage 4), so it lists the done goals to measure.
+ */
+export function agendaOf(board, { kind, sprint, team }) {
+  const next = normalizeBoard(board)
+  if (next.sprints[sprint] === undefined) return {}
+  const where = { sprint, team }
+  const capacity = heldOf(next, where, 'capacity')[0]?.record
+  const AGENDA = {
+    capacity: () => ({ shared: sharedGoals(next, sprint, team) }),
+    planning: () => ({ plan_points: capacity?.plan_points ?? null, backlog:
+      refinementAgenda(next, where).unsized }),
+    daily: () => dailyAgenda(next, where),
+    refinement: () => refinementAgenda(next, where),
+    review: () => ({ done: doneGoals(next, sprint) }),
+    retro: () => ({ done: doneGoals(next, sprint), z_scores: 'stage 4 (needs actual ticks)' }),
+  }
+  return AGENDA[kind]?.() ?? {}
 }

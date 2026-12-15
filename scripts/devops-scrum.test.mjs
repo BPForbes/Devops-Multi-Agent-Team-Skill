@@ -16,7 +16,8 @@ import { guard } from './devops-permissions.mjs'
 import {
   baScan, bugIssue, candidatesFor, clientSignOff, decideBug, decideHeldWork, decideLoad,
   demoCandidates, fileBugReport,
-  forwardReports, goalDone, goalVerdict, holdMeeting, issueTitle, leadSignOff, meetingsFor,
+  forwardReports, goalDone, goalVerdict, heldMeetings, holdMeeting, issueTitle, leadSignOff,
+  meetingsFor,
   newApproach, pingsFor, prepareMerge, raiseToAnalyst, recordIssue, recordMerged, recordPush,
   commentOn, reportsFor, resolveOn, scheduleMeeting, teamSchedule, timebox,
 } from './devops-scrum.mjs'
@@ -87,19 +88,37 @@ const nextHex = () => {
   return counter.toString(16).padStart(6, '0')
 }
 
-function meet(state, kind, options = {}) {
+/** The seats meeting_hold reads from a team file for a capacity meeting. */
+const seatsOf = lead => [{ agent: lead, role: 'lead' }, { agent: DEV, role: 'coder' }]
+
+function hold(state, kind, options = {}) {
   const {
     minutes, attendees = [LEAD, DEV, BA], record, by = LEAD, team = TEAM, lead = LEAD, at = AT,
-    waivers, loopBa,
+    waivers, loopBa, seats = seatsOf(lead),
   } = options
   const made = scheduleMeeting(state.board, {
     sprint: state.sprint, team, kind, lead, at, mint: nextHex,
   })
   const board = holdMeeting(made.board, {
     id: made.id, by, minutes: minutes ?? timebox(kind, 1), attendees, record, at, waivers,
-    loopBa, mint: nextHex,
+    loopBa, mint: nextHex, seats,
   })
   return { ...state, board, id: made.id }
+}
+
+/** A team's capacity meeting, held once before its first planning. */
+function withCapacity(state, { team = TEAM, lead = LEAD, at = AT } = {}) {
+  const done = heldMeetings(state.board, { sprint: state.sprint, team, kinds: ['capacity'] })
+  if (done.length > 0) return state
+  const capacity = hold(state, 'capacity', { team, lead, by: lead, attendees: [lead, BA], at })
+  return { ...capacity, id: state.id }
+}
+
+/** Holds a meeting; planning first holds the team's capacity meeting (stage 3). */
+function meet(state, kind, options = {}) {
+  const ready = kind === 'planning' && options.capacity !== false
+    ? withCapacity(state, options) : state
+  return hold(ready, kind, options)
 }
 
 const PLAN = {
@@ -653,7 +672,8 @@ test('the retrospective agrees an improvement and closes the sprint after every 
   const record = { wentWell: ['fast review'], bottlenecks: ['CI queue'], actions: ['Cache it'] }
   const retro = meet(state, 'retro', { record })
   assert.equal(retro.board.sprints[retro.sprint].status, 'closed')
-  assert.equal(meetingsFor(retro.board, { sprint: retro.sprint, team: TEAM }).length, 3)
+  assert.equal(meetingsFor(retro.board, { sprint: retro.sprint, team: TEAM }).length, 4,
+    'capacity, planning, review, retro')
   const another = { sprint: retro.sprint, team: TEAM, kind: 'daily', lead: LEAD, at: AT }
   assert.throws(() => scheduleMeeting(retro.board, another), /closed/)
 })
@@ -1734,4 +1754,59 @@ test('a done goal is a demo candidate only while its report is with the person',
   board.reports['report-000a01'] = { goal: 'goal-000a01', state: 'to_person' }
   assert.deepEqual(demoCandidates(board, 'sprint-000001'), ['goal-000a01'])
   assert.deepEqual(demoCandidates(board, 'sprint-000002'), [])
+})
+
+test('capacity: once, before planning; planning on a new sprint needs it unless waived', () => {
+  const fresh = sprintBoard()
+  assert.equal(timebox('capacity', 2), 60, 'four ticks of a two-week sprint')
+  const bare = () => meet(fresh, 'planning', { record: PLAN, capacity: false })
+  assert.throws(bare, /hold the capacity meeting first.*meetings/)
+  const waivers = waiverFor(fresh.sprint, TEAM, 'meetings')
+  const waived = meet(fresh, 'planning', { record: PLAN, capacity: false, waivers })
+  assert.equal(waived.board.meetings[waived.id].record.commit, undefined, 'no record, no commit')
+  const capacity = withCapacity(fresh)
+  assert.throws(() => hold(capacity, 'capacity', { attendees: [LEAD, BA] }),
+    /already held its capacity meeting/)
+  const planned = meet(capacity, 'planning', { record: PLAN })
+  assert.throws(() => hold(planned, 'capacity', { attendees: [LEAD, BA] }), /already held/)
+})
+
+test('capacity record: computed from the seats, never typed; the BA must attend if named', () => {
+  const held = hold(sprintBoard(), 'capacity', {
+    attendees: [LEAD, BA], record: { businessAnalyst: BA, capacity_points: 999 },
+    seats: [{ agent: LEAD, role: 'lead' }, ...['agent-c1', 'agent-c2', 'agent-c3']
+      .map(agent => ({ agent, role: 'coder' }))],
+  })
+  const record = held.board.meetings[held.id].record
+  assert.equal(record.raw_points, 135.5)
+  assert.ok(Math.abs(record.capacity_points - 108.4) < 1e-9, 'a typed number is ignored')
+  assert.equal(record.f_source, 'placeholder')
+  assert.equal(record.velocity, null)
+  assert.equal(record.businessAnalyst, BA)
+  const absent = { attendees: [LEAD], record: { businessAnalyst: BA } }
+  assert.throws(() => hold(sprintBoard(), 'capacity', absent), /must attend/)
+  assert.throws(() => hold(sprintBoard(), 'capacity', { attendees: [LEAD], seats: [] }),
+    /team's seats/)
+})
+
+test('planning stores commit: Pr(fits) against the capacity record, flagged below 85%', () => {
+  const planned = meet(sprintBoard(), 'planning', {
+    record: { ...PLAN, estimates: [{ goal: GOAL, low: 2, likely: 4, high: 9 }] },
+  })
+  const { commit } = planned.board.meetings[planned.id].record
+  assert.equal(commit.confidence, 0.85)
+  assert.equal(commit.below_confidence, false)
+  assert.deepEqual(commit.unsized, [])
+  const big = { ...PLAN, estimates: [{ goal: GOAL, low: 60, likely: 80, high: 200 }] }
+  const heavy = meet(sprintBoard(), 'planning', { record: big })
+  assert.equal(heavy.board.meetings[heavy.id].record.commit.below_confidence, true)
+  const stray = { ...PLAN, estimates: [{ goal: NEXT, likely: 1 }] }
+  assert.throws(() => meet(sprintBoard(), 'planning', { record: stray }), /chosen goals/)
+})
+
+test('a sprint opened before capacity (no calendar) plans without one', () => {
+  const old = sprintBoard()
+  delete old.board.sprints[old.sprint].calendar
+  const planned = meet(old, 'planning', { record: PLAN, capacity: false })
+  assert.equal(planned.board.meetings[planned.id].state, 'held')
 })

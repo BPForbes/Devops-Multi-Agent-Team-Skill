@@ -4,6 +4,16 @@ import { teamSeats } from './devops-board.mjs'
 import { dueIndexed, scheduleIndex } from './devops-schedule-index.mjs'
 import { scheduleView, rosterOf } from './devops-schedule.mjs'
 
+/**
+ * The seats a leads-only meeting (capacity) takes, per team: that team's lead
+ * and BA, as a Map of team -> Set. The clock keeps the other seats working.
+ */
+export function leadSeatsOf(board, teams, { rowsOf }) {
+  const roster = rosterOf(board, teams, { rowsOf })
+  return new Map(teams.map(team => [team, new Set([roster.lead[team], roster.ba[team]]
+    .filter(Boolean))]))
+}
+
 /** The schedule rows of the clock's teams now, with the BA and QA of each from its roster. */
 export function scheduleOf(state, { board, teams, rowsOf }) {
   const roster = rosterOf(board, teams, { rowsOf })
