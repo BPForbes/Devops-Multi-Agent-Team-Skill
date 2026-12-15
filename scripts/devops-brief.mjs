@@ -5,8 +5,10 @@ import { budgetOf } from './devops-budget.mjs'
 import {
   calibrationFor, closedItems, focusFactor, rangeMultipliers, splitCutoff, sprintScoresOf,
 } from './devops-calibration.mjs'
-import { capacityRecord, sharedGoals, velocityOf } from './devops-capacity.mjs'
-import { suggest } from './devops-confidence.mjs'
+import {
+  capacityRecord, goalBudget, oversizedGoals, sharedGoals, velocityOf,
+} from './devops-capacity.mjs'
+import { rangeOf, suggest } from './devops-confidence.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
 /** The record of the team's first held meeting of `kind` in the sprint, if any. */
@@ -35,9 +37,18 @@ function candidates(board, { sprint, team }, multipliers) {
     const points = board.goals[goal]?.points
     if (points === undefined) return { goal, points: null, suggested: null }
     const { amount, low, high } = suggest({ likely: points }, multipliers)
-    return { goal, points, suggested: { amount, low, high } }
+    const budget = goalBudget(rangeOf({ likely: points }, multipliers))
+    return {
+      goal, points, suggested: { amount, low, high },
+      efficiency: budget.efficiency, buffer_limit: budget.buffer_limit,
+    }
   })
 }
+
+/** The team's open goals of the sprint. */
+const openGoals = (board, { sprint, team }) =>
+  ((board.allocations[sprint]?.teams ?? []).find(t => t.team === team)?.goals ?? [])
+    .filter(goal => board.goals[goal]?.state !== 'done')
 
 /** The team's open work that is over its budget. */
 const overBudgetOf = (board, team) => Object.entries(board.assignments)
@@ -49,6 +60,7 @@ const BRIEFS = {
   capacity: (board, where, { seats }) => ({
     f: focusFactor(board, where), velocity: velocityOf(board, where.team),
     record: capacityPreview(board, where, seats),
+    oversized: oversizedGoals(board, openGoals(board, where), rangeMultipliers(closedItems(board))),
   }),
   planning(board, where) {
     const multipliers = rangeMultipliers(closedItems(board))

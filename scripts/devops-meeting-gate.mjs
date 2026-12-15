@@ -15,6 +15,7 @@ export const GATE_REFUSE = Object.freeze(['work_accept', 'work_hours', 'clock_re
 export const GATE_ALLOW = Object.freeze([
   // The meeting and the clock.
   'meeting_hold', 'meeting_schedule', 'clock_advance', 'schedule_skip', 'schedule_forward',
+  'schedule_book', 'schedule_hold',
   // Finishing and judging work already taken.
   'work_complete', 'work_decide', 'work_comment', 'work_assign', 'work_budget', 'work_reassign',
   'goal_merge', 'goal_scan', 'goal_done', 'goal_raise', 'goal_signoff', 'goal_vision',
@@ -45,8 +46,8 @@ export const GATE_ALLOW = Object.freeze([
 /**
  * S-23: the tools that show a seat is not idle. Logging or finishing work,
  * asking and answering (threads) and circling back (hand-offs) each renew the
- * seat's activity mark on the clock. Thinking makes no call, so it cannot be
- * seen: a seat that only thinks is listed after 3 ticks, and the BA decides.
+ * seat's activity mark on the clock. Thinking makes no call: the stop hook
+ * (devops-effort.mjs, markThinking) renews the mark when a seat's turn ends.
  */
 export const ACTIVITY_TOOLS = Object.freeze([
   'work_accept', 'work_hours', 'work_complete', 'work_comment',

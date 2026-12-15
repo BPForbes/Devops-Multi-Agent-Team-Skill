@@ -1,5 +1,5 @@
 {
-  "description": "The DevOps mod, and the agent-team hooks that keep a teammate from closing work the board would refuse.",
+  "description": "The DevOps mod, the agent-team hooks that keep a teammate from closing work the board would refuse, and the stop hooks that record each seat's effort.",
   "modules": ["./register.ts"],
   "hooks": {
     "TaskCreated": [
@@ -10,6 +10,12 @@
     ],
     "TeammateIdle": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-team-gate.mjs\" TeammateIdle" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" hook" }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" hook" }] }
     ]
   }
 }

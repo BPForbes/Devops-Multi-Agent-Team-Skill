@@ -91,6 +91,7 @@ const CONTRACT = {
   'assignee,lead,orch': ['blocker-clear'],
   security: ['package-scan'],
   'lead,orch': ['budget', 'goal-vision.lead', 'blocker-raise'],
+  'ba,lead': ['schedule-book'],
   'client,orch': ['chain.pushed', 'chain.merged', 'seat-move'],
   sender: ['handoff_send.judge'],
   party: ['handoff_ack', 'handoff_close'],
@@ -98,7 +99,7 @@ const CONTRACT = {
   seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request',
-    'clock-report', 'package-request', 'schedule-skip', 'schedule-forward'],
+    'clock-report', 'package-request', 'schedule-skip', 'schedule-forward', 'schedule-hold'],
 }
 const expected = {}
 for (const [roles, verbs] of Object.entries(CONTRACT)) {
@@ -124,7 +125,7 @@ const SCOPES = {
   goal_signoff: 'goal', bug_filed: 'goal', hours: 'work', budget: 'work',
   reassign: 'work', work_decide: 'work', work_accept: 'work', work_complete: 'work',
   handoff_ack: 'handoff', handoff_close: 'handoff', handoff_lead_decide: 'handoff',
-  meeting_schedule: 'team',
+  meeting_schedule: 'team', 'schedule-book': 'team',
   meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
 }
 
