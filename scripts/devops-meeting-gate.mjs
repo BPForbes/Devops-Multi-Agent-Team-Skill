@@ -35,7 +35,10 @@ export const GATE_ALLOW = Object.freeze([
   'deadlock_raise', 'deadlock_resolve', 'deadlock_forward',
   'rework_escalate',
   // Blockers are raised at the daily; a package request records no work.
-  'blocker_note', 'blocker_clear', 'blocker_raise',
+  'blocker_note', 'blocker_clear', 'blocker_raise', 'blocker_research', 'blocker_try',
+  'blocker_pair', 'blocker_pass', 'blocker_consult', 'blocker_advice',
+  'blocker_concern', 'blocker_park', 'retry_step',
+  'pass_send', 'pass_retry', 'package_plan', 'advice_sign', 'advice_check',
   'package_request', 'package_scan', 'package_approve', 'package_result',
   // The board, the loop and the seats.
   'board_create_sprint', 'board_add_goal', 'board_move_goal', 'board_spin_up',
@@ -69,7 +72,9 @@ export const ACTIVITY_TOOLS = Object.freeze([
 const ACTIVE = new Set(ACTIVITY_TOOLS)
 
 /** The /devops words that count as activity, for a seat that types them. */
-export const ACTIVITY_WORDS = Object.freeze(['hours', 'comment'])
+export const ACTIVITY_WORDS = Object.freeze([
+  'hours', 'comment', 'deadlock-raise', 'blocker-raise', 'pass-send',
+])
 
 /** True when a call of `tool` counts as activity of the calling seat. */
 export const isActivity = tool => ACTIVE.has(tool.name)

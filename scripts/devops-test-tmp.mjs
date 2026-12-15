@@ -28,3 +28,12 @@ export function counterMint() {
   let n = 0
   return () => (++n).toString(RADIX).padStart(ID_DIGITS, '0')
 }
+
+/** Writes `value` as JSON at `rel` under `dest`, making its folders. */
+export function put(dest, rel, value) {
+  fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+  fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+}
+
+/** The JSON at `rel` under `dest`. */
+export const readJson = (dest, rel) => JSON.parse(fs.readFileSync(path.join(dest, rel), 'utf8'))

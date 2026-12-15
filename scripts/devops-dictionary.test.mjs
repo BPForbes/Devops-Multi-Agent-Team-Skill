@@ -38,9 +38,8 @@ test('a phrase matches whole and in any case; no match is an empty list', () => 
   assert.deepEqual(lookupPhrase(undefined), [])
 })
 
-test('the dictionary holds the 38 rows of the plan and the package row', () => {
-  const CLIENT_ROWS = 38
-  assert.equal(DICTIONARY.length, CLIENT_ROWS + 1)
+test('the dictionary has one row per id, and the rows the client named', () => {
+  assert.ok(DICTIONARY.length > 0)
   assert.equal(new Set(DICTIONARY.map(e => e.id)).size, DICTIONARY.length)
   const phrases = DICTIONARY.flatMap(e => e.phrases)
   for (const phrase of ['done', 'feature', 'ETA', 'SME', 'RCA', 'UAT', 'PR', 'ship it',
@@ -75,9 +74,27 @@ test('pushes and client questions keep their approvals: no phrase starts a perso
   assert.deepEqual(VERBS.client_message.who, ['orch'])
 })
 
-test('the reference file holds exactly the dictionary table', () => {
-  assert.ok(fs.readFileSync(DOC, 'utf8').includes(dictionaryTable()),
-    'regenerate it: node scripts/devops-dictionary.mjs table')
+/** The lines of the first markdown table in `text`, joined as one block. */
+function firstTable(text) {
+  const lines = text.split('\n')
+  const start = lines.findIndex(line => line.startsWith('|'))
+  const end = lines.findIndex((line, at) => at > start && !line.startsWith('|'))
+  return lines.slice(start, end === -1 ? undefined : end).join('\n')
+}
+
+/**
+ * The number of dictionary entries. Change it when a row is added or removed on purpose: the
+ * doc table and the code are compared with each other, so only this pin catches a row deleted
+ * from both.
+ */
+const DICTIONARY_ROWS = 39
+
+test('the reference file table is exactly the dictionary table, row for row', () => {
+  const doc = firstTable(fs.readFileSync(DOC, 'utf8'))
+  assert.equal(DICTIONARY.length, DICTIONARY_ROWS,
+    'a dictionary row was added or removed; update DICTIONARY_ROWS on purpose')
+  assert.equal(doc.split('\n').length, DICTIONARY_ROWS + 2, 'one row per entry and a header')
+  assert.equal(doc, dictionaryTable(), 'regenerate it: node scripts/devops-dictionary.mjs table')
 })
 
 test('a trigger passes its context to the tool it starts', async () => {

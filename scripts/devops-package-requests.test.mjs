@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  clientOverride, emptyRequests, installResult, leadDecision, pendingInstalls,
+  clientOverride, emptyRequests, installPlan, installResult, leadDecision, pendingInstalls,
   requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
+import { loadPackages } from './devops-packages.mjs'
 import { counterMint } from './devops-test-tmp.mjs'
 
 const CODER = 'agent-0a0a0a'
@@ -99,4 +100,84 @@ test('a request is checked against its goal', () => {
   assert.throws(() => scanPackage(state, { id, goal: 'goal-000000', by: SECURITY,
     verdict: 'clear', at: AT }),
     /belongs to/)
+})
+
+test('the install plan prints one command per approved package and runs nothing', () => {
+  const approved = name => ({ id: `package-${name}`, name, state: 'approved' })
+  const state = { requests: {
+    a: approved('zod'), b: approved('@scope/pkg'), c: approved('left; rm -rf /'),
+    d: { id: 'package-d', name: 'skipped', state: 'requested' },
+  } }
+  const plan = installPlan(state, { manifests: ['package.json', 'README.md'] })
+  assert.deepEqual(plan.map(p => p.command), ['npm install zod', 'npm install @scope/pkg', null])
+  assert.match(plan[2].note, /not a plain package name/)
+  assert.equal(plan.length, 3)
+  const none = installPlan(state, { manifests: [] })
+  assert.ok(none.every(p => p.command === null && /no package manifest/.test(p.note)))
+  assert.equal(installPlan(state, { manifests: ['go.mod'] })[0].command, 'go get zod')
+})
+
+test('a maintainer-listed request prints its own line, never one from the manifest', () => {
+  const approved = (name, extra = {}) => ({
+    id: `package-${name}`, name, state: 'approved', ...extra })
+  const listedOnes = ['shellcheck', 'actionlint', 'tsc', 'git']
+  const state = { requests: {
+    ...Object.fromEntries(listedOnes.map(n => [n, approved(n, { maintainer: true })])),
+    z: approved('zod'),
+  } }
+  const listed = Object.fromEntries(loadPackages().map(row => [row.id, row.install]))
+  for (const manifests of [[], ['package.json']]) {
+    const plan = installPlan(state, { manifests, listed })
+    const byName = Object.fromEntries(plan.map(p => [p.name, p]))
+    assert.deepEqual([byName.shellcheck.tool, byName.shellcheck.command],
+      ['apt', 'sudo apt-get install -y shellcheck'])
+    assert.deepEqual([byName.actionlint.tool, byName.actionlint.command],
+      ['go', 'go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12'])
+    assert.equal(byName.tsc.command, 'npm install --global typescript@6.0.2')
+    assert.equal(byName.git.tool, 'apt')
+    assert.ok(!plan.some(p => p.name !== 'zod' && p.command === `npm install ${p.name}`))
+  }
+  const withNpm = installPlan(state, { manifests: ['package.json'], listed })
+  assert.equal(withNpm.find(p => p.name === 'zod').command, 'npm install zod')
+  const bare = installPlan(state, { manifests: [], listed }).find(p => p.name === 'zod')
+  assert.equal(bare.command, null)
+})
+
+test('any listed package prints its own line, whatever its tier or request path', () => {
+  const state = { requests: Object.fromEntries(['docker', 'universal-ctags', 'web-tree-sitter',
+    'zod'].map(name => [name, { id: `package-${name}`, name, state: 'approved' }])) }
+  const listed = Object.fromEntries(loadPackages().map(row => [row.id, row.install ?? {}]))
+  const byName = Object.fromEntries(
+    installPlan(state, { manifests: ['package.json'], listed }).map(p => [p.name, p]))
+  assert.equal(byName.docker.command, 'sudo apt-get install -y docker.io')
+  assert.equal(byName['universal-ctags'].command, 'sudo apt-get install -y universal-ctags')
+  assert.equal(byName['web-tree-sitter'].command,
+    'npm install web-tree-sitter@0.25 tree-sitter-wasms')
+  assert.equal(byName.zod.command, 'npm install zod')
+})
+
+test('a maintainer-listed request with no install line prints no command', () => {
+  const state = { requests: { a: { id: 'package-a', name: 'x', state: 'approved',
+    maintainer: true } } }
+  const [row] = installPlan(state, { manifests: ['package.json'], listed: {} })
+  assert.equal(row.command, null)
+  assert.match(row.note, /no install line/)
+})
+
+test('a maintainer-listed package is approved on request, with no scan or lead decision', () => {
+  const { state, id } = requestPackage(emptyRequests(), {
+    goal: GOAL, name: 'shellcheck', by: CODER, why: 'lint the scripts', at: AT, mint,
+    listed: ['shellcheck', 'actionlint'],
+  })
+  assert.equal(state.requests[id].state, 'approved')
+  assert.equal(state.requests[id].maintainer, true)
+  assert.equal(start(state, id).request.state, 'installing')
+})
+
+test('a package the maintainers do not list still waits for the scan', () => {
+  const { state, id } = requestPackage(emptyRequests(), {
+    goal: GOAL, name: 'zod', by: CODER, why: 'validate', at: AT, mint, listed: ['shellcheck'],
+  })
+  assert.equal(state.requests[id].state, 'requested')
+  assert.throws(() => start(state, id), /only once it is approved/)
 })

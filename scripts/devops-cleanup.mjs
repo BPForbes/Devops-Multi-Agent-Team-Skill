@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { assertInside, resolveDest, walk } from './devops-setup.mjs'
+import { writeGenerated } from './devops-store.mjs'
 import { cleanupLimits, loadStandards } from './devops-standards.mjs'
 import { auditDiff, syntaxTable } from './devops-comments.mjs'
 import { extensionTable, languageOf } from './devops-research.mjs'
@@ -526,7 +527,8 @@ export function snapshot(destInput, name, current, { save = false } = {}) {
   if (save) {
     assertInside(dest, file)
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, JSON.stringify({ savedAt: new Date().toISOString(), summary: current.summary }, null, 2) + '\n')
+    const saved = { savedAt: new Date().toISOString(), summary: current.summary }
+    writeGenerated(file, JSON.stringify(saved, null, 2) + '\n')
     return { saved: path.relative(dest, file) }
   }
   const before = JSON.parse(fs.readFileSync(file, 'utf8'))

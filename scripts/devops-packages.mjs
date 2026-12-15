@@ -8,7 +8,7 @@ export const TIERS = ['default', 'required', 'recommended']
 export const KINDS = ['npm', 'pip', 'binary', 'builtin', 'remote']
 export const INSTALL_MANAGERS = ['npm', 'pip', 'brew', 'apt', 'go']
 const ROW_KEYS = [
-  'id', 'tier', 'kind', 'license', 'purpose', 'usedBy', 'detect', 'install', 'note',
+  'id', 'tier', 'kind', 'license', 'purpose', 'usedBy', 'detect', 'install', 'note', 'npmName',
 ]
 const DETECT_KEYS = ['command', 'module', 'service', 'url']
 const ID = /^[a-z][a-z0-9-]*$/
@@ -37,6 +37,13 @@ function installProblems(install, where) {
     ...(lines ? [] : [`${where}.install lines must be text`])]
 }
 
+/** `npmName` is the registry name of an npm package whose id is a command, such as tsc. */
+function npmNameProblems(row, where) {
+  if (row.npmName === undefined) return []
+  if (row.kind !== 'npm') return [`${where}.npmName belongs to an npm package`]
+  return isText(row.npmName) ? [] : [`${where}.npmName must be text`]
+}
+
 function fieldProblems(row, where) {
   const listed = Array.isArray(row.usedBy) && row.usedBy.every(isText)
   const named = typeof row.id === 'string' && ID.test(row.id)
@@ -55,7 +62,8 @@ function rowProblems(row, index) {
   if (!isObject(row)) return [`${where} must be an object`]
   const needsInstall = row.tier !== 'default' && row.kind !== 'remote' && row.install === undefined
   return [...unknown(row, ROW_KEYS, where), ...fieldProblems(row, where),
-    ...detectProblems(row.detect, where), ...installProblems(row.install, where),
+    ...npmNameProblems(row, where), ...detectProblems(row.detect, where),
+    ...installProblems(row.install, where),
     ...(needsInstall ? [`${where}.install is needed for a ${row.tier} package`] : [])]
 }
 

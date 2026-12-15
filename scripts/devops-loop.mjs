@@ -4,7 +4,9 @@ import path from 'node:path'
 import { clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
+import { loopDone } from './devops-presence.mjs'
 import { need } from './devops-store.mjs'
+import { runBudget } from './devops-run-budget.mjs'
 import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
 
 export const LOOP_FILE = path.join('.devops', 'loop.json')
@@ -87,7 +89,7 @@ export function signReport(loop, { sprint, by, notes, askClient, at, checks = []
   const ba = { by, at, notes: filled(notes) ? notes.trim() : '' }
   const next = { ...loop, reports: { ...loop.reports, [sprint]: { ...report, ba } } }
   if (!filled(askClient)) return next
-  ba.askClient = askClient.trim()
+  Object.assign(ba, { askClient: askClient.trim(), asked_sprint: loop.sprints.at(-1) ?? sprint })
   return { ...next, pause: { reason: 'ask-client', sprint, question: ba.askClient } }
 }
 
@@ -103,10 +105,15 @@ export function clientDecision(loop, { decision, note, more, at, checks = [] }) 
   if (decision === 'satisfied') return { ...loop, reports, state: 'satisfied', pause: null }
   const extra = more ?? (loop.pause?.reason === 'limit' ? DEFAULT_SPRINT_LIMIT : 0)
   need(Number.isInteger(extra) && extra >= 0, 'more is a whole number of sprints')
+  const accepted = acceptedOverruns(loop)
   const fresh = loop.pause?.reason === 'repeating' ? { stuckAfter: at, replans: 0 } : {}
   const limit = raisedLimit(loop, extra, more !== undefined)
-  return { ...loop, ...fresh, reports, pause: null, limit }
+  return { ...loop, ...fresh, reports, pause: null, overrunOk: accepted, limit }
 }
+
+/** The sprints whose overrun the client has accepted, with this pause's when it is one. */
+const acceptedOverruns = loop => (loop.pause?.reason === 'budget'
+  ? [...(loop.overrunOk ?? []), loop.pause.sprint] : loop.overrunOk ?? [])
 
 /** The limit after a `continue`: no limit stays none unless the client names more sprints. */
 function raisedLimit(loop, extra, named) {
@@ -144,6 +151,13 @@ function stalled(loop) {
     && recent.every(report => report.done.length === 0)
 }
 
+/** The step once the client signed: none only when loopDone holds, else wait for what is left. */
+function endStep({ missingHeads = [], workOpen = [], main }, wait) {
+  const { done, blockers } = loopDone({ workOpen, missingHeads, signed: true })
+  if (done) return { action: 'none', reason: 'the client is satisfied' }
+  return { ...wait(blockers[0]), workOpen, missingHeads, main }
+}
+
 /**
  * What the loop does next: nothing once the client is satisfied and no check
  * is failing. It runs on
@@ -159,7 +173,7 @@ export function nextStep(loop, board, context = {}) {
   const wait = reason => ({ action: 'wait', reason, idle })
   const red = () => ({ ...wait('checks-red'), checks })
   if (loop.state === 'satisfied') {
-    return checks.length > 0 ? red() : { action: 'none', reason: 'the client is satisfied' }
+    return checks.length > 0 ? red() : endStep(context, wait)
   }
   if (loop.pause) return wait(loop.pause.reason)
   if (tools.length > 0) return { ...wait('tools-missing'), tools }
@@ -172,10 +186,12 @@ export function nextStep(loop, board, context = {}) {
   }
   if (checks.length > 0) return red()
   if (report.ba === null) return wait('ba-signature')
-  const pause = reason => ({ action: 'pause', reason })
+  const pause = (reason, detail) => ({ action: 'pause', reason, ...(detail ? { detail } : {}) })
   if (loop.limit != null && loop.sprints.length >= loop.limit) return pause('limit')
   const tasks = nextTasks(board, loop)
   if (tasks.length === 0) return pause('nothing-left')
+  const budget = runBudget(board, open)
+  if (budget.over && !(loop.overrunOk ?? []).includes(open)) return pause('budget', budget)
   if (stalled(loop)) return pause('no-progress')
   if (continueEachSprint && report.client == null) return pause('sprint-end')
   return { action: 'draft', tasks, title: `Sprint ${loop.sprints.length + 1}` }

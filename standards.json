@@ -208,6 +208,9 @@
     "exclude": [],
     "exemptPublic": false
   },
+  "retry": {
+    "limit": 3
+  },
   "memory": {
     "share": false,
     "maxBytes": 262144,

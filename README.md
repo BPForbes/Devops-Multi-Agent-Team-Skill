@@ -215,7 +215,8 @@ prompts) walks the same steps.
 three versions before it. A notification is never answered. A tool result is
 JSON text, and also `structuredContent`, always an object: a list is under
 `items`, plain text under `text`. Every tool lists an `outputSchema`, and for
-the tools in `mcp/output-shapes.mjs` it names each result key and its kind; a
+each tool declares its result keys and their kinds with `defineTool`
+(`mcp/define-tool.mjs`); a
 result that breaks it comes back as a tool error naming the key. Bad arguments
 come back as a tool error, not a protocol error. Every tool carries hints:
 read-only or not, destructive or not, and closed-world (the tools work on the

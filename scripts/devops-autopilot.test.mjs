@@ -5,7 +5,7 @@ import test from 'node:test'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import {
-  allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  allocateAutopilot, draftAutopilot, measureTask, remeasureAutopilot, steerAutopilot,
 } from './devops-autopilot.mjs'
 import { OPEN_WORK_LIMIT, emptyBoard, workInbox } from './devops-board.mjs'
 import { NEXT_SPRINT, addWaiver } from './devops-gates.mjs'
@@ -207,4 +207,19 @@ test('a next-sprint seats waiver for that team lets allocation run short of a se
   assert.throws(() => allocate(waiverFor('web', 'seats')), /required seats are missing/)
   assert.throws(() => allocate(elsewhen('core', 'seats')), /required seats are missing/)
   assert.throws(() => allocate(waiverFor('core', 'mindmap')), /required seats are missing/)
+})
+
+test('a draft stripped of its measures is measured again, then allocates', () => {
+  const map = mapOf()
+  const whole = draftOf([{ title: 'slugify a' }, { title: 'Use pageTitle' }], map)
+  const stripped = {
+    ...whole,
+    tasks: whole.tasks.map(({ measure, ...task }) => ({ ...task, owner: null })),
+  }
+  assert.throws(() => allocateAutopilot(emptyBoard(), stripped, asBa()), TypeError)
+  const again = remeasureAutopilot(map, stripped)
+  assert.deepEqual(again.tasks.map(task => task.owner), ['core', 'web'])
+  assert.deepEqual(again.questions, [])
+  assert.ok(allocateAutopilot(emptyBoard(), again, asBa()).sprint)
+  assert.equal(remeasureAutopilot(map, whole), whole)
 })

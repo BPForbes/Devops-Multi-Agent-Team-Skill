@@ -5,6 +5,7 @@ import { builtinModules } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PACKAGE_ROOT, assertInside, resolveDest, walk } from './devops-setup.mjs'
+import { writeConfig, writeGenerated } from './devops-store.mjs'
 import { SECRET_FILE, extensionTable, languageOf, moduleOf, redact, safeId, safeLabel } from './devops-research.mjs'
 
 export const MINDMAP_DIR = path.join('.devops', 'mindmap')
@@ -795,7 +796,7 @@ export function buildMindMap(destInput, { roots, save = false, previous, saveGra
       const file = path.join(dir, name)
       assertInside(dest, file)
       fs.mkdirSync(dir, { recursive: true })
-      fs.writeFileSync(file, body)
+      writeGenerated(file, body)
     }
     result.saved = outputs.map(([name]) => path.join(MINDMAP_DIR, name))
   }
@@ -1042,7 +1043,7 @@ export function mindMapNote(destInput, { node, text, apply = false } = {}, { roo
   if (apply) {
     assertInside(dest, file)
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, next)
+    writeConfig(file, next)
   }
   return { dest, node: id, key, file: path.join(MINDMAP_DIR, NOTES_FILE), action: replaced ? 'replace' : 'add', applied: apply, section }
 }

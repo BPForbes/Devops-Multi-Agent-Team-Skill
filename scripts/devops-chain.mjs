@@ -4,6 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { BOARD_FILE, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isGoalId, isTeamId } from './devops-ids.mjs'
+import { treesOn } from './devops-closure.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
 import { isMain } from './devops-main.mjs'
 import { boardChange } from './devops-orchestrate.mjs'
@@ -149,13 +150,6 @@ function merged(board, { ids, who, at, onBase }) {
 }
 
 const LOCAL_REF = /^local\/[a-z0-9][a-z0-9._-]*$/
-
-/** The trees of the commits on `base`. */
-function treesOn(root, base) {
-  const args = ['log', '--format=%T', base, '--']
-  const out = execFileSync('git', args, { cwd: root, encoding: 'utf8' })
-  return new Set(out.split('\n').filter(Boolean))
-}
 
 const SIDE_REF = /^side\/[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 
