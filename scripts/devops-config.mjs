@@ -227,3 +227,8 @@ if (isMain(import.meta.url)) {
     process.exitCode = 2
   }
 }
+
+/** The model the one advisor consult uses: the project's setting, Opus by default. */
+export function advisorModel(destInput, { roots } = {}) {
+  return loadStandards(resolveDest(destInput, roots)).advisor.model
+}

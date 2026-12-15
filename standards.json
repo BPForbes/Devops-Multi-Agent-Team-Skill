@@ -208,6 +208,9 @@
     "exclude": [],
     "exemptPublic": false
   },
+  "advisor": {
+    "model": "opus"
+  },
   "memory": {
     "share": false,
     "maxBytes": 262144,

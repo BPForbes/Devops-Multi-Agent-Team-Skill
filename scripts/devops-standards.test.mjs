@@ -101,3 +101,12 @@ test('the memory section is validated: unknown keys and bad values are errors', 
   assert.equal(merged.memory.briefChars, 500)
   assert.equal(merged.memory.share, false, 'the default stays for keys the project leaves out')
 })
+
+test('the advisor model is a name, Opus by default, and a project may change it', () => {
+  const bad = validateStandards({ schemaVersion: 1, advisor: { model: 'two words', extra: 1 } },
+    { partial: true })
+  assert.ok(bad.includes('advisor.model must be a model name without spaces'))
+  assert.ok(bad.includes('advisor.extra is not a known setting'))
+  assert.deepEqual(validateStandards({ schemaVersion: 1, advisor: { model: 'sonnet' } },
+    { partial: true }), [])
+})
