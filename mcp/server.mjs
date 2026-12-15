@@ -88,6 +88,11 @@ import {
   linkIssue, planStories, pullResource, storiesView,
 } from '../scripts/devops-story-board.mjs'
 import { bandOf, strictnessOf } from '../scripts/devops-strictness.mjs'
+import {
+  analystDecides, ideaBrief, ideasView, leadDecides, raiseIdea,
+} from '../scripts/devops-ideas.mjs'
+import { analystStep, forwardToAnalyst, messagesView } from '../scripts/devops-client-route.mjs'
+import { checkPlan, staffingReport } from '../scripts/devops-staffing.mjs'
 const PKG = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
@@ -203,6 +208,8 @@ const NEW_TOOLS = new Set([
   'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
   'board_story_enter', 'board_story_import', 'board_story_plan', 'board_story_issue',
   'board_story_resource', 'board_story_criterion',
+  'idea_raise', 'idea_lead_decide', 'idea_ba_decide', 'client_message', 'client_message_step',
+  'staffing_plan',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -1393,6 +1400,8 @@ const TOOLS = [
       'Open a virtual PR thread on a goal (and optionally one of its items): a question,',
       'review point or check-in. The server stamps your role. `to` names the seat the thread',
       'is opened to (a circle back with another agent): it joins the thread and costs no ticks.',
+      'With `needs` (a job such as researcher or reviewer) and no `to`, Orchestration routes it:',
+      'the seat acting in that job with the least open work, never you.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1405,6 +1414,7 @@ const TOOLS = [
         team: { type: 'string' },
         body: { type: 'string' },
         kind: { enum: COMMENT_KINDS }, to: { type: 'string' },
+        needs: { type: 'string', description: 'The job to route the circle back to.' },
       },
       required: ['goal', 'topic', 'agent', 'team', 'body'],
       additionalProperties: false,
@@ -1413,7 +1423,7 @@ const TOOLS = [
     run: (args, { role }) => boardChange(args, board => {
       const done = commentOn(board, {
         goal: args.goal, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
-        to: args.to, at: now(),
+        to: args.to, needs: args.needs, at: now(),
       })
       return { ...done, board: titledThread(done, args) }
     }),
@@ -4038,6 +4048,216 @@ const STORY_TOOLS = [
 ]
 
 TOOLS.push(...STORY_TOOLS)
+
+const LONG_TEXT_CHARS = 4000
+const longText = { type: 'string', maxLength: LONG_TEXT_CHARS }
+
+/** The seats the team files name, as the report's options. */
+const knownOf = (args, board) => ({ known: knownSeats(dirOf(args), board).seats })
+const planSeat = {
+  type: 'object',
+  properties: {
+    agent: { type: 'string' }, primary: { type: 'string' },
+    also: { type: 'array', items: { type: 'string' }, maxItems: 1 },
+  },
+  required: ['agent', 'primary'],
+  additionalProperties: false,
+}
+const planTeam = {
+  type: 'object',
+  properties: {
+    team: { type: 'string' }, lead: { type: 'string' },
+    seats: { type: 'array', items: planSeat, maxItems: STORY_LIST_ITEMS },
+  },
+  required: ['team', 'lead', 'seats'],
+  additionalProperties: false,
+}
+
+/** Runs one board change and returns what `view` shows of the new board. */
+function changedBoard(args, change, view) {
+  let next
+  boardChange(args, board => {
+    next = change(board)
+    return { board: next.board ?? next }
+  })
+  return view(next.board ?? next, next)
+}
+
+const CHANGE_TOOLS = [
+  {
+    name: 'idea_raise',
+    description: [
+      'Raise a better idea on a goal before changing course (S-26). It goes to the team lead,',
+      'then the BA, then the client through the BA if needed. Nothing on the goal changes: the',
+      'approved objective goes on while the idea is weighed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, goal: { type: 'string' }, text: longText },
+      required: ['goal', 'text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => changedBoard(args,
+      board => raiseIdea(board, { goal: args.goal, text: args.text, by: seatCaller(), at: now() }),
+      (board, made) => board.ideas[made.id]),
+  },
+  {
+    name: 'idea_lead_decide',
+    description: [
+      'The team lead forwards an idea to the BA (`forward`) or declines it with a reason',
+      '(`decline`).',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, decision: { type: 'string', enum: ['forward', 'decline'] },
+        note: longText,
+      },
+      required: ['id', 'decision'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...decided } = args
+      return changedBoard(args,
+        board => leadDecides(board, { ...decided, by: seatCaller(), at: now() }),
+        board => board.ideas[args.id])
+    },
+  },
+  {
+    name: 'idea_ba_decide',
+    description: [
+      'The BA decides an idea after checking its records and the product vision (read them with',
+      'ideas_list and the idea id). `basis` says what the decision rests on. `approve` updates',
+      'the goal\'s vision; `ask-client` asks the client, who answers with /devops answer',
+      'IDEA yes|no.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' },
+        decision: { type: 'string', enum: ['approve', 'decline', 'ask-client'] },
+        basis: longText, question: longText,
+      },
+      required: ['id', 'decision', 'basis'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...decided } = args
+      return changedBoard(args,
+        board => analystDecides(board, { ...decided, by: seatCaller(), at: now() }),
+        board => board.ideas[args.id])
+    },
+  },
+  {
+    name: 'ideas_list',
+    description: [
+      'The ideas on the board and whose turn each is. With `id`: that idea with the goal\'s',
+      'vision notes and the BA\'s documents, which the BA reads before deciding. Changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object', properties: { dest, id: { type: 'string' } }, additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => (args.id === undefined
+      ? ideasView(readBoard(args)) : ideaBrief(readBoard(args), args.id)),
+  },
+  {
+    name: 'client_message',
+    description: [
+      'Orchestration forwards something the client said to the BA (S-27), on a goal when it is',
+      'about one. The BA then looks in the sprint documents, asks the team leads, and only then',
+      'asks the client.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, text: longText, goal: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => changedBoard(args,
+      board => forwardToAnalyst(board, {
+        text: args.text, goal: args.goal ?? null, ba: orch.analystOf(dirOf(args)), at: now(),
+      }),
+      (board, made) => board.clientMessages[made.id]),
+  },
+  {
+    name: 'client_message_step',
+    description: [
+      'One step of the BA\'s lookup for a client message, in order: `docs` (the sprint',
+      'documents), then `leads` (the team leads), then `client`. With `found` and `answer` the',
+      'message is answered and the notes are updated (a BA document, and a vision note on the',
+      'goal). Without `found` the source is marked checked. `client` needs `question`; the',
+      'client answers with /devops answer MESSAGE TEXT.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, source: { type: 'string', enum: ['docs', 'leads', 'client'] },
+        found: { type: 'boolean' }, answer: longText, note: longText, question: longText,
+      },
+      required: ['id', 'source'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...stepped } = args
+      return changedBoard(args,
+        board => analystStep(board, { ...stepped, by: seatCaller(), at: now() }),
+        board => board.clientMessages[args.id])
+    },
+  },
+  {
+    name: 'client_messages',
+    description:
+      'The client\'s messages, those the BA still works and those waiting for the client.',
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => messagesView(readBoard(args)),
+  },
+  {
+    name: 'staffing_plan',
+    description: [
+      'Orchestration stores the staffing plan (S-29): each team with its lead and seats, and',
+      'the shared seats. A seat has an agent hash and a primary role; the lead is one of its',
+      'team\'s seats with `also: ["lead"]`, so an agent is counted once.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, teams: { type: 'array', items: planTeam, maxItems: STORY_LIST_ITEMS },
+        shared: { type: 'array', items: planSeat, maxItems: STORY_LIST_ITEMS },
+      },
+      required: ['teams'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => {
+      const plan = checkPlan({ teams: args.teams, shared: args.shared ?? [] })
+      return changedBoard(args, board => ({ ...board, staffing: plan }),
+        board => staffingReport(board, board.staffing, knownOf(args, board)).plan)
+    },
+  },
+  {
+    name: 'staffing_report',
+    description: [
+      'Read-only (S-29, S-30): headcount against the staffing plan, the roles below plan, the',
+      'idle seats, the unowned work per team (most first) and the moves suggested for the idle',
+      'seats. duty_run makes the moves; this changes nothing.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      const board = readBoard(args)
+      return staffingReport(board, board.staffing ?? null, knownOf(args, board))
+    },
+  },
+]
+
+TOOLS.push(...CHANGE_TOOLS)
 
 /** The tools whose results are structure the plugin itself computes (language and service tables. */
 const STRUCTURAL_RESULT_TOOLS = new Set([

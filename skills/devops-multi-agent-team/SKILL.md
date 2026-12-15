@@ -394,6 +394,8 @@ researched, a loan included.
 | Containers, cloud, AI, VMs, sandbox | [services-and-sandbox.md](references/services-and-sandbox.md) |
 | **Cleanup**: behavior-preserving cleanup from a plain-English statement (fewer comments, duplicates replaced by calls, big functions split into helpers) | the `devops-cleanup` skill, `/cleanup` |
 | **Stories on the board**: entry with a minted item hash, issue links, QA's criterion check, resources by hash, estimate roll-up | [story-board.md](references/story-board.md), `board_story_*` tools |
+| **A better idea, a client message**: seat to lead to BA to client, and client to BA (documents, leads, client) | [agent-communication.md](references/agent-communication.md), `idea_*` and `client_message*` tools |
+| **Staffing**: the plan, headcount against it, idle seats and unowned work | [board.md](references/board.md), `staffing_plan`, `staffing_report` |
 | **Stories**: OLD and NEW change proposals tied together (research organizes, Coders OLD then NEW, Reviewers the concepts, QA then Security approve) | [stories.md](references/stories.md), `/story` |
 
 ## When to use

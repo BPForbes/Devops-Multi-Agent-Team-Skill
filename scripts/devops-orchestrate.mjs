@@ -51,6 +51,8 @@ import { analystFor, leadOf } from './devops-roster.mjs'
 import { agendaOf, candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
 import { checkCheckpoint, committedWork, seatMove } from './devops-seat-move.mjs'
 import { missingTools } from './devops-setup.mjs'
+import { clientAnswersIdea } from './devops-ideas.mjs'
+import { clientAnswersMessage } from './devops-client-route.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import {
@@ -1140,7 +1142,7 @@ const WORDS = {
     const out = boardChange(dest, board => commentOn(board, {
       goal: input.goal, thread: input.thread, kind: input.kind, role: input.granted,
       caller: input.caller, text: input.text, checkin: input.checkin, at: now(),
-      resolve: input.resolve === true || undefined,
+      resolve: input.resolve === true || undefined, to: input.to, needs: input.needs,
     }))
     return { thread: out.thread, message: out.message }
   },
@@ -1392,10 +1394,13 @@ const WORDS = {
       return { board: next, goal: input.goal, notes: next.goals[input.goal].vision.length }
     })
   },
+  // The client's answer to what the BA asked: a deadlock, an idea or a message.
   answer({ dest, input }) {
-    return boardChange(dest, board => ({
-      board: answerDeadlock(board, { id: input.id, answer: input.text, at: now() }),
-    }))
+    const given = { id: input.id, answer: input.text, at: now() }
+    const kind = String(input.id).split('-')[0]
+    const answers = { idea: clientAnswersIdea, msg: clientAnswersMessage }
+    const apply = answers[kind] ?? answerDeadlock
+    return boardChange(dest, board => ({ board: apply(board, given) }))
   },
   satisfied({ dest, input }) {
     return loopSignOff(dest, 'satisfied', input)

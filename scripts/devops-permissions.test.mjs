@@ -58,14 +58,15 @@ const can = (verb, caller, extra = {}, b = board()) =>
 const CONTRACT = {
   'ba,orch': ['draft', 'goal-vision.ba'],
   ba: ['steer', 'allocate', 'ba-document', 'ba-pass', 'loop-sign', 'deadlock-resolve', 'goal_scan',
-    'report_new_approach', 'bug_report', 'work_decide'],
+    'report_new_approach', 'bug_report', 'work_decide', 'idea_ba_decide', 'client_message_step'],
   anyone: ['status', 'identity', 'publication', 'push-scope', 'log', 'documents', 'loop-status',
     'deadlock-scan', 'open', 'messages', 'closure', 'chain.waiting', 'tag_history',
     'version_check', 'cleanup_scan', 'story_guidance', 'config_set', 'strictness',
     'packages_report', 'project_map', 'symbol_find',
     'boundaries_check', 'project_digest', 'gitdiagram_read', 'memory_feedback_list',
     'memory_learned_list', 'clock', 'outcome', 'blockers', 'packages', 'budget-suggest',
-    'schedule', 'schedule-due', 'meeting-brief', 'board_stories'],
+    'schedule', 'schedule-due', 'meeting-brief', 'board_stories', 'ideas_list',
+    'client_messages', 'staffing_report'],
   'ba,client': ['fire.set'],
   'ba,client,orch': ['fire'],
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
@@ -80,8 +81,11 @@ const CONTRACT = {
     'report_forward',
     'board_allow_same_team', 'work_assign', 'catalog_finalize', 'install_devops_team',
     'ensure_gitignore', 'add_language', 'mindmap_build', 'tag_create', 'tag_pr',
-    'release_version', 'ghas_plan', 'clock-advance', 'package-result'],
+    'release_version', 'ghas_plan', 'clock-advance', 'package-result', 'client_message',
+    'staffing_plan'],
+  'assignee,lead': ['idea_raise'],
   lead: ['deadlock-raise', 'deadlock-forward', 'rework-escalate', 'package-approve', 'reassign',
+    'idea_lead_decide',
     'meeting_schedule',
     'meeting_hold',
     'goal_signoff', 'bug_issue', 'bug_filed', 'team_board_open', 'catalog_decide'],
@@ -133,6 +137,7 @@ const SCOPES = {
   meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
   board_story_enter: 'team', board_story_import: 'team', board_story_plan: 'team',
   board_story_issue: 'team', board_story_resource: 'team',
+  idea_raise: 'goal', idea_lead_decide: 'goal', idea_ba_decide: 'goal',
 }
 
 test('each verb keeps its scope, including meeting_schedule on a team', () => {

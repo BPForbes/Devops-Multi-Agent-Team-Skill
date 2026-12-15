@@ -67,6 +67,25 @@ test('loop-advance waits with tools-missing while a profile language has no tool
   assert.notEqual(runWord(dir, 'loop-advance', { caller: 'orchestration' }).reason, 'tools-missing')
 })
 
+test('the answer word reaches an idea and a client message the BA asked about', () => {
+  const idea = { id: 'idea-00000a', goal: GOAL, text: 'Use a trie', state: 'with_client',
+    history: [] }
+  const message = { id: 'msg-00000b', text: 'Keep accents?', goal: null, ba: 'agent-0b0b0b',
+    state: 'with_client', checked: ['docs', 'leads'], history: [] }
+  const start = {
+    ...board(), ideas: { [idea.id]: idea }, clientMessages: { [message.id]: message },
+  }
+  const dir = projectWith({ [path.join(THOUGHTS, 'board.json')]: start })
+  runWord(dir, 'answer', { id: idea.id, text: 'yes, do it' }, PERSON)
+  runWord(dir, 'answer', { id: message.id, text: 'Keep them' }, PERSON)
+  const saved = readJsonFile(dir, path.join(THOUGHTS, 'board.json'))
+  assert.equal(saved.ideas[idea.id].state, 'approved')
+  assert.equal(saved.goals[GOAL].vision.at(-1).source, 'client')
+  assert.equal(saved.clientMessages[message.id].answer.text, 'Keep them')
+  assert.throws(() => runWord(dir, 'answer', { id: idea.id, text: 'yes' }, { caller: 'x' }),
+    /client|person|unbound/)
+})
+
 test('messages shows the setting, and sets batches with a size', () => {
   const dir = projectWith()
   const show = () => runWord(dir, 'messages', { action: 'show' })

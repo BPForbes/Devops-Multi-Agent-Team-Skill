@@ -38,6 +38,30 @@ test('a phrase matches whole and in any case; no match is an empty list', () => 
   assert.deepEqual(lookupPhrase(undefined), [])
 })
 
+test('the dictionary holds the 38 rows of the plan and the package row', () => {
+  const CLIENT_ROWS = 38
+  assert.equal(DICTIONARY.length, CLIENT_ROWS + 1)
+  assert.equal(new Set(DICTIONARY.map(e => e.id)).size, DICTIONARY.length)
+})
+
+test('pushes and client questions keep their approvals: no phrase starts a person-only step',
+  async () => {
+  const { VERBS, verbOf } = await import('./devops-permissions.mjs')
+  const personOnly = e => {
+    const who = VERBS[verbOf(e.tool)]?.who ?? []
+    return who.length === 1 && who[0] === 'client'
+  }
+  assert.deepEqual(DICTIONARY.filter(e => e.tool !== null && personOnly(e)).map(e => e.id), [])
+  const pushes = DICTIONARY.filter(e => /push|publish|tag_|release_version/.test(e.tool ?? ''))
+  assert.deepEqual(pushes.map(e => e.id), [], 'no phrase starts a push, a tag or a release')
+  for (const text of ['time to release', 'ship it now', 'go-live on Friday']) {
+    assert.deepEqual(lookupPhrase(text).map(e => e.tool), [null], text)
+  }
+  const [client] = lookupPhrase('the stakeholder wants more')
+  assert.equal(client.tool, 'client_message', 'the BA gets it; nobody answers for the client')
+  assert.deepEqual(VERBS.client_message.who, ['orch'])
+})
+
 test('the reference file holds exactly the dictionary table', () => {
   assert.ok(fs.readFileSync(DOC, 'utf8').includes(dictionaryTable()),
     'regenerate it: node scripts/devops-dictionary.mjs table')

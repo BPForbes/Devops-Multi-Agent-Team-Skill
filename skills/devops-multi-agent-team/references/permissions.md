@@ -183,6 +183,9 @@ and a person word typed through a script.
 | `catalog_release` | a bound seat | - | - |
 | `catalog_request` | a bound seat | - | - |
 | `cleanup_scan` | anyone | - | - |
+| `client_message` | Orchestration | - | - |
+| `client_message_step` | the Business Analyst | - | - |
+| `client_messages` | anyone | - | - |
 | `config_set` | anyone | - | showing |
 | `config_set.set` | the person (verified token) | - | `config_set` with `apply` |
 | `ensure_gitignore` | Orchestration | - | - |
@@ -199,6 +202,10 @@ and a person word typed through a script.
 | `handoff_route` | Orchestration | - | - |
 | `handoff_send` | a bound seat | - | - |
 | `handoff_send.judge` | the seat holding the hand-off's job in the sending team | the goal | - |
+| `idea_ba_decide` | the Business Analyst | the goal | - |
+| `idea_lead_decide` | the team lead | the goal | - |
+| `idea_raise` | the assignee, the team lead | the goal | - |
+| `ideas_list` | anyone | - | - |
 | `install_devops_team` | Orchestration | - | - |
 | `meeting_hold` | the team lead | the named team | - |
 | `meeting_schedule` | the team lead | the named team | - |
@@ -215,6 +222,8 @@ and a person word typed through a script.
 | `report_forward` | Orchestration | - | - |
 | `report_new_approach` | the Business Analyst | - | - |
 | `report_prepare` | Orchestration | - | - |
+| `staffing_plan` | Orchestration | - | - |
+| `staffing_report` | anyone | - | - |
 | `story_guidance` | anyone | - | - |
 | `story_link` | a researcher, Orchestration | - | - |
 | `story_new` | a researcher, Orchestration | - | - |

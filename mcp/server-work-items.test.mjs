@@ -409,6 +409,22 @@ test('a circle back: thread_open to one seat adds it and costs no ticks', async 
   assert.equal(typeof work.main, 'string')
 })
 
+test('a circle back with needs is routed by Orchestration to a seat in that job', async () => {
+  const { dest } = makeProject()
+  const ask = { goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'Which one?' }
+  const out = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'coder' })
+  assert.equal(out.isError, false, out.text)
+  const row = readBoard(dest).threads[JSON.parse(out.text).thread]
+  assert.notEqual(row.to, SEAT.coder, 'never the asker')
+  assert.equal(readBoard(dest).seatRoles[row.to].current, 'coder')
+  assert.deepEqual(row.routed, { by: 'orchestration', needs: 'coder' })
+  assert.ok(row.participants.includes(row.to))
+  const none = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'cleaner' })
+  assert.match(none.text, /no other seat acts as cleaner/)
+  const bad = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'wizard' })
+  assert.match(bad.text, /not a team job/)
+})
+
 test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
   const { dest } = makeProject()
   const review = tree => makeHandoff('coder-to-review', {
@@ -1070,6 +1086,57 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
   assert.ok(top.totals.fits > 0.99)
   assert.equal(view.notices.length, 1, 'the BA sees the issue change')
   assert.deepEqual(view.awaiting_review, [])
+})
+
+test('a better idea goes lead, then BA, through the tools; the goal keeps going', async () => {
+  const { dest } = makeProject()
+  const json = async (seat, name, args) => {
+    const out = await callAs(dest, seat, name, args)
+    assert.equal(out.isError, false, `${name}: ${out.text}`)
+    return JSON.parse(out.text)
+  }
+  const goalBefore = readBoard(dest).goals[GOAL].state
+  const idea = await json(SEAT.coder, 'idea_raise', { goal: GOAL, text: 'Use a trie' })
+  assert.match(idea.id, /^idea-[0-9a-f]{6}$/)
+  const early = await callAs(dest, SEAT.coder, 'idea_lead_decide',
+    { id: idea.id, decision: 'forward' })
+  assert.equal(early.isError, true, 'a coder is not the lead')
+  const skip = await callAs(dest, SEAT.ba, 'idea_ba_decide',
+    { id: idea.id, decision: 'approve', basis: 'the vision' })
+  assert.match(skip.text, /with_lead/)
+  await json(SEAT.lead, 'idea_lead_decide', { id: idea.id, decision: 'forward' })
+  const brief = await json(SEAT.ba, 'ideas_list', { id: idea.id })
+  assert.ok(Array.isArray(brief.vision) && Array.isArray(brief.documents))
+  await json(SEAT.ba, 'idea_ba_decide',
+    { id: idea.id, decision: 'approve', basis: 'The vision asks for fast lookups' })
+  const board = readBoard(dest)
+  assert.equal(board.ideas[idea.id].state, 'approved')
+  assert.equal(board.goals[GOAL].vision.at(-1).source, 'ba', 'the BA updated the vision')
+  assert.equal(board.goals[GOAL].state, goalBefore, 'the approved objective went on')
+})
+
+test('a client message goes to the BA, who answers from the documents first', async () => {
+  const { dest } = makeProject()
+  const json = async (seat, name, args) => {
+    const out = await callAs(dest, seat, name, args)
+    assert.equal(out.isError, false, `${name}: ${out.text}`)
+    return JSON.parse(out.text)
+  }
+  const bySeat = await callAs(dest, SEAT.coder, 'client_message', { text: 'Keep accents?' })
+  assert.equal(bySeat.isError, true, 'only Orchestration forwards')
+  const sent = await json(ORCHESTRATION, 'client_message', { text: 'Keep accents?', goal: GOAL })
+  assert.equal(sent.ba, SEAT.ba)
+  const jump = await callAs(dest, SEAT.ba, 'client_message_step',
+    { id: sent.id, source: 'client', question: 'Keep accents?' })
+  assert.match(jump.text, /check docs before client/)
+  const done = await json(SEAT.ba, 'client_message_step',
+    { id: sent.id, source: 'docs', found: true, answer: 'Yes, the sprint notes say so' })
+  assert.match(done.document, /^doc-[0-9a-f]{6}$/)
+  const view = await json(SEAT.ba, 'client_messages', {})
+  assert.deepEqual([view.with_ba, view.with_client], [[], []])
+  const report = await json(SEAT.ba, 'staffing_report', {})
+  assert.equal(report.plan, null, 'no plan stored yet')
+  assert.ok(Array.isArray(report.idle) && Array.isArray(report.moves))
 })
 
 test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {

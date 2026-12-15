@@ -113,6 +113,13 @@ export const VERBS = Object.freeze({
   board_story_issue: row('team', 'lead', 'ba', 'orch'),
   board_story_resource: row('team', 'lead', 'ba', 'researcher', 'orch'),
   board_story_criterion: row('none', 'seat'), board_stories: open(),
+  // A better idea: the lead, then the BA.
+  // A client message: Orchestration, then the BA.
+  idea_raise: row('goal', 'assignee', 'lead'), idea_lead_decide: row('goal', 'lead'),
+  idea_ba_decide: row('goal', 'ba'), ideas_list: open(),
+  client_message: row('none', 'orch'), client_message_step: row('none', 'ba'),
+  client_messages: open(),
+  staffing_plan: row('none', 'orch'), staffing_report: open(),
 })
 
 export const TOOL_VERB = Object.freeze({
@@ -325,6 +332,7 @@ function goalOf(input, named) {
 /** The goal and work row a call's input names. */
 export function contextOf(board, name, input = {}) {
   const named = board.threads?.[input.thread]?.goal ?? board.deadlocks?.[input.id]?.goal
+    ?? board.ideas?.[input.id]?.goal
   const goal = goalOf(input, named)
   const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'
