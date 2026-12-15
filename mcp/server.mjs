@@ -2451,6 +2451,40 @@ const TOOLS = [
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
   },
   {
+    name: 'pass_send',
+    description: [
+      'A seat on work item `work` passes one compact object to the other seats on it: `kind`',
+      'syn or ack, with `ids` and `ranges` only. SYN and ACK alternate, three passes (six',
+      'objects) at most.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        kind: { type: 'string', enum: ['syn', 'ack'] },
+        ids: { type: 'array', items: { type: 'string' } },
+        ranges: { type: 'array', items: { type: 'array', items: { type: 'number' } } } },
+      required: ['caller', 'work', 'kind'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'pass-send', claimed(args)),
+  },
+  {
+    name: 'pass_retry',
+    description: [
+      'Ask again for the ACK of an unanswered SYN on work item `work`, within the retry limit;',
+      'past it the exchange is closed as unanswered and reported.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'pass-retry', claimed(args)),
+  },
+  {
     name: 'retry_step',
     description: [
       'Orchestration counts a retry of `step`. Up to the project\'s retry limit (`retry.limit`,',

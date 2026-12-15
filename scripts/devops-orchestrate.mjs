@@ -48,6 +48,7 @@ import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { researchReaders } from './devops-blocker-readers.mjs'
 import { recordAdvice, requestConsult } from './devops-advice.mjs'
 import { advisorModel, retryLimit } from './devops-config.mjs'
+import { PASSING_FILE, emptyPassing, retryPass, sendPass } from './devops-passing.mjs'
 import { RETRIES_FILE, clearRetries, countRetry, emptyRetries } from './devops-retries.mjs'
 import {
   nextSolution, recordTry, researchBlocker, startTry, storeResearch,
@@ -70,7 +71,7 @@ import { outcomeOf, readLog, recordLog } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
   answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
-  raiseBlockers,
+  raiseBlockers, seatsOn,
 } from './devops-blockers.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
@@ -1416,6 +1417,25 @@ const WORDS = {
     blockersChange(dest, state => ({ state: pairBlocker(state, {
       id: open.id, seats: input.seats, board, at: now() }) }))
     return { blocker: open.id, pair: input.seats }
+  },
+  // A seat passes one SYN or ACK object in the exchange on its goal.
+  'pass-send'({ dest, input }) {
+    const board = readBoard(dest)
+    const seats = seatsOn(board, input.work)
+    const item = board.assignments?.[input.work]?.goal ?? input.work
+    const object = { ...(input.ids ? { ids: input.ids } : {}),
+      ...(input.ranges ? { ranges: input.ranges } : {}) }
+    ruleChange(dest, PASSING_FILE, emptyPassing(), state => ({ state: sendPass(
+      state, { item, by: input.caller, kind: input.kind, object, seats, at: now() }) }))
+    return { item, kind: input.kind }
+  },
+  // An unanswered SYN is asked again within the retry limit, then reported.
+  'pass-retry'({ dest, input }) {
+    const limit = retryLimit(dest)
+    const item = readBoard(dest).assignments?.[input.work]?.goal ?? input.work
+    const out = ruleChange(dest, PASSING_FILE, emptyPassing(), state => retryPass(state, {
+      item, limit, at: now() }))
+    return { item, retry: out.retry, ...(out.report ? { report: out.report } : {}) }
   },
   // Counts a retry of a step; past the limit the loop stops and reports.
   retry({ dest, input }) {

@@ -83,6 +83,7 @@
     "scripts/devops-blocker-research.mjs",
     "scripts/devops-advice.mjs",
     "scripts/devops-retries.mjs",
+    "scripts/devops-passing.mjs",
     "scripts/devops-blocker-readers.mjs",
     "scripts/devops-package-requests.mjs",
     "scripts/devops-orchestrate.mjs",

@@ -39,6 +39,7 @@ const MCP_ONLY = [
   'blocker-try', 'blocker-pair', 'blocker-pass',
   'blocker-consult', 'blocker-advice',
   'blocker-concern', 'blocker-park', 'retry',
+  'pass-send', 'pass-retry',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -225,4 +226,25 @@ test('a step retried past the limit stops the loop with a report; done clears it
   assert.equal(after.pause.reason, 'retry-limit')
   assert.equal(runWord(dest, 'retry', { ...orch, step, done: true }).cleared, true)
   assert.equal(runWord(dest, 'retry', { ...orch, step }).attempt, 1)
+})
+
+test('seats on an item pass SYN and ACK; a missing ACK is retried within the limit', () => {
+  const dest = tempDir('words-')
+  const [a, b] = ['agent-0a0a0a', 'agent-0b0b0b']
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  const row = agent => ({ goal: 'goal-3c9e41', agent, job: 'coder', state: 'accepted',
+    team: 'team-1a2b3c' })
+  fs.mkdirSync(path.dirname(path.join(dest, BOARD_FILE)), { recursive: true })
+  fs.writeFileSync(path.join(dest, BOARD_FILE), JSON.stringify({
+    goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    assignments: { 'work-000001': row(a), 'work-000002': row(b) },
+  }))
+  const work = 'work-000001'
+  runWord(dest, 'pass-send', { caller: a, work, kind: 'syn', ids: ['goal-3c9e41'] })
+  assert.throws(() => runWord(dest, 'pass-send', { caller: a, work, kind: 'ack', ids: [a] }),
+    /next pass is ack|does not answer/)
+  assert.equal(runWord(dest, 'pass-retry', { caller: 'orchestration', work }).retry, 1)
+  runWord(dest, 'pass-send', { caller: b, work: 'work-000002', kind: 'ack', ranges: [[1, 3]] })
+  assert.throws(() => runWord(dest, 'pass-retry', { caller: 'orchestration', work }),
+    /only a SYN/)
 })
