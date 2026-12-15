@@ -83,7 +83,7 @@ import {
 } from '../scripts/devops-teams.mjs'
 
 const PKG = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
-const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05']
+const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
 const ID = /^[a-z][a-z0-9-]*$/
 
@@ -334,7 +334,16 @@ const listOf = (maxItems, properties) => ({
 })
 const optionalBool = (args, key, fallback) => (args[key] === undefined ? fallback : args[key] === true)
 
-const text = value => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], ...(typeof value === 'object' ? { structuredContent: value } : {}) })
+/** True for a plain JSON object: the only shape structuredContent may hold. */
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** A tool result: the JSON as text, and as structuredContent when it is an object. */
+const text = value => ({
+  content: [{
+    type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2),
+  }],
+  ...(isRecord(value) ? { structuredContent: value } : {}),
+})
 
 const dest = { type: 'string', description: 'Project folder. Defaults to the first folder the client opened (or DEVOPS_MCP_ROOTS).' }
 const langs = { description: '"auto" (detect) or a list of language ids from list_languages. Layers do not restrict: any id works anywhere.', anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string' } }] }
@@ -494,6 +503,21 @@ const TASK_SCHEMA = {
   },
 }
 
+const briefText = what => ({
+  type: 'string', minLength: 1, maxLength: MAX_TASK_TEXT, description: what,
+})
+const briefSchema = {
+  type: 'object',
+  description: 'The delegation brief: what the seat needs to do the work without guessing.',
+  properties: {
+    objective: briefText('What the work must achieve.'),
+    output: briefText('The form the result comes back in.'),
+    tools: briefText('The tools and sources to use.'),
+    boundaries: briefText('What is out of scope and where to stop.'),
+  },
+  required: ['objective', 'output'],
+  additionalProperties: false,
+}
 const scopeSchema = {
   type: 'object',
   description: 'What the work touches, to build its context catalog from the mind map.',
@@ -1024,6 +1048,7 @@ const TOOLS = [
       required: ['op', 'path'],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     run: args => changeSetting(projectDir(args), {
       op: args.op,
       path: args.path,
@@ -1909,8 +1934,9 @@ const TOOLS = [
   {
     name: 'work_assign',
     description: [
-      'Give a seat a piece of work on a goal, with what it has to do. Past the seat\'s',
-      'open-work limit (3) the work is held for the BA (work_decide).',
+      'Give a seat a piece of work on a goal, with what it has to do. `brief` states the',
+      'objective, the output wanted, the tools to use and the boundaries, so the seat need not',
+      'guess. Past the seat\'s open-work limit (3) the work is held for the BA (work_decide).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1921,6 +1947,7 @@ const TOOLS = [
         agent: { type: 'string' },
         team: { type: 'string' },
         description: { type: 'string' },
+        brief: briefSchema,
         scope: scopeSchema,
         depth: {
           type: 'integer', minimum: 0, maximum: MAX_CATALOG_DEPTH,
@@ -1942,7 +1969,7 @@ const TOOLS = [
           `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
         return assignWork(board, {
           goal: args.goal, job: args.job, agent: args.agent, team: args.team,
-          description: args.description, by: 'orchestration', at: now(),
+          description: args.description, brief: args.brief, by: 'orchestration', at: now(),
         })
       })
       if (args.scope === undefined || assigned.held) return assigned
@@ -2430,7 +2457,7 @@ const TOOLS = [
       required: ['caller', 'work'],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: false, destructiveHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true },
     run: args => orch.runWord(projectDir(args), 'blocker-clear', claimed(args)),
   },
   {
@@ -3410,8 +3437,10 @@ const PROMPTS = [
 ]
 
 const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
-const reply = (id, result) => send({ id, result })
-const fail = (id, code, message) => send({ id, error: { code, message: errorText(message) } })
+/** Answers a request; a notification (no id) is never answered. */
+const reply = (id, result) => (id === undefined ? undefined : send({ id, result }))
+const fail = (id, code, message) => (id === undefined ? undefined
+  : send({ id, error: { code, message: errorText(message) } }))
 
 const INBOX_URI = /^devops:\/\/inbox\/(agent-[0-9a-f]{6})$/
 const INBOX_POLL_MS = 2000
@@ -3736,10 +3765,35 @@ const STRUCTURAL_RESULT_TOOLS = new Set([
   'ensure_gitignore', 'setup_project',
 ])
 
+const MS_PER_SECOND = 1000
+const RATE_WINDOW_MS = 60000
+const DEFAULT_CALLS_PER_MINUTE = 600
+const recentCalls = []
+
+/** The calls allowed per minute: DEVOPS_MCP_RATE, where 0 turns the limit off. */
+function callsPerMinute() {
+  const set = Number(process.env.DEVOPS_MCP_RATE)
+  return Number.isInteger(set) && set >= 0 && process.env.DEVOPS_MCP_RATE !== ''
+    ? set : DEFAULT_CALLS_PER_MINUTE
+}
+
+/** Counts this call; refuses it when the last minute already holds the limit. */
+function checkRate(at = Date.now()) {
+  const limit = callsPerMinute()
+  if (limit === 0) return
+  while (recentCalls.length > 0 && at - recentCalls[0] >= RATE_WINDOW_MS) recentCalls.shift()
+  if (recentCalls.length >= limit) {
+    const wait = Math.ceil((RATE_WINDOW_MS - (at - recentCalls[0])) / MS_PER_SECOND)
+    throw new Error(`rate limit: ${limit} tool calls a minute; try again in ${wait}s`)
+  }
+  recentCalls.push(at)
+}
+
 function callTool(id, params) {
   const tool = TOOLS.find(t => t.name === params.name)
   if (!tool) return fail(id, INVALID_PARAMS, `unknown tool: ${params.name}`)
   try {
+    checkRate()
     const args = params.arguments ?? {}
     if (typeof args !== 'object' || Array.isArray(args)) {
       throw new Error('arguments must be an object')
@@ -3753,9 +3807,17 @@ function callTool(id, params) {
   }
 }
 
+/**
+ * A tool as the list shows it. The tools work on the project folder only, so
+ * each says it is closed-world unless it names itself open.
+ */
+const listed = ({ run, argumentRules, ...tool }) => ({
+  ...tool, annotations: { openWorldHint: false, ...tool.annotations },
+})
+
 function toolMethod(id, method, params) {
   if (method === 'tools/list') {
-    reply(id, { tools: TOOLS.map(({ run, argumentRules, ...tool }) => tool) })
+    reply(id, { tools: TOOLS.map(listed) })
     return true
   }
   if (method !== 'tools/call') return false

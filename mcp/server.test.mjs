@@ -45,6 +45,8 @@ function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = 
       } else if (waiting.has(message.id)) {
         waiting.get(message.id)(message)
         waiting.delete(message.id)
+      } else if (message.id === undefined) {
+        notes.push({ stray: message })
       }
     }
   })
@@ -62,7 +64,7 @@ function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = 
   const ready = async () => {
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities, clientInfo: { name: 'test', version: '0' } })
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
-    return { rpc, call, notes, close: () => child.kill() }
+    return { rpc, call, notes, child, close: () => child.kill() }
   }
   return ready()
 }
@@ -1268,3 +1270,54 @@ test('thread_resolve and thread_reply through the server: meeting questions and 
       c.close()
     }
   })
+
+test('the server follows the protocol: versions, results, hints and briefs', async t => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  t.after(() => c.close())
+  const info = { name: 't', version: '0' }
+  const init = await c.rpc('initialize', {
+    protocolVersion: '2025-11-25', capabilities: {}, clientInfo: info })
+  assert.equal(init.result.protocolVersion, '2025-11-25')
+  const child = await c.rpc('tools/list', {})
+  const tools = child.result.tools
+  assert.ok(tools.every(tool => typeof tool.annotations?.openWorldHint === 'boolean'))
+  assert.ok(tools.every(tool => tool.annotations.readOnlyHint === true
+    || typeof tool.annotations.destructiveHint === 'boolean'))
+  const hint = name => tools.find(tool => tool.name === name).annotations
+  assert.equal(hint('blocker_clear').destructiveHint, true)
+  assert.equal(hint('config_set').destructiveHint, true)
+  const list = await c.call('list_languages')
+  assert.equal(list.response.result.structuredContent, undefined)
+  const one = await c.call('status')
+  assert.equal(typeof one.response.result.structuredContent, 'object')
+  await c.call('board_add_goal', { goal: 'goal-3c9e41', title: 'Lint gate' })
+  const work = { goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0a0a0a', team: 'team-1a2b3c',
+    description: 'Fix the parser' }
+  const bad = await c.call('work_assign', { ...work, brief: { objective: 'Parse it' } })
+  assert.equal(bad.isError, true)
+  const brief = { objective: 'Parse it', output: 'A commit SHA', boundaries: 'No new packages' }
+  const made = await c.call('work_assign', { ...work, brief })
+  assert.equal(made.isError, false)
+  const file = path.join(root, 'devops-skill', 'thoughts', 'non-final', 'board.json')
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(board.assignments[made.json().id].brief, brief)
+  assert.equal(c.notes.filter(note => note.stray).length, 0)
+  c.close()
+})
+
+test('a notification is never answered, and tool calls are rate limited', async t => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_MCP_RATE: '2' } })
+  t.after(() => c.close())
+  const { stdin } = c.child
+  stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'ping' })}\n`)
+  stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'no/such' })}\n`)
+  assert.equal((await c.call('status')).isError, false)
+  assert.equal((await c.call('status')).isError, false)
+  const third = await c.call('status')
+  assert.equal(third.isError, true)
+  assert.match(third.text, /rate limit: 2 tool calls a minute/)
+  assert.equal(c.notes.filter(note => note.stray).length, 0)
+  c.close()
+})
