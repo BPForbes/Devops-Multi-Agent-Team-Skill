@@ -393,6 +393,7 @@ researched, a loan included.
 | GitHub Advanced Security setup | [github-advanced-security.md](references/github-advanced-security.md) |
 | Containers, cloud, AI, VMs, sandbox | [services-and-sandbox.md](references/services-and-sandbox.md) |
 | **Cleanup**: behavior-preserving cleanup from a plain-English statement (fewer comments, duplicates replaced by calls, big functions split into helpers) | the `devops-cleanup` skill, `/cleanup` |
+| **Stories on the board**: entry with a minted item hash, issue links, QA's criterion check, resources by hash, estimate roll-up | [story-board.md](references/story-board.md), `board_story_*` tools |
 | **Stories**: OLD and NEW change proposals tied together (research organizes, Coders OLD then NEW, Reviewers the concepts, QA then Security approve) | [stories.md](references/stories.md), `/story` |
 
 ## When to use

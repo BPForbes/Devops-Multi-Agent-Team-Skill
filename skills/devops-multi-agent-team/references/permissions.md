@@ -166,6 +166,13 @@ and a person word typed through a script.
 | `board_create_sprint` | Orchestration | - | - |
 | `board_move_goal` | Orchestration | - | - |
 | `board_spin_up` | Orchestration | - | - |
+| `board_stories` | anyone | - | - |
+| `board_story_criterion` | a bound seat | - | - |
+| `board_story_enter` | the team lead, the Business Analyst, Orchestration | the named team | - |
+| `board_story_import` | the team lead, the Business Analyst, Orchestration | the named team | - |
+| `board_story_issue` | the team lead, the Business Analyst, Orchestration | the named team | - |
+| `board_story_plan` | the team lead, the Business Analyst, Orchestration | the named team | - |
+| `board_story_resource` | the team lead, the Business Analyst, a researcher, Orchestration | the named team | - |
 | `boundaries_check` | anyone | - | - |
 | `bug_filed` | the team lead | the goal | - |
 | `bug_issue` | the team lead | the named team | - |

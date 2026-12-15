@@ -39,6 +39,24 @@ export const OUTPUT_SHAPES = Object.freeze({
   boundaries_check: {
     coverage: 'object', dest: 'scalar', rules: 'scalar', scope: 'scalar', violations: 'array',
   },
+  board_stories: {
+    awaiting_review: 'array', held: 'array', notices: 'array', sent_back: 'array',
+    stories: 'array',
+  },
+  board_story_criterion: { id: 'scalar', sent_back: 'object', state: 'scalar' },
+  board_story_enter: {
+    counterpart: 'scalar', criteria: 'array', estimate: 'object', goal: 'scalar', id: 'scalar',
+    issue: 'object', kind: 'scalar', level: 'scalar', parent: 'scalar', resources: 'array',
+    state: 'scalar', title: 'scalar', totals: 'object',
+  },
+  board_story_import: { changed: 'array', entered: 'array' },
+  board_story_issue: {
+    counterpart: 'scalar', criteria: 'array', estimate: 'object', goal: 'scalar', id: 'scalar',
+    issue: 'object', kind: 'scalar', level: 'scalar', parent: 'scalar', resources: 'array',
+    state: 'scalar', title: 'scalar', totals: 'object',
+  },
+  board_story_plan: { made: 'array' },
+  board_story_resource: { id: 'scalar', resources: 'array' },
   budget_suggest: {
     amount: 'scalar', cold: 'scalar', confidence: 'scalar', high: 'scalar', likely: 'scalar',
     low: 'scalar', percent: 'scalar', points: 'scalar', ticks: 'scalar', unit: 'scalar',

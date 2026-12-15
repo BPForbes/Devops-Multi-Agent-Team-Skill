@@ -65,7 +65,7 @@ const CONTRACT = {
     'packages_report', 'project_map', 'symbol_find',
     'boundaries_check', 'project_digest', 'gitdiagram_read', 'memory_feedback_list',
     'memory_learned_list', 'clock', 'outcome', 'blockers', 'packages', 'budget-suggest',
-    'schedule', 'schedule-due', 'meeting-brief'],
+    'schedule', 'schedule-due', 'meeting-brief', 'board_stories'],
   'ba,client': ['fire.set'],
   'ba,client,orch': ['fire'],
   client: ['publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
@@ -92,6 +92,9 @@ const CONTRACT = {
   security: ['package-scan'],
   'lead,orch': ['budget', 'goal-vision.lead', 'blocker-raise'],
   'ba,lead': ['schedule-book'],
+  'ba,lead,orch': ['board_story_enter', 'board_story_import', 'board_story_plan',
+    'board_story_issue'],
+  'ba,lead,orch,researcher': ['board_story_resource'],
   'client,orch': ['chain.pushed', 'chain.merged', 'seat-move'],
   sender: ['handoff_send.judge'],
   party: ['handoff_ack', 'handoff_close'],
@@ -99,7 +102,8 @@ const CONTRACT = {
   seat: ['chain.merge-ok', 'chain.merge-deny', 'chain.done', 'chain.raise', 'handoff_send',
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request',
-    'clock-report', 'package-request', 'schedule-skip', 'schedule-forward', 'schedule-hold'],
+    'clock-report', 'package-request', 'schedule-skip', 'schedule-forward', 'schedule-hold',
+    'board_story_criterion'],
 }
 const expected = {}
 for (const [roles, verbs] of Object.entries(CONTRACT)) {
@@ -127,6 +131,8 @@ const SCOPES = {
   handoff_ack: 'handoff', handoff_close: 'handoff', handoff_lead_decide: 'handoff',
   meeting_schedule: 'team', 'schedule-book': 'team',
   meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
+  board_story_enter: 'team', board_story_import: 'team', board_story_plan: 'team',
+  board_story_issue: 'team', board_story_resource: 'team',
 }
 
 test('each verb keeps its scope, including meeting_schedule on a team', () => {

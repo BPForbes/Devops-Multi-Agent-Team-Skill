@@ -106,6 +106,13 @@ export const VERBS = Object.freeze({
   story_link: row('none', 'researcher', 'orch'),
   story_guidance: open(), ghas_plan: row('none', 'orch'),
   config_set: open(), 'config_set.set': row('none', 'client'),
+  // Stories on the board: a lead or the BA plans, QA checks the criteria.
+  board_story_enter: row('team', 'lead', 'ba', 'orch'),
+  board_story_import: row('team', 'lead', 'ba', 'orch'),
+  board_story_plan: row('team', 'lead', 'ba', 'orch'),
+  board_story_issue: row('team', 'lead', 'ba', 'orch'),
+  board_story_resource: row('team', 'lead', 'ba', 'researcher', 'orch'),
+  board_story_criterion: row('none', 'seat'), board_stories: open(),
 })
 
 export const TOOL_VERB = Object.freeze({

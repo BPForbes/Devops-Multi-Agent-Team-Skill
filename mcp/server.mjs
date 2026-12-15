@@ -83,6 +83,11 @@ import {
 } from '../scripts/devops-teams.mjs'
 
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
+import {
+  COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS, checkCriterion, enterStory, importIssues,
+  linkIssue, planStories, pullResource, storiesView,
+} from '../scripts/devops-story-board.mjs'
+import { bandOf, strictnessOf } from '../scripts/devops-strictness.mjs'
 const PKG = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
@@ -196,6 +201,8 @@ const NEW_TOOLS = new Set([
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
   'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
+  'board_story_enter', 'board_story_import', 'board_story_plan', 'board_story_issue',
+  'board_story_resource', 'board_story_criterion',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -3278,7 +3285,7 @@ const TOOLS = [
   {
     name: 'strictness_show',
     description: [
-      'The strictness levels in force (security, review, qa, prereqs, sprints; 1 lenient to 100',
+      'The strictness levels in force (security, review, qa, prereqs, sprints, stories; 1 to 100',
       'strictest) for the team or one role, with what each level asks of a seat. Only the',
       'person sets them, by typing /devops strictness.',
     ].join(' '),
@@ -3790,6 +3797,247 @@ function authorizeCall(tool, args) {
     throw new Error(`only Orchestration may use ${tool.name} (${error.message})`)
   }
 }
+
+const STORY_TEXT_CHARS = 400
+const STORY_LIST_ITEMS = 50
+const HASH_TEXT_CHARS = 64
+const storyText = { type: 'string', maxLength: STORY_TEXT_CHARS }
+const storyIssue = {
+  type: 'object',
+  description: 'The real issue: its service (github, gitlab, ...) and its external id.',
+  properties: {
+    service: storyText, id: storyText, status: storyText,
+    text: { type: 'string', description: 'The issue text; only its hash is stored.' },
+  },
+  required: ['service', 'id'],
+  additionalProperties: false,
+}
+const storyEstimate = {
+  type: 'object',
+  description: 'Points: likely, or low, likely and high together.',
+  properties: { low: { type: 'number' }, likely: { type: 'number' }, high: { type: 'number' } },
+  required: ['likely'],
+  additionalProperties: false,
+}
+const storyCriteria = { type: 'array', items: storyText, maxItems: STORY_LIST_ITEMS }
+const storyTeam = { type: 'string', description: 'The team hash of the lead who plans this.' }
+const storyFields = {
+  title: storyText, level: { type: 'string', enum: [...STORY_LEVELS] },
+  parent: { type: 'string', description: 'The item hash one level up.' },
+  criteria: storyCriteria, estimate: storyEstimate,
+}
+
+/** The counterpart rule the project's `stories` strictness asks for. */
+const counterpartRule = args => COUNTERPART_RULES[bandOf(strictnessOf(dirOf(args), 'stories'))]
+
+/** What a 12 hex hash names in the saved mind map: a file, a document or a module. */
+function mapEntry(args, hash) {
+  const map = loadSaved(dirOf(args))
+  const kinds = [['file', map?.files], ['doc', map?.docs], ['module', map?.modules]]
+  for (const [source, rows] of kinds) {
+    const name = Object.keys(rows ?? {}).find(key => rows[key].hash === hash)
+    if (name !== undefined) return { source: `mindmap ${source}`, name }
+  }
+  return undefined
+}
+
+/** What a resource hash names: a board document id, or a mind map content hash. */
+function resourceOf(args, board) {
+  const doc = board.documents?.[args.hash]
+  return doc === undefined ? mapEntry(args, args.hash) : { source: 'document', name: doc.title }
+}
+
+const STORY_TOOLS = [
+  {
+    name: 'board_story_enter',
+    description: [
+      'Enter one story on the board (S-38). The board mints its item hash (item-<6 hex>) and',
+      'stores the parent hash, the acceptance criteria and the estimate. A story made here is',
+      'virtual; the `stories` strictness says when it needs a real issue as its counterpart',
+      '(none, before review, or before any work, when it is entered as held).',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam, ...storyFields, goal: { type: 'string' },
+        kind: { type: 'string', enum: [...STORY_KINDS] }, issue: storyIssue,
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, team: _team, ...entry } = args
+      let made
+      boardChange(args, board => {
+        made = enterStory(board, {
+          ...entry, by: seatCaller(), rule: counterpartRule(args), at: now(),
+        })
+        return { board: made.board }
+      })
+      return storiesView(made.board).stories.find(row => row.id === made.id)
+    },
+  },
+  {
+    name: 'board_story_import',
+    description: [
+      'Import real issues the caller read from Git or GitHub (S-32, S-36). A new issue becomes a',
+      'real story with its external id and its item hash. An issue already on the board is',
+      'compared: a change of status or text is returned and noted for the BA. Posts nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam,
+        issues: {
+          type: 'array', maxItems: STORY_LIST_ITEMS,
+          items: {
+            type: 'object',
+            properties: { ...storyIssue.properties, ...storyFields },
+            required: ['service', 'id', 'title'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['issues'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      let out
+      boardChange(args, board => {
+        out = importIssues(board, {
+          issues: args.issues, by: seatCaller(), rule: counterpartRule(args), at: now(),
+        })
+        return { board: out.board }
+      })
+      return { entered: out.entered, changed: out.changed }
+    },
+  },
+  {
+    name: 'board_story_plan',
+    description: [
+      'Make a virtual story for each goal that has none (S-32): the named goals, else every',
+      'goal on the board. Goals that already have a story are left as they are.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam,
+        goals: { type: 'array', items: { type: 'string' }, maxItems: STORY_LIST_ITEMS },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      let out
+      boardChange(args, board => {
+        out = planStories(board, {
+          goals: args.goals, by: seatCaller(), rule: counterpartRule(args), at: now(),
+        })
+        return { board: out.board }
+      })
+      return { made: out.made }
+    },
+  },
+  {
+    name: 'board_story_issue',
+    description: [
+      'Link a story to its real issue (S-36, S-39): the item hash and the external id are stored',
+      'together, and a held virtual story is released. This records the link only; making the',
+      'issue on the outside service is a GitHub write, which waits for the person.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, team: storyTeam, id: { type: 'string' }, issue: storyIssue },
+      required: ['id', 'issue'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => {
+      let next
+      boardChange(args, board => {
+        next = linkIssue(board, { id: args.id, issue: args.issue, by: seatCaller(), at: now() })
+        return { board: next }
+      })
+      return storiesView(next).stories.find(row => row.id === args.id)
+    },
+  },
+  {
+    name: 'board_story_resource',
+    description: [
+      'Pull a resource for a story by its hash (S-33): a board document id (doc-<hex>) or the',
+      'content hash of a file, document or module in the saved mind map. `why` is required and',
+      'is stored with the resource. An unknown hash is refused.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: storyTeam, id: { type: 'string' },
+        hash: { type: 'string', maxLength: HASH_TEXT_CHARS }, why: storyText,
+      },
+      required: ['id', 'hash', 'why'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => {
+      let next
+      boardChange(args, board => {
+        const pull = { id: args.id, hash: args.hash, why: args.why, by: seatCaller(), at: now() }
+        next = pullResource(board, { ...pull, found: resourceOf(args, board) })
+        return { board: next }
+      })
+      return { id: args.id, resources: next.stories[args.id].resources }
+    },
+  },
+  {
+    name: 'board_story_criterion',
+    description: [
+      'QA checks one acceptance criterion of a story (S-37), by its number from 1. Only a seat',
+      'acting as QA may. A failed criterion needs a note and sends the story back with the',
+      'criterion named. The story is ready for review only once every criterion has passed.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, criterion: { type: 'integer', minimum: 1 },
+        ok: { type: 'boolean' }, note: storyText,
+      },
+      required: ['id', 'criterion', 'ok'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    run: args => {
+      const { dest: _dest, ...check } = args
+      let out
+      boardChange(args, board => {
+        out = checkCriterion(board, { ...check, by: seatCaller(), at: now() })
+        return { board: out.board }
+      })
+      const { board: _board, ...shown } = out
+      return { id: args.id, ...shown }
+    },
+  },
+  {
+    name: 'board_stories',
+    description: [
+      'The stories on the board (S-34, S-35): each with its state, issue link, criteria checks,',
+      'pulled resources and roll-up (expected points, hours and variance summed from its',
+      'children). Lists the stories awaiting the BA\'s review, the held and sent-back ones and',
+      'the notices of issue changes. With `budget` (points), each top story shows its chance of',
+      'fitting it. Changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, budget: { type: 'number', description: 'A budget in points.' } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => storiesView(readBoard(args), { budget: args.budget }),
+  },
+]
+
+TOOLS.push(...STORY_TOOLS)
 
 /** The tools whose results are structure the plugin itself computes (language and service tables. */
 const STRUCTURAL_RESULT_TOOLS = new Set([

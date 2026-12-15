@@ -101,6 +101,7 @@
     "scripts/devops-setup.mjs",
     "scripts/devops-standards.mjs",
     "scripts/devops-stories.mjs",
+    "scripts/devops-story-board.mjs",
     "scripts/devops-tags.mjs",
     "scripts/devops-ids.mjs",
     "scripts/devops-roles.mjs",

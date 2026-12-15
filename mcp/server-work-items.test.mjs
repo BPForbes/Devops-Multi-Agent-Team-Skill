@@ -1028,6 +1028,50 @@ test('word_outcome reads the state after an unclear call and writes nothing', as
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
+test('a story is entered, sized, checked by QA and shown to the BA through the tools',
+  async () => {
+  const { dest } = makeProject()
+  const json = async (seat, name, args) => {
+    const out = await callAs(dest, seat, name, args)
+    assert.equal(out.isError, false, `${name}: ${out.text}`)
+    return JSON.parse(out.text)
+  }
+  const epic = await json(SEAT.ba, 'board_story_enter', { title: 'Slugs', level: 'epic' })
+  assert.match(epic.id, /^item-[0-9a-f]{6}$/)
+  const story = await json(SEAT.lead, 'board_story_enter', {
+    team: TEAM, title: 'Unicode slugs', parent: epic.id, goal: GOAL, criteria: ['Keeps unicode'],
+    estimate: { low: 2, likely: 4, high: 6 },
+  })
+  assert.deepEqual([story.parent, story.kind, story.state], [epic.id, 'virtual', 'entered'])
+  const coder = await callAs(dest, SEAT.coder, 'board_story_enter', { title: 'Mine' })
+  assert.equal(coder.isError, true, 'a coder does not enter stories')
+  const imported = await json(SEAT.ba, 'board_story_import', {
+    issues: [{ service: 'github', id: '#71', title: 'Circle back', status: 'open' }],
+  })
+  assert.equal(imported.entered.length, 1)
+  const again = await json(SEAT.ba, 'board_story_import', {
+    issues: [{ service: 'github', id: '#71', title: 'Circle back', status: 'closed' }],
+  })
+  assert.equal(again.changed.length, 1)
+  assert.match(again.changed[0].what, /status/)
+  const planned = await json(SEAT.ba, 'board_story_plan', {})
+  assert.ok(planned.made.length >= 1, 'the other goals get a virtual story each')
+  const unknown = await callAs(dest, SEAT.lead, 'board_story_resource',
+    { team: TEAM, id: story.id, hash: 'ffffffffffff', why: 'the slug rules' })
+  assert.match(unknown.text, /no mind map entry or document has the hash/)
+  const byCoder = await callAs(dest, SEAT.coder, 'board_story_criterion',
+    { id: story.id, criterion: 1, ok: true })
+  assert.match(byCoder.text, /acting as QA/)
+  const view = await json(SEAT.ba, 'board_stories', { budget: 8 })
+  const top = view.stories.find(row => row.id === epic.id)
+  assert.equal(story.counterpart, 'before-review', 'the default strictness is the standard rule')
+  assert.deepEqual([top.totals.te_points, top.totals.budget], [5.08, 8],
+    'four points and the counterpart of a virtual story')
+  assert.ok(top.totals.fits > 0.99)
+  assert.equal(view.notices.length, 1, 'the BA sees the issue change')
+  assert.deepEqual(view.awaiting_review, [])
+})
+
 test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {
   const { dest, work } = makeProject()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
