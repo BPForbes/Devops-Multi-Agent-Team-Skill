@@ -309,3 +309,21 @@ test('the advance raises a noted blocker the same day when a seat is free', asyn
   assert.deepEqual(raiseSameDay(dest), ['raised blocker-000001 the same day'])
   assert.deepEqual(raiseSameDay(dest), [])
 })
+
+test('the advance pauses on a seat going in circles; continue lets the loop go on', () => {
+  const dest = tempDir('words-')
+  const caller = 'agent-0a0a0a'
+  const loop = { state: 'running', ba: 'agent-0d0d0d', limit: null, reworkLimit: 3,
+    sprints: ['sprint-000001'], reports: {}, carry: {}, scopes: {}, deferred: [], pause: null,
+    waivers: {} }
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(loop))
+  for (let i = 0; i < 3; i += 1) {
+    assert.throws(() => runWord(dest, 'blocker-note', { caller, work: 'work-000001', reason: 'x' }))
+  }
+  const out = runWord(dest, 'loop-advance', { caller: 'orchestration' })
+  assert.deepEqual([out.action, out.reason], ['paused', 'repeating'])
+  assert.equal(out.detail.caller, caller)
+  const paused = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
+  assert.equal(paused.pause.reason, 'repeating')
+})

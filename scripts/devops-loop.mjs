@@ -97,7 +97,8 @@ export function clientDecision(loop, { decision, note, more, at }) {
   const extra = more ?? (loop.pause?.reason === 'limit' ? DEFAULT_SPRINT_LIMIT : 0)
   need(Number.isInteger(extra) && extra >= 0, 'more is a whole number of sprints')
   const accepted = acceptedOverruns(loop)
-  return { ...loop, reports, pause: null, overrunOk: accepted,
+  const quiet = loop.pause?.reason === 'repeating' ? { stuckAfter: at } : {}
+  return { ...loop, ...quiet, reports, pause: null, overrunOk: accepted,
     limit: raisedLimit(loop, extra, more !== undefined) }
 }
 

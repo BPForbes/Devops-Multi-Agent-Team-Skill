@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
-import { LOG_FILE, outcomeOf, readLog, recordLog } from './devops-log.mjs'
+import { LOG_FILE, outcomeOf, readLog, recordLog, stuckCallers } from './devops-log.mjs'
 import { inputFor, runWord } from './devops-orchestrate.mjs'
 import { projectPath } from './devops-store.mjs'
 
@@ -82,4 +82,20 @@ test('the outcome of a word is read from the log: applied, refused or unknown', 
   assert.equal(outcomeOf(entries, { word: 'satisfied', since }).outcome, 'unknown')
   assert.equal(outcomeOf(entries, { word: 'continue', since: '2026-12-14T10:01:00.000Z' }).outcome,
     'unknown', 'an older run of the same word does not count')
+})
+
+test('a caller refused the same way three times in a row is stuck; one success ends it', () => {
+  const refused = (caller, word = 'blocker-note', error = 'no such work') =>
+    ({ caller, word, ok: false, error })
+  const loop = Array.from({ length: 3 }, () => refused('agent-0a0a0a'))
+  assert.deepEqual(stuckCallers(loop), [
+    { caller: 'agent-0a0a0a', word: 'blocker-note', error: 'no such work', count: 3 },
+  ])
+  const mixed = [refused('agent-0a0a0a'), refused('agent-0b0b0b'), refused('agent-0a0a0a'),
+    refused('agent-0b0b0b', 'status'), refused('agent-0a0a0a')]
+  assert.deepEqual(stuckCallers(mixed).map(s => s.caller), ['agent-0a0a0a'])
+  assert.deepEqual(stuckCallers([...loop, { caller: 'agent-0a0a0a', word: 'x', ok: true }]), [])
+  assert.deepEqual(stuckCallers([refused('agent-0a0a0a'), refused('agent-0a0a0a', 'other')]), [])
+  const differs = [refused('a'), refused('a', 'blocker-note', 'other'), refused('a')]
+  assert.deepEqual(stuckCallers(differs), [])
 })

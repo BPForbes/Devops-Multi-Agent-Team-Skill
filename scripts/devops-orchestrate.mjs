@@ -69,7 +69,7 @@ import { whoami } from './devops-whoami.mjs'
 import {
   need, now, projectPath, readJson, updateJson, UNFENCED, withLock, writeAtomic,
 } from './devops-store.mjs'
-import { outcomeOf, readLog, recordLog } from './devops-log.mjs'
+import { outcomeOf, readLog, recordLog, stuckCallers } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
   answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
@@ -807,12 +807,27 @@ function keepSeatsBusy(dest) {
 
 const NO_LENDING = new Set(['none', 'paused'])
 
+/**
+ * A seat refused the same way three times in a row is going in circles: the
+ * loop stops and escalates to the client instead of letting it go on.
+ */
+function repeatingPause(dest, loop) {
+  if (loop.pause) return undefined
+  const since = String(loop.stuckAfter ?? '')
+  const [stuck] = stuckCallers(readLog(dest).filter(entry => String(entry.at) > since))
+  if (stuck === undefined) return undefined
+  loopChange(dest, current => ({ loop: pauseLoop(current, 'repeating', stuck) }))
+  return { action: 'paused', reason: 'repeating', detail: stuck }
+}
+
 /** Moves the loop on: pauses it at the sprint limit or when nothing is left. */
 function advanceLoop(dest, roots, repo = dest) {
   const first = readLoop(dest)
   need(first !== undefined, 'no sprint loop: it starts when the first sprint is allocated')
   reportSprint(dest, first.sprints.at(-1))
   const loop = readLoop(dest)
+  const circling = repeatingPause(dest, loop)
+  if (circling !== undefined) return circling
   const step = nextStep(loop, readBoard(dest), stepContext(dest, repo))
   if (step.action === 'pause') {
     loopChange(dest, current => ({ loop: pauseLoop(current, step.reason, step.detail) }))
