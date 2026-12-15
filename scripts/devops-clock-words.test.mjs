@@ -11,7 +11,7 @@ import {
   CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, indexOf, meetingId, meetingsOf,
 } from './devops-clock.mjs'
 import {
-  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock,
+  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock, wordInput,
 } from './devops-orchestrate.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
@@ -278,6 +278,9 @@ test('the lead whose BA attended another team owes a note and records it once', 
   assert.ok(owed, 'one of the two day 2 dailies owes a note')
   assert.deepEqual(owed.forward.due, [2, 32])
   const lead = owed.forward.by
+  const file = path.join(dest, '.devops', 'clock.json')
+  const clock = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, JSON.stringify({ ...clock, now: 36 }))
   const idsOf = () => call(dest, 'schedule-due', lead).forward.map(r => r.id)
   assert.ok(idsOf().includes(owed.id))
   refuses(() => call(dest, 'schedule-forward', SEAT.coder, { meeting: owed.id }),
@@ -304,4 +307,57 @@ test('the clock holds while the loop waits for the person or a deadlock is with 
     /1 deadlock question\(s\) for the client/)
   boardChange(dest, board => ({ board: { ...board, deadlocks: {} } }))
   assert.equal(call(dest, 'clock-advance', ORCHESTRATION, { ticks: 4 }).stop.kind, 'meeting')
+})
+
+const bookingAt = (goal, extra = {}) => ({
+  team: TEAM, kind: 'daily', day: 6, tick: 32, users: [SEAT.lead, SEAT.coder], goal, ...extra,
+})
+
+test('S-06: a seat booked at day 6, tick 32 sees it due then and not at tick 31', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const [goal] = Object.keys(readBoard(dest).goals)
+  const { booked } = call(dest, 'schedule-book', SEAT.lead, bookingAt(goal))
+  assert.match(booked, /^meeting-[0-9a-f]{6}$/)
+  const row = call(dest, 'schedule', SEAT.coder).schedule.find(r => r.id === booked)
+  assert.deepEqual([row.kind, row.day, row.tick, row.users], ['daily', 6, 32,
+    [SEAT.lead, SEAT.coder]])
+  clockAt(dest, { sprint: 1, day: 6, tick: 31 })
+  assert.equal(call(dest, 'schedule-due', SEAT.coder).attend.some(r => r.id === booked), false)
+  clockAt(dest, { sprint: 1, day: 6, tick: 32 })
+  assert.equal(call(dest, 'schedule-due', SEAT.coder).attend.some(r => r.id === booked), true)
+  assert.match(clockMeetingRefusal(dest), new RegExp(booked), 'the gate holds it')
+  const held = call(dest, 'schedule-hold', SEAT.lead, { meeting: booked })
+  assert.equal(held.held, booked)
+  assert.equal(call(dest, 'schedule-due', SEAT.coder).attend.some(r => r.id === booked), false)
+})
+
+test('S-06: double bookings, the past, a stranger and a non-lead booker are refused', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const [goal] = Object.keys(readBoard(dest).goals)
+  call(dest, 'schedule-book', SEAT.lead, bookingAt(goal))
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { users: [SEAT.coder] })),
+    /already in meeting-/)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { day: 1, tick: 1 })),
+    /never in the past|already in/)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { tick: 30, ticks: 4 })),
+    /ends inside its day/)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead,
+    bookingAt(goal, { day: 7, users: ['agent-abcdef'] })), /not on the roster/)
+  refuses(() => call(dest, 'schedule-book', SEAT.coder, bookingAt(goal, { day: 7 })))
+  refuses(() => call(dest, 'schedule-book', SEAT.lead,
+    bookingAt(undefined, { day: 7, work: 'work-ffffff' })), /not on the board/)
+  clockAt(dest, { sprint: 1, day: 6, tick: 2 })
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { day: 6, tick: 1 })),
+    /never in the past/)
+})
+
+test('S-06: the typed form of schedule-book reads kind, team, day, tick, subject and users', () => {
+  assert.deepEqual(wordInput('schedule-book',
+    ['refinement', TEAM, '7', '3', 'goal-3c9e41', `${SEAT.lead},${SEAT.coder}`, '2', 'with',
+      OTHER_TEAM]), {
+    kind: 'refinement', team: TEAM, day: 7, tick: 3, goal: 'goal-3c9e41',
+    users: [SEAT.lead, SEAT.coder], ticks: 2, with: [OTHER_TEAM],
+  })
 })
