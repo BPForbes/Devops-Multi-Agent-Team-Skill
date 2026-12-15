@@ -116,6 +116,20 @@ export const VERBS = Object.freeze({
   story_link: row('none', 'researcher', 'orch'),
   story_guidance: open(), ghas_plan: row('none', 'orch'),
   config_set: open(), 'config_set.set': row('none', 'client'),
+  // Stories on the board: a lead or the BA plans, QA checks the criteria.
+  board_story_enter: row('team', 'lead', 'ba', 'orch'),
+  board_story_import: row('team', 'lead', 'ba', 'orch'),
+  board_story_plan: row('team', 'lead', 'ba', 'orch'),
+  board_story_issue: row('team', 'lead', 'ba', 'orch'),
+  board_story_resource: row('team', 'lead', 'ba', 'researcher', 'orch'),
+  board_story_criterion: row('none', 'seat'), board_stories: open(),
+  // A better idea: the lead, then the BA.
+  // A client message: Orchestration, then the BA.
+  idea_raise: row('goal', 'assignee', 'lead'), idea_lead_decide: row('goal', 'lead'),
+  idea_ba_decide: row('goal', 'ba'), ideas_list: open(),
+  client_message: row('none', 'orch'), client_message_step: row('none', 'ba'),
+  client_messages: open(),
+  staffing_plan: row('none', 'orch'), staffing_report: open(),
 })
 
 export const TOOL_VERB = Object.freeze({
@@ -134,7 +148,7 @@ export const TOOL_VERB = Object.freeze({
   package_request: 'package-request', package_scan: 'package-scan',
   package_approve: 'package-approve', package_result: 'package-result', packages_list: 'packages',
   deadlock_resolve: 'deadlock-resolve',
-  deadlock_forward: 'deadlock-forward', loop_status: 'loop-status',
+  deadlock_forward: 'deadlock-forward', loop_status: 'loop-status', word_outcome: 'outcome',
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   budget_suggest: 'budget-suggest',
@@ -336,6 +350,7 @@ function goalOf(input, named) {
 /** The goal and work row a call's input names. */
 export function contextOf(board, name, input = {}) {
   const named = board.threads?.[input.thread]?.goal ?? board.deadlocks?.[input.id]?.goal
+    ?? board.ideas?.[input.id]?.goal
   const goal = goalOf(input, named)
   const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'

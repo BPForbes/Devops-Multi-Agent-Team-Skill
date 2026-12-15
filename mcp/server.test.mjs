@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
+import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
@@ -87,12 +88,12 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 157)
+    assert.equal(tools.length, 174)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
       'autopilot_draft', 'autopilot_steer', 'autopilot_allocate', 'autopilot_status',
-      'loop_status', 'loop_report_sign', 'loop_advance',
+      'loop_status', 'loop_report_sign', 'loop_advance', 'word_outcome',
       'goal_vision', 'deadlock_scan', 'rework_escalate', 'deadlock_raise', 'deadlock_resolve',
       'deadlock_forward', 'blocker_research', 'blocker_try', 'blocker_pair', 'blocker_pass',
       'blocker_consult', 'blocker_advice', 'blocker_concern', 'blocker_park', 'retry_step',
@@ -1341,9 +1342,15 @@ test('the server follows the protocol: versions, results, hints and briefs', asy
   assert.equal(hint('blocker_clear').destructiveHint, true)
   assert.equal(hint('config_set').destructiveHint, true)
   const list = await c.call('list_languages')
-  assert.equal(list.response.result.structuredContent, undefined)
+  assert.ok(Array.isArray(list.response.result.structuredContent.items), 'a list is wrapped')
   const one = await c.call('status')
   assert.equal(typeof one.response.result.structuredContent, 'object')
+  assert.ok(tools.every(tool => tool.outputSchema?.type === 'object'), 'each has an output schema')
+  const schema = tools.find(tool => tool.name === 'status').outputSchema
+  assert.ok(Object.keys(schema.properties).length > 0, 'the status result keys are named')
+  for (const key of Object.keys(one.response.result.structuredContent)) {
+    assert.ok(schema.properties[key] !== undefined, `status returns ${key}, which is in its schema`)
+  }
   await c.call('board_add_goal', { goal: 'goal-3c9e41', title: 'Lint gate' })
   const work = { goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0a0a0a', team: 'team-1a2b3c',
     description: 'Fix the parser' }
@@ -1357,6 +1364,22 @@ test('the server follows the protocol: versions, results, hints and briefs', asy
   assert.deepEqual(board.assignments[made.json().id].brief, brief)
   assert.equal(c.notes.filter(note => note.stray).length, 0)
   c.close()
+})
+
+test('a result that breaks its tool format is named by key; lists and text are wrapped', () => {
+  assert.equal(outputProblem('loop_status', { state: 'running', sprints: [] }), undefined)
+  assert.equal(outputProblem('loop_status', { state: null }), undefined, 'a key may be null')
+  assert.match(outputProblem('loop_status', { state: 'running', sprints: 'none' }),
+    /loop_status: result sprints must be an array/)
+  assert.match(outputProblem('loop_status', { state: ['running'] }), /state must be a string/)
+  assert.equal(outputProblem('no_such_tool', { any: 1 }), undefined)
+  assert.deepEqual(structured(['a']), { items: ['a'] })
+  assert.deepEqual(structured('plain'), { text: 'plain' })
+  assert.deepEqual(structured({ kept: true }), { kept: true })
+  assert.deepEqual(outputSchemaOf('no_such_tool'), { type: 'object' })
+  const kinds = outputSchemaOf('loop_status').properties
+  assert.deepEqual(kinds.sprints, { type: ['array', 'null'] })
+  assert.deepEqual(kinds.state, { type: ['string', 'number', 'boolean', 'null'] })
 })
 
 test('a notification is never answered, and tool calls are rate limited', async t => {

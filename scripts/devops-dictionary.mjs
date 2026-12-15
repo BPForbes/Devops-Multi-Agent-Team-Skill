@@ -49,7 +49,7 @@ export const DICTIONARY = Object.freeze([
   },
   {
     id: 'change', phrases: ['alternative approach', 'pivot', 'better solution', 'scope creep'],
-    means: 'A change to the approved approach', tool: null,
+    means: 'A change to the approved approach', tool: 'idea_raise',
     starts: 'A change proposal: the team lead, then the BA, then the client through the BA',
   },
   {
@@ -59,7 +59,7 @@ export const DICTIONARY = Object.freeze([
   },
   {
     id: 'client', phrases: ['client ask', 'stakeholder', 'customer says'],
-    means: 'Something from the human', tool: null,
+    means: 'Something from the human', tool: 'client_message',
     starts: 'Orchestration forwards it to the BA, who checks its records first',
   },
   {
@@ -74,9 +74,34 @@ export const DICTIONARY = Object.freeze([
     starts: 'A hand-off to the other seat',
   },
   {
-    id: 'budget', phrases: ['timebox', 'budget', 'buffer', 'contingency', 'padding'],
-    means: 'Limit on, or room for, an item', tool: 'work_budget',
+    id: 'budget', phrases: ['timebox', 'budget'],
+    means: 'Limit on an item', tool: 'work_budget',
     starts: 'A budget entry on the work row',
+  },
+  {
+    id: 'buffer', phrases: ['buffer', 'contingency', 'padding'],
+    means: 'Room for the unexpected', tool: 'budget_suggest',
+    starts: 'A budget set at the PERT confidence level',
+  },
+  {
+    id: 'capacity', phrases: ['capacity', 'bandwidth'],
+    means: 'How much the team can take', tool: 'meeting_brief',
+    starts: 'The capacity meeting, before planning',
+  },
+  {
+    id: 'estimate', phrases: ['estimate', 'sizing', 'ETA'],
+    means: 'How long an item takes', tool: 'budget_suggest',
+    starts: 'A PERT estimate from the low, likely and high of the item',
+  },
+  {
+    id: 'risk', phrases: ['risk', 'confidence'],
+    means: 'The chance the item fits its budget', tool: 'budget_suggest',
+    starts: 'The confidence of the PERT estimate',
+  },
+  {
+    id: 'three-point', phrases: ['optimistic', 'most likely', 'pessimistic'],
+    means: 'The three estimates', tool: 'work_budget',
+    starts: 'The low, likely and high of the PERT estimate',
   },
   {
     id: 'demo', phrases: ['demo', 'show and tell'],
@@ -103,13 +128,19 @@ export const DICTIONARY = Object.freeze([
     means: 'Start of the sprint', tool: 'meeting_hold', starts: 'Planning',
   },
   {
-    id: 'story', phrases: ['user story', 'epic', 'requirement'],
-    means: 'Something to build', tool: 'story_new', starts: 'A story, sized in refinement',
+    id: 'story', phrases: ['user story', 'epic', 'requirement', 'feature'],
+    means: 'Something to build', tool: 'board_story_enter',
+    starts: 'A story on the board, sized in refinement',
+  },
+  {
+    id: 'sprint-goal', phrases: ['sprint goal', 'objective'],
+    means: 'What the sprint is for', tool: null,
+    starts: 'The sprint goal in the planning record',
   },
   {
     id: 'acceptance', phrases: ['acceptance criteria', 'definition of done'],
-    means: 'When an item counts as finished', tool: 'story_check',
-    starts: 'The checks QA runs on the review-to-qa hand-off',
+    means: 'When an item counts as finished', tool: 'board_story_criterion',
+    starts: 'QA checks each criterion of the story before review',
   },
   {
     id: 'action', phrases: ['action item', 'follow up', 'to-do'],
@@ -125,6 +156,49 @@ export const DICTIONARY = Object.freeze([
     id: 'dependency', phrases: ['dependency', 'critical path'],
     means: 'One item waits on another', tool: null,
     starts: 'A blocker at the daily; ordered in refinement',
+  },
+  {
+    id: 'milestone', phrases: ['milestone', 'deadline', 'due date'],
+    means: 'A fixed point in the sprint', tool: 'schedule_status',
+    starts: 'The day and tick on the schedule',
+  },
+  {
+    id: 'velocity', phrases: ['velocity', 'burndown', 'throughput'],
+    means: 'How much the team finishes', tool: 'meeting_brief',
+    starts: 'Capacity: the velocity of the last 3 sprints',
+  },
+  {
+    id: 'code-review', phrases: ['code review', 'peer review', 'PR'],
+    means: 'Another seat reads the change', tool: 'thread_open',
+    starts: 'A review thread',
+  },
+  {
+    id: 'expert', phrases: ['subject matter expert', 'SME'],
+    means: 'Someone who knows the topic', tool: 'thread_open',
+    starts: 'A circle back with `needs`: Orchestration routes it by job',
+  },
+  {
+    id: 'root-cause', phrases: ['root cause', 'RCA', 'bottleneck'],
+    means: 'Why something went wrong', tool: null, starts: 'The bottlenecks of the retro',
+  },
+  {
+    id: 'security', phrases: ['security concern', 'vulnerability', 'compliance'],
+    means: 'A possible security issue', tool: 'thread_open',
+    starts: 'A circle back routed to the Security seat (`needs: security`)',
+  },
+  {
+    id: 'regression', phrases: ['regression', 'smoke test', 'UAT'],
+    means: 'Check that nothing broke', tool: 'handoff_send', starts: 'The hand-off to QA',
+  },
+  {
+    id: 'out-of-scope', phrases: ['out of scope', 'scope change'],
+    means: 'Outside the agreed work', tool: 'idea_raise',
+    starts: 'A change proposal: the team lead, then the BA, then the client through the BA',
+  },
+  {
+    id: 'release', phrases: ['release', 'go-live', 'ship it'],
+    means: 'Put it in production', tool: null,
+    starts: 'Nothing: a phrase never starts a push; only the person authorizes one',
   },
 ])
 

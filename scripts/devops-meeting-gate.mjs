@@ -44,6 +44,10 @@ export const GATE_ALLOW = Object.freeze([
   'mindmap_build', 'mindmap_note', 'project_map', 'project_digest', 'symbol_find',
   'tag_history', 'tag_create', 'tag_pr', 'release_version', 'version_check', 'cleanup_scan',
   'story_new', 'story_link', 'story_guidance', 'ghas_plan',
+  'board_story_enter', 'board_story_import', 'board_story_plan', 'board_story_issue',
+  'board_story_resource', 'board_story_criterion',
+  'idea_raise', 'idea_lead_decide', 'idea_ba_decide', 'client_message', 'client_message_step',
+  'staffing_plan',
 ])
 
 /**

@@ -135,6 +135,7 @@ Reviewer, QA, Security, Business Analyst, and every other role).
   | `qa` | how much is tested before PASS | the named checks | and the changed paths | every changed path, error paths too | every reachable path and edge case |
   | `prereqs` | what a chat `push` implies | approvals, branch, grant, and a risk override for a report that needs one | approvals, branch and grant | the grant only | nothing: type `/devops push-ok` and every step |
   | `sprints` | how far sprints run without the person | sprints follow one another until the requested work is done | the same (the default) | the loop pauses after every sprint until `/devops continue` | the same: nothing starts on its own |
+  | `stories` | when a story made here needs a real issue as its counterpart | never | before review (the default) | before any work: the story is held until then | the same, and the team makes the real issue once the person approves |
 
   Above 50, `qa` and `security` also stop a chat `push` from passing over
   a missing QA PASS or Security CLEAR: the client types `/devops push-ok`

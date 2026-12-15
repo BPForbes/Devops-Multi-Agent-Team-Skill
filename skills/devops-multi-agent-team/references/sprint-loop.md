@@ -96,6 +96,35 @@ teams and roles in `missing`) when an allocated team lacks a required seat,
 until the seat is back or the client waives it with `/devops sprint-waive
 TEAM SPRINT seats REASON` (`docs/orchestrator-design.md` 16.31).
 
+The loop also stops for three checks of its own, and lends no work while
+it waits:
+
+| Wait | Why | What ends it |
+| --- | --- | --- |
+| `tools-missing` | a language in the project's profile (`.devops/project.md`) has no tool on this machine; `tools` names each one with the reason and its install lines | install the tool; the next advance checks again |
+| `checks-red` | after a sprint's report, a monitored check (tests, lint, build) last failed; `checks` names each one. The report itself lists them in `checks` | the same check passes again, which the monitor records in `check-ledger.md` |
+
+The ledger holds failures and their fixes only, so a check with no row
+never failed in this project and does not hold the loop. A failing check
+also blocks publication: the `publication` word lists it under `blockers`,
+and the publication gate refuses the merge and the push while it is there.
+
+**An unclear outcome.** A call that timed out or printed nothing is not run
+again blind. `word_outcome` (the `outcome` word) reads the word log first:
+`applied` gives the decision `done`, `refused` gives `fix`. When the log has
+no record, the board, the clock and the loop files and the tree are read:
+`rerun` when none was written since the call started, else `hold`, which
+means read the state and report before anything runs again.
+
+**A refusal means stop.** Every refusal from the hook that blocks a
+prohibited action (a push or GitHub write without the person's word, a
+write to a protected file, a new branch, a push alias, a merge into the
+publication branch, a sealed command) ends with the same note: do not try
+another remote, branch, tool or command; report it and wait for the person,
+who alone decides. Two refusals carry no stop note because the seat fixes
+them itself: a commit refused for lint findings, and a push that must be
+run as a command of its own.
+
 Pushes still need the client's `/devops push-ok`, as always.
 
 ## 6. Hands off, and when the person steps in
