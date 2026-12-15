@@ -42,6 +42,13 @@ test('the dictionary holds the 38 rows of the plan and the package row', () => {
   const CLIENT_ROWS = 38
   assert.equal(DICTIONARY.length, CLIENT_ROWS + 1)
   assert.equal(new Set(DICTIONARY.map(e => e.id)).size, DICTIONARY.length)
+  const phrases = DICTIONARY.flatMap(e => e.phrases)
+  for (const phrase of ['done', 'feature', 'ETA', 'SME', 'RCA', 'UAT', 'PR', 'ship it',
+    'scope change', 'due date', 'most likely', 'contingency', 'bandwidth', 'objective']) {
+    assert.ok(phrases.includes(phrase), phrase)
+  }
+  assert.deepEqual(lookupPhrase('details are in the metadata of the sprint'), [],
+    'a short phrase matches a whole word, never part of one')
 })
 
 test('pushes and client questions keep their approvals: no phrase starts a person-only step',
@@ -51,7 +58,13 @@ test('pushes and client questions keep their approvals: no phrase starts a perso
     const who = VERBS[verbOf(e.tool)]?.who ?? []
     return who.length === 1 && who[0] === 'client'
   }
+  assert.equal(personOnly({ tool: 'publish-approve' }), true, 'the check sees a person-only step')
   assert.deepEqual(DICTIONARY.filter(e => e.tool !== null && personOnly(e)).map(e => e.id), [])
+  const server = fs.readFileSync(path.join(root, 'mcp', 'server.mjs'), 'utf8')
+  const lookup = server.slice(server.indexOf("name: 'dictionary_lookup'"),
+    server.indexOf("name: 'list_languages'"))
+  assert.match(lookup, /readOnlyHint: true/, 'looking a phrase up starts nothing')
+  assert.doesNotMatch(lookup, /writeJson|saveBoard|changedBoard/)
   const pushes = DICTIONARY.filter(e => /push|publish|tag_|release_version/.test(e.tool ?? ''))
   assert.deepEqual(pushes.map(e => e.id), [], 'no phrase starts a push, a tag or a release')
   for (const text of ['time to release', 'ship it now', 'go-live on Friday']) {

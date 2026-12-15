@@ -31,7 +31,7 @@ are the three rungs of the ladder in [deadlock.md](deadlock.md).
 | optimistic, most likely, pessimistic | The three estimates | The low, likely and high of the PERT estimate | `work_budget` |
 | demo, show and tell | Show finished work | The sprint review | `meeting_hold` |
 | lessons learned, postmortem, what went well | Look back at the sprint | The retro | `meeting_hold` |
-| shipped, delivered | Item finished | Close the item; it appears in review | `goal_done` |
+| done, shipped, delivered | Item finished | Close the item; it appears in review | `goal_done` |
 | standup, scrum, check-in | Daily team sync | The daily meeting (1 tick) | `meeting_hold` |
 | grooming, backlog refinement, prioritize | Reorder and reevaluate the backlog | Refinement | `meeting_hold` |
 | sprint planning, kickoff | Start of the sprint | Planning | `meeting_hold` |
