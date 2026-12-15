@@ -113,3 +113,31 @@ export function installResult(state, { id, result, note, at }) {
 /** Whether a package may be installed now: only an approved request allows it. */
 export const mayInstall = (state, name) => Object.values(state.requests)
   .some(r => r.name === name && ['approved', 'installing'].includes(r.state))
+
+const SAFE_NAME = /^[@A-Za-z0-9][\w@./+-]{0,99}$/
+const MANAGERS = Object.freeze([
+  { file: 'package.json', tool: 'npm', make: name => ['npm', 'install', name] },
+  { file: 'pyproject.toml', tool: 'pip', make: name => ['pip', 'install', name] },
+  { file: 'requirements.txt', tool: 'pip', make: name => ['pip', 'install', name] },
+  { file: 'Cargo.toml', tool: 'cargo', make: name => ['cargo', 'add', name] },
+  { file: 'go.mod', tool: 'go', make: name => ['go', 'get', name] },
+])
+
+/**
+ * The install command for each approved package, printed for the person or a
+ * sandbox to run. Nothing here runs it. `manifests` are the project's files;
+ * the first package manager they match is used, and a name that is not a
+ * plain package name is refused so a printed command cannot carry more.
+ */
+export function installPlan(state, { manifests }) {
+  const manager = MANAGERS.find(m => manifests.includes(m.file))
+  return pendingInstalls(state).map(request => {
+    if (manager === undefined) return { id: request.id, name: request.name, command: null,
+      note: 'no package manifest found; name the manager before installing' }
+    if (!SAFE_NAME.test(request.name)) return { id: request.id, name: request.name, command: null,
+      note: 'not a plain package name; it is not printed as a command' }
+    return { id: request.id, name: request.name, tool: manager.tool,
+      command: manager.make(request.name).join(' '),
+      note: 'run in a sandbox, then report the result with package_result' }
+  })
+}

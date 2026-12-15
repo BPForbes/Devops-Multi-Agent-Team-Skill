@@ -74,7 +74,7 @@ import {
   raiseBlockers, seatsOn,
 } from './devops-blockers.mjs'
 import {
-  PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
+  PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installPlan, installResult, leadDecision,
   pendingInstalls, requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
@@ -1436,6 +1436,13 @@ const WORDS = {
     const out = ruleChange(dest, PASSING_FILE, emptyPassing(), state => retryPass(state, {
       item, limit, at: now() }))
     return { item, retry: out.retry, ...(out.report ? { report: out.report } : {}) }
+  },
+  // Read-only: the install commands for the approved packages, to be run in a
+  // sandbox by the person. Nothing is run here.
+  'package-plan'({ dest }) {
+    const state = readState(dest, PACKAGE_REQUESTS_FILE, emptyRequests())
+    const manifests = fs.readdirSync(dest)
+    return { plan: installPlan(state, { manifests }) }
   },
   // Counts a retry of a step; past the limit the loop stops and reports.
   retry({ dest, input }) {

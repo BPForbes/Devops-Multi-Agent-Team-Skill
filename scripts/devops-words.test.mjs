@@ -39,7 +39,7 @@ const MCP_ONLY = [
   'blocker-try', 'blocker-pair', 'blocker-pass',
   'blocker-consult', 'blocker-advice',
   'blocker-concern', 'blocker-park', 'retry',
-  'pass-send', 'pass-retry',
+  'pass-send', 'pass-retry', 'package-plan',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -247,4 +247,16 @@ test('seats on an item pass SYN and ACK; a missing ACK is retried within the lim
   runWord(dest, 'pass-send', { caller: b, work: 'work-000002', kind: 'ack', ranges: [[1, 3]] })
   assert.throws(() => runWord(dest, 'pass-retry', { caller: 'orchestration', work }),
     /only a SYN/)
+})
+
+test('the install plan lists the approved package as a command and installs nothing', () => {
+  const dest = tempDir('words-')
+  fs.writeFileSync(path.join(dest, 'package.json'), '{}')
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dest, '.devops', 'package-requests.json'), JSON.stringify({
+    requests: { 'package-00000a': { id: 'package-00000a', goal: 'goal-3c9e41', name: 'zod',
+      by: 'agent-0a0a0a', why: 'validation', state: 'approved' } } }))
+  const out = runWord(dest, 'package-plan', {})
+  assert.deepEqual(out.plan.map(p => p.command), ['npm install zod'])
+  assert.equal(fs.existsSync(path.join(dest, 'node_modules')), false)
 })

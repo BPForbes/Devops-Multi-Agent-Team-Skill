@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  clientOverride, emptyRequests, installResult, leadDecision, mayInstall, pendingInstalls,
-  requestPackage, scanPackage,
+  clientOverride, emptyRequests, installPlan, installResult, leadDecision, mayInstall,
+  pendingInstalls, requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
 
 const CODER = 'agent-0a0a0a'
@@ -100,4 +100,19 @@ test('a request is checked against its goal', () => {
   assert.throws(() => scanPackage(state, { id, goal: 'goal-000000', by: SECURITY,
     verdict: 'clear', at: AT }),
     /belongs to/)
+})
+
+test('the install plan prints one command per approved package and runs nothing', () => {
+  const approved = name => ({ id: `package-${name}`, name, state: 'approved' })
+  const state = { requests: {
+    a: approved('zod'), b: approved('@scope/pkg'), c: approved('left; rm -rf /'),
+    d: { id: 'package-d', name: 'skipped', state: 'requested' },
+  } }
+  const plan = installPlan(state, { manifests: ['package.json', 'README.md'] })
+  assert.deepEqual(plan.map(p => p.command), ['npm install zod', 'npm install @scope/pkg', null])
+  assert.match(plan[2].note, /not a plain package name/)
+  assert.equal(plan.length, 3)
+  const none = installPlan(state, { manifests: [] })
+  assert.ok(none.every(p => p.command === null && /no package manifest/.test(p.note)))
+  assert.equal(installPlan(state, { manifests: ['go.mod'] })[0].command, 'go get zod')
 })

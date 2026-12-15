@@ -2451,6 +2451,20 @@ const TOOLS = [
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
   },
   {
+    name: 'package_plan',
+    description: [
+      'The install command for each approved package, printed for the person or a sandbox to',
+      'run. Nothing is installed by this server. After the install, report with package_result.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'package-plan', claimed(args)),
+  },
+  {
     name: 'pass_send',
     description: [
       'A seat on work item `work` passes one compact object to the other seats on it: `kind`',
