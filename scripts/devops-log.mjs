@@ -93,7 +93,10 @@ export const STUCK_RUNS = 3
  * between do not count, and one success ends the run.
  */
 export function stuckCallers(entries, { runs = STUCK_RUNS } = {}) {
-  const byCaller = Map.groupBy(entries.filter(e => e.caller), e => e.caller)
+  const byCaller = new Map()
+  for (const entry of entries.filter(e => e.caller)) {
+    byCaller.set(entry.caller, [...(byCaller.get(entry.caller) ?? []), entry])
+  }
   const stuck = []
   for (const [caller, own] of byCaller) {
     const last = own.at(-1)
