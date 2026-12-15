@@ -18,7 +18,7 @@ unbound server).
 |------|-------|----------------|
 | `comment` | `goal` or `thread`, `text`, `kind?`, `checkin?` | assignees of the goal, its team lead, the BA, QA, reviewer, security, orchestration, the person; kinds are limited per role |
 | `hours` | `work`, `hours?`, `points?`, `note?` | the assignee of that work, for itself |
-| `budget` | `work`, `amount`, `unit?` | the lead of the work's team, or orchestration |
+| `budget` | `work`, `amount`, `unit?`, `low?`, `likely?`, `high?`, `confidence?` | the lead of the work's team, or orchestration |
 | `reassign` | `work`, `agents`, `reason` | the lead of the work's team, only when over budget or stalled |
 | `status` | `goal` | anyone |
 | `concern` | `goal`, `kind`, `branch`, `commit`, `tree?` | orchestration only |
@@ -96,6 +96,13 @@ changes nothing else.
 A budget is `{ unit, amount }` on the assignment row: points (default) or
 hours, above 0 and at most 100000, two decimals. The lead may set hours for
 a row.
+
+A budget may carry `low`, `likely`, `high` (low <= likely <= high; `likely` is
+required with the others) and a `confidence` between 0 and 1, stored beside
+`amount`, which stays the figure over-budget checks use. Get an `amount` with
+`budget_suggest` (read-only, PERT: mean + z * spread; with only `likely` it
+uses 0.7 and 1.75 times it at 85%, marked `cold`), then store it with
+`work_budget`. It is an estimate until measured.
 
 A log entry is hours (above 0, at most 24) or points (above 0, at most
 1000), with a note of at most 500 characters. The log is append-only, holds

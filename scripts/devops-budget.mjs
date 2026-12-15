@@ -2,6 +2,7 @@ import {
   JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, addAuthor, assignWork, cleanText, need,
   normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
+import { checkRange, rangeOf } from './devops-confidence.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
 export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
@@ -30,15 +31,34 @@ function workRow(board, id) {
   return rows[id]
 }
 
-/** Sets a work row's budget: `amount` in `unit`. */
-export function setBudget(board, { work, amount, unit = 'points', by, at }) {
+const RANGE_FIELDS = Object.freeze(['low', 'likely', 'high'])
+
+/** The range stored beside `amount`; an old call (no range fields) stores none. */
+function rangeFields({ low, likely, high, confidence }) {
+  const given = [low, likely, high, confidence].some(value => value !== undefined)
+  if (!given) return {}
+  need(likely !== undefined, 'a range or a confidence needs likely, the middle value')
+  checkRange({ low, likely, high })
+  const { cold, ...range } = rangeOf({ low, likely, high })
+  for (const field of RANGE_FIELDS) hundredths(range[field], { what: field, max: MAX_BUDGET })
+  if (cold) range.cold = true
+  if (confidence === undefined) return range
+  need(Number.isFinite(confidence) && confidence > 0 && confidence < 1,
+    'a confidence is between 0 and 1')
+  return { ...range, confidence }
+}
+
+/** Sets a work row's budget: `amount` in `unit`, with an optional range and confidence. */
+export function setBudget(board, args) {
+  const { work, amount, unit = 'points', by, at } = args
   workRow(board, work)
   need(BUDGET_UNITS.includes(unit), `a budget is counted in ${BUDGET_UNITS.join(' or ')}`)
   hundredths(amount, { what: 'a budget', max: MAX_BUDGET })
+  const range = rangeFields(args)
   const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
   need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
   const next = normalizeBoard(structuredClone(board))
-  next.assignments[work].budget = { unit, amount, set_by: by, set_at: at }
+  next.assignments[work].budget = { unit, amount, ...range, set_by: by, set_at: at }
   return next
 }
 

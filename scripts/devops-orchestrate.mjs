@@ -11,6 +11,7 @@ import {
   CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
   positionOf, report, ticksForPoints, waive,
 } from './devops-clock.mjs'
+import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
@@ -828,11 +829,15 @@ const WORDS = {
   budget({ dest, input }) {
     const out = boardChange(dest, board => {
       const next = setBudget(board, {
-        work: input.work, amount: input.amount, unit: input.unit, by: input.caller, at: now(),
+        ...input, by: input.caller, at: now(),
       })
       return { board: next, budget: budgetOf(next, input.work).budget }
     })
     return { work: input.work, budget: out.budget }
+  },
+  // Read-only: a suggested budget from a likely value and an optional range.
+  'budget-suggest'({ input }) {
+    return suggest(input)
   },
   // The stalled goals come from the board the change holds, inside the lock.
   reassign({ dest, input }) {
@@ -1111,7 +1116,8 @@ const WORD_FLAGS = Object.freeze({
     '--resolve': 0,
   },
   hours: { '--points': 1, '--note': Infinity },
-  budget: { '--unit': 1 },
+  budget: { '--unit': 1, '--low': 1, '--likely': 1, '--high': 1, '--confidence': 1 },
+  budgetSuggest: { '--unit': 1, '--low': 1, '--high': 1, '--confidence': 1 },
   concern: { '--tree': 1 },
   reassign: { '--reason': Infinity },
   duty: { '--assign': 0, '--signer': 1, '--lend': 1 },
@@ -1169,10 +1175,23 @@ function hoursInput(words) {
   }
 }
 
-/** `budget WORK AMOUNT [--unit points|hours]` (the unit may also follow the amount). */
+/** `budget WORK AMOUNT [--unit points|hours] [--low N --likely N --high N --confidence P]`. */
 function budgetInput(words) {
   const { rest, flag } = splitFlags(words, WORD_FLAGS.budget)
-  return { work: rest[0], amount: Number(rest[1]), unit: flag('--unit') ?? rest[2] }
+  return {
+    work: rest[0], amount: Number(rest[1]), unit: flag('--unit') ?? rest[2],
+    low: numberOf(flag('--low')), likely: numberOf(flag('--likely')),
+    high: numberOf(flag('--high')), confidence: numberOf(flag('--confidence')),
+  }
+}
+
+/** `budget-suggest LIKELY [--low N --high N --confidence P --unit points|hours]`. */
+function budgetSuggestInput(words) {
+  const { rest, flag } = splitFlags(words, WORD_FLAGS.budgetSuggest)
+  return {
+    likely: numberOf(rest[0]), low: numberOf(flag('--low')), high: numberOf(flag('--high')),
+    confidence: numberOf(flag('--confidence')), unit: flag('--unit'),
+  }
 }
 
 /** `concern GOAL found|fixed BRANCH COMMIT [--tree T]`. */
@@ -1229,6 +1248,7 @@ function workItemInput(word, words) {
     case 'comment': return commentInput(words)
     case 'hours': return hoursInput(words)
     case 'budget': return budgetInput(words)
+    case 'budget-suggest': return budgetSuggestInput(words)
     case 'reassign': return reassignInput(words)
     case 'concern': return concernInput(words)
     case 'close': return { goal: words[0] }
