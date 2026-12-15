@@ -209,7 +209,10 @@ prompts) walks the same steps.
 
 **How the server follows the protocol.** It speaks MCP 2025-11-25 and the
 three versions before it. A notification is never answered. A tool result is
-JSON text, and also `structuredContent` when it is an object. Bad arguments
+JSON text, and also `structuredContent`, always an object: a list is under
+`items`, plain text under `text`. Every tool lists an `outputSchema`, and for
+the tools in `mcp/output-shapes.mjs` it names each result key and its kind; a
+result that breaks it comes back as a tool error naming the key. Bad arguments
 come back as a tool error, not a protocol error. Every tool carries hints:
 read-only or not, destructive or not, and closed-world (the tools work on the
 project folder only; `gitdiagram_read`, which reads outside it, says open-world). Tool calls

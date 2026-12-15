@@ -82,6 +82,7 @@ import {
   teamSignOff,
 } from '../scripts/devops-teams.mjs'
 
+import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 const PKG = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
 const SUPPORTED = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']
 const MAX_LINE = 2 * 1024 * 1024
@@ -337,15 +338,15 @@ const listOf = (maxItems, properties) => ({
 })
 const optionalBool = (args, key, fallback) => (args[key] === undefined ? fallback : args[key] === true)
 
-/** True for a plain JSON object: the only shape structuredContent may hold. */
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-
-/** A tool result: the JSON as text, and as structuredContent when it is an object. */
+/**
+ * A tool result: the JSON as text and as structuredContent. A list, a text or
+ * a bare value is wrapped under one key there, so the content is an object.
+ */
 const text = value => ({
   content: [{
     type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2),
   }],
-  ...(isRecord(value) ? { structuredContent: value } : {}),
+  structuredContent: structured(value),
 })
 
 const dest = { type: 'string', description: 'Project folder. Defaults to the first folder the client opened (or DEVOPS_MCP_ROOTS).' }
@@ -3833,7 +3834,10 @@ function callTool(id, params) {
     checkArguments(tool, args)
     const result = tool.run(args, authorizeCall(tool, args))
     markActive(tool, args)
-    reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
+    const shown = STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)
+    const problem = outputProblem(tool.name, shown)
+    need(problem === undefined, `the call ran, but its result breaks the agreed format: ${problem}`)
+    reply(id, text(shown))
   } catch (error) {
     reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })
   }
@@ -3844,7 +3848,8 @@ function callTool(id, params) {
  * each says it is closed-world unless it names itself open.
  */
 const listed = ({ run, argumentRules, ...tool }) => ({
-  ...tool, annotations: { openWorldHint: false, ...tool.annotations },
+  ...tool, outputSchema: outputSchemaOf(tool.name),
+  annotations: { openWorldHint: false, ...tool.annotations },
 })
 
 function toolMethod(id, method, params) {
