@@ -17,13 +17,14 @@ export const openBlockerOn = (state, item) => Object.values(state.blockers)
   .find(b => b.item === item && OPEN.has(b.state))
 
 /** A seat notes a blocker on its item. It is not mentioned until it is raised. */
-export function noteBlocker(state, { item, by, reason, at, mint }) {
+export function noteBlocker(state, { item, by, reason, severe = false, at, mint }) {
   need(filled(item), 'a blocker names its item')
   need(filled(reason), 'a blocker says what stops the work')
   const open = openBlockerOn(state, item)
   need(open === undefined, `${item} already has an open blocker (${open?.id})`)
   const id = mintId('blocker', state.blockers, mint)
-  const blocker = { id, item, by, reason: reason.trim(), state: 'noted', noted: at }
+  const blocker = { id, item, by, reason: reason.trim(), state: 'noted', noted: at,
+    ...(severe ? { severe: true } : {}) }
   return { state: { blockers: { ...state.blockers, [id]: blocker } }, id }
 }
 
@@ -64,3 +65,29 @@ export function blockersFor(state, caller) {
 export const raisedOnGoal = (state, board, goal) => Object.values(state.blockers)
   .filter(b => b.state === 'raised'
     && (b.item === goal || board.assignments?.[b.item]?.goal === goal))
+
+/** Every seat with work on the goal of `item`: these are the seats on that item. */
+export function seatsOn(board, item) {
+  const goal = board.assignments?.[item]?.goal ?? item
+  return [...new Set(Object.values(board.assignments ?? {})
+    .filter(row => row.goal === goal).map(row => row.agent))]
+}
+
+/** The lead pairs two seats from those on a raised blocker's item. */
+export function pairBlocker(state, { id, seats, board, at }) {
+  const blocker = state.blockers[id]
+  need(blocker?.state === 'raised', `blocker ${id} is not raised`)
+  need(Array.isArray(seats) && new Set(seats).size === 2, 'a pair is two different seats')
+  const on = seatsOn(board, blocker.item)
+  need(seats.every(seat => on.includes(seat)), 'a pair comes from the seats on the item')
+  return { blockers: { ...state.blockers, [id]: { ...blocker, pair: seats, paired: at } } }
+}
+
+/** A severe blocker is passed to the lead before the day ends, not held for the daily. */
+export function passBlocker(state, { id, at }) {
+  const blocker = state.blockers[id]
+  need(blocker?.state === 'noted', `blocker ${id} is not waiting to be raised`)
+  need(blocker.severe === true, 'only a severe blocker is passed before the daily')
+  const passed = { ...blocker, state: 'raised', raised: at, passed: true }
+  return { blockers: { ...state.blockers, [id]: passed } }
+}

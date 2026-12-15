@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, raisedOnGoal,
-  raiseBlockers,
+  blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, pairBlocker,
+  passBlocker, raisedOnGoal, raiseBlockers,
 } from './devops-blockers.mjs'
 
 const SEAT = 'agent-0a0a0a'
@@ -70,4 +70,32 @@ test('goal status lists the raised blockers of the goal and of its assignments',
   const raised = raiseBlockers(second.state, { items, at: AT }).state
   assert.deepEqual(raisedOnGoal(raised, board, 'goal-a').map(b => b.item), ['work-000001'])
   assert.deepEqual(raisedOnGoal(raised, board, 'goal-c'), [])
+})
+
+test('the lead pairs two seats from those on the raised blocker\'s item', () => {
+  const board = { assignments: {
+    'work-000001': { goal: 'goal-a', agent: SEAT },
+    'work-000009': { goal: 'goal-a', agent: OTHER },
+    'work-000008': { goal: 'goal-b', agent: 'agent-0c0c0c' },
+  } }
+  const first = noted()
+  const pair = { id: first.id, seats: [SEAT, OTHER], board, at: AT }
+  assert.throws(() => pairBlocker(first.state, pair), /not raised/)
+  const raised = raiseBlockers(first.state, { items: ['work-000001'], at: AT }).state
+  const paired = pairBlocker(raised, pair)
+  assert.deepEqual(paired.blockers[first.id].pair, [SEAT, OTHER])
+  assert.throws(() => pairBlocker(raised, { id: first.id, seats: [SEAT, 'agent-0c0c0c'], board,
+    at: AT }), /from the seats on the item/)
+  assert.throws(() => pairBlocker(raised, { id: first.id, seats: [SEAT, SEAT], board, at: AT }),
+    /two different seats/)
+})
+
+test('only a severe blocker is passed before the daily', () => {
+  const plain = noted()
+  assert.throws(() => passBlocker(plain.state, { id: plain.id, at: AT }), /only a severe/)
+  const severe = noteBlocker(emptyBlockers(), { item: 'work-000002', by: SEAT,
+    reason: 'production is down', severe: true, at: AT, mint })
+  const out = passBlocker(severe.state, { id: severe.id, at: AT })
+  assert.equal(out.blockers[severe.id].state, 'raised')
+  assert.equal(out.blockers[severe.id].passed, true)
 })

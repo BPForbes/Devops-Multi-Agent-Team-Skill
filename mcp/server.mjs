@@ -2410,7 +2410,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
-        reason: { type: 'string' } },
+        reason: { type: 'string' }, severe: { type: 'boolean' } },
       required: ['caller', 'work', 'reason'],
       additionalProperties: false,
     },
@@ -2448,6 +2448,37 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
+  },
+  {
+    name: 'blocker_pair',
+    description: [
+      'The team lead pairs two seats (`seats`) from those on the raised blocker\'s item `work`,',
+      'so the two look into it together.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        seats: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 2 } },
+      required: ['caller', 'work', 'seats'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-pair', claimed(args)),
+  },
+  {
+    name: 'blocker_pass',
+    description: [
+      'The lead takes a noted blocker marked severe the same day, before the daily. A blocker',
+      'not marked severe waits for the daily.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
+      required: ['caller', 'work'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'blocker-pass', claimed(args)),
   },
   {
     name: 'blocker_research',

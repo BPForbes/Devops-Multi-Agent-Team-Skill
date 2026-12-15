@@ -36,7 +36,7 @@ test('the short words resolve to their loop and deadlock words', () => {
 const MCP_ONLY = [
   'status', 'loop-status', 'goal-vision', 'rework-escalate',
   'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers', 'blocker-research',
-  'blocker-try',
+  'blocker-try', 'blocker-pair', 'blocker-pass',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 

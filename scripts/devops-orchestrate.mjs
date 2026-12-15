@@ -66,7 +66,7 @@ import {
 import { outcomeOf, readLog, recordLog } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
-  raisedOnGoal, raiseBlockers,
+  pairBlocker, passBlocker, raisedOnGoal, raiseBlockers,
 } from './devops-blockers.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
@@ -1379,7 +1379,8 @@ const WORDS = {
   },
   'blocker-note'({ dest, input }) {
     const out = blockersChange(dest, state => noteBlocker(state, {
-      item: input.work, by: input.caller, reason: input.reason, at: now(), mint: undefined,
+      item: input.work, by: input.caller, reason: input.reason, severe: input.severe === true,
+      at: now(), mint: undefined,
     }))
     return { blocker: out.id, state: 'noted' }
   },
@@ -1402,6 +1403,22 @@ const WORDS = {
       items, meeting: input.meeting, at: now(),
     }))
     return { team: input.team, raised: out.raised }
+  },
+  // The lead pairs two seats from those on a raised blocker's item.
+  'blocker-pair'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const board = readBoard(dest)
+    blockersChange(dest, state => ({ state: pairBlocker(state, {
+      id: open.id, seats: input.seats, board, at: now() }) }))
+    return { blocker: open.id, pair: input.seats }
+  },
+  // A severe blocker reaches the lead the same day, outside a daily.
+  'blocker-pass'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: passBlocker(state, { id: open.id, at: now() }) }))
+    return { blocker: open.id, state: 'raised', passed: true }
   },
   // The temporary research on an open blocker: searched once, kept on it.
   'blocker-research'({ dest, input }) {
