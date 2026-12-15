@@ -25,6 +25,10 @@ export const GATE_ALLOW = Object.freeze([
   'report_prepare', 'report_new_approach', 'report_forward',
   'bug_report', 'bug_issue', 'bug_filed',
   'deadlock_raise', 'deadlock_resolve', 'deadlock_forward',
+  'rework_escalate',
+  // Blockers are raised at the daily; a package request records no work.
+  'blocker_note', 'blocker_clear', 'blocker_raise',
+  'package_request', 'package_scan', 'package_approve', 'package_result',
   // The board, the loop and the seats.
   'board_create_sprint', 'board_add_goal', 'board_move_goal', 'board_spin_up',
   'board_allow_same_team', 'team_board_open', 'team_item_add', 'team_item_move',
@@ -37,6 +41,10 @@ export const GATE_ALLOW = Object.freeze([
   'mindmap_build', 'mindmap_note', 'project_map', 'project_digest', 'symbol_find',
   'tag_history', 'tag_create', 'tag_pr', 'release_version', 'version_check', 'cleanup_scan',
   'story_new', 'story_link', 'story_guidance', 'ghas_plan',
+  'board_story_enter', 'board_story_import', 'board_story_plan', 'board_story_issue',
+  'board_story_resource', 'board_story_criterion',
+  'idea_raise', 'idea_lead_decide', 'idea_ba_decide', 'client_message', 'client_message_step',
+  'staffing_plan',
 ])
 
 /**

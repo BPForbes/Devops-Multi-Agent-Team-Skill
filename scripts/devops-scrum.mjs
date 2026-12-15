@@ -1,13 +1,15 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isSendBack,
+  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isFired,
+  isSendBack,
   mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
   resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
-  calibrationFor, closedItems, focusFactor, rangeMultipliers, splitCutoff, sprintScoresOf,
+  calibrationFor, closedItems, correlation, focusFactor, rangeMultipliers, splitCutoff,
+  sprintScoresOf,
 } from './devops-calibration.mjs'
 import {
   capacityRecord, planningCommit, sharedGoals, spreadOf, velocityOf,
@@ -228,8 +230,13 @@ function commitOf(board, meeting, goals, estimates) {
   if (held?.record === undefined) return {}
   need(estimates === undefined || (Array.isArray(estimates)
     && estimates.every(e => goals.includes(e?.goal))), 'estimates name chosen goals')
-  const multipliers = rangeMultipliers(closedItems(board))
-  return { commit: planningCommit(board, { capacity: held.record, goals, estimates, multipliers }) }
+  const closed = closedItems(board)
+  const multipliers = rangeMultipliers(closed)
+  // The correlation replaces the default (none) once enough sprints measure it.
+  const measured = correlation(closed)
+  const rho = measured.source === 'measured' ? measured.value : undefined
+  const plan = { capacity: held.record, goals, estimates, multipliers, rho }
+  return { commit: planningCommit(board, plan) }
 }
 
 /**
@@ -1846,7 +1853,7 @@ const topicOf = (kind, body) => `${kind}: ${body.replace(/\s+/g, ' ').slice(0, T
 
 /** The one gate in front of openThread and replyThread. */
 export function commentOn(board, args) {
-  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve, to } = args
+  const { goal, thread, kind, role, caller, text, checkin, work, at, mint, resolve } = args
   need(Object.hasOwn(ROLE_KINDS, role), `unknown comment role: ${role}`)
   const next = normalizeBoard(board)
   need(thread !== undefined || goal !== undefined, 'a comment needs a goal or a thread')
@@ -1864,19 +1871,43 @@ export function commentOn(board, args) {
   const said = { agent, team: speakerTeam(next, goalId, agent, row), body: clean,
     role: stamped, checkin: sent, at }
   need(resolve !== true || thread !== undefined, 'only a reply on a thread resolves it')
-  if (thread === undefined) return openedComment(next, { goal, asked, clean, work, said, mint, to })
+  if (thread === undefined) {
+    const route = { to: args.to, needs: args.needs, asker: agent }
+    return openedComment(next, { goal, asked, clean, work, said, mint, route })
+  }
   const replied = replyThread(next, { thread, ...said, kind: asked })
   const message = replied.threads[thread].messages.at(-1)
   const out = resolve === true ? resolveOn(replied, { thread, agent, role, at }) : replied
   return { board: out, thread, message }
 }
 
+const openRowsOf = (board, seat) => Object.values(board.assignments)
+  .filter(w => w.agent === seat && OPEN_WORK_STATES.has(w.state)).length
+
+/**
+ * Orchestration's routing of a circle back: the seat acting in the job
+ * `needs` that holds the least open work, never the asker or a fired seat.
+ */
+export function routeCircleBack(board, { needs, asker }) {
+  need(isJob(needs), `not a team job: ${needs}`)
+  const next = normalizeBoard(board)
+  const seats = Object.keys(next.seatRoles)
+    .filter(seat => next.seatRoles[seat].current === needs && seat !== asker)
+    .filter(seat => !isFired(next, seat))
+  need(seats.length > 0, `no other seat acts as ${needs}: name the seat with \`to\``)
+  const load = seat => openRowsOf(next, seat)
+  return seats.sort((a, b) => load(a) - load(b) || a.localeCompare(b))[0]
+}
+
 /** Opens a thread for a comment on a goal, with its interested seats and an optional recipient. */
-function openedComment(next, { goal, asked, clean, work, said, mint, to }) {
+function openedComment(next, { goal, asked, clean, work, said, mint, route = {} }) {
   const opened = openThread(next, { goal, topic: topicOf(asked, clean), kind: asked,
     work, ...said, mint })
   const board2 = addInterested(opened.board, opened.id, goal)
+  const routed = route.to === undefined && route.needs !== undefined
+  const to = routed ? routeCircleBack(board2, route) : route.to
   if (to !== undefined) addRecipient(board2, opened.id, to)
+  if (routed) board2.threads[opened.id].routed = { by: 'orchestration', needs: route.needs }
   return { board: board2, thread: opened.id, message: board2.threads[opened.id].messages[0] }
 }
 

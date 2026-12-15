@@ -209,6 +209,9 @@ export function sprintCalendar(teams, config = CLOCK_CONFIG, version = CAPACITY_
 export const meetingSlot = (sprint, row) =>
   `s${sprint}-d${row.day}t${row.tick}-${row.kind}-${row.team}`
 
+/** A slot-keyed record's migrated key: the slot with `meeting-` in front. */
+export const migratedKey = slot => `meeting-${slot}`
+
 const ID_HEX_LENGTH = 6
 
 /** The id of a slot: `meeting-` and 6 hex of its sha256. */
@@ -226,7 +229,8 @@ const SLOT_FORM = /^s\d+-d\d+t\d+-/
  * LEGACY_SLOT_KEYS: drop the slot fallback (here, in isMeeting and in the
  * `human.meeting` read of leave) next release.
  */
-export const factFor = (facts, row) => facts?.[row.id] ?? facts?.[row.slot]
+export const factFor = (facts, row) => facts?.[row.id] ?? facts?.[migratedKey(row.slot)]
+  ?? facts?.[row.slot]
 
 /** Throws when two rows of one sprint share an id: a hash collision must never go quiet. */
 function assertUniqueIds(rows) {
@@ -392,7 +396,8 @@ export function touch(state, seat) {
   need(typeof seat === 'string' && seat !== '', 'activity names its seat')
   const next = structuredClone(state)
   const row = next.agents[seat] ?? { through: -1, held: 0 }
-  next.agents[seat] = { ...row, active: frontOf(next) }
+  const active = frontOf(next)
+  next.agents[seat] = { ...row, active, lease_expires_tick: active + STALL_TICKS }
   return next
 }
 
@@ -597,8 +602,12 @@ function attendedOf(attended, by) {
   return [...new Set(attended)]
 }
 
-/** True when `key` names the row by its id or, for one release, by its slot. */
+/**
+ * True when `key` names the row by its id or, for one release, by its slot:
+ * bare, or in its migrated form with `meeting-` in front.
+ */
 export const isMeeting = (row, key) => row.id === key || row.slot === key
+  || migratedKey(row.slot) === key
 
 /**
  * The person waives a meeting of the current sprint, or every due meeting

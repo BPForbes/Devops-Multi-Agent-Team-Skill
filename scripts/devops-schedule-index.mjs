@@ -41,8 +41,36 @@ export function scheduleIndex(rows, now) {
     }
   }
   const lists = map => new Map([...map].map(([seat, list]) => [seat, seatList(list)]))
-  return { now, busy: lists(busy), open: lists(open) }
+  return { now, busy: lists(busy), open: lists(open), forward: forwardsOf(rows) }
 }
+
+/** Per seat, the notes it still has to forward: not sent, and not waived. */
+function forwardsOf(rows) {
+  const owed = new Map()
+  for (const row of rows.filter(takesTime)) {
+    const by = row.forward?.by
+    if (by === undefined || row.forward.status === 'sent') continue
+    owed.set(by, [...(owed.get(by) ?? []), row])
+  }
+  return owed
+}
+
+const built = new WeakMap()
+
+/**
+ * The index of `rows` at `now`, built once: a second lookup on the same rows
+ * at the same tick reuses it, so each seat's lookup stays O(log k).
+ */
+export function indexFor(rows, now) {
+  const kept = built.get(rows)
+  if (kept?.now === now) return kept
+  const index = scheduleIndex(rows, now)
+  built.set(rows, index)
+  return index
+}
+
+/** The notes `seat` still has to forward, from the index. O(1). */
+export const forwardIndexed = (index, seat) => index.forward.get(seat) ?? []
 
 /** The open meetings `seat` attends that have started: due now. O(log k). */
 export function dueIndexed(index, seat) {

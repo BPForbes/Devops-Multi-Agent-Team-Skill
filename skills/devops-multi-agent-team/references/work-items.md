@@ -5,6 +5,11 @@ row (`work_assign`) is its per-seat child and carries the hours and the
 budget. Team-board items ([department-pods.md](department-pods.md)) are a
 different thing and are unchanged.
 
+An assignment may carry a **brief** (`work_assign`, `brief`): the
+`objective`, the `output` wanted, the `tools` to use and the `boundaries`.
+The objective and the output are required when a brief is given. The brief
+is stored on the row, so the seat does not have to guess what done means.
+
 Every word here is run as `runWord(dest, word, input)`. The caller is the
 agent hash of the bound seat, `orchestration`, or the person; how that is
 decided is in [board.md](board.md), Identity. A word a caller may not run is
@@ -103,7 +108,9 @@ required with the others) and a `confidence` between 0 and 1, stored beside
 `budget_suggest` (read-only, PERT: mean + z * spread; with only `likely` it
 uses the cold-start multipliers at 85%, marked `cold`: 0.7 and 1.75 until 8
 closed items measure them), then store it with
-`work_budget`. It is an estimate until measured.
+`work_budget`. It is an estimate until measured. When the caller gives no
+`likely`, a budget in points takes the goal's points as M, so the range is
+stored beside every budget of a sized goal.
 
 A log entry is hours (above 0, at most 24) or points (above 0, at most
 1000), with a note of at most 500 characters. The log is append-only, holds
