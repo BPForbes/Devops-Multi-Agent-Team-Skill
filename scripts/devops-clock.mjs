@@ -396,7 +396,8 @@ export function touch(state, seat) {
   need(typeof seat === 'string' && seat !== '', 'activity names its seat')
   const next = structuredClone(state)
   const row = next.agents[seat] ?? { through: -1, held: 0 }
-  next.agents[seat] = { ...row, active: frontOf(next) }
+  const active = frontOf(next)
+  next.agents[seat] = { ...row, active, lease_expires_tick: active + STALL_TICKS }
   return next
 }
 

@@ -472,3 +472,16 @@ test('an old call stores the exact old shape and a new read of it still works', 
   })
   assert.equal(budgetOf(board, work).over, false)
 })
+
+test('S-15: M is the goal points when none is given; checkItem refuses a bad range', () => {
+  const { work, board } = workBoard()
+  assert.equal(rangeBudget(board, work, {}).likely, undefined, 'no points on the goal: no range')
+  board.goals[GOAL].points = 4
+  assert.deepEqual(rangeBudget(board, work, {}), {
+    unit: 'points', amount: 5.03, low: 2.8, likely: 4, high: 7, cold: true,
+    set_by: LEAD, set_at: AT,
+  })
+  assert.equal(rangeBudget(board, work, { low: 3, high: 9 }).likely, 4)
+  assert.equal(rangeBudget(board, work, { likely: 5 }).likely, 5, 'the caller\'s M wins')
+  assert.throws(() => rangeBudget(board, work, { low: 5, high: 9 }))
+})

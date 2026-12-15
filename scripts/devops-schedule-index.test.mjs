@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  clashIndexed, clashScan, dueIndexed, dueScan, scheduleIndex,
+  clashIndexed, clashScan, dueIndexed, dueScan, forwardIndexed, indexFor, scheduleIndex,
 } from './devops-schedule-index.mjs'
+import { dueFor } from './devops-schedule-load.mjs'
 
 const SEATS = ['agent-000001', 'agent-000002', 'agent-000003', 'agent-000004', 'agent-000005']
 const SPRINT_TICKS = 320
@@ -73,4 +74,22 @@ test('S-08: a meeting ending as another starts does not clash; a waived one take
   assert.equal(clashIndexed(index, SEATS[0], { start: 13, ticks: 1 })?.id, 'm1')
   assert.equal(clashIndexed(index, SEATS[0], { start: 20, ticks: 4 }), undefined)
   assert.equal(clashIndexed(index, SEATS[1], { start: 10, ticks: 4 }), undefined)
+})
+
+test('S-08: the index is built once per rows and tick, and dueFor answers from it', () => {
+  const next = random(11)
+  const rows = Array.from({ length: BOOKINGS }, (_, n) => bookingOf(next, n))
+  rows[0].forward = { by: SEATS[0], status: 'pending' }
+  rows[1].forward = { by: SEATS[0], status: 'sent' }
+  const now = 160
+  const index = indexFor(rows, now)
+  assert.equal(indexFor(rows, now), index, 'the same rows and tick reuse the index')
+  assert.notEqual(indexFor(rows, now + 1), index, 'a new tick builds a new one')
+  for (const seat of SEATS) {
+    const due = dueFor(rows, seat, now + 1)
+    assert.deepEqual(due.attend, dueScan(rows, seat, now + 1))
+    assert.deepEqual(due.forward, rows.filter(row => row.forward?.by === seat
+      && row.forward.status !== 'sent' && row.status !== 'waived'))
+  }
+  assert.deepEqual(forwardIndexed(indexFor(rows, now + 1), SEATS[0]), [rows[0]])
 })
