@@ -6,7 +6,7 @@ import { isLead } from './devops-teams.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
   didAs, goalAuthors, holdsBuildWork, isExempt, judgedBefore, movedTeam, need,
-  normalizeBoard, releaseWork, roleView, stakesOn, workInbox,
+  normalizeBoard, releaseWork, roleView, stakesOn,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -145,8 +145,10 @@ export function joinRefusal(board, { seat, team, known = [] }) {
   return barred === undefined ? undefined : `${seat} cannot judge ${barred} on ${team}`
 }
 
-const holdsHeld = (board, seat) => rowsOf(board)
-  .some(([, row]) => row.agent === seat && row.state === 'held')
+/** Every seat with open, accepted or held work, found in one pass over the rows. */
+const busySeats = board => new Set(rowsOf(board)
+  .filter(([, row]) => row.state === 'held' || OPEN_WORK_STATES.has(row.state))
+  .map(([, row]) => row.agent))
 
 /** Refuses a `known` list that is not a list of seat records. */
 function checkKnown(known) {
@@ -160,8 +162,9 @@ export function idleSeats(board, known = []) {
   checkKnown(known)
   const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
     ...known.map(entry => entry.agent)])
+  const busy = busySeats(board)
   return [...seats].sort()
-    .filter(seat => workInbox(board, seat).length === 0 && !holdsHeld(board, seat)
+    .filter(seat => !busy.has(seat)
       && liveMarker(board, seat) === undefined && !isLead(known, seat))
 }
 
@@ -353,14 +356,16 @@ function teamLoad(board, goals) {
  */
 export function openNeeds(board, goals) {
   const load = teamLoad(board, goals)
-  const heft = entry => load.get(needTeam(board, entry)) ?? 0
   const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
   return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))
     .filter(({ state }) => STAGE_JOB[state] !== undefined)
     .map(({ goal, state }) => ({ goal, job: STAGE_JOB[state], rank: STAGES.indexOf(state) }))
     .filter(entry => !taken.has(`${entry.goal}/${entry.job}`))
-    .sort((a, b) => heft(b) - heft(a) || b.rank - a.rank || a.goal.localeCompare(b.goal))
+    .map(entry => ({ entry, heft: load.get(needTeam(board, entry)) ?? 0 }))
+    .sort((a, b) => b.heft - a.heft || b.entry.rank - a.entry.rank
+      || a.entry.goal.localeCompare(b.entry.goal))
+    .map(({ entry }) => entry)
 }
 
 /** The role each open goal's stage calls for, under the team that answers it. */
