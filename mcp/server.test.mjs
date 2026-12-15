@@ -1270,3 +1270,54 @@ test('thread_resolve and thread_reply through the server: meeting questions and 
       c.close()
     }
   })
+
+const TASK_BOARD = {
+  goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [], priority: 3 } },
+  assignments: { 'work-000001': { goal: 'goal-3c9e41', agent: 'agent-0a0a0a', job: 'coder',
+    state: 'accepted', team: 'team-1a2b3c' } },
+}
+
+test('the blocker, package, retry and passing tools run through the server', async () => {
+  const root = tmp({
+    'package.json': '{}',
+    [path.join('.devops', 'package-requests.json')]: JSON.stringify({ requests: {
+      'package-00000a': { id: 'package-00000a', goal: 'goal-3c9e41', work: 'work-000001',
+        name: 'zod', by: 'agent-0a0a0a', why: 'validation', state: 'approved' } } }),
+    [path.join('devops-skill', 'thoughts', 'non-final', 'board.json')]: JSON.stringify(TASK_BOARD),
+  })
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const coder = 'agent-0a0a0a'
+    const hit = (await c.call('dictionary_lookup', { text: 'I am stuck, a blocker' })).json()
+    assert.equal(hit.matches[0].tool, 'blocker_note')
+    const plan = (await c.call('package_plan')).json().plan
+    assert.deepEqual(plan.map(p => p.command), ['npm install zod'])
+    const failed = (await c.call('package_result',
+      { caller: 'orchestration', id: 'package-00000a', result: 'failed' })).json()
+    assert.match(failed.blocker, /^blocker-/)
+    const listed = (await c.call('blockers_list', { caller: coder })).json().blockers
+    assert.equal(listed.length, 1)
+    assert.notEqual((await c.call('blocker_raise',
+      { caller: 'orchestration', team: 'team-1a2b3c' })).isError, true)
+    const found = (await c.call('blocker_research',
+      { caller: 'orchestration', work: 'work-000001' })).json()
+    assert.equal(typeof found.none, 'boolean')
+    const cleared = await c.call('blocker_clear', { caller: 'orchestration', work: 'work-000001',
+      how: 'solved' })
+    assert.equal(cleared.json().cleared, true)
+    const syn = await c.call('pass_send', { caller: coder, work: 'work-000001', kind: 'syn',
+      ids: ['goal-3c9e41'] })
+    assert.notEqual(syn.isError, true, syn.text)
+    const bad = await c.call('pass_send', { caller: coder, work: 'work-000001', kind: 'ack',
+      ids: [coder] })
+    assert.equal(bad.isError, true)
+    for (let i = 1; i <= 3; i += 1) {
+      assert.equal((await c.call('retry_step', { caller: 'orchestration', step: 's' }))
+        .json().attempt, i)
+    }
+    assert.equal((await c.call('retry_step', { caller: 'orchestration', step: 's' }))
+      .json().stopped, true)
+  } finally {
+    c.close()
+  }
+})
