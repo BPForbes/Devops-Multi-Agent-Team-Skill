@@ -38,7 +38,7 @@ const MCP_ONLY = [
   'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers', 'blocker-research',
   'blocker-try', 'blocker-pair', 'blocker-pass',
   'blocker-consult', 'blocker-advice',
-  'blocker-concern', 'blocker-park',
+  'blocker-concern', 'blocker-park', 'retry',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -204,4 +204,25 @@ test('the BA parks a client blocker; no loop pause is set, and the client answer
   const answered = runWord(dest, 'blocker-answer', { work, answer: 'yes, scope A' },
     { person: true })
   assert.equal(answered.state, 'raised')
+})
+
+test('a step retried past the limit stops the loop with a report; done clears it', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const loop = { state: 'running', ba: 'agent-0d0d0d', limit: null, reworkLimit: 3,
+    sprints: ['sprint-000001'], reports: {}, carry: {}, scopes: {}, deferred: [], pause: null,
+    waivers: {} }
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(loop))
+  const step = 'lint-gate'
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    assert.equal(runWord(dest, 'retry', { ...orch, step }).attempt, attempt)
+  }
+  const stopped = runWord(dest, 'retry', { ...orch, step })
+  assert.equal(stopped.stopped, true)
+  assert.match(stopped.report.note, /tried 3 times/)
+  const after = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
+  assert.equal(after.pause.reason, 'retry-limit')
+  assert.equal(runWord(dest, 'retry', { ...orch, step, done: true }).cleared, true)
+  assert.equal(runWord(dest, 'retry', { ...orch, step }).attempt, 1)
 })

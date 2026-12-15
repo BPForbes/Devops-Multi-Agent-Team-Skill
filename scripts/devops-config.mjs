@@ -232,3 +232,8 @@ if (isMain(import.meta.url)) {
 export function advisorModel(destInput, { roots } = {}) {
   return loadStandards(resolveDest(destInput, roots)).advisor.model
 }
+
+/** How many times a step is retried before the loop stops and reports. */
+export function retryLimit(destInput, { roots } = {}) {
+  return loadStandards(resolveDest(destInput, roots)).retry.limit
+}

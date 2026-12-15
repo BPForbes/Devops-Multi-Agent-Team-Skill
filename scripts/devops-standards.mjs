@@ -35,10 +35,11 @@ const LEAF_CHECKS = {
     'must be a model name without spaces'],
 }
 const ADVISOR_SHAPE = { model: NAME }
+const RETRY_SHAPE = { limit: INT }
 const MEMORY_SHAPE = { share: BOOL, maxBytes: INT, briefChars: INT, falsePositiveMin: INT }
 const TOP_LEVEL = [
   'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'map',
-  'memory', 'advisor',
+  'memory', 'advisor', 'retry',
 ]
 const LINTER_KEYS = ['tool', 'command', 'configFile', 'options']
 const LINT_KEYS = ['rules', 'exclude', 'exemptPublic']
@@ -184,6 +185,7 @@ export function validateStandards(standards, { languageIds = [], partial = false
     ...lintProblems(standards.lint),
     ...checkShape(standards.memory ?? {}, MEMORY_SHAPE, 'memory', mode),
     ...checkShape(standards.advisor ?? {}, ADVISOR_SHAPE, 'advisor', mode),
+    ...checkShape(standards.retry ?? {}, RETRY_SHAPE, 'retry', mode),
   ]
   return partial ? problems : [...problems, ...orderProblems(standards)]
 }

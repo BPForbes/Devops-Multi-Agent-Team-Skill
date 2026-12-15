@@ -2451,6 +2451,24 @@ const TOOLS = [
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
   },
   {
+    name: 'retry_step',
+    description: [
+      'Orchestration counts a retry of `step`. Up to the project\'s retry limit (`retry.limit`,',
+      '3 by default) a retry is allowed; past it the loop stops, the sprint loop pauses as',
+      '`retry-limit`, and the report comes back. With `done` the step worked and its count',
+      'is cleared.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, step: { type: 'string' },
+        done: { type: 'boolean' } },
+      required: ['caller', 'step'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'retry', claimed(args)),
+  },
+  {
     name: 'blocker_concern',
     description: [
       'The Business Analyst marks the blocker of work item `work` as one that concerns the',

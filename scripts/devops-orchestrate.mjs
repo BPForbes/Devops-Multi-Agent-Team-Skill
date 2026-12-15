@@ -47,7 +47,8 @@ import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { researchReaders } from './devops-blocker-readers.mjs'
 import { recordAdvice, requestConsult } from './devops-advice.mjs'
-import { advisorModel } from './devops-config.mjs'
+import { advisorModel, retryLimit } from './devops-config.mjs'
+import { RETRIES_FILE, clearRetries, countRetry, emptyRetries } from './devops-retries.mjs'
 import {
   nextSolution, recordTry, researchBlocker, startTry, storeResearch,
 } from './devops-blocker-research.mjs'
@@ -1415,6 +1416,22 @@ const WORDS = {
     blockersChange(dest, state => ({ state: pairBlocker(state, {
       id: open.id, seats: input.seats, board, at: now() }) }))
     return { blocker: open.id, pair: input.seats }
+  },
+  // Counts a retry of a step; past the limit the loop stops and reports.
+  retry({ dest, input }) {
+    if (input.done === true) {
+      ruleChange(dest, RETRIES_FILE, emptyRetries(), state => ({
+        state: clearRetries(state, { step: input.step }) }))
+      return { step: input.step, cleared: true }
+    }
+    const limit = retryLimit(dest)
+    const out = ruleChange(dest, RETRIES_FILE, emptyRetries(), state => countRetry(state, {
+      step: input.step, limit, at: now() }))
+    if (out.allowed) return { step: input.step, attempt: out.attempt, limit, allowed: true }
+    if (readLoop(dest) !== undefined) {
+      loopChange(dest, current => ({ loop: pauseLoop(current, 'retry-limit') }))
+    }
+    return { step: input.step, allowed: false, stopped: true, report: out.report }
   },
   // One advisor consult per blocker: the brief by reference, plus the model.
   'blocker-consult'({ dest, input }) {
