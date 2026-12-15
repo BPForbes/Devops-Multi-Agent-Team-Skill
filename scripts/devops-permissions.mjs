@@ -44,7 +44,8 @@ export const VERBS = Object.freeze({
   'clock-waive': row('none', 'client'), 'clock-join': row('none', 'client'),
   'clock-leave': row('none', 'client'),
   schedule: open(), 'schedule-due': open(), 'schedule-skip': row('none', 'seat'),
-  'schedule-forward': row('none', 'seat'),
+  'schedule-forward': row('none', 'seat'), 'schedule-book': row('team', 'lead', 'ba'),
+  'schedule-hold': row('none', 'seat'),
   messages: open(), 'messages.set': row('none', 'client'),
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
   budget: row('work', 'lead', 'orch'), 'budget-suggest': open(), reassign: row('work', 'lead'),
@@ -114,6 +115,7 @@ export const TOOL_VERB = Object.freeze({
   seat_fire: 'fire', fire_pending: 'fire',
   clock_status: 'clock', clock_advance: 'clock-advance', clock_report: 'clock-report',
   schedule_status: 'schedule', schedule_due: 'schedule-due', schedule_skip: 'schedule-skip',
+  schedule_book: 'schedule-book', schedule_hold: 'schedule-hold',
   schedule_forward: 'schedule-forward',
 })
 

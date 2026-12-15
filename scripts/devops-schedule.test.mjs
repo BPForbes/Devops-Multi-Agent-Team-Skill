@@ -269,3 +269,25 @@ test('clock.json held fails closed: a fact is a record, attended a list of seat 
   const good = { m: { by: 'agent-aaaaaa', attended: ['agent-aaaaaa'] } }
   assert.deepEqual(normalizeClock({ ...initialClock(), held: good }).held, good)
 })
+
+test('a lead who is another team\'s BA is never in two dailies at once', () => {
+  const roster = sharedRoster(TEAMS)
+  roster.ba = { [TEAMS[0]]: roster.lead[TEAMS[1]], [TEAMS[1]]: roster.lead[TEAMS[1]] }
+  const rows = scheduleView(initialClock(), { teams: TEAMS, roster })
+  for (let day = 2; day <= 10; day += 1) {
+    const today = rows.filter(r => r.kind === 'daily' && r.day === day && r.tick === 1)
+    const seats = today.flatMap(r => r.users).filter(s => s === roster.lead[TEAMS[1]])
+    assert.equal(seats.length, 1, `day ${day}: ${seats.length} attendances`)
+  }
+  const own = rows.find(r => r.kind === 'daily' && r.team === TEAMS[1] && r.day === 2)
+  assert.ok(own.users.includes(roster.lead[TEAMS[1]]))
+})
+
+test('a forward is refused before its meeting has taken place', () => {
+  const state = initialClock()
+  const second = rowIn(view(TEAMS, state), 'daily', TEAMS[1], 1)
+  assert.equal(second.status, 'upcoming')
+  assert.throws(() => recordForward(state, {
+    rows: view(TEAMS, state), meeting: second.id, by: 'agent-lead01', at: 't',
+  }), /has not taken place yet/)
+})

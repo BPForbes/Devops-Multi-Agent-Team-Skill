@@ -168,6 +168,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-schema-lite.mjs': 'setup-config',
   'devops-schema-lite.test.mjs': 'setup-config',
   'devops-schedule-load.mjs': 'board-state',
+  'devops-schedule-index.mjs': 'board-state',
+  'devops-schedule-index.test.mjs': 'board-state',
   'devops-schedule.mjs': 'board-state',
   'devops-schedule.test.mjs': 'board-state',
   'devops-scrum.mjs': 'planning',
