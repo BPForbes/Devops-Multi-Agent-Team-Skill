@@ -116,7 +116,7 @@ export const TOOL_VERB = Object.freeze({
   blockers_list: 'blockers', package_request: 'package-request', package_scan: 'package-scan',
   package_approve: 'package-approve', package_result: 'package-result', packages_list: 'packages',
   deadlock_resolve: 'deadlock-resolve',
-  deadlock_forward: 'deadlock-forward', loop_status: 'loop-status',
+  deadlock_forward: 'deadlock-forward', loop_status: 'loop-status', word_outcome: 'outcome',
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   budget_suggest: 'budget-suggest',

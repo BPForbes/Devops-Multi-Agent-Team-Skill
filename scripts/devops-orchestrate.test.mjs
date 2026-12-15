@@ -44,6 +44,29 @@ test('the loop\'s sign-off words: satisfied ends it, continue keeps it going', (
   assert.equal(readJsonFile(dir, '.devops/loop.json').state, 'satisfied')
 })
 
+test('loop-advance waits with tools-missing while a profile language has no tool', () => {
+  const tool = 'dmat-no-such-tool'
+  const local = { languages: [{ id: 'nolang', toolchain: {
+    verify: `${tool} --version`, install: [`install ${tool}`],
+  } }] }
+  const dir = projectWith({
+    [path.join(THOUGHTS, 'board.json')]: board(),
+    '.devops/loop.json': {
+      ...startLoop({ ba: 'agent-0b0b0b', at: AT }), sprints: ['sprint-000001'],
+    },
+    '.devops/languages.local.json': local,
+  })
+  const profile = '| Language | Layer(s) |\n|---|---|\n| No lang (`nolang`) | core |\n'
+  fs.writeFileSync(path.join(dir, '.devops/project.md'), profile)
+  const step = runWord(dir, 'loop-advance', { caller: 'orchestration' })
+  assert.deepEqual([step.action, step.reason, step.busy], ['wait', 'tools-missing', []])
+  assert.deepEqual(step.tools, [{
+    id: 'nolang', reason: `${tool} not found on PATH`, install: [`install ${tool}`],
+  }])
+  fs.rmSync(path.join(dir, '.devops/project.md'))
+  assert.notEqual(runWord(dir, 'loop-advance', { caller: 'orchestration' }).reason, 'tools-missing')
+})
+
 test('messages shows the setting, and sets batches with a size', () => {
   const dir = projectWith()
   const show = () => runWord(dir, 'messages', { action: 'show' })

@@ -44,7 +44,7 @@ const returnedFrom = (goal, sprint) => (goal.history ?? [])
   .some(event => event.event === 'returned' && event.from === sprint)
 
 /** The Orchestrator's report on a closed sprint: the goals done and the ones the client approved. */
-export function sprintReport(board, { sprint, at }) {
+export function sprintReport(board, { sprint, at, checks = [] }) {
   const row = board.sprints[sprint]
   need(row?.status === 'closed', `sprint ${sprint} is not closed`)
   const goals = Object.entries(board.goals)
@@ -53,7 +53,7 @@ export function sprintReport(board, { sprint, at }) {
   const reviews = meetingsOf(board, sprint, 'review').map(m => m.record ?? {})
   return {
     sprint, name: row.name, closed: row.closed, made_by: 'orchestration', made_at: at,
-    done, approved,
+    done, approved, checks,
     unfinished: goals.filter(([, g]) => returnedFrom(g, sprint)).map(([id]) => id),
     feedback: reviews.flatMap(record => record.feedback ?? []),
     newGoals: reviews.flatMap(record => record.newGoals ?? []),
@@ -140,12 +140,17 @@ function stalled(loop) {
  * What the loop does next: nothing once the client is satisfied. It runs on
  * its own until the requested work is done, and pauses whenever it needs the
  * person: a question, a limit they set, a stall, or, when `continueEachSprint`
- * (high `sprints` strictness), the end of every sprint.
+ * (high `sprints` strictness), the end of every sprint. It waits with
+ * `tools-missing` while a tool the project's languages need is not installed,
+ * and after a sprint's report with `checks-red` until every failing check
+ * (tests, lint, build) has passed again.
  */
-export function nextStep(loop, board, { idle = [], seats = [], continueEachSprint = false } = {}) {
+export function nextStep(loop, board, context = {}) {
+  const { idle = [], seats = [], continueEachSprint = false, tools = [], checks = [] } = context
   if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
   const wait = reason => ({ action: 'wait', reason, idle })
   if (loop.pause) return wait(loop.pause.reason)
+  if (tools.length > 0) return { ...wait('tools-missing'), tools }
   const open = loop.sprints.at(-1)
   if (open === undefined) return wait('no-sprint')
   const report = latestReport(loop)
@@ -153,6 +158,7 @@ export function nextStep(loop, board, { idle = [], seats = [], continueEachSprin
     const missing = openSeatGaps(loop, board, open, seats)
     return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
   }
+  if (checks.length > 0) return { ...wait('checks-red'), checks }
   if (report.ba === null) return wait('ba-signature')
   const pause = reason => ({ action: 'pause', reason })
   if (loop.limit != null && loop.sprints.length >= loop.limit) return pause('limit')
@@ -204,11 +210,31 @@ export function stallStep(loop, stuck, at) {
   return { action: 'replan', loop: { ...loop, replans: replans + 1, stuckAfter: at } }
 }
 
+const LEDGER_COLUMNS = 8
+const ATTEMPT_COLUMN = 4
+const RED_STATUS = new Set(['open', 'escalated'])
+
+/**
+ * The checks (tests, lint, build) whose latest ledger row is a failure. The
+ * ledger holds failures and their fixes only, so a check with no row never
+ * failed here and is not red.
+ */
+export function redChecks(ledger = '') {
+  const latest = new Map()
+  for (const line of ledger.split('\n')) {
+    const cells = line.split(' | ')
+    if (cells.length !== LEDGER_COLUMNS || cells[0].startsWith('time')) continue
+    const attempt = Number(cells[ATTEMPT_COLUMN])
+    latest.set(cells[1], { check: cells[1], attempt, status: cells.at(-1) })
+  }
+  return [...latest.values()].filter(row => RED_STATUS.has(row.status))
+}
+
 const OPEN_STATES = new Set(['assigned', 'accepted', 'held'])
 
 /** Whether the finished work may be published to the publication branch. */
-export function publicationReady(loop, board) {
-  const blockers = []
+export function publicationReady(loop, board, { checks = [] } = {}) {
+  const blockers = checks.map(row => `the check "${row.check}" is failing (${row.status})`)
   if (loop?.state !== 'satisfied') {
     blockers.push('the client has not signed off (the loop is not satisfied)')
   }

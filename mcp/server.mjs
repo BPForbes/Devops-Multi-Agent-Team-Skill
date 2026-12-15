@@ -133,6 +133,9 @@ const hostOf = caller => (BOUND_SEAT !== undefined && BOUND_SEAT === caller
 const seatCaller = () => BOUND_SEAT ?? 'orchestration'
 
 /** The seat a tool call acts as: the bound seat, else the caller it names. */
+const WORD_NAME_CHARS = 64
+const ISO_TIME_CHARS = 40
+
 const claimedCaller = (args, orchOnly = false) =>
   BOUND_SEAT ?? args.caller ?? (orchOnly ? undefined : args.agent) ?? 'orchestration'
 
@@ -2649,6 +2652,35 @@ const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
       return orch.runWord(projectDir(args), 'loop-status', claimed(args))
+    },
+  },
+  {
+    name: 'word_outcome',
+    description: [
+      'After a call that timed out or gave no clear answer: what became of that word since',
+      '`since`. The log is read first (applied, refused or unknown). The board, the clock,',
+      'the loop and the tree are then read, and `decision` says what to do: `done`, `fix`,',
+      '`rerun` (nothing was written, so running it again is safe) or `hold` (the state',
+      'moved: read it and report before anything runs again). Changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest,
+        word: {
+          type: 'string', maxLength: WORD_NAME_CHARS, description: 'The word, e.g. loop-advance.',
+        },
+        since: {
+          type: 'string', maxLength: ISO_TIME_CHARS, description: 'ISO time the call started.',
+        },
+      },
+      required: ['word'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => {
+      const { dest: _dest, ...input } = args
+      return orch.runWord(projectDir(args), 'outcome', { ...claimed(args), ...input })
     },
   },
   {

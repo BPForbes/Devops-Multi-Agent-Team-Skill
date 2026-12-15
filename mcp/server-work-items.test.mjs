@@ -900,6 +900,7 @@ test('day 10: with the review due, finishing work passes the gate; logging new w
 
 const LEAD_OF = Object.freeze({ [TEAM]: SEAT.lead, [OTHER_TEAM]: SEAT.otherLead })
 const DAY_TICKS = 32
+const MINUTE_MS = 60000
 const MAX_STEPS = 400
 
 /** Finished work keeps the clock from waiting on any seat. */
@@ -1002,6 +1003,28 @@ test('a refused write names what failed and leaves every file byte for byte', as
   const done = await callAs(dest, SEAT.lead, 'goal_status', { goal: 'goal-000000' })
   assert.equal(done.isError, true)
   assert.match(done.text, /goal-000000/)
+  assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
+})
+
+test('word_outcome reads the state after an unclear call and writes nothing', async () => {
+  const { dest } = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+  })
+  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  const before = files()
+  const ahead = new Date(Date.now() + MINUTE_MS).toISOString()
+  const ask = since => callAs(dest, SEAT.coder, 'word_outcome', { word: 'loop-advance', since })
+  const quiet = await ask(ahead)
+  assert.equal(quiet.isError, false, quiet.text)
+  const view = JSON.parse(quiet.text)
+  assert.match(view.outcome, /unknown/)
+  assert.deepEqual([view.decision, view.state.changed], ['rerun', []])
+  const past = new Date(Date.now() - MINUTE_MS).toISOString()
+  const moved = await ask(past)
+  assert.equal(JSON.parse(moved.text).decision, 'hold')
+  const bare = await callAs(dest, SEAT.coder, 'word_outcome', {})
+  assert.equal(bare.isError, true)
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
