@@ -5,6 +5,11 @@ row (`work_assign`) is its per-seat child and carries the hours and the
 budget. Team-board items ([department-pods.md](department-pods.md)) are a
 different thing and are unchanged.
 
+An assignment may carry a **brief** (`work_assign`, `brief`): the
+`objective`, the `output` wanted, the `tools` to use and the `boundaries`.
+The objective and the output are required when a brief is given. The brief
+is stored on the row, so the seat does not have to guess what done means.
+
 Every word here is run as `runWord(dest, word, input)`. The caller is the
 agent hash of the bound seat, `orchestration`, or the person; how that is
 decided is in [board.md](board.md), Identity. A word a caller may not run is
