@@ -86,7 +86,9 @@ goal's refined points. `commit.budgets` gives each goal its 85% budget
 (`capacityFor` over its range, in points and ticks), the corner floor, the
 efficiency of the next point (1 at the most a point can buy, 0.5 at the
 buffer limit) and `buffer_limit`, past which each point buys under half the
-best gain. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
+best gain. The capacity brief lists `oversized`: goals whose 85% budget is
+more than one coder can do in a sprint (272 ticks, 34 points), to split or
+spike. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
 tab of the plan).
 
 **Log, then attend.** While a meeting that takes a seat is due, that seat's
@@ -132,8 +134,10 @@ exist. rho is reported; the commit chance does not use it yet.
 **Idle seats.** A seat is listed for firing when it held the clock for 3
 ticks and showed no activity for as long. Logging or finishing work,
 comments, threads and hand-offs each mark the seat active, so a seat that
-is asking or circling back is not idle. Thinking makes no call and cannot
-be seen. The clock only lists the seat, with the payload (`seat`, `kind`,
+is asking or circling back is not idle. Thinking makes no call, so the
+stop hook marks it: each turn a seat ends (`Stop`, `SubagentStop`) renews
+its mark, and records its tokens and active time in `.devops/effort.jsonl`.
+The clock only lists the seat, with the payload (`seat`, `kind`,
 `reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
 logs the fired seat, its team, its replacement (same role) and the work
 handed off.

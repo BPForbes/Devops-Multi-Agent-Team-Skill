@@ -42,8 +42,8 @@ export const GATE_ALLOW = Object.freeze([
 /**
  * S-23: the tools that show a seat is not idle. Logging or finishing work,
  * asking and answering (threads) and circling back (hand-offs) each renew the
- * seat's activity mark on the clock. Thinking makes no call, so it cannot be
- * seen: a seat that only thinks is listed after 3 ticks, and the BA decides.
+ * seat's activity mark on the clock. Thinking makes no call: the stop hook
+ * (devops-effort.mjs, markThinking) renews the mark when a seat's turn ends.
  */
 export const ACTIVITY_TOOLS = Object.freeze([
   'work_accept', 'work_hours', 'work_complete', 'work_comment',
