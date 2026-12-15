@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   FOCUS_PLACEHOLDER, capacityRecord, capacitySeats, commitChance, deliveredPoints, planAgainst,
-  planningCommit, rawPoints, sharedGoals,
+  oversizedGoals, planningCommit, rawPoints, seatSprintPoints, sharedGoals,
   seatTicks, velocityOf,
 } from './devops-capacity.mjs'
 
@@ -128,6 +128,10 @@ test('planningCommit takes given ranges, else cold ranges on points; unsized goa
   })
   assert.ok(sized.pr_fits > 0.85 && sized.pr_fits < 1)
   assert.equal(typeof sized.max_te, 'number')
+  assert.deepEqual(sized.budgets.map(b => b.goal), ['goal-1', 'goal-2'])
+  const [first] = sized.budgets
+  assert.ok(Math.abs(first.budget - (4.5 + 1.0364 * 7 / 6)) < 1e-3, 'S-16: TE + z sigma')
+  assert.equal(first.ticks, Math.ceil(first.budget * 8))
 })
 
 test('planningCommit with every goal unsized never reports certainty', () => {
@@ -137,4 +141,12 @@ test('planningCommit with every goal unsized never reports certainty', () => {
   })
   assert.equal(out.pr_fits, null)
   assert.deepEqual(out.unsized, ['goal-1'])
+})
+
+test('S-16: a goal whose 85% budget is more than one coder\'s sprint is flagged to split', () => {
+  const board = { goals: { 'goal-1': { points: 4 }, 'goal-2': { points: 30 }, 'goal-3': {} } }
+  assert.equal(seatSprintPoints(), 34, 'a coder works 272 ticks a sprint')
+  const flagged = oversizedGoals(board, ['goal-1', 'goal-2', 'goal-3'])
+  assert.deepEqual(flagged.map(row => [row.goal, row.flag]), [['goal-2', 'split-or-spike']])
+  assert.ok(flagged[0].budget > 34)
 })
