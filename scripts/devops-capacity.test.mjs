@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   FOCUS_PLACEHOLDER, capacityRecord, capacitySeats, commitChance, deliveredPoints, planAgainst,
   oversizedGoals, planningCommit, rawPoints, seatSprintPoints, sharedGoals,
-  seatTicks, velocityOf,
+  seatTicks, spreadOf, velocityOf,
 } from './devops-capacity.mjs'
 
 const TEAM_SEATS = [
@@ -33,7 +33,7 @@ function boardOf(deliveries) {
   const board = { goals: {}, sprints: {}, allocations: {} }
   deliveries.forEach((points, i) => {
     const id = `s${i + 1}`
-    board.goals[`g${i}`] = { state: 'done', points }
+    board.goals[`g${i}`] = { state: 'done', points, sprint: id }
     board.goals[`open${i}`] = { state: 'doing', points: 99 }
     board.sprints[id] = { status: 'closed' }
     board.allocations[id] = { teams: [{ team: 'A', goals: [`g${i}`, `open${i}`] }] }
@@ -44,6 +44,32 @@ function boardOf(deliveries) {
 test('deliveredPoints counts only done goals of the team', () => {
   assert.equal(deliveredPoints(boardOf([30]), 's1', 'A'), 30)
   assert.equal(deliveredPoints(boardOf([30]), 's1', 'B'), 0)
+})
+
+test('a goal returned to the backlog and done in a later sprint counts there only', () => {
+  const board = boardOf([30, 40])
+  board.goals.late = { state: 'done', points: 5, sprint: 's2' }
+  board.allocations.s1.teams[0].goals.push('late')
+  board.allocations.s2.teams[0].goals.push('late')
+  assert.equal(deliveredPoints(board, 's1', 'A'), 30)
+  assert.equal(deliveredPoints(board, 's2', 'A'), 45)
+})
+
+test('the record takes a measured f with its label, and sigma_C from the velocity', () => {
+  const measured = capacityRecord({ seats: TEAM_SEATS, focus: { value: 0.5, source: 'measured' } })
+  assert.deepEqual([measured.f, measured.f_source], [0.5, 'measured'])
+  assert.equal(measured.capacity_points, 67.75)
+  assert.equal(measured.sigma_source, 'placeholder')
+  const velocity = velocityOf(boardOf([20, 30, 40]), 'A')
+  const record = capacityRecord({ seats: TEAM_SEATS, velocity })
+  assert.deepEqual([record.sigma_c, record.sigma_source], [10, 'measured'])
+})
+
+test('the split flag follows the cutoff given, else the placeholder', () => {
+  const item = { low: 2, points: 4, high: 9 }
+  assert.equal(spreadOf(item).flag, undefined)
+  assert.equal(spreadOf(item, 0.25).flag, 'split-or-spike')
+  assert.equal(spreadOf({ points: 4 }), undefined)
 })
 
 test('velocity needs 3 closed sprints, has a sample sd, plans against the smaller', () => {

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance, clockLine,
-  clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld, meetingId,
+  CLOCK_CONFIG, JOINT, MEETING_TICKS, advance, advanceClock, calendarLabel, canAdvance,
+  chargedTicks, clockLine,
+  STALL_ORDER, clockView, compareClock, dueMeetings, indexOf, initialClock, join, leave, markHeld,
+  meetingId,
   meetingsOf,
-  positionOf, report, sprintCalendar, takesSeat, ticksForPoints, timeNotes, waive,
+  positionOf, report, sprintCalendar, takesSeat, ticksForPoints, timeNotes, touch, waive,
 } from './devops-clock.mjs'
 import { expectedOrder, stepSprint } from './devops-clock-sprint-steps.mjs'
 
@@ -107,6 +109,22 @@ test('lockstep in the live clock: a seat finishes the tick; a held seat is liste
   out = advance(state, { teams: [], working, ticks: 20 })
   assert.equal(out.moved, 3, 'the clock passes the ticks both seats finished')
   assert.deepEqual(out.stop.seats, [peer])
+})
+
+test('an activity mark is the team front; a seat active in the last 3 ticks is not delayed', () => {
+  const peer = 'agent-222222'
+  const working = [SEAT, peer]
+  let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 2, tick: 2 }) }
+  state = report(state, { seat: peer, idle: true, ticks: 3, teams: [] }).state
+  state = touch(state, SEAT)
+  assert.equal(state.agents[SEAT].active, state.agents[peer].through)
+  assert.deepEqual(advance(state, { teams: [], working, ticks: 1 }).delayed, [])
+  state = report(state, { seat: peer, idle: true, ticks: 3, teams: [] }).state
+  const [late] = advance(state, { teams: [], working, ticks: 1 }).delayed
+  assert.deepEqual([late.seat, late.held, late.fire.order], [SEAT, 6, STALL_ORDER])
+  assert.equal(report(state, { seat: SEAT, idle: true, ticks: 1, teams: [] })
+    .state.agents[SEAT].active, state.agents[SEAT].active, 'a report keeps the mark')
+  assert.throws(() => touch(state, ''), /names its seat/)
 })
 
 test('a report counts working ticks per item, 8 a point, and stops before the next meeting', () => {
@@ -351,4 +369,16 @@ test('a leads-only meeting takes its own team\'s lead and BA, not another team\'
   assert.equal(takesSeat(mine, 'agent-b00001', leads), false, 'team B lead is not held by A')
   assert.equal(takesSeat(mine, 'agent-coder1', leads), false, 'a coder works through it')
   assert.equal(takesSeat({ ...mine, leadsOnly: false }, 'agent-coder1', leads), true)
+})
+
+test('two seats on one goal in the same ticks are charged the elapsed ticks once (S-31)', () => {
+  assert.equal(chargedTicks([[0, 7], [0, 7]]), 8)
+  assert.equal(chargedTicks([[0, 7], [4, 11]]), 12)
+  assert.equal(chargedTicks([[0, 3], [8, 9]]), 6)
+  assert.equal(chargedTicks([]), 0)
+  let state = { ...initialClock(), now: indexOf({ sprint: 1, day: 3, tick: 6 }) }
+  state = report(state, { seat: 'agent-111111', work: 'work-aaaaaa', ticks: 4, teams: [] }).state
+  state = report(state, { seat: 'agent-222222', work: 'work-bbbbbb', ticks: 4, teams: [] }).state
+  const spans = Object.values(state.items).flatMap(item => item.spans)
+  assert.equal(chargedTicks(spans), 4, 'both seats worked the same four ticks')
 })

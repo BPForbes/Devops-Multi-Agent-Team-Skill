@@ -5,9 +5,12 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { CLOCK_FILE, initialClock } from './devops-clock.mjs'
 import {
-  GAP_CAP_MS, POINT_MINUTES, activeMsBetween, effortBetween, humanMinutesFromPoints,
-  observedRatio, parseTranscript, tokensBetween, updateRatio, virtualMinutes,
+  EFFORT_FILE, GAP_CAP_MS, POINT_MINUTES, activeMsBetween, effortBetween, hookRecord,
+  humanMinutesFromPoints, markThinking, observedRatio, parseTranscript, recordStop, tokensBetween,
+  updateRatio,
+  virtualMinutes,
 } from './devops-effort.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
 
@@ -69,4 +72,71 @@ test('the command line prints one effort record', () => {
   const record = JSON.parse(ran.stdout)
   assert.equal(record.active_ms, 31000)
   assert.equal(record.tokens.output_tokens, 40)
+})
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-effort.mjs')
+
+/** A project folder with a transcript; `started` gives it a clock file. */
+function hookProject({ started = true } = {}) {
+  const dir = tempDir('effort-hook-')
+  const transcript = path.join(dir, 'session.jsonl')
+  fs.writeFileSync(transcript, LINES)
+  if (started) {
+    fs.mkdirSync(path.join(dir, '.devops'))
+    fs.writeFileSync(path.join(dir, CLOCK_FILE), '{}')
+  }
+  const input = {
+    session_id: 's1', transcript_path: transcript, cwd: dir, hook_event_name: 'Stop',
+  }
+  return { dir, transcript, input, file: path.join(dir, EFFORT_FILE) }
+}
+
+test('a stop hook input gives one record from the first entry to the newest', () => {
+  const { input } = hookProject()
+  const record = hookRecord(input, { seat: 'agent-111111' })
+  assert.deepEqual([record.session, record.event, record.seat], ['s1', 'Stop', 'agent-111111'])
+  assert.deepEqual([record.from, record.to], [at(0), at(600)])
+  assert.equal(record.tokens.output_tokens, 60)
+  assert.equal(record.active_ms, 30000 + 1000 + GAP_CAP_MS)
+})
+
+test('each stop measures only what is new since the session\'s last record', () => {
+  const { input, transcript, file } = hookProject()
+  assert.equal(recordStop(JSON.stringify(input), {}).tokens.output_tokens, 60)
+  assert.equal(recordStop(JSON.stringify(input), {}), undefined, 'nothing new, nothing written')
+  const more = { type: 'assistant', timestamp: at(660), message: { id: 'm3', usage: usage(7, 9) } }
+  fs.appendFileSync(transcript, `${JSON.stringify(more)}\n`)
+  const second = recordStop(JSON.stringify(input), { DEVOPS_SEAT: 'agent-222222' })
+  assert.deepEqual([second.from, second.to, second.seat], [at(600), at(660), 'agent-222222'])
+  assert.equal(second.tokens.output_tokens, 9, 'the entry at the last stop is not counted twice')
+  assert.equal(second.active_ms, 60000)
+  assert.equal(fs.readFileSync(file, 'utf8').trim().split('\n').length, 2)
+})
+
+test('a project that never started its clock is not measured', () => {
+  const { input, file } = hookProject({ started: false })
+  assert.equal(recordStop(JSON.stringify(input), {}), undefined)
+  assert.equal(fs.existsSync(file), false)
+})
+
+test('the hook command never fails the session: bad input and a missing transcript exit 0', () => {
+  const { input, file } = hookProject()
+  const run = stdin =>
+    spawnSync(process.execPath, [SCRIPT, 'hook'], { input: stdin, encoding: 'utf8' })
+  assert.equal(run('not json').status, 0)
+  assert.equal(run(JSON.stringify({ ...input, transcript_path: '/nowhere.jsonl' })).status, 0)
+  assert.equal(fs.existsSync(file), false, 'neither wrote a record')
+  assert.equal(run(JSON.stringify(input)).status, 0)
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).session, 's1')
+})
+
+test('a seat whose turn ended is marked active on the clock (thinking is not idle)', async () => {
+  const { dir, input } = hookProject()
+  fs.writeFileSync(path.join(dir, CLOCK_FILE), JSON.stringify(initialClock()))
+  const record = recordStop(JSON.stringify(input), { DEVOPS_SEAT: 'agent-333333' })
+  assert.equal(await markThinking(dir, record), true)
+  const clock = JSON.parse(fs.readFileSync(path.join(dir, CLOCK_FILE), 'utf8'))
+  assert.equal(typeof clock.agents['agent-333333'].active, 'number')
+  assert.equal(await markThinking(dir, { ...record, seat: 'not-a-seat' }), false)
+  assert.equal(await markThinking(dir, { ...record, active_ms: 0 }), false, 'no time, no mark')
 })

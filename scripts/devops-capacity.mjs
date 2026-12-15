@@ -38,12 +38,15 @@ export function rawPoints(seats, config = CLOCK_CONFIG) {
   return pointsForTicks(ticks, config)
 }
 
-/** Points of the team's goals that are done in the sprint. */
+/**
+ * Points of the team's goals that were done in the sprint. A goal returned to
+ * the backlog and finished in a later sprint counts there, not here.
+ */
 export function deliveredPoints(board, sprint, team) {
   const row = board.allocations?.[sprint]?.teams.find(t => t.team === team)
   return (row?.goals ?? [])
     .map(goal => board.goals[goal])
-    .filter(goal => goal?.state === 'done')
+    .filter(goal => goal?.state === 'done' && goal.sprint === sprint)
     .reduce((sum, goal) => sum + (goal.points ?? 0), 0)
 }
 
@@ -56,7 +59,7 @@ function sampleSd(values, mean) {
 
 /** Mean and sd of delivered points over the last three closed sprints; null before that. */
 export function velocityOf(board, team) {
-  const closed = Object.entries(board.sprints)
+  const closed = Object.entries(board.sprints ?? {})
     .filter(([id, row]) => row.status === 'closed' && teamPlayed(board, id, team))
     .slice(-VELOCITY_SPRINTS)
   if (closed.length < VELOCITY_SPRINTS) return null
@@ -72,18 +75,24 @@ const teamPlayed = (board, sprint, team) =>
 export const planAgainst = (capacity, velocityMean) =>
   velocityMean === null || velocityMean === undefined ? capacity : Math.min(capacity, velocityMean)
 
-/** The record the capacity meeting stores: R beside C, with the placeholder labels. */
-export function capacityRecord({ seats, f = FOCUS_PLACEHOLDER, velocity = null, shared = [] }) {
+const PLACEHOLDER_FOCUS = Object.freeze({ value: FOCUS_PLACEHOLDER, source: 'placeholder' })
+
+/**
+ * The record the capacity meeting stores: R beside C. `focus` is the focus
+ * factor with its label ({ value, source }); sigma_C is the deviation of the
+ * last three velocities once they exist, else the placeholder share of C.
+ */
+export function capacityRecord({ seats, focus = PLACEHOLDER_FOCUS, velocity = null, shared = [] }) {
   const raw = rawPoints(seats)
-  const capacity = f * raw
+  const capacity = focus.value * raw
   return {
     seats: seats.map(s => ({ agent: s.agent, role: s.role, working_ticks: seatTicks(s.role) })),
     raw_points: raw,
-    f,
-    f_source: f === FOCUS_PLACEHOLDER ? 'placeholder' : 'measured',
+    f: focus.value,
+    f_source: focus.source,
     capacity_points: capacity,
-    sigma_c: SIGMA_C_SHARE * capacity,
-    sigma_source: 'placeholder',
+    sigma_c: velocity === null ? SIGMA_C_SHARE * capacity : velocity.sd,
+    sigma_source: velocity === null ? 'placeholder' : 'measured',
     velocity,
     plan_against: velocity !== null && velocity.mean < capacity ? 'velocity' : 'capacity',
     plan_points: planAgainst(capacity, velocity?.mean),
@@ -150,16 +159,17 @@ export function sharedGoals(board, sprint, team) {
  * The commit block Sprint Planning stores: the chance the chosen goals fit
  * the capacity record's plan points. A goal takes its range from
  * `estimates` ({ goal, low, likely, high }), else the cold-start range around
- * its refined points; a goal with neither is listed as `unsized`.
+ * its refined points (with the measured `multipliers` once they exist); a
+ * goal with neither is listed as `unsized`.
  */
-export function planningCommit(board, { capacity, goals, estimates = [] }) {
+export function planningCommit(board, { capacity, goals, estimates = [], multipliers }) {
   const given = new Map(estimates.map(e => [e.goal, e]))
   const items = []
   const unsized = []
   for (const goal of goals) {
     const range = given.get(goal) ?? { likely: board.goals[goal]?.points }
     if (range.likely === undefined) unsized.push(goal)
-    else items.push(rangeOf(range))
+    else items.push(rangeOf(range, multipliers))
   }
   if (unsized.length > 0) {
     // A goal with no estimate has no spread: any chance stated would be false.
@@ -206,13 +216,13 @@ export function oversizedGoals(board, goals, multipliers) {
 
 /**
  * The spread of a refined item given as low, points (likely) and high:
- * sigma/TE, and `split-or-spike` when above SPLIT_CUTOFF. Undefined when the
- * item gives no range.
+ * sigma/TE, and `split-or-spike` when above `cutoff` (the measured one, else
+ * the placeholder). Undefined when the item gives no range.
  */
-export function spreadOf({ low, points, high }) {
+export function spreadOf({ low, points, high }, cutoff = SPLIT_CUTOFF) {
   if (low === undefined && high === undefined) return undefined
   const range = rangeOf({ low, likely: points, high })
   const { te, sigma } = pert(range.low, range.likely, range.high)
   const spread = sigma / te
-  return { low, high, spread, ...(spread > SPLIT_CUTOFF ? { flag: 'split-or-spike' } : {}) }
+  return { low, high, spread, ...(spread > cutoff ? { flag: 'split-or-spike' } : {}) }
 }

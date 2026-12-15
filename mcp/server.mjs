@@ -46,7 +46,7 @@ import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
 import { demandedRole } from '../scripts/devops-duty.mjs'
-import { isItemId, isTeamId } from '../scripts/devops-ids.mjs'
+import { isAgentId, isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
 import { afterHandoff, memoryTools } from './memory-tools.mjs'
@@ -62,7 +62,7 @@ import {
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
-import { waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
+import { isActivity, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
 import {
   addVisionNote, forwardDeadlock, raiseDeadlock, resolveDeadlock, stalledGoals, teamOfGoal,
 } from '../scripts/devops-vision.mjs'
@@ -180,7 +180,7 @@ const NEW_TOOLS = new Set([
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
-  'memory_override_record', 'clock_status', 'clock_advance', 'clock_report',
+  'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -1320,7 +1320,8 @@ const TOOLS = [
     name: 'thread_open',
     description: [
       'Open a virtual PR thread on a goal (and optionally one of its items): a question,',
-      'review point or check-in. The server stamps your role.',
+      'review point or check-in. The server stamps your role. `to` names the seat the thread',
+      'is opened to (a circle back with another agent): it joins the thread and costs no ticks.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1332,7 +1333,7 @@ const TOOLS = [
         agent: { type: 'string' },
         team: { type: 'string' },
         body: { type: 'string' },
-        kind: { enum: COMMENT_KINDS },
+        kind: { enum: COMMENT_KINDS }, to: { type: 'string' },
       },
       required: ['goal', 'topic', 'agent', 'team', 'body'],
       additionalProperties: false,
@@ -1341,7 +1342,7 @@ const TOOLS = [
     run: (args, { role }) => boardChange(args, board => {
       const done = commentOn(board, {
         goal: args.goal, kind: args.kind, role, caller: claimedCaller(args), text: args.body,
-        at: now(),
+        to: args.to, at: now(),
       })
       return { ...done, board: titledThread(done, args) }
     }),
@@ -1942,12 +1943,16 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => {
-      const known = knownSeats(dirOf(args), board).seats
-      const nextRole = (after, done) => demandedRole(after, { ...done, known })
-      const { id, agent } = args
-      return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
-    }),
+    run: args => {
+      const out = boardChange(args, board => {
+        const known = knownSeats(dirOf(args), board).seats
+        const nextRole = (after, done) => demandedRole(after, { ...done, known })
+        const { id, agent } = args
+        return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
+      })
+      orch.stampClosedWork(dirOf(args), args.id)
+      return out
+    },
   },
   {
     name: 'team_board_open',
@@ -2599,6 +2604,29 @@ const TOOLS = [
     run: args => runAsSeat(args, 'clock'),
   },
   {
+    name: 'meeting_brief',
+    description: [
+      'Read-only: the brief a lead walks into a meeting with. Give `id` (a board meeting id or',
+      'a clock meeting id), or `kind` and `team` (the team\'s open sprint unless `sprint` is',
+      'given). Every kind returns its items of concern. Capacity adds f, the velocity and the',
+      'record the meeting would store; planning adds the capacity record, the candidate goals',
+      'with a suggested budget each and the stored commit chance; daily adds work over budget;',
+      'refinement adds the split cutoff and items far from their estimate; retro adds the',
+      'measured figures, each labelled placeholder or measured. It changes nothing and no',
+      'tool waits on it.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, id: { type: 'string' }, kind: { enum: [...MEETING_KINDS] },
+        team: { type: 'string' }, sprint: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'meeting-brief'),
+  },
+  {
     name: 'clock_advance',
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
@@ -2779,7 +2807,8 @@ const TOOLS = [
     description: [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
-      'times likely). Returns amount, points, ticks (rounded up), percent, low, likely, high,',
+      'times likely until 8 closed items measure the multipliers). Returns amount, points,',
+      'ticks (rounded up), percent, low, likely, high,',
       'confidence and cold. An estimate until measured; store it with work_budget.',
     ].join(' '),
     inputSchema: {
@@ -3461,6 +3490,21 @@ function meetingGate(tool, args) {
   if (due !== undefined) throw new Error(`${tool.name} waits: ${due}`)
 }
 
+/**
+ * Marks the calling seat active on the clock after a tool that shows it is
+ * not idle (S-23). The mark never fails the call it follows.
+ */
+function markActive(tool, args) {
+  if (!isActivity(tool)) return
+  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  if (!isAgentId(seat)) return
+  try {
+    orch.clockTouch(dirOf(args), seat)
+  } catch {
+    // The work is recorded; a clock that cannot take the mark changes nothing.
+  }
+}
+
 /** Asks the permission table whether the caller may run this tool; returns the role that allowed it. */
 function authorizeCall(tool, args) {
   meetingGate(tool, args)
@@ -3496,6 +3540,7 @@ function callTool(id, params) {
     }
     checkArguments(tool, args)
     const result = tool.run(args, authorizeCall(tool, args))
+    markActive(tool, args)
     reply(id, text(STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)))
   } catch (error) {
     reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })

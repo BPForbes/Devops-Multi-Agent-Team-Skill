@@ -375,11 +375,34 @@ function carryOver(next, fromSprint, config) {
   return carry
 }
 
+/** The order a clock-stall firing quotes: what the seat was told and did not do. */
+export const STALL_ORDER = 'Report your working ticks so the shared clock can move.'
+
+/** The furthest tick any seat has worked through, never behind the clock. */
+const frontOf = state =>
+  Math.max(state.now - 1, ...Object.values(state.agents).map(row => row.through ?? -1))
+
+/**
+ * Marks `seat` active now: it logged work, asked, answered or circled back.
+ * The mark is the team's front tick, since the clock itself stands still
+ * while a seat holds it. It is the seat's lease: STALL_TICKS ticks of the
+ * team's work later, with no new mark, the seat counts as idle.
+ */
+export function touch(state, seat) {
+  need(typeof seat === 'string' && seat !== '', 'activity names its seat')
+  const next = structuredClone(state)
+  const row = next.agents[seat] ?? { through: -1, held: 0 }
+  next.agents[seat] = { ...row, active: frontOf(next) }
+  return next
+}
+
 /**
  * The seats that held the clock: `held` is how many ticks the rest of the team
  * has worked (or waited, idle) past the tick the clock stopped at. Blocked calls
- * that move nothing add nothing. At STALL_TICKS a seat is listed as delayed with
- * the fire payload the BA sends.
+ * that move nothing add nothing. A seat is listed as delayed, with the fire
+ * payload the BA sends, once it held the clock STALL_TICKS ticks and showed no
+ * activity (see touch) for as long: a seat that is asking, answering or
+ * logging is not idle.
  */
 function stalledSeats(next, seats, working, config) {
   const front = Math.max(-1, ...working.filter(s => !seats.includes(s))
@@ -388,10 +411,11 @@ function stalledSeats(next, seats, working, config) {
   const delayed = []
   for (const seat of seats) {
     next.agents[seat] = { ...(next.agents[seat] ?? { through: -1 }), held }
-    if (held < STALL_TICKS) continue
+    const quiet = front - (next.agents[seat].active ?? -Infinity)
+    if (held < STALL_TICKS || quiet < STALL_TICKS) continue
     const reason = `held the shared clock at ${labelOf(next.now, config)} `
       + `while the team worked ${held} ticks past it`
-    delayed.push({ seat, held, fire: { seat, kind: 'delayed', reason } })
+    delayed.push({ seat, held, fire: { seat, kind: 'delayed', reason, order: STALL_ORDER } })
   }
   return delayed
 }
@@ -493,20 +517,38 @@ export function report(state, {
   const recorded = Math.min(ticks, room)
   const through = recorded > 0 ? start + recorded - 1 : row.through
   if (idle) {
-    next.agents[seat] = { through, held: 0 }
+    next.agents[seat] = { ...row, through, held: 0 }
     next.log = logged(next, { event: 'idle', seat, ticks: recorded })
     return { state: next, recorded, deferred: ticks - recorded, item: undefined }
   }
-  const item = next.items[work] ?? { seat, start: next.now, ticks: 0 }
+  const item = next.items[work] ?? { seat, start: next.now, ticks: 0, spans: [] }
   if (recorded > 0 && item.ticks === 0) item.start = start
+  if (recorded > 0) item.spans = [...(item.spans ?? []), [start, start + recorded - 1]]
   item.ticks += recorded
   item.seat = seat
   const finished = done && recorded === ticks
   if (finished) item.end = Math.max(through, item.start)
   next.items[work] = item
-  next.agents[seat] = { through, held: 0 }
+  next.agents[seat] = { ...row, through, held: 0, active: Math.max(row.active ?? -1, through) }
   next.log = logged(next, { event: 'report', seat, work, ticks: recorded, done: finished })
   return { state: next, recorded, deferred: ticks - recorded, item: itemView(work, item, config) }
+}
+
+/**
+ * The ticks the spans cover, each tick once: several seats working on one
+ * item at the same time (S-31) are charged the elapsed ticks a single time.
+ * A span is [first, last] tick index, inclusive.
+ */
+export function chargedTicks(spans) {
+  const sorted = [...spans].sort((a, b) => a[0] - b[0])
+  let total = 0
+  let reach = -Infinity
+  for (const [first, last] of sorted) {
+    const from = Math.max(first, reach + 1)
+    if (last >= from) total += last - from + 1
+    reach = Math.max(reach, last)
+  }
+  return total
 }
 
 /** An item's record with its [day, tick] start and end and its points. */
