@@ -141,6 +141,13 @@ test('meeting-brief is typed with an id, or a kind and a team; the word reads an
   const brief = call(dest, 'meeting-brief', SEAT.coder, { kind: 'daily', team: TEAM })
   assert.deepEqual([brief.kind, brief.team, brief.over_budget], ['daily', TEAM, []])
   assert.equal(JSON.stringify(readBoard(dest)), before)
+  assert.deepEqual(brief.open_blockers, [])
+  const [work] = Object.entries(readBoard(dest).assignments)
+    .find(([, row]) => row.team === TEAM && row.agent === SEAT.coder && row.state === 'accepted')
+  call(dest, 'blocker-note', SEAT.coder, { work, reason: 'the API key is missing' })
+  const next = call(dest, 'meeting-brief', SEAT.coder, { kind: 'daily', team: TEAM })
+  assert.deepEqual(next.open_blockers.map(b => [b.item, b.state, b.by, b.reason]),
+    [[work, 'noted', SEAT.coder, 'the API key is missing']])
   const unknown = { id: 'meeting-000000' }
   refuses(() => call(dest, 'meeting-brief', SEAT.coder, unknown), /unknown meeting/)
 })

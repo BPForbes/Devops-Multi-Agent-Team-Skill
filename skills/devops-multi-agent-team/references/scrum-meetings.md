@@ -108,6 +108,11 @@ candidate goals with a suggested budget each, work over budget, the split
 cutoff, or the measured figures. It takes a meeting id (board or clock), or
 a kind and a team. It changes nothing and no tool waits on it.
 
+A daily brief also lists `open_blockers`: every open blocker on the team's
+work or goals, noted, raised or parked, with its item, goal, the seat that
+noted it and the reason. The lead raises the noted ones at the daily
+(`blocker_raise`).
+
 **Actual against estimate.** When a seat reports a work item done on the
 clock, the item's actual ticks are stored on its work row beside the
 estimate in force (the first close wins). An item with a budget gets a

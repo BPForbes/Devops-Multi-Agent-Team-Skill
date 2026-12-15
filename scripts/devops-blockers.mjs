@@ -16,9 +16,11 @@ const OPEN = new Set(['noted', 'raised', 'parked'])
 export const openBlockerOn = (state, item) => Object.values(state.blockers)
   .find(b => b.item === item && OPEN.has(b.state))
 
+const ITEM_ID = /^(work|goal|item)-[0-9a-f]{6}$/
+
 /** A seat notes a blocker on its item. It is not mentioned until it is raised. */
 export function noteBlocker(state, { item, by, reason, severe = false, at, mint }) {
-  need(filled(item), 'a blocker names its item')
+  need(filled(item) && ITEM_ID.test(item), 'a blocker names its item: a work, goal or item id')
   need(filled(reason), 'a blocker says what stops the work')
   const open = openBlockerOn(state, item)
   need(open === undefined, `${item} already has an open blocker (${open?.id})`)
@@ -142,10 +144,32 @@ export const isDemanding = (board, item) => board.goals?.[goalOfItem(board, item
  */
 export function sameDayRaise(state, { board, idle, at }) {
   if (idle.length === 0) return { state, raised: [] }
+  const free = b => idle.some(seat => seat !== b.by)
   const items = Object.values(state.blockers)
-    .filter(b => b.state === 'noted' && !isDemanding(board, b.item)).map(b => b.item)
+    .filter(b => b.state === 'noted' && free(b) && !isDemanding(board, b.item))
+    .map(b => b.item)
   const out = raiseBlockers(state, { items, at })
   const marked = Object.fromEntries(out.raised.map(b => [b.id, { ...b, same_day: true }]))
   return { state: { blockers: { ...out.state.blockers, ...marked } },
     raised: Object.values(marked) }
+}
+
+/** True when `team` works the blocker's item: its work row, or a row on its goal. */
+function onTeam(board, team, item) {
+  const rows = Object.entries(board.assignments ?? {})
+  return rows.some(([id, row]) => row.team === team && (id === item || row.goal === item))
+}
+
+/**
+ * The open blockers of `team` for its daily brief: each with its item, goal,
+ * state, the seat that noted it and the reason, oldest first.
+ */
+export function teamBlockers(state, board, team) {
+  return Object.values(state.blockers)
+    .filter(b => OPEN.has(b.state) && onTeam(board, team, b.item))
+    .sort((a, b) => String(a.noted).localeCompare(String(b.noted)))
+    .map(({ id, item, by, reason, severe, state: status }) => ({
+      id, item, goal: goalOfItem(board, item), state: status, by, reason,
+      ...(severe ? { severe: true } : {}),
+    }))
 }

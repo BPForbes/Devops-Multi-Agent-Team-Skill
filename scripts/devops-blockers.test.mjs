@@ -4,7 +4,7 @@ import test from 'node:test'
 import {
   blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, pairBlocker,
   passBlocker, raisedOnGoal, raiseBlockers, markClientConcern, parkBlocker, answerParked,
-  isDemanding, sameDayRaise,
+  isDemanding, sameDayRaise, teamBlockers,
 } from './devops-blockers.mjs'
 
 const SEAT = 'agent-0a0a0a'
@@ -152,4 +152,20 @@ test('with a free seat a noted blocker is raised the same day, not a demanding o
   assert.equal(out.raised[0].same_day, true)
   assert.equal(out.state.blockers[first.id].state, 'noted')
   assert.equal(isDemanding(board, 'work-000001'), true)
+  const alone = sameDayRaise(both.state, { board, idle: [SEAT], at: AT })
+  assert.deepEqual(alone.raised, [], 'the blocked seat itself is not the free seat')
+})
+
+test('a blocker names a work, goal or item id; a team sees its own open blockers', () => {
+  assert.throws(() => noted(emptyBlockers(), 'the parser'), /work, goal or item id/)
+  const board = { goals: {}, assignments: {
+    'work-000001': { goal: 'goal-00000a', team: 'team-00000a' },
+    'work-000002': { goal: 'goal-00000b', team: 'team-00000b' } } }
+  const first = noted()
+  const both = noted(first.state, 'work-000002')
+  const mine = teamBlockers(both.state, board, 'team-00000a')
+  assert.deepEqual(mine.map(b => [b.item, b.goal, b.state]),
+    [['work-000001', 'goal-00000a', 'noted']])
+  const cleared = clearBlocker(both.state, { id: first.id, how: 'key added', at: AT })
+  assert.deepEqual(teamBlockers(cleared.state, board, 'team-00000a'), [])
 })

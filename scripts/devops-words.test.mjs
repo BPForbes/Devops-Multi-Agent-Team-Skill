@@ -225,6 +225,8 @@ test('a step retried past the limit stops the loop with a report; done clears it
   assert.match(stopped.report.note, /tried 3 times/)
   const after = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
   assert.equal(after.pause.reason, 'retry-limit')
+  const lifted = clientDecision(after, { decision: 'continue', at: new Date().toISOString() })
+  assert.equal(lifted.pause, null, 'the client lifts a retry-limit pause')
   assert.equal(runWord(dest, 'retry', { ...orch, step, done: true }).cleared, true)
   assert.equal(runWord(dest, 'retry', { ...orch, step }).attempt, 1)
 })

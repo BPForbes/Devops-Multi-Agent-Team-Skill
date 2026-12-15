@@ -72,6 +72,7 @@ import {
 import { outcomeOf, readLog, recordLog, stuckCallers } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
+  teamBlockers,
   answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
   raiseBlockers, sameDayRaise, seatsOn,
 } from './devops-blockers.mjs'
@@ -942,7 +943,10 @@ const WORDS = {
     const where = briefTarget(dest, board, input)
     const lead = where.kind === 'capacity' && leadOf(board, where.team) !== undefined
     const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
-    return meetingBrief(board, { ...where, seats })
+    const brief = meetingBrief(board, { ...where, seats })
+    if (where.kind !== 'daily') return brief
+    const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
+    return { ...brief, open_blockers: teamBlockers(held, board, where.team) }
   },
   // The derived schedule of the sprint, read-only: nothing is stored for it.
   schedule({ dest }) {
