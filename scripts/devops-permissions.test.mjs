@@ -57,7 +57,7 @@ const can = (verb, caller, extra = {}, b = board()) =>
 /** The intended roles per verb, written out apart from the table so a widened row fails. */
 const CONTRACT = {
   'ba,orch': ['draft', 'goal-vision.ba'],
-  ba: ['blocker-concern', 'blocker-park',
+  ba: ['blocker-concern', 'blocker-park', 'advice-check',
     'steer', 'allocate', 'ba-document', 'ba-pass', 'loop-sign', 'deadlock-resolve', 'goal_scan',
     'report_new_approach', 'bug_report', 'work_decide'],
   anyone: ['status', 'identity', 'publication', 'push-scope', 'log', 'documents', 'loop-status',
@@ -83,7 +83,8 @@ const CONTRACT = {
     'board_allow_same_team', 'work_assign', 'catalog_finalize', 'install_devops_team',
     'ensure_gitignore', 'add_language', 'mindmap_build', 'tag_create', 'tag_pr',
     'release_version', 'ghas_plan', 'clock-advance', 'package-result'],
-  lead: ['deadlock-raise', 'deadlock-forward', 'rework-escalate', 'package-approve', 'reassign',
+  lead: ['advice-sign', 'deadlock-raise', 'deadlock-forward', 'rework-escalate',
+    'package-approve', 'reassign',
     'meeting_schedule',
     'meeting_hold',
     'goal_signoff', 'bug_issue', 'bug_filed', 'team_board_open', 'catalog_decide'],
@@ -126,7 +127,8 @@ const SCOPES = {
   'blocker-pair': 'work', 'blocker-pass': 'work', 'blocker-consult': 'work',
   'blocker-advice': 'work', 'blocker-concern': 'work', 'blocker-park': 'work',
   'blocker-answer': 'work', retry: 'none',
-  'pass-send': 'work', 'pass-retry': 'work',
+  'pass-send': 'work', 'pass-retry': 'work', 'advice-sign': 'work',
+  'advice-check': 'work',
   'goal-vision.ba': 'goal', 'goal-vision.lead': 'goal', comment: 'goal',
   'handoff_send.judge': 'goal', thread_open: 'goal', thread_reply: 'goal',
   thread_resolve: 'goal', thread_mark_read: 'goal', goal_scan: 'goal',

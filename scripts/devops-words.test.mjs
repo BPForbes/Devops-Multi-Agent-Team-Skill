@@ -39,7 +39,7 @@ const MCP_ONLY = [
   'blocker-try', 'blocker-pair', 'blocker-pass',
   'blocker-consult', 'blocker-advice',
   'blocker-concern', 'blocker-park', 'retry',
-  'pass-send', 'pass-retry', 'package-plan',
+  'pass-send', 'pass-retry', 'package-plan', 'advice-sign', 'advice-check',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -259,4 +259,37 @@ test('the install plan lists the approved package as a command and installs noth
   const out = runWord(dest, 'package-plan', {})
   assert.deepEqual(out.plan.map(p => p.command), ['npm install zod'])
   assert.equal(fs.existsSync(path.join(dest, 'node_modules')), false)
+})
+
+test('the lead signs advice, the BA checks it, and the goal records the check', () => {
+  const dest = tempDir('words-')
+  const [lead, ba, coder] = ['agent-0e0e0e', 'agent-0d0d0d', 'agent-0a0a0a']
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put('.devops/loop.json', { state: 'running', ba, limit: null, reworkLimit: 3, sprints: [],
+    reports: {}, carry: {}, scopes: {}, deferred: [], pause: null, waivers: {} })
+  put(BOARD_FILE, {
+    goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    assignments: { 'work-000001': { goal: 'goal-3c9e41', agent: coder, job: 'coder',
+      state: 'accepted', team: 'team-1a2b3c' } },
+    allocations: { 'sprint-000001': { teams: [{ team: 'team-1a2b3c', goals: ['goal-3c9e41'],
+      lead }] } },
+    teams: { 'team-1a2b3c': { lead } },
+  })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: coder, state: 'raised', reason: 'stuck',
+    advice: { state: 'unsigned', options: [{ id: 'Y1', text: 'ask ops' }] },
+  } } })
+  const work = 'work-000001'
+  assert.throws(() => runWord(dest, 'advice-check', { caller: ba, work, option: 'Y1', fits: true,
+    note: 'fits' }), /is unsigned/)
+  const signed = runWord(dest, 'advice-sign', { caller: lead, work, decision: 'sign' })
+  assert.equal(signed.decision, 'sign')
+  const checked = runWord(dest, 'advice-check', { caller: ba, work, option: 'Y1', fits: true,
+    note: 'keeps the objective' })
+  assert.equal(checked.usable, true)
+  const board = JSON.parse(fs.readFileSync(path.join(dest, BOARD_FILE), 'utf8'))
+  assert.match(board.goals['goal-3c9e41'].vision.at(-1).text, /Advice Y1 accepted/)
 })

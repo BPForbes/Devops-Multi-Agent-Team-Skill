@@ -46,7 +46,9 @@ import {
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
 import { researchReaders } from './devops-blocker-readers.mjs'
-import { recordAdvice, requestConsult } from './devops-advice.mjs'
+import {
+  baAdvice, leadAdvice, recordAdvice, requestConsult,
+} from './devops-advice.mjs'
 import { advisorModel, retryLimit } from './devops-config.mjs'
 import { PASSING_FILE, emptyPassing, retryPass, sendPass } from './devops-passing.mjs'
 import { RETRIES_FILE, clearRetries, countRetry, emptyRetries } from './devops-retries.mjs'
@@ -1472,6 +1474,30 @@ const WORDS = {
     const out = blockersChange(dest, state => requestConsult(state, {
       id: open.id, by: input.caller, reviewer, stalled, model: advisorModel(dest), at: now() }))
     return { blocker: open.id, model: advisorModel(dest), brief: out.brief }
+  },
+  // The lead signs or declines the options; unsigned advice changes nothing.
+  'advice-sign'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: leadAdvice(state, {
+      id: open.id, by: input.caller, decision: input.decision, at: now() }) }))
+    return { blocker: open.id, decision: input.decision }
+  },
+  // The BA checks a signed option against the vision and the objective; the
+  // board carries the check as a vision note.
+  'advice-check'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const out = blockersChange(dest, state => ({ state: baAdvice(state, {
+      id: open.id, by: input.caller, option: input.option, fits: input.fits, note: input.note,
+      at: now() }) }))
+    const goal = readBoard(dest).assignments?.[input.work]?.goal
+    if (input.fits && goal !== undefined) {
+      boardChange(dest, board => ({ board: addVisionNote(board, { goal, source: 'ba',
+        text: `Advice ${input.option} accepted for ${input.work}: ${input.note}`,
+        by: input.caller, at: now() }) }))
+    }
+    return { blocker: open.id, option: input.option, usable: input.fits === true, ...out }
   },
   // Orchestration stores the advisor's options, unsigned, on the blocker.
   'blocker-advice'({ dest, input }) {

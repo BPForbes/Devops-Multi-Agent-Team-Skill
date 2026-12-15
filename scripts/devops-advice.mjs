@@ -62,3 +62,43 @@ export function recordAdvice(state, { id, options, at }) {
   const advice = { ...blocker.advice, state: 'unsigned', options: named, answered: at }
   return { blockers: { ...state.blockers, [id]: { ...blocker, advice } } }
 }
+
+const DECISIONS = ['sign', 'decline']
+
+const withAdvice = (state, blocker, advice) => ({
+  blockers: { ...state.blockers, [blocker.id]: { ...blocker, advice } },
+})
+
+const adviceOf = (state, id, wanted) => {
+  const blocker = openBlocker(state, id)
+  const now = blocker.advice?.state ?? 'absent'
+  need(now === wanted, `the advice on ${id} is ${now}, not ${wanted}`)
+  return blocker
+}
+
+/** The lead signs the options or declines them; a declined set changes nothing. */
+export function leadAdvice(state, { id, by, decision, at }) {
+  need(DECISIONS.includes(decision), `the lead ${DECISIONS.join(' or ')}s`)
+  const blocker = adviceOf(state, id, 'unsigned')
+  const next = decision === 'sign' ? 'lead-signed' : 'declined'
+  return withAdvice(state, blocker, { ...blocker.advice, state: next, lead: { by, decision, at } })
+}
+
+/**
+ * The BA checks a lead-signed option against the client's vision and the
+ * board objective. Only an option that fits makes the advice usable.
+ */
+export function baAdvice(state, { id, by, option, fits, note, at }) {
+  const blocker = adviceOf(state, id, 'lead-signed')
+  need(blocker.advice.options.some(o => o.id === option), `${option} is not one of the options`)
+  need(typeof fits === 'boolean', 'say whether the option fits the vision and the objective')
+  need(filled(note), 'the check says why it fits or does not')
+  const check = { by, option, fits, note: note.trim(), at }
+  const next = fits ? 'signed' : 'declined'
+  return withAdvice(state, blocker, { ...blocker.advice, state: next, ba: check,
+    ...(fits ? { chosen: option } : {}) })
+}
+
+/** The chosen option once both have signed; unsigned advice yields nothing. */
+export const usableAdvice = blocker => (blocker.advice?.state === 'signed'
+  ? blocker.advice.options.find(o => o.id === blocker.advice.chosen) : undefined)

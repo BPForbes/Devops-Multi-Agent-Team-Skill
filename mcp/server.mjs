@@ -2451,6 +2451,39 @@ const TOOLS = [
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
   },
   {
+    name: 'advice_sign',
+    description: [
+      'The team lead signs (`decision` sign) or declines (decline) the advisor\'s options on',
+      'the blocker of work item `work`. Unsigned advice changes nothing.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        decision: { type: 'string', enum: ['sign', 'decline'] } },
+      required: ['caller', 'work', 'decision'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'advice-sign', claimed(args)),
+  },
+  {
+    name: 'advice_check',
+    description: [
+      'The Business Analyst checks one signed option (`option`, such as Y1) against the',
+      'client\'s vision and the board objective: `fits` true or false, with a `note`. A fit',
+      'makes the option usable and is written to the goal as a vision note.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, caller: { type: 'string' }, work: { type: 'string' },
+        option: { type: 'string' }, fits: { type: 'boolean' }, note: { type: 'string' } },
+      required: ['caller', 'work', 'option', 'fits', 'note'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => orch.runWord(projectDir(args), 'advice-check', claimed(args)),
+  },
+  {
     name: 'package_plan',
     description: [
       'The install command for each approved package, printed for the person or a sandbox to',

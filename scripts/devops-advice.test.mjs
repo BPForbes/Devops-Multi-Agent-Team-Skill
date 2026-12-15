@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { emptyBlockers, noteBlocker } from './devops-blockers.mjs'
-import { recordAdvice, requestConsult } from './devops-advice.mjs'
+import {
+  baAdvice, leadAdvice, recordAdvice, requestConsult, usableAdvice,
+} from './devops-advice.mjs'
 
 const AT = '2026-12-15T10:00:00Z'
 const CODER = 'agent-0a0a0a'
@@ -53,4 +55,38 @@ test('the advice is options Y1 to Yn, stored unsigned, and never a replacement',
   const advice = out.blockers[ID].advice
   assert.deepEqual(advice.options.map(o => o.id), ['Y1', 'Y2'])
   assert.equal(advice.state, 'unsigned')
+})
+
+const advised = () => {
+  const asked = ask(stateWith(failed)).state
+  const options = [{ text: 'ask ops' }, { text: 'mock it' }]
+  return recordAdvice(asked, { id: ID, options, at: AT })
+}
+const LEAD = 'agent-0e0e0e'
+const leadSigned = () => leadAdvice(advised(), { id: ID, by: LEAD, decision: 'sign', at: AT })
+
+test('unsigned advice changes nothing: it is usable only after the lead and the BA sign', () => {
+  const unsigned = advised()
+  assert.equal(usableAdvice(unsigned.blockers[ID]), undefined)
+  assert.throws(() => baAdvice(unsigned, { id: ID, by: 'agent-0d0d0d', option: 'Y1', fits: true,
+    note: 'fits', at: AT }), /is unsigned, not lead-signed/)
+  const lead = leadSigned()
+  assert.equal(usableAdvice(lead.blockers[ID]), undefined)
+  const done = baAdvice(lead, { id: ID, by: 'agent-0d0d0d', option: 'Y2', fits: true,
+    note: 'matches the vision', at: AT })
+  assert.equal(usableAdvice(done.blockers[ID]).text, 'mock it')
+})
+
+test('a declined set, or an option the BA finds off the vision, is never usable', () => {
+  const declined = leadAdvice(advised(), { id: ID, by: LEAD, decision: 'decline', at: AT })
+  assert.equal(declined.blockers[ID].advice.state, 'declined')
+  assert.equal(usableAdvice(declined.blockers[ID]), undefined)
+  const off = baAdvice(leadSigned(), { id: ID, by: 'agent-0d0d0d', option: 'Y1', fits: false,
+    note: 'outside the objective', at: AT })
+  assert.equal(off.blockers[ID].advice.state, 'declined')
+  assert.equal(usableAdvice(off.blockers[ID]), undefined)
+  assert.throws(() => baAdvice(leadSigned(), { id: ID, by: 'agent-0d0d0d', option: 'Y9',
+    fits: true, note: 'x', at: AT }), /not one of the options/)
+  assert.throws(() => leadAdvice(advised(), { id: ID, by: 'x', decision: 'maybe', at: AT }),
+    /signs|declines/)
 })
