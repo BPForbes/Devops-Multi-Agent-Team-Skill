@@ -83,6 +83,39 @@ sprint, so the held retros' ticks still pass; a sprint allocated after day 1
 tick 1 joins the clock at the next virtual sprint. At a sprint rollover the
 unfinished items come back as `carry` for the next Sprint Planning.
 
+### Meeting ids and the schedule
+
+A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`), and a
+`slot`, the older `s1-d3t2-refinement-team-ab12cd` form. Every word and tool
+that takes a meeting (`clock-waive`, `clock-join`, `schedule_skip`,
+`schedule_forward`) accepts either for one release; records are written under
+the id, and older `clock.json` files with slot keys still read as held or
+waived. The schedule (`schedule_status`, `schedule_due`, and the `due` and
+`next` rows of `clock_status`) is derived on every call from the board, the
+rosters and the clock; only `held`, `waived`, `skipped`, `forwarded` and
+`booked` are stored. The BA and QA attend one team at a time at the dailies (rotating by
+day) and both attend the joint review; the other leads forward their notes by
+tick 32 of the day (`schedule_forward`). A note not sent by then shows as
+`overdue` and does not stop the clock. Planning, refinement and retro are
+unchanged.
+
+**Booked meetings (S-06).** A team lead or the BA books a meeting of any kind
+with `schedule_book` (typed: `/devops schedule-book KIND TEAM DAY TICK SUBJECT
+USERS [TICKS] [with TEAMS]`): the teams, the attendees (agent hashes on those
+teams' rosters, from the team files and the board's allocation), the goal or
+work item it is about, the day and tick, and its length (the kind's, unless
+given). A booking in the past, across the end of a day, with a seat off the
+rosters, or over a meeting an attendee already has is refused. When it is due
+it stops the clock like the calendar's meetings and only its attendees sit
+in it; the booker or an attendee holds it with `schedule_hold`, or the person
+waives it. Circle backs are threads, not bookings.
+
+**Fast lookups (S-08).** The schedule is indexed once per call: per seat,
+its meetings sorted by start with each prefix's latest end. The double-booking
+check and `schedule_due` are then binary searches, O(log k) for a seat's k
+meetings; on 600 random bookings they accept and refuse exactly as a full
+scan does.
+
 ## Daily Scrum: stress, strain and reallocation
 
 Each developer's update still covers done, today and blockers. In

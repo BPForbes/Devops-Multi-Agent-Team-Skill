@@ -50,7 +50,10 @@ const FREE_TEXT_FIELDS = new Set([
 const AUTHOR_FIELDS = ['agent', 'by', 'author', 'caller']
 const ID_VALUE = /^[a-z]+-[0-9a-f]{6,}$/
 const HASH_VALUE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
-/** A clock calendar id, s1-d3t2-refinement-team-ab12cd, as meetingId builds it. */
+/**
+ * A clock meeting key: the id, meeting-3f9a21 (matched by ID_VALUE), or the
+ * slot, s1-d3t2-refinement-team-ab12cd, which stays valid for one release.
+ */
 const MEETING_KINDS = Object.keys(MEETING_TICKS).join('|')
 const MEETING_VALUE =
   new RegExp(`^s\\d+-d\\d+t\\d+-(?:${MEETING_KINDS})-(?:team-[0-9a-f]{6}|${JOINT})$`)

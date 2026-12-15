@@ -40,7 +40,7 @@ import {
   mintId, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
-  CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS,
+  CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS, MEETING_TICKS,
 } from '../scripts/devops-clock.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
@@ -151,6 +151,9 @@ const MAX_LOG_NOTE = 500
 const MAX_BUDGET = 100000
 /** A clock report records at most one day. */
 const MAX_REPORT_POINTS = MAX_REPORT_TICKS / CLOCK_CONFIG.ticksPerPoint
+/** The most teams and attendees one booked meeting names. */
+const MAX_BOOKED_TEAMS = 20
+const MAX_BOOKED_USERS = 50
 const MAX_REASSIGN_SEATS = 8
 const MAX_BRANCH_NAME = 200
 const MAX_EVIDENCE = 20
@@ -2578,7 +2581,8 @@ const TOOLS = [
     name: 'clock_status',
     description: [
       'The shared virtual clock: sprint, day (1-10, Mon-Fri), tick (15 virtual minutes, 32 a',
-      'day, 9 to 5), the meetings due now and next, and the seats the clock waits on. It is the',
+      'day, 9 to 5), the meetings due now and next (each with its id `meeting-xxxxxx`, its old',
+      '`slot` and who attends), and the seats the clock waits on. It is the',
       'one source of truth for the day and the sprint: quote it, never state a day yourself.',
       '`started` is false while the project has no clock file: then skip clock_report.',
     ].join(' '),
@@ -2594,7 +2598,8 @@ const TOOLS = [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
       'is due and the person is not in a meeting. It stops at a due meeting: the team lead',
-      'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
+      'holds it with meeting_hold, or the person waives it (/devops clock-waive MEETING, by id',
+      'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
       '`delayed` with the fire payload the BA sends;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
@@ -2633,6 +2638,111 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'clock-report'),
+  },
+  {
+    name: 'schedule_status',
+    description: [
+      'The meeting schedule of the sprint, derived from the board, the rosters and the clock:',
+      'each meeting with its `id` (meeting-xxxxxx) and `slot`, its teams, who attends (leads, and',
+      'the BA and QA, who attend one team at a time), and the note the other leads forward by',
+      'tick 32. Read-only; only held, waived, skipped and forwarded are stored.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule'),
+  },
+  {
+    name: 'schedule_due',
+    description: [
+      'What you attend now (meetings due that list you) and the notes you still owe as a lead',
+      '(forwards not yet sent). Read-only.',
+    ].join(' '),
+    inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-due'),
+  },
+  {
+    name: 'schedule_skip',
+    description: [
+      'An attendee skips a meeting that is not yet held, with the reason; stores the `skipped`',
+      'fact under the meeting id. `meeting` is the id or the old slot.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, meeting: { type: 'string' }, reason: { type: 'string' } },
+      required: ['meeting', 'reason'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-skip'),
+  },
+  {
+    name: 'schedule_forward',
+    description: [
+      'The lead of a team records that it forwarded the notes of a meeting whose BA or QA',
+      'was at another team (due by tick 32 of its day); stores the `forwarded` fact.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, meeting: { type: 'string' } },
+      required: ['meeting'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-forward'),
+  },
+  {
+    name: 'schedule_book',
+    description: [
+      'The lead or the BA of `team` books a meeting of any kind in the current sprint: its',
+      'day (1 to 10), tick (1 to 32), attendees (`users`, agent hashes on the rosters of',
+      '`team` and the teams in `with`) and the goal or work item it is about. `ticks`',
+      'defaults to the kind\'s length. Refused in the past, across the end of a day, or over',
+      'a meeting an attendee already has. When due it stops the clock like the calendar\'s',
+      'own meetings; hold it with schedule_hold, or the person waives it.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, team: { type: 'string' },
+        with: { type: 'array', items: { type: 'string' }, maxItems: MAX_BOOKED_TEAMS },
+        kind: { type: 'string', enum: Object.keys(MEETING_TICKS) },
+        day: { type: 'integer', minimum: 1, maximum: CLOCK_CONFIG.daysPerSprint },
+        tick: { type: 'integer', minimum: 1, maximum: CLOCK_CONFIG.ticksPerDay },
+        ticks: { type: 'integer', minimum: 1, maximum: CLOCK_CONFIG.ticksPerDay },
+        users: {
+          type: 'array', items: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+          minItems: 1, maxItems: MAX_BOOKED_USERS,
+        },
+        goal: { type: 'string' }, work: { type: 'string' },
+      },
+      required: ['team', 'kind', 'day', 'tick', 'users'],
+      additionalProperties: false,
+    },
+    argumentRules: { oneOf: [{ required: ['goal'] }, { required: ['work'] }] },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-book'),
+  },
+  {
+    name: 'schedule_hold',
+    description: [
+      'The seat that booked a meeting, or one of its attendees, records it held once it is',
+      'due, with who attended (default: the caller). Calendar meetings use meeting_hold.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        dest, meeting: { type: 'string' },
+        attended: {
+          type: 'array', items: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+          maxItems: MAX_BOOKED_USERS,
+        },
+      },
+      required: ['meeting'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'schedule-hold'),
   },
   {
     name: 'work_budget',
