@@ -128,3 +128,24 @@ export function answerParked(state, { id, answer, at }) {
   const back = { ...blocker, state: 'raised', answer: { text: answer.trim(), at } }
   return { blockers: { ...state.blockers, [id]: back } }
 }
+
+/** A goal is demanding when its priority is the first: nothing waits on it for a free seat. */
+export const DEMANDING_PRIORITY = 1
+
+const goalOfItem = (board, item) => board.assignments?.[item]?.goal ?? item
+export const isDemanding = (board, item) => board.goals?.[goalOfItem(board, item)]?.priority
+  === DEMANDING_PRIORITY
+
+/**
+ * With a seat free, a noted blocker is raised the same day unless its item is
+ * demanding; otherwise it waits for the next daily.
+ */
+export function sameDayRaise(state, { board, idle, at }) {
+  if (idle.length === 0) return { state, raised: [] }
+  const items = Object.values(state.blockers)
+    .filter(b => b.state === 'noted' && !isDemanding(board, b.item)).map(b => b.item)
+  const out = raiseBlockers(state, { items, at })
+  const marked = Object.fromEntries(out.raised.map(b => [b.id, { ...b, same_day: true }]))
+  return { state: { blockers: { ...out.state.blockers, ...marked } },
+    raised: Object.values(marked) }
+}

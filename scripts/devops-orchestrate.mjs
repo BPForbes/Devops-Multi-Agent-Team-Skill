@@ -73,7 +73,7 @@ import { outcomeOf, readLog, recordLog } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
   answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
-  raiseBlockers, seatsOn,
+  raiseBlockers, sameDayRaise, seatsOn,
 } from './devops-blockers.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installPlan, installResult, leadDecision,
@@ -778,6 +778,14 @@ function lendSignerTo(dest, input) {
   return { lent: { seat: out.seat, team: out.team, work: out.id, goal: input.signer } }
 }
 
+/** Raises the noted blockers that may not wait for the daily: a seat is free. */
+export function raiseSameDay(dest) {
+  const board = readBoard(dest)
+  const idle = idleSeats(board, knownSeats(dest, board).seats)
+  const out = blockersChange(dest, state => sameDayRaise(state, { board, idle, at: now() }))
+  return out.raised.map(blocker => `raised ${blocker.id} the same day`)
+}
+
 /** The advance's lending: best effort. */
 function keepSeatsBusy(dest) {
   try {
@@ -788,7 +796,7 @@ function keepSeatsBusy(dest) {
         word: 'loop-advance', caller: 'orchestration', ok: false, error: out.dashboardError,
       })
     }
-    const busy = { busy: out.log.map(line => line.note) }
+    const busy = { busy: [...out.log.map(line => line.note), ...raiseSameDay(dest)] }
     return out.dashboardError === undefined ? busy : { ...busy, busyError: out.dashboardError }
   } catch (error) {
     const failed = { word: 'loop-advance', caller: 'orchestration', ok: false }

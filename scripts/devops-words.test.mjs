@@ -293,3 +293,19 @@ test('the lead signs advice, the BA checks it, and the goal records the check', 
   const board = JSON.parse(fs.readFileSync(path.join(dest, BOARD_FILE), 'utf8'))
   assert.match(board.goals['goal-3c9e41'].vision.at(-1).text, /Advice Y1 accepted/)
 })
+
+test('the advance raises a noted blocker the same day when a seat is free', async () => {
+  const { raiseSameDay } = await import('./devops-orchestrate.mjs')
+  const dest = tempDir('words-')
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put(BOARD_FILE, { goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [],
+    priority: 3 } }, seatRoles: { 'agent-0b0b0b': 'coder' } })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'goal-3c9e41', by: 'agent-0a0a0a', state: 'noted', reason: 'stuck',
+  } } })
+  assert.deepEqual(raiseSameDay(dest), ['raised blocker-000001 the same day'])
+  assert.deepEqual(raiseSameDay(dest), [])
+})

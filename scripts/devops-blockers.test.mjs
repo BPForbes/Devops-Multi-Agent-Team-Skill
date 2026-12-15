@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn, pairBlocker,
   passBlocker, raisedOnGoal, raiseBlockers, markClientConcern, parkBlocker, answerParked,
+  isDemanding, sameDayRaise,
 } from './devops-blockers.mjs'
 
 const SEAT = 'agent-0a0a0a'
@@ -137,4 +138,18 @@ test('the asks in a sprint stop at the level\'s allowance; another sprint starts
     allowed: 1, at: AT }))
   assert.throws(() => parkBlocker(held, { id: ids[0], sprint: 's2', question: 'again?',
     allowed: 3, at: AT }), /already parked/)
+})
+
+test('with a free seat a noted blocker is raised the same day, not a demanding one', () => {
+  const board = { goals: { 'goal-a': { priority: 1 }, 'goal-b': { priority: 2 } },
+    assignments: { 'work-000001': { goal: 'goal-a' }, 'work-000002': { goal: 'goal-b' } } }
+  const first = noted()
+  const both = noted(first.state, 'work-000002')
+  const none = sameDayRaise(both.state, { board, idle: [], at: AT })
+  assert.deepEqual(none.raised, [])
+  const out = sameDayRaise(both.state, { board, idle: [OTHER], at: AT })
+  assert.deepEqual(out.raised.map(b => b.item), ['work-000002'])
+  assert.equal(out.raised[0].same_day, true)
+  assert.equal(out.state.blockers[first.id].state, 'noted')
+  assert.equal(isDemanding(board, 'work-000001'), true)
 })
