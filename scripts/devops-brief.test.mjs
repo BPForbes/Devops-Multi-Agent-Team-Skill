@@ -4,7 +4,7 @@ import test from 'node:test'
 import { SEAT, TEAM, makeProject } from './devops-acceptance-fixture.mjs'
 import { meetingBrief, stopOf } from './devops-brief.mjs'
 import { commitChance, goalBudget } from './devops-capacity.mjs'
-import { boxOf, mvtPoint, rangeOf } from './devops-confidence.mjs'
+import { boxOf, capacityFor, mvtPoint, rangeOf } from './devops-confidence.mjs'
 import { MEETING_KINDS } from './devops-scrum.mjs'
 import { readBoard } from './devops-orchestrate.mjs'
 
@@ -20,7 +20,7 @@ const SEATS = [{ agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'c
 const FIELDS = {
   capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
   planning: ['plan_points', 'backlog', 'capacity', 'multipliers', 'goals', 'commit'],
-  daily: ['blockers', 'done_since', 'over_budget', 'chance_to_finish'],
+  daily: ['blockers', 'done_since', 'over_budget', 'chance_to_finish', 'finish'],
   refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate'],
   review: ['done', 'closed'],
   retro: ['done', 'items', 'far_from_estimate', 'measured'],
@@ -147,7 +147,7 @@ function closed(board, sprint, points, estimate) {
     ticks: 8, points, estimate, sprint, clock_sprint: 1, end: [1, 1] } } }
 }
 
-test('the review brief bands z above 1, below -1 and leaves null sigma unbanded', () => {
+test('the review brief bands z above 1, below -1, on estimate, and no spread without sigma', () => {
   const { board, sprint } = seeded()
   const range = { low: 2, likely: 3, high: 5, cold: false }
   const band = points => {
@@ -159,44 +159,91 @@ test('the review brief bands z above 1, below -1 and leaves null sigma unbanded'
   assert.ok(late.z > 1 && late.te > 0 && late.sigma > 0)
   assert.equal(late.band, 'needs-attention')
   assert.equal(band(0.5).band, 'going-well')
-  assert.equal(band(3).band, null)
+  assert.equal(band(3).band, 'on estimate')
   const { te, sigma } = band(3)
-  assert.equal(band(te + sigma).band, null, 'z of exactly 1 is not above 1')
-  assert.equal(band(te - sigma).band, null, 'z of exactly -1 is not below -1')
+  assert.equal(band(te + sigma).band, 'on estimate', 'z of exactly 1 is not above 1')
+  assert.equal(band(te - sigma).band, 'on estimate', 'z of exactly -1 is not below -1')
   closed(board, sprint, 3, { low: 3, likely: 3, high: 3 })
   const flat = (
     meetingBrief(board, { kind: 'review', sprint, team: TEAM }).closed[0])
-  assert.equal(flat.band, null)
+  assert.equal(flat.z, null)
+  assert.equal(flat.band, 'no spread')
 })
 
-test('the planning brief gives each sized goal the MVT point over [0, budget]', () => {
+/** The MVT window of a single range: its 50% budget to its 85% budget. */
+function windowOf(range) {
+  return { low: capacityFor(0.5, boxOf(range)), high: goalBudget(range).budget }
+}
+
+test('the planning brief gives the MVT point between the 50% and 85% budgets', () => {
   const { board, sprint } = seeded()
   const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
   board.goals[goal].points = 5
   const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
     .goals.find(g => g.goal === goal)
   const range = rangeOf({ likely: 5 })
-  const want = mvtPoint(0, goalBudget(range).budget, boxOf(range)).c
-  assert.equal(row.mvt_point, want)
+  const { low, high } = windowOf(range)
+  assert.equal(row.mvt_point, mvtPoint(low, high, boxOf(range)).c)
+  assert.ok(row.mvt_point >= low && row.mvt_point <= high)
   assert.equal(row.past_stop, false, 'the next point at the commit budget is above the floor')
+})
+
+test('the planning brief takes efficiency from the stored planning budget', () => {
+  const { board, sprint } = seeded()
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.goals[goal].points = 5
+  const stored = { goal, budget: 9, efficiency: 0.4, buffer_limit: 7 }
+  board.meetings = { p1: { kind: 'planning', state: 'held', sprint, team: TEAM,
+    record: { commit: { budgets: [stored] } } } }
+  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+    .goals.find(g => g.goal === goal)
+  assert.equal(row.efficiency, 0.4)
+  assert.equal(row.buffer_limit, 7)
+  assert.equal(row.past_stop, true)
+})
+
+test('the plan worked example: the MVT point of the window [20, 24] is 22.45', () => {
+  const box = { o: [14, 16], m: [18, 20], p: [30, 40] }
+  const out = stopOf(box, { low: 20, high: 24, buffer_limit: 30, efficiency: 0.64 })
+  assert.ok(Math.abs(out.mvt_point - 22.45) < 0.01)
 })
 
 test('past_stop is true under the efficiency floor and false above it', () => {
   const range = rangeOf({ likely: 5 })
-  const budget = goalBudget(range)
-  assert.equal(stopOf(range, { ...budget, efficiency: 0.49 }).past_stop, true)
-  assert.equal(stopOf(range, { ...budget, efficiency: 0.5 }).past_stop, false)
-  assert.equal(stopOf(range, { ...budget, efficiency: 0.9 }).past_stop, false)
+  const given = { ...windowOf(range), buffer_limit: goalBudget(range).buffer_limit }
+  assert.equal(stopOf(boxOf(range), { ...given, efficiency: 0.49 }).past_stop, true)
+  assert.equal(stopOf(boxOf(range), { ...given, efficiency: 0.5 }).past_stop, false)
+  assert.equal(stopOf(boxOf(range), { ...given, efficiency: 0.9 }).past_stop, false)
 })
 
 test('the MVT point falls back to [0, buffer_limit] and is null when no window has one', () => {
   const range = rangeOf({ likely: 5 })
+  const box = boxOf(range)
   const { buffer_limit: limit } = goalBudget(range)
-  const fallback = stopOf(range, { budget: 0, buffer_limit: limit, efficiency: 0.6 })
-  assert.equal(fallback.mvt_point, mvtPoint(0, limit, boxOf(range)).c)
-  const flat = { low: 1, likely: 1, high: 1 }
-  assert.equal(stopOf(flat, { budget: 3, buffer_limit: 4, efficiency: 0.6 }).mvt_point, null)
-  assert.equal(stopOf(range, { budget: 0, buffer_limit: 0, efficiency: 0.6 }).mvt_point, null)
+  const fallback = stopOf(box, { low: 0, high: 0, buffer_limit: limit, efficiency: 0.6 })
+  assert.equal(fallback.mvt_point, mvtPoint(0, limit, box).c)
+  const flat = boxOf({ low: 1, likely: 1, high: 1 })
+  assert.equal(stopOf(flat, { low: 1, high: 3, buffer_limit: 4, efficiency: 0.6 }).mvt_point, null)
+  assert.equal(stopOf(box, { low: 0, high: 0, buffer_limit: 0, efficiency: 0.6 }).mvt_point, null)
+})
+
+test('the review brief lists every team closed items of the sprint, each with its team', () => {
+  const { board, sprint } = seeded()
+  const estimate = { low: 2, likely: 3, high: 5, cold: false }
+  const row = team => ({ goal: 'g', team, state: 'done', actual: {
+    ticks: 8, points: 3, estimate, sprint, clock_sprint: 1, end: [1, 1] } })
+  board.assignments = { c1: row(TEAM), c2: row('another-team') }
+  const rows = meetingBrief(board, { kind: 'review', sprint, team: TEAM }).closed
+  assert.deepEqual(rows.map(r => r.team).sort(), ['another-team', TEAM].sort())
+})
+
+test('the daily brief returns finish with its Z beside the percent', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 16, ITEMS)
+  const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
+  const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
+  assert.equal(brief.finish.percent, brief.chance_to_finish)
+  assert.ok(Math.abs(brief.finish.z - want.z) < 0.005, `${brief.finish.z} vs ${want.z}`)
 })
 
 test('a review band changes at one sigma, not two: 1.5 needs attention, -1.5 goes well', () => {
@@ -210,10 +257,10 @@ test('a review band changes at one sigma, not two: 1.5 needs attention, -1.5 goe
   }
   assert.equal(at(1.01).band, 'needs-attention')
   assert.equal(at(1.5).band, 'needs-attention')
-  assert.equal(at(0.99).band, null)
+  assert.equal(at(0.99).band, 'on estimate')
   assert.equal(at(-1.01).band, 'going-well')
   assert.equal(at(-1.5).band, 'going-well')
-  assert.equal(at(-0.99).band, null)
+  assert.equal(at(-0.99).band, 'on estimate')
 })
 
 test('the daily chance is rounded to one decimal: not the raw value, not a whole number', () => {
