@@ -33,7 +33,12 @@ export function buildTools(tools) {
   for (const tool of tools) {
     if (seen.has(tool.name)) throw new Error(`two tools are named ${tool.name}`)
     seen.add(tool.name)
-    if (!isDefined(tool)) continue
+    if (!isDefined(tool)) {
+      if (!Object.hasOwn(OUTPUT_SHAPES, tool.name)) {
+        throw new Error(`${tool.name} lists no output shape`)
+      }
+      continue
+    }
     if (Object.hasOwn(OUTPUT_SHAPES, tool.name)) {
       throw new Error(`${tool.name} is defined and also listed in OUTPUT_SHAPES`)
     }

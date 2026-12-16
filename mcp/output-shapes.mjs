@@ -193,7 +193,10 @@ export const OUTPUT_SHAPES = Object.freeze({
     by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', raised: 'scalar',
     state: 'scalar', text: 'scalar',
   },
-  ideas_list: { documents: 'array', idea: 'object', vision: 'array' },
+  ideas_list: {
+    documents: 'array', idea: 'object', ideas: 'any', vision: 'array', with_ba: 'any',
+    with_client: 'any', with_lead: 'any',
+  },
   install_devops_team: {
     candidates: 'array', commands: 'array', created: 'array', dest: 'scalar', dryRun: 'scalar',
     kit: 'object', languages: 'array', replaced: 'array', same: 'array', services: 'array',
@@ -209,7 +212,7 @@ export const OUTPUT_SHAPES = Object.freeze({
   loop_advance: { action: 'scalar', busy: 'array', idle: 'array', reason: 'scalar' },
   loop_report_sign: { next: 'object', signed: 'scalar' },
   loop_status: {
-    ba: 'scalar', deferred: 'array', limit: 'any', next: 'object', pause: 'any',
+    ba: 'scalar', client: 'any', deferred: 'array', limit: 'any', next: 'object', pause: 'any',
     reports: 'object', reworkLimit: 'scalar', sprints: 'array', started: 'scalar',
     state: 'scalar', team: 'object', waivers: 'object',
   },
@@ -304,7 +307,9 @@ export const OUTPUT_SHAPES = Object.freeze({
     project: 'scalar', relationNotes: 'array', sections: 'array', status: 'scalar',
     statusNote: 'scalar', title: 'scalar',
   },
-  strictness_show: { guidance: 'object', levels: 'object', roles: 'object', scale: 'scalar' },
+  strictness_show: {
+    guidance: 'object', levels: 'object', role: 'any', roles: 'object', scale: 'scalar',
+  },
   symbol_find: { definitions: 'array', dest: 'scalar', name: 'scalar', usedBy: 'array' },
   tag_create: {
     applied: 'scalar', commit: 'scalar', dest: 'scalar', next: 'scalar', note: 'scalar',
@@ -391,4 +396,11 @@ export function withFormatWarning(name, value, log) {
   log(`devops-mcp: ${problem}`)
   const formatWarning = `the call ran; its result breaks the agreed format: ${problem}`
   return { ...value, formatWarning }
+}
+
+/** The keys of a result that its tool's format does not name; a tool with no format names none. */
+export function unnamedKeys(name, value) {
+  const shape = shapeOf(name)
+  if (shape === undefined || !isRecord(value)) return []
+  return Object.keys(value).filter(key => !Object.hasOwn(shape, key))
 }

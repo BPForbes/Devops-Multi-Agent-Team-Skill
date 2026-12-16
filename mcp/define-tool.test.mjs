@@ -81,8 +81,10 @@ test('defineTool needs a name, a run function and an output; buildTools refuses 
   assert.throws(() => defineTool({ name: 'x', run }), /output/)
   assert.throws(() => defineTool({ name: 'x', output: NO_RESULT }), /run function/)
   const one = defineTool({ name: 'one', run, output: NO_RESULT })
-  assert.deepEqual(buildTools([one, { name: 'two', run }]).map(tool => tool.name), ['one', 'two'])
+  const legacy = { name: 'status', run }
+  assert.deepEqual(buildTools([one, legacy]).map(tool => tool.name), ['one', 'status'])
   assert.throws(() => buildTools([one, { name: 'one', run }]), /two tools are named one/)
+  assert.throws(() => buildTools([{ name: 'no_shape_tool', run }]), /lists no output shape/)
 })
 
 test('recording merges results by union, and a key of two kinds becomes any', () => {

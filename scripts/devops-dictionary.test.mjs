@@ -82,9 +82,17 @@ function firstTable(text) {
   return lines.slice(start, end === -1 ? undefined : end).join('\n')
 }
 
+/**
+ * The number of dictionary entries. Change it when a row is added or removed on purpose: the
+ * doc table and the code are compared with each other, so only this pin catches a row deleted
+ * from both.
+ */
+const DICTIONARY_ROWS = 39
+
 test('the reference file table is exactly the dictionary table, row for row', () => {
   const doc = firstTable(fs.readFileSync(DOC, 'utf8'))
-  assert.equal(doc.split('\n').length, DICTIONARY.length + 2, 'one row per entry and a header')
+  assert.equal(DICTIONARY.length, DICTIONARY_ROWS, 'a row was added or removed: update the pin')
+  assert.equal(doc.split('\n').length, DICTIONARY_ROWS + 2, 'one row per entry and a header')
   assert.equal(doc, dictionaryTable(), 'regenerate it: node scripts/devops-dictionary.mjs table')
 })
 
