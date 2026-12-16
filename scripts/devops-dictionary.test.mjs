@@ -91,7 +91,7 @@ const DICTIONARY_ROWS = 39
 
 test('the reference file table is exactly the dictionary table, row for row', () => {
   const doc = firstTable(fs.readFileSync(DOC, 'utf8'))
-  assert.equal(DICTIONARY.length, DICTIONARY_ROWS, 'a row was added or removed: update the pin')
+  assert.equal(DICTIONARY.length, DICTIONARY_ROWS, 'a dictionary row was added or removed; update DICTIONARY_ROWS, and the doc table, on purpose')
   assert.equal(doc.split('\n').length, DICTIONARY_ROWS + 2, 'one row per entry and a header')
   assert.equal(doc, dictionaryTable(), 'regenerate it: node scripts/devops-dictionary.mjs table')
 })

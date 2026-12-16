@@ -4,21 +4,30 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { GOAL, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
+import { GOAL, SEAT, TEAM, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
 import { openServer } from './mcp-test-client.mjs'
 import { unnamedKeys } from './output-shapes.mjs'
 
 const NEW_GOAL = 'goal-a0ffff'
 
+const CALLER = SEAT.lead
+
 /** Tools that read, with the arguments a fixture project accepts. */
 const READS = [
-  ['strictness_show', {}], ['status', {}], ['goal_status', {}], ['clock_status', {}],
-  ['packages_list', {}], ['config_get', {}], ['config_get', { path: 'lint' }],
-  ['check_toolchain', { ids: ['javascript'] }], ['ideas_list', {}], ['blockers_list', {}],
-  ['schedule_status', {}], ['loop_status', {}], ['needs_attention', {}],
-  ['dictionary_lookup', { phrase: 'circle back' }], ['list_services', {}],
+  ['strictness_show', {}], ['status', {}], ['goal_status', { goal: GOAL }], ['clock_status', {}],
+  ['packages_list', { caller: CALLER }], ['config_get', {}], ['config_get', { path: 'lint' }],
+  ['check_toolchain', { ids: ['javascript'] }], ['ideas_list', {}],
+  ['blockers_list', { caller: CALLER }], ['schedule_status', {}], ['loop_status', {}],
+  ['needs_attention', { team: TEAM, caller: CALLER }],
+  ['dictionary_lookup', { text: 'circle back' }], ['list_services', {}],
   ['get_service', { id: 'docker' }], ['roles_balance', {}], ['mindmap_status', {}],
 ]
+
+/** These two take no project folder. */
+const NO_DEST = ['list_services', 'get_service']
+
+/** The only call allowed to error: the fixture has no board for the team it asks about. */
+const EXPECTED_ERRORS = ['needs_attention']
 
 /** Tools that write and name no result key. */
 const WRITES = [
@@ -32,15 +41,19 @@ test('unnamedKeys reports only the keys a format does not name', () => {
   assert.deepEqual(unnamedKeys('strictness_show', 'text'), [])
 })
 
-test('the real results of the tools that run in a fixture project name every key', async () => {
+test('every tool called here names every key it returns, and only the expected error fails', async () => {
   const { dest } = makeProject()
   const server = await openServer(dest)
   const extra = []
   const ran = []
+  const errored = []
   try {
     for (const [name, args] of [...READS, ...WRITES]) {
-      const out = await server.call(name, { dest, ...args })
-      if (out.isError) continue
+      const out = await server.call(name, NO_DEST.includes(name) ? args : { dest, ...args })
+      if (out.isError) {
+        errored.push(name)
+        continue
+      }
       ran.push(name)
       const written = WRITES.some(([write]) => write === name)
       const keys = written ? Object.keys(out.structured) : unnamedKeys(name, out.structured)
@@ -50,6 +63,6 @@ test('the real results of the tools that run in a fixture project name every key
     server.close()
   }
   assert.deepEqual(extra, [])
-  assert.ok(ran.length >= READS.length / 2, `too few tools ran: ${ran}`)
-  assert.ok(ran.includes('board_add_goal') && GOAL !== NEW_GOAL)
+  assert.deepEqual(errored, EXPECTED_ERRORS)
+  assert.equal(ran.length, READS.length + WRITES.length - EXPECTED_ERRORS.length)
 })
