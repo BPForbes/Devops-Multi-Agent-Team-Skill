@@ -128,21 +128,32 @@ const MANAGERS = Object.freeze([
   { file: 'go.mod', tool: 'go', make: name => ['go', 'get', name] },
 ])
 
+const LISTED_MANAGERS = Object.freeze(['npm', 'pip', 'apt', 'go', 'brew'])
+
+/** The install line of a listed package from the first manager in LISTED_MANAGERS, with its tool. */
+function listedLine(install) {
+  const tool = LISTED_MANAGERS.find(manager => install?.[manager] !== undefined)
+  return tool === undefined ? undefined : { tool, command: install[tool] }
+}
+
 /**
  * The install command for each approved package, printed for the person or a
- * sandbox to run. Nothing here runs it. `manifests` are the project's files;
- * the first package manager they match is used, and a name that is not a
- * plain package name is refused so a printed command cannot carry more.
+ * sandbox to run. Nothing here runs it. A package packages.json lists uses
+ * its own install line (`listed`: package id to its install lines). Any other uses the first
+ * package manager `manifests` match, and a name that is not a plain package
+ * name is refused so a printed command cannot carry more.
  */
-export function installPlan(state, { manifests }) {
+export function installPlan(state, { manifests, listed = {} }) {
   const manager = MANAGERS.find(m => manifests.includes(m.file))
+  const note = 'run in a sandbox, then report the result with package_result'
   return pendingInstalls(state).map(request => {
-    if (manager === undefined) return { id: request.id, name: request.name, command: null,
+    const { id, name } = request
+    const line = listedLine(listed[name])
+    if (line !== undefined) return { id, name, ...line, note }
+    if (manager === undefined) return { id, name, command: null,
       note: 'no package manifest found; name the manager before installing' }
-    if (!SAFE_NAME.test(request.name)) return { id: request.id, name: request.name, command: null,
+    if (!SAFE_NAME.test(name)) return { id, name, command: null,
       note: 'not a plain package name; it is not printed as a command' }
-    return { id: request.id, name: request.name, tool: manager.tool,
-      command: manager.make(request.name).join(' '),
-      note: 'run in a sandbox, then report the result with package_result' }
+    return { id, name, tool: manager.tool, command: manager.make(name).join(' '), note }
   })
 }

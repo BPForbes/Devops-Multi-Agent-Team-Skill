@@ -1524,7 +1524,7 @@ const WORDS = {
   'package-plan'({ dest }) {
     const state = readState(dest, PACKAGE_REQUESTS_FILE, emptyRequests())
     const manifests = fs.readdirSync(dest)
-    return { plan: installPlan(state, { manifests }) }
+    return { plan: installPlan(state, { manifests, listed: listedInstalls() }) }
   },
   // Counts a retry of a step; past the limit the loop stops and reports.
   retry({ dest, input }) {
@@ -1734,6 +1734,11 @@ const requestsChange = (dest, change) => ruleChange(
 const maintainerListed = () => loadPackages()
   .filter(row => row.tier === 'default' || row.tier === 'required')
   .map(row => row.id)
+
+/** The install lines packages.json gives each package that has any, by id. */
+const listedInstalls = () => Object.fromEntries(loadPackages()
+  .filter(row => row.install !== undefined)
+  .map(row => [row.id, row.install]))
 
 /** `limits sprints 20 rework 5`: either limit, or none to show them. */
 function limitsInput(words) {

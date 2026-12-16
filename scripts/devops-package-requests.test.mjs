@@ -5,6 +5,7 @@ import {
   clientOverride, emptyRequests, installPlan, installResult, leadDecision, mayInstall,
   pendingInstalls, requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
+import { loadPackages } from './devops-packages.mjs'
 
 const CODER = 'agent-0a0a0a'
 const SECURITY = 'agent-0b0b0b'
@@ -115,6 +116,23 @@ test('the install plan prints one command per approved package and runs nothing'
   const none = installPlan(state, { manifests: [] })
   assert.ok(none.every(p => p.command === null && /no package manifest/.test(p.note)))
   assert.equal(installPlan(state, { manifests: ['go.mod'] })[0].command, 'go get zod')
+})
+
+test('a listed package prints its own install line, even with no manifest', () => {
+  const approved = name => ({ id: `package-${name}`, name, state: 'approved' })
+  const state = { requests: {
+    a: approved('shellcheck'), b: approved('actionlint'), c: approved('zod'), d: approved('tsc'),
+  } }
+  const listed = Object.fromEntries(loadPackages().map(row => [row.id, row.install]))
+  const plan = installPlan(state, { manifests: [], listed })
+  assert.deepEqual(plan.slice(0, 2).map(p => [p.tool, p.command]), [
+    ['apt', 'sudo apt-get install -y shellcheck'],
+    ['go', 'go install github.com/rhysd/actionlint/cmd/actionlint@latest'],
+  ])
+  assert.equal(plan[2].command, null)
+  assert.equal(plan[3].tool, 'npm')
+  const withNpm = installPlan(state, { manifests: ['package.json'], listed })
+  assert.equal(withNpm[2].command, 'npm install zod')
 })
 
 test('a maintainer-listed package is approved on request, with no scan or lead decision', () => {
