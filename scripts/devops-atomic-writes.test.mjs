@@ -165,12 +165,7 @@ test('a refused write leaves the story catalog, a story and the guidance as they
   assert.deepEqual(leftovers(dir), [])
 })
 
-/**
- * Tier 1, in one place: the modules that write the files a person owns (project profile and
- * standards, languages.local.json, AGENTS.md, the MCP config, .claude settings, the story files,
- * package.json and plugin.json versions, the .github files and SECURITY.md). Each may write
- * only through the fileWriter in devops-store.mjs, except the lines listed in ALLOWED.
- */
+/** Tier 1: the modules that write person-owned files. They write only through a fileWriter. */
 const TIER_ONE = [
   'devops-config.mjs', 'devops-setup.mjs', 'devops-claude-settings.mjs', 'devops-stories.mjs',
   'devops-tags.mjs', 'devops-ghas.mjs',
@@ -207,7 +202,8 @@ test('the fence catches each way of writing a file directly', () => {
     'fs.copyFileSync(a, b)', 'await fs.promises.writeFile(a, b)', 'fsp.appendFile(a, b)',
     'fs.createWriteStream(a)', "import fsp from 'node:fs/promises'", 'fs.cpSync(a, b, {})',
   ]) assert.equal(directWrites(line).length, 1, line)
-  assert.deepEqual(directWrites('writeConfig(a, b)\nfs.readFileSync(a)\n// fs.writeFileSync(a)'), [])
+  const clean = 'writeConfig(a, b)\nfs.readFileSync(a)\n// fs.writeFileSync(a)'
+  assert.deepEqual(directWrites(clean), [])
 })
 
 test('fence: tier-1 modules write only through a fileWriter, bar the listed lines', () => {
@@ -217,7 +213,8 @@ test('fence: tier-1 modules write only through a fileWriter, bar the listed line
     const allowed = (ALLOWED[name] ?? []).map(entry => entry.line)
     assert.ok((ALLOWED[name] ?? []).every(entry => entry.reason.length > 0))
     assert.deepEqual(found.filter(line => !allowed.includes(line)), [], `${name} writes directly`)
-    assert.deepEqual(allowed.filter(line => !found.includes(line)), [], `${name} allow-list is stale`)
+    const stale = allowed.filter(line => !found.includes(line))
+    assert.deepEqual(stale, [], `${name} allow-list is stale`)
   }
 })
 

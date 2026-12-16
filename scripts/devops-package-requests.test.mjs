@@ -152,7 +152,8 @@ test('any listed package prints its own line, whatever its tier or request path'
     installPlan(state, { manifests: ['package.json'], listed }).map(p => [p.name, p]))
   assert.equal(byName.docker.command, 'sudo apt-get install -y docker.io')
   assert.equal(byName['universal-ctags'].command, 'sudo apt-get install -y universal-ctags')
-  assert.equal(byName['web-tree-sitter'].command, 'npm install web-tree-sitter@0.25 tree-sitter-wasms')
+  assert.equal(byName['web-tree-sitter'].command,
+    'npm install web-tree-sitter@0.25 tree-sitter-wasms')
   assert.equal(byName.zod.command, 'npm install zod')
 })
 
