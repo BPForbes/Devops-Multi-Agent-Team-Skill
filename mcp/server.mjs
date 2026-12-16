@@ -3750,6 +3750,7 @@ const fail = (id, code, message) => (id === undefined ? undefined
 const INBOX_URI = /^devops:\/\/inbox\/(agent-[0-9a-f]{6})$/
 const INBOX_POLL_MS = 2000
 const INVALID_PARAMS = -32602
+const INTERNAL_ERROR = -32603
 const UNKNOWN_RESOURCE = -32002
 const INBOX_TEMPLATES = [
   {
@@ -4665,7 +4666,7 @@ function handle(message) {
       fail(id, -32601, `method not found: ${method}`)
     }
   } catch (error) {
-    if (isRequest) fail(id, -32603, error?.message ?? String(error))
+    if (isRequest) fail(id, INTERNAL_ERROR, error?.message ?? String(error))
   }
 }
 
