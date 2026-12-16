@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, remeasureAutopilot,
+  steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
   BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
@@ -751,9 +752,12 @@ function allocateDraft(dest, roots, by, repo = dest) {
   return withLock(loopFile, () => {
     const saved = readDraft(dest)
     if (saved === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-    const { draft, loop, report } = migrateLegacyState(dest, {
+    const moved = migrateLegacyState(dest, {
       loop: readJson(loopFile, undefined), draft: saved,
     })
+    const { loop, report } = moved
+    const draft = remeasureAutopilot(currentMap(dest, roots), moved.draft)
+    if (draft !== moved.draft) draftChange(dest, () => ({ draft }))
     need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
     const versions = { node: process.versions.node, schema: '1' }
     const mapStale = mapStaleAt(dest, roots)
