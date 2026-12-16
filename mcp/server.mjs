@@ -568,7 +568,8 @@ const RANGE_PROPERTIES = {
   confidence: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1 },
 }
 
-const TOOLS = [
+/** The tool registry; exported so a test can add a tool that fails in an unusual way. */
+export const TOOLS = [
   {
     name: 'dictionary_lookup',
     description: [
@@ -4546,7 +4547,7 @@ function checkRate(at = Date.now()) {
 }
 
 const replyError = (id, error) => reply(id, {
-  isError: true, content: [{ type: 'text', text: errorText(error.message) }],
+  isError: true, content: [{ type: 'text', text: errorText(error?.message ?? String(error)) }],
 })
 
 /**
@@ -4664,7 +4665,7 @@ function handle(message) {
       fail(id, -32601, `method not found: ${method}`)
     }
   } catch (error) {
-    if (isRequest) fail(id, -32603, error.message)
+    if (isRequest) fail(id, -32603, error?.message ?? String(error))
   }
 }
 

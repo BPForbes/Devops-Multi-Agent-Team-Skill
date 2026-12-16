@@ -1,6 +1,7 @@
 // S-49: the files a person owns are written atomically, through the fileWriter
 // factory.
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import test, { mock } from 'node:test'
@@ -255,22 +256,20 @@ test('a new file gets the umask default, never wider: 0644 under 022, 0600 under
   }
 })
 
-test('a temp file this call did not create is left alone when the exclusive open fails', () => {
+test('a temp file this call did not create is left alone, and the error propagates', () => {
   const dir = project()
   const file = path.join(dir, 'e.json')
-  const other = path.join(dir, 'other.tmp')
-  fs.writeFileSync(other, 'not ours')
-  mock.method(fs, 'openSync', () => {
-    const error = new Error('exists')
-    error.code = 'EEXIST'
-    throw error
-  })
+  fs.writeFileSync(file, KEPT)
+  mock.method(crypto, 'randomBytes', () => Buffer.from([1, 2, 3, 4]))
+  const foreign = `${file}.${process.pid}.01020304.tmp`
+  fs.writeFileSync(foreign, 'not ours')
   try {
-    assert.throws(() => writeAtomic(file, 'x'), /exists/)
+    assert.throws(() => writeAtomic(file, 'x'), { code: 'EEXIST' })
   } finally {
     mock.restoreAll()
   }
-  assert.equal(fs.readFileSync(other, 'utf8'), 'not ours')
+  assert.equal(fs.readFileSync(foreign, 'utf8'), 'not ours')
+  assert.ok(Buffer.compare(fs.readFileSync(file), KEPT) === 0)
 })
 
 test('the temp file is flushed before the rename, not only the directory', () => {
