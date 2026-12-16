@@ -82,7 +82,7 @@ import {
   teamSignOff,
 } from '../scripts/devops-teams.mjs'
 
-import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
+import { outputSchemaOf, structured, withFormatWarning } from './output-shapes.mjs'
 import { recordShape } from './record-shapes.mjs'
 import { NO_RESULT, buildTools, defineTool } from './define-tool.mjs'
 import {
@@ -4545,6 +4545,29 @@ function checkRate(at = Date.now()) {
   recentCalls.push(at)
 }
 
+const replyError = (id, error) => reply(id, {
+  isError: true, content: [{ type: 'text', text: errorText(error.message) }],
+})
+
+/**
+ * Answers a finished call. A result that breaks the tool's agreed format is
+ * still returned, with the problem beside it: the tool already ran, so a
+ * completed change must not look like a failure.
+ */
+function settle(id, tool, args, result) {
+  try {
+    markActive(tool, args)
+    const fenced = STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)
+    const shown = withFormatWarning(tool.name, fenced, message => console.error(message))
+    recordShape(tool.name, structured(shown))
+    reply(id, text(shown))
+  } catch (error) {
+    replyError(id, error)
+  }
+}
+
+const isThenable = value => typeof value?.then === 'function'
+
 function callTool(id, params) {
   const tool = TOOLS.find(t => t.name === params.name)
   if (!tool) return fail(id, INVALID_PARAMS, `unknown tool: ${params.name}`)
@@ -4556,14 +4579,10 @@ function callTool(id, params) {
     }
     checkArguments(tool, args)
     const result = tool.run(args, authorizeCall(tool, args))
-    markActive(tool, args)
-    const shown = STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)
-    recordShape(tool.name, structured(shown))
-    const problem = outputProblem(tool.name, shown)
-    need(problem === undefined, `the call ran, but its result breaks the agreed format: ${problem}`)
-    reply(id, text(shown))
+    if (!isThenable(result)) return settle(id, tool, args, result)
+    result.then(value => settle(id, tool, args, value), error => replyError(id, error))
   } catch (error) {
-    reply(id, { isError: true, content: [{ type: 'text', text: errorText(error.message) }] })
+    replyError(id, error)
   }
 }
 

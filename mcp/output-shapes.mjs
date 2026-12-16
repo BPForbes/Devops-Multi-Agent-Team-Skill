@@ -123,7 +123,7 @@ export const OUTPUT_SHAPES = Object.freeze({
     docLinesAdded: 'scalar', findings: 'array', nonBlocking: 'scalar', source: 'scalar',
   },
   config_get: {
-    dest: 'scalar', language: 'any', path: 'scalar', source: 'scalar', value: 'scalar',
+    dest: 'scalar', language: 'any', path: 'scalar', source: 'scalar', value: 'any',
   },
   config_set: {
     changed: 'scalar', dest: 'scalar', file: 'scalar', now: 'scalar', op: 'scalar',
@@ -379,4 +379,16 @@ export function outputProblem(name, value) {
     return held !== undefined && held !== null && type !== 'any' && !KIND[type](held)
   })
   return bad === undefined ? undefined : `${name}: result ${bad[0]} must be ${article(bad[1])}`
+}
+
+/**
+ * The result with a `formatWarning` beside it when it breaks the tool's agreed format. The tool
+ * already ran, so the mismatch is reported to `log` and shown, never turned into an error.
+ */
+export function withFormatWarning(name, value, log) {
+  const problem = outputProblem(name, value)
+  if (problem === undefined) return value
+  log(`devops-mcp: ${problem}`)
+  const formatWarning = `the call ran; its result breaks the agreed format: ${problem}`
+  return { ...value, formatWarning }
 }

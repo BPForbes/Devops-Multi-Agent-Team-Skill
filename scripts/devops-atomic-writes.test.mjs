@@ -272,3 +272,23 @@ test('a temp file this call did not create is left alone when the exclusive open
   }
   assert.equal(fs.readFileSync(other, 'utf8'), 'not ours')
 })
+
+test('the temp file is flushed before the rename, not only the directory', () => {
+  const dir = project()
+  const file = path.join(dir, 'f.json')
+  const flushed = []
+  const realOpen = fs.openSync
+  const fds = new Map()
+  mock.method(fs, 'openSync', (target, ...rest) => {
+    const fd = realOpen(target, ...rest)
+    fds.set(fd, String(target))
+    return fd
+  })
+  mock.method(fs, 'fsyncSync', fd => { flushed.push(fds.get(fd)) })
+  try {
+    writeAtomic(file, 'x', { fsync: true })
+  } finally {
+    mock.restoreAll()
+  }
+  assert.ok(flushed.some(name => name.endsWith('.tmp')), `flushed: ${flushed}`)
+})
