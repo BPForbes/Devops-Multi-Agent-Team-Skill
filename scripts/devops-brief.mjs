@@ -69,6 +69,9 @@ const openGoals = (board, { sprint, team }) =>
 
 const PERCENT = 100
 
+/** The percent is given to one decimal place. */
+const TENTHS = 10
+
 /** z above this needs attention; below its negative the item is going well. */
 const BAND_Z = 1
 
@@ -106,7 +109,7 @@ function chanceToFinish(board, where, seats) {
   const { pr_fits: fits } = commitChance({
     capacity: left, sigmaC: record.sigma_c ?? 0, items, rho,
   })
-  return fits * PERCENT
+  return Math.round(fits * PERCENT * TENTHS) / TENTHS
 }
 
 /** The team's open work that is over its budget. */

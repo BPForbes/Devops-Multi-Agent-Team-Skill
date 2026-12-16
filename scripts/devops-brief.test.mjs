@@ -111,7 +111,7 @@ test('the daily chance is phi of (K - R) over the spread, with rho 0 until measu
   withOpenWork(board, sprint, 16, ITEMS)
   const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS }).pr_fits * 100
   const got = dailyChance(board, sprint)
-  assert.ok(Math.abs(got - want) < 1e-9, `${got} vs ${want}`)
+  assert.ok(Math.abs(got - want) < 0.05, `${got} vs ${want}`)
   assert.ok(Math.abs(got - 93.5) < 0.1, 'the worked vector, Pr 0.935')
 })
 
@@ -126,7 +126,7 @@ test('the daily chance takes the measured rho once 3 sprints with 2 items measur
     }
   }
   const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS, rho: MEASURED_RHO })
-  assert.ok(Math.abs(dailyChance(board, sprint) - want.pr_fits * 100) < 1e-9)
+  assert.ok(Math.abs(dailyChance(board, sprint) - want.pr_fits * 100) < 0.05)
 })
 
 test('the daily chance falls back to the capacity preview, and is null with neither', () => {
@@ -138,7 +138,7 @@ test('the daily chance falls back to the capacity preview, and is null with neit
     .record
   const want = commitChance({ capacity: preview.capacity_points, sigmaC: preview.sigma_c,
     items: ITEMS }).pr_fits * 100
-  assert.ok(Math.abs(dailyChance(board, sprint, SEATS) - want) < 1e-9)
+  assert.ok(Math.abs(dailyChance(board, sprint, SEATS) - want) < 0.05)
 })
 
 /** One closed item of TEAM in `sprint` with the estimate given and `points` actual. */

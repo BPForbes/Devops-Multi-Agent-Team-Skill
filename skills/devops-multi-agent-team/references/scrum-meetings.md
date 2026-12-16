@@ -116,8 +116,14 @@ budget. rho is the measured correlation after 3 sprints, else 0, the same
 rule as the planning commit. The percent is null with no capacity or no
 sized item. The review brief lists each closed item with actual, TE, sigma
 and z (the retro's scores) and a band: z above 1 needs attention, z below -1
-is going well. The planning brief adds `mvt_point`, `efficiency` and
-`past_stop` (efficiency under 0.5) to each sized goal.
+is going well. `chance_to_finish` is rounded to one decimal place. The
+planning brief adds `mvt_point`, `efficiency` and `past_stop` to each sized
+goal. `efficiency` is taken at the 85% budget, not at the MVT point, and
+`past_stop` is true when it is under 0.5. For a single range it is about
+0.585 at that budget, so `past_stop` is false in the planning brief unless a
+range estimate or a larger budget pushes it under 0.5; it is not a live
+flag today. `mvt_point` is searched in [0, budget], then in [0, buffer_limit]
+when that window holds none, and is null when neither does.
 
 A daily brief also lists `open_blockers`: every open blocker on the team's
 work or goals, noted, raised or parked, with its item, goal, the seat that
