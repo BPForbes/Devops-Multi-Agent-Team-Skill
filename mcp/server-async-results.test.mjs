@@ -1,5 +1,5 @@
-// The server answers an async tool with its real value, and an agreed-format mismatch after a
-// tool ran is shown as a warning, not turned into an error.
+// The server answers an async tool with its real value. A format mismatch
+// after a tool ran is a warning, not an error.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -7,7 +7,7 @@ import { SEAT, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
 import { openServer } from './mcp-test-client.mjs'
 import { withFormatWarning } from './output-shapes.mjs'
 
-test('gitdiagram_read awaits its run: bad arguments are an error, the server stays up', async () => {
+test('gitdiagram_read awaits its run: bad arguments error, the server stays up', async () => {
   const { dest } = makeProject()
   const server = await openServer(dest, SEAT.coder)
   try {
