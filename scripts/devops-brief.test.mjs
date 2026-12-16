@@ -198,3 +198,39 @@ test('the MVT point falls back to [0, buffer_limit] and is null when no window h
   assert.equal(stopOf(flat, { budget: 3, buffer_limit: 4, efficiency: 0.6 }).mvt_point, null)
   assert.equal(stopOf(range, { budget: 0, buffer_limit: 0, efficiency: 0.6 }).mvt_point, null)
 })
+
+test('a review band changes at one sigma, not two: 1.5 needs attention, -1.5 goes well', () => {
+  const { board, sprint } = seeded()
+  const estimate = { low: 2, likely: 3, high: 5, cold: false }
+  const at = z => {
+    closed(board, sprint, 3, estimate)
+    const { te, sigma } = meetingBrief(board, { kind: 'review', sprint, team: TEAM }).closed[0]
+    closed(board, sprint, te + z * sigma, estimate)
+    return meetingBrief(board, { kind: 'review', sprint, team: TEAM }).closed[0]
+  }
+  assert.equal(at(1.01).band, 'needs-attention')
+  assert.equal(at(1.5).band, 'needs-attention')
+  assert.equal(at(0.99).band, null)
+  assert.equal(at(-1.01).band, 'going-well')
+  assert.equal(at(-1.5).band, 'going-well')
+  assert.equal(at(-0.99).band, null)
+})
+
+test('the daily chance is rounded to one decimal: not the raw value, not a whole number', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 16, ITEMS)
+  const raw = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS }).pr_fits * 100
+  const got = dailyChance(board, sprint)
+  assert.equal(got, Math.round(raw * 10) / 10)
+  assert.notEqual(got, raw, 'not left unrounded')
+  assert.notEqual(got, Math.round(raw), 'not rounded to a whole percent')
+})
+
+test('the commit budget leaves efficiency near 0.58, between the 0.5 floor and 0.6', () => {
+  const { board, sprint } = seeded()
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.goals[goal].points = 5
+  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+    .goals.find(g => g.goal === goal)
+  assert.ok(row.efficiency > 0.58 && row.efficiency < 0.59, `${row.efficiency}`)
+})
