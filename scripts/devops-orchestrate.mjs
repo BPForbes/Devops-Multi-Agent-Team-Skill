@@ -1659,7 +1659,8 @@ const WORDS = {
       at: now(), listed: maintainerListed(),
     }))
     if (out.request.state === 'approved') {
-      return { request: out.id, state: 'approved', next: 'Maintainer-listed: package_plan prints its install line' }
+      return { request: out.id, state: 'approved',
+        next: 'Maintainer-listed: package_plan prints its install line' }
     }
     return { request: out.id, state: 'requested', next: 'Security scans it (package_scan)' }
   },

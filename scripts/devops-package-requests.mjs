@@ -1,7 +1,8 @@
 // Package requests: Security scans first, the team lead confirms the need, and
 // only then may Orchestration install in the background. A refusal stands
 // unless the client allows the package. A required tool the maintainers list
-// in packages.json skips the scan and is installed with its own listed line. Pure rules; the words persist them.
+// in packages.json skips the scan and is installed with its own listed line.
+// Pure rules; the words persist them.
 import path from 'node:path'
 
 import { mintId } from './devops-board.mjs'

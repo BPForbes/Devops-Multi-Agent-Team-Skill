@@ -62,7 +62,8 @@ function rowProblems(row, index) {
   if (!isObject(row)) return [`${where} must be an object`]
   const needsInstall = row.tier !== 'default' && row.kind !== 'remote' && row.install === undefined
   return [...unknown(row, ROW_KEYS, where), ...fieldProblems(row, where),
-    ...npmNameProblems(row, where), ...detectProblems(row.detect, where), ...installProblems(row.install, where),
+    ...npmNameProblems(row, where), ...detectProblems(row.detect, where),
+    ...installProblems(row.install, where),
     ...(needsInstall ? [`${where}.install is needed for a ${row.tier} package`] : [])]
 }
 
