@@ -11,6 +11,7 @@ import { unnamedKeys } from './output-shapes.mjs'
 const NEW_GOAL = 'goal-a0ffff'
 
 const CALLER = SEAT.lead
+const MEETING_KINDS = ['capacity', 'planning', 'daily', 'refinement', 'review', 'retro']
 
 /** Tools that read, with the arguments a fixture project accepts. */
 const READS = [
@@ -21,6 +22,7 @@ const READS = [
   ['needs_attention', { team: TEAM, caller: CALLER }],
   ['dictionary_lookup', { text: 'circle back' }], ['list_services', {}],
   ['get_service', { id: 'docker' }], ['roles_balance', {}], ['mindmap_status', {}],
+  ...MEETING_KINDS.map(kind => ['meeting_brief', { kind, team: TEAM }]),
 ]
 
 /** These two take no project folder. */
