@@ -41,7 +41,7 @@ test('unnamedKeys reports only the keys a format does not name', () => {
   assert.deepEqual(unnamedKeys('strictness_show', 'text'), [])
 })
 
-test('every tool called here names every key it returns, and only the expected error fails', async () => {
+test('every tool called here names every key it returns; one error is expected', async () => {
   const { dest } = makeProject()
   const server = await openServer(dest)
   const extra = []
