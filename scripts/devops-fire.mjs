@@ -84,9 +84,11 @@ function freshSeat(board, mint) {
 }
 
 /**
- * When `seat` led its team, the most productive other member (not the BA)
- * leads from now on, by budgeted against logged effort; undefined when it
- * led no team, and `{ promoted: undefined }` when no member can take over.
+ * The one lead rule for a fired and a re-issued seat. When `seat` led its team,
+ * the most productive other member (not the BA) leads from now on, by budgeted
+ * against logged effort; undefined when it led no team, and `{ promoted:
+ * undefined }` when no member can take over: the lead place then stays under
+ * the seat's name, which resolves to its replacement in the same role.
  */
 function succeedLead(board, { seat, led, loopBa }) {
   if (led === undefined) return undefined
@@ -222,40 +224,40 @@ function reissueRecord(board, { seat, replacement, role, team, at }) {
   return {
     seat, replacement, role, team, at, by: ORCHESTRATION, breach: MISSING_BREACH,
     reason: earlier?.reason ?? 'the seat is missing: no live session holds its place',
-    lead: undefined, work: [], handed: [],
+    work: [], handed: [],
   }
 }
 
-/** Makes `replacement` the lead of the team `seat` led, when it led one. */
-function passLead(board, { seat, replacement }) {
-  const led = ledTeam(board, seat)
-  const row = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
-    .findLast(t => t.team === led)
-  if (row !== undefined) row.lead = replacement
-}
+/** The records of earlier firings of a seat, the newest last, each kept whole. */
+const keepEarlier = ({ earlier = [], ...record }) => [...earlier, record]
 
 /**
  * Re-issues a seat that has no live session (S-59): a replacement under a new
- * hash takes its role, team, open work and lead place, and the firing record
- * names both hashes for the Business Analyst's log. A missing Business
- * Analyst is never re-issued here: replacing one is the person's word.
+ * hash takes its role, team and open work, the lead place goes by the rule
+ * fireSeat uses, an earlier firing record is kept under `earlier`, and the
+ * firing record names both hashes for the Business Analyst's log. A missing
+ * Business Analyst is never re-issued here: replacing one is the person's word.
  */
 export function reissueSeat(given, args) {
-  const { seat, role, team = null, at, mint = mintAgentId } = args
+  const { seat, role, team = null, at, loopBa, mint = mintAgentId } = args
   need(isAgentId(seat), `not an agent hash: ${seat}`)
   need(role !== undefined && role !== ANALYST, "a missing business-analyst is the person's word")
-  const board = normalizeBoard(structuredClone(given))
-  need(board.fired?.[seat]?.replacement === undefined, `${seat} already has a replacement`)
+  const board = normalizeBoard(structuredClone(settleLoans(given).board))
+  const earlier = board.fired?.[seat]
+  need(earlier?.replacement === undefined, `${seat} already has a replacement`)
+  const lead = succeedLead(board, { seat, led: ledTeam(board, seat), loopBa })
   const replacement = freshSeat(board, mint)
-  passLead(board, { seat, replacement })
   const work = handOver(board, { seat, replacement, at })
-  passMeetings(board, { seat, to: replacement })
+  passMeetings(board, { seat, to: lead?.promoted ?? replacement })
   const fired = { ...reissueRecord(board, { seat, replacement, role, team, at }),
-    work: work.map(item => item.id), handed: work }
+    lead, work: work.map(item => item.id), handed: work }
   recordFiring(board, fired)
   const brief = fireBrief(fired, work)
-  board.fired[seat].brief = brief
-  return { board, fired: { seat, replacement, role, team, breach: MISSING_BREACH }, work, brief }
+  const history = earlier === undefined ? {} : { earlier: keepEarlier(earlier) }
+  board.fired[seat] = { ...board.fired[seat], brief, ...history }
+  return {
+    board, fired: { seat, replacement, role, team, breach: MISSING_BREACH, lead }, work, brief,
+  }
 }
 
 const BA_STALL_NOTE = 'a stalled business-analyst is raised to the person, not fired here'

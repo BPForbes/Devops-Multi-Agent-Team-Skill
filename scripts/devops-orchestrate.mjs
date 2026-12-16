@@ -626,12 +626,14 @@ function stepContext(dest, repo = dest) {
 }
 
 /**
- * What ending the loop needs read from state: the heads main lacks (git read
- * only). Open goals do not block a client who signed: the person's word wins.
+ * What ending the loop needs read from state: the heads main lacks, and the tip,
+ * date and `stale` flag of the local main it read (git read only, no fetch).
+ * Open goals do not block a client who signed: the person's word wins.
  */
 function endContext(dest, repo) {
   if (readLoop(dest)?.state !== 'satisfied') return {}
-  return { missingHeads: headsMissing(readBoard(dest), mainTrees(repo)) }
+  const { trees, ...main } = mainTrees(repo)
+  return { missingHeads: headsMissing(readBoard(dest), trees), main }
 }
 
 function draftView(draft) {
@@ -838,15 +840,20 @@ export function raiseSameDay(dest) {
   return out.raised.map(blocker => `raised ${blocker.id} the same day`)
 }
 
+/** The seats with a session on a team file, the loop's BA too; undefined when none is filed. */
+const liveSeats = (known, loopBa) => (known.length === 0 ? undefined
+  : new Set([...known.map(seat => seat.agent), loopBa]))
+
 /**
  * The presence tick (S-59): fires the seats past their lease, re-issues missing
  * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
  */
-function presenceTick(dest, delayed = []) {
+export function presenceTick(dest, delayed = []) {
   const out = boardChange(dest, board => {
     const { seats: known } = knownSeats(dest, board)
+    const loopBa = analystOf(dest)
     const { board: next, ...done } = presenceStep(board, {
-      plan: board.staffing, at: now(), known, loopBa: analystOf(dest), delayed,
+      plan: board.staffing, live: liveSeats(known, loopBa), at: now(), known, loopBa, delayed,
     })
     return { board: next, ...done }
   })

@@ -1,14 +1,18 @@
 // S-23 (fire at the lease limit) and S-59 (the presence job).
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
 
-import { SEAT, makeProject, readBoard } from './devops-acceptance-fixture.mjs'
+import { SEAT, TEAM, makeProject, readBoard } from './devops-acceptance-fixture.mjs'
 import { isFired } from './devops-board.mjs'
+import { readGit } from './devops-closure.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
 import { nextStep, startLoop } from './devops-loop.mjs'
+import { boardChange, presenceTick } from './devops-orchestrate.mjs'
 import {
-  IDLE_ORDER, gitRead, headsMissing, idleLadder, loopDone, mainTrees, openTop, presenceStep,
+  IDLE_ORDER, headsMissing, idleLadder, loopDone, mainTrees, moveNote, presenceStep,
 } from './devops-presence.mjs'
 import { STALL_ORDER } from './devops-clock.mjs'
 import { vacancies } from './devops-staffing.mjs'
@@ -104,53 +108,61 @@ test('the ladder never gives one task to two seats', () => {
   assert.deepEqual(out.idle, [hex(2)])
 })
 
-test('loopDone is false until work is done, main holds every head and the client signed', () => {
-  const state = { tasksDone: true, missingHeads: [], signed: true }
+test('loopDone is false until main holds every head and the client signed', () => {
+  const state = { missingHeads: [], signed: true }
   assert.deepEqual(loopDone(state), { done: true, blockers: [] })
   const behind = loopDone({ ...state, missingHeads: ['report-1'] })
   assert.deepEqual(behind.blockers, ['main-missing-head'])
   assert.deepEqual(loopDone({ ...state, signed: false }).blockers, ['client-sign-off'])
-  assert.deepEqual(loopDone({ ...state, tasksDone: false }).blockers, ['tasks-open'])
 })
 
 test('the loop stays alive after sign-off until main holds the pushed heads', () => {
   const loop = { ...startLoop({ ba: hex(101), at: AT }), state: 'satisfied' }
-  const board = { goals: {}, sprints: {}, reports: {} }
-  assert.equal(nextStep(loop, board, {}).action, 'none')
-  const waiting = nextStep(loop, board, { missingHeads: ['report-1'] })
+  const board = { goals: { 'goal-000001': { state: 'in_progress' } }, sprints: {}, reports: {} }
+  assert.equal(nextStep(loop, board, {}).action, 'none', 'open goals do not block a signed client')
+  const main = { tip: 'abc', at: AT, stale: true }
+  const waiting = nextStep(loop, board, { missingHeads: ['report-1'], main })
   assert.deepEqual([waiting.action, waiting.reason], ['wait', 'main-missing-head'])
-  assert.equal(nextStep(loop, board, { tasksDone: false }).reason, 'tasks-open')
+  assert.deepEqual(waiting.main, main, 'the wait says which local main it read and that it is old')
 })
 
-test('the highest-order open goals are the ones with the lowest priority number', () => {
-  const board = {
-    goals: {
-      'goal-000001': { state: 'done', priority: 1 },
-      'goal-000002': { state: 'in_progress', priority: 2 },
-      'goal-000003': { state: 'ready', priority: 3 },
-    },
-    assignments: { w1: { state: 'accepted' }, w2: { state: 'done' } },
-  }
-  assert.deepEqual(openTop(board), { goals: ['goal-000002'], work: ['w1'] })
-  assert.deepEqual(openTop({ goals: { a: { state: 'done' } }, assignments: {} }),
-    { goals: [], work: [] })
-})
+/** A fake `git` that answers each read-only call the way main's reader asks it. */
+const fakeGit = (calls, { tip = 'tip-1', at = AT } = {}) => (root, args) => {
+  calls.push(args[0])
+  if (args[0] === 'rev-parse') return `${tip}\n`
+  return args.includes('--format=%cI') ? `${at}\n` : 'tree-a\ntree-b\n'
+}
 
-test('heads are read from main with read-only git, and the loop never writes', () => {
+test('heads are read from main with read-only git and the read says it may be stale', () => {
   const calls = []
-  const git = (root, args) => {
-    calls.push(args[0])
-    return 'tree-a\ntree-b\n'
-  }
-  const trees = mainTrees('/nowhere', { git })
-  assert.deepEqual(calls, ['log'])
+  const now = Date.parse(AT) + 1000
+  const main = mainTrees('/nowhere', { git: fakeGit(calls), now })
+  assert.deepEqual([...new Set(calls)].sort(), ['log', 'rev-parse'])
+  assert.deepEqual([main.tip, main.at, main.stale], ['tip-1', AT, false])
+  const old = mainTrees('/nowhere', { git: fakeGit([]), now: Date.parse(AT) + 3 * 86400000 })
+  assert.equal(old.stale, true, 'a tip older than a day is flagged')
   const board = { reports: {
     r1: { pushed_tree: 'tree-a' }, r2: { pushed_tree: 'tree-z' }, r3: {},
   } }
-  assert.deepEqual(headsMissing(board, trees), ['r2'])
+  assert.deepEqual(headsMissing(board, main.trees), ['r2'])
   assert.deepEqual(headsMissing(board, undefined), ['r1', 'r2'], 'unreadable main holds nothing')
-  for (const write of ['push', 'merge', 'fetch', 'commit', 'branch']) {
-    assert.throws(() => gitRead('/nowhere', [write]), /only reads git state/)
+})
+
+test('read-only git refuses writes, --output, option-like refs and unlisted options', () => {
+  for (const write of ['push', 'merge', 'fetch', 'commit', 'branch', 'cat-file']) {
+    assert.throws(() => readGit('/nowhere', [write]), /only reads git state/)
+  }
+  const refused = [
+    ['log', '--output=/tmp/devops-presence-out', 'HEAD'],
+    ['log', '--format=%T', '--output', 'HEAD'],
+    ['log', '--format=%T', '-oHEAD'],
+    ['log', '--format=%T', '--exec-path=/x', 'HEAD'],
+    ['log', '-1', '--upload-pack=x', 'HEAD'],
+    ['rev-parse', '--git-dir', 'HEAD'],
+  ]
+  for (const args of refused) assert.throws(() => readGit('/nowhere', args), /not allowed/)
+  for (const ref of ['-HEAD', '--all', '..HEAD', 'a..b', 'a b', '']) {
+    assert.throws(() => readGit('/nowhere', ['log', '--format=%T', ref, '--']), /not /)
   }
 })
 
@@ -158,6 +170,58 @@ test('mainTrees reads the trees of origin/main in a real repository', () => {
   const { dest } = makeProject()
   const tree = execFileSync('git', ['-C', dest, 'rev-parse', 'origin/main^{tree}'],
     { encoding: 'utf8' }).trim()
-  assert.ok(mainTrees(dest).has(tree))
-  assert.equal(mainTrees(dest, { base: 'origin/absent' }), undefined)
+  const main = mainTrees(dest)
+  assert.ok(main.trees.has(tree))
+  assert.match(main.tip, /^[0-9a-f]{40}$/)
+  assert.equal(mainTrees(dest, { base: 'origin/absent' }).trees, undefined)
+  assert.equal(mainTrees(dest, { base: 'origin/absent' }).stale, true)
+  const out = path.join(dest, 'written')
+  assert.throws(() => readGit(dest, ['log', `--output=${out}`, 'HEAD']), /not allowed/)
+  assert.equal(fs.existsSync(out), false, 'a refused call writes nothing')
+})
+
+test('one vacancy that cannot be re-issued is skipped; the others and the ladder still run', () => {
+  const plan = plan24()
+  const [bad, good] = ['not-a-hash', plan.teams[1].seats[3].agent]
+  plan.teams[0].seats[3].agent = bad
+  const board = emptyBoard({ fired: { [bad]: { at: 'x' }, [good]: { at: 'x' } } })
+  const out = presenceStep(board, { plan, at: AT, mint: countingMint(), loopBa: hex(101) })
+  assert.deepEqual(out.reissued.map(row => row.seat), [good])
+  assert.deepEqual(out.skipped.map(row => row.seat), [bad])
+  assert.match(out.skipped[0].reason, /not an agent hash/)
+  assert.ok(Array.isArray(out.idle), 'the idle ladder ran after the failure')
+})
+
+test('a move to another role is logged as a temporary loan, not a new role', () => {
+  const seat = { id: hex(1), team: 'A', role: 'coder' }
+  const ladder = idleLadder({ seats: [seat], tasks: [{ id: 't5', team: 'A', role: 'qa' }] })
+  assert.equal(ladder.moves[0].rung, 'new-role')
+  const note = moveNote({ ...ladder.moves[0], task: { id: 't5' } })
+  assert.match(note, /temporary loan/)
+  assert.ok(!note.includes('new-role'))
+})
+
+test('the presence tick re-issues a seat whose session vanished from the team files', () => {
+  const { dest } = makeProject()
+  const dir = path.join(dest, '.devops', 'teams')
+  fs.mkdirSync(dir, { recursive: true })
+  const members = [SEAT.lead, SEAT.coder2].map(agent => ({ agent, roles: ['coder'] }))
+  fs.writeFileSync(path.join(dir, `${TEAM}.json`), JSON.stringify({ team: TEAM, members }))
+  const seat = (agent, primary = 'coder') => ({ agent, primary })
+  boardChange(dest, board => {
+    board.staffing = {
+      teams: [{ team: TEAM, lead: SEAT.lead, seats: [seat(SEAT.lead), seat(SEAT.coder),
+        seat(SEAT.coder2)] }],
+      shared: [seat(SEAT.ba, 'business-analyst')],
+    }
+    return { board }
+  })
+  const out = presenceTick(dest)
+  assert.deepEqual(out.reissued.map(row => row.seat), [SEAT.coder])
+  assert.deepEqual(out.raised, [], 'the loop BA is live')
+  const after = readBoard(dest)
+  assert.ok(after.fired[SEAT.coder].replacement)
+  assert.ok(out.log.some(line => line.note.includes(SEAT.coder)
+    && line.note.includes(after.fired[SEAT.coder].replacement)))
+  assert.equal(isFired(after, SEAT.lead), false)
 })

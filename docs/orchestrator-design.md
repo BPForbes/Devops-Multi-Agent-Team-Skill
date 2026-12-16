@@ -197,9 +197,47 @@ a handoff or a commit.
   assignment.
 - A lease that expires returns the item to the queue, emits an
   `assignment.expired` event, and triggers a one-on-one (section 5.3).
+- A seat that holds the clock for 3 ticks past its lease (the clock lists it
+  as `delayed`) is fired and replaced in the same `clock-advance`: the
+  firing is on the loop's Business Analyst's payload, a replacement under a
+  new hash takes its role, team and open work, and the lead place goes by the
+  rule `fireSeat` uses. A stalled Business Analyst is raised to the person,
+  not fired.
+- The presence tick (`presenceTick`) runs on each advance and each clock
+  advance that lists a delayed seat. It re-issues every planned seat that is
+  missing: fired with no replacement, or on no team file (the seats `seatsNow`
+  uses; the tick judges nothing while no team file exists). The Business
+  Analyst's log names both hashes, the old and the new. A missing Business
+  Analyst is never replaced by the loop: replacing it is the person's word.
+  A vacancy that cannot be re-issued is listed in `skipped`; it does not stop
+  the other vacancies or the idle ladder. A re-issue keeps an earlier firing
+  record of the seat under `earlier`.
 - A seat that is still working after its lease expired may not finish
   silently: its later completion is recorded against the old lease and
   refused if a new owner has taken the item.
+
+### 4.1b The idle ladder and the end of the loop
+
+`IDLE_ORDER` is the order an idle seat looks for work in; the first rung that
+applies is taken, and one task never goes to two seats:
+
+1. `own-team`: an unowned task of its role on its own team.
+2. `busiest-team`: the same, on the team with the most unowned work.
+3. `side-work`: refinement, spike or documentation items. The count is a
+   parameter (`sideWork`); nothing supplies it in production, so this rung is
+   unreachable there.
+4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
+   role, and the log says so.
+
+`loopDone` ends the loop only when the client has signed and main holds every
+pushed head. Open goals do not block a signed client: the person's word
+outranks them. The heads are read from the local `origin/main` with read-only
+git (`readGit`: a per-subcommand option allow-list, no `--output`, no
+dash-leading ref) and no fetch is made, so the read may be stale. The wait
+output carries `missingHeads` and `main` (`tip`, `at`, `stale`); `stale` is
+true when the tip is over a day old or cannot be read. Fetch, then advance
+again. A head merged together with other changes has a different tree and
+reads as missing (the same limit as the chain's `onBase`).
 
 ### 4.2 Item state machine
 

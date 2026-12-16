@@ -144,10 +144,10 @@ function stalled(loop) {
 }
 
 /** The step once the client signed: none only when loopDone holds, else wait for what is left. */
-function endStep({ tasksDone = true, missingHeads = [] }, wait) {
-  const { done, blockers } = loopDone({ tasksDone, missingHeads, signed: true })
+function endStep({ missingHeads = [], main }, wait) {
+  const { done, blockers } = loopDone({ missingHeads, signed: true })
   if (done) return { action: 'none', reason: 'the client is satisfied' }
-  return { ...wait(blockers[0]), missingHeads }
+  return { ...wait(blockers[0]), missingHeads, main }
 }
 
 /**

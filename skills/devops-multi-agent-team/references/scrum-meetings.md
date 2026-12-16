@@ -190,7 +190,10 @@ then `/devops clock-leave`) the clock does not move. While a meeting is due a
 seat can neither report work nor accept new work. A seat holds the clock
 while it has not finished the current tick; once the rest of the team has
 worked (or waited, idle) 3 ticks past that tick, the seat is returned as
-`delayed`, with the fire payload the Business Analyst sends (`seat_fire`).
+`delayed`, with the fire payload of a firing. The `clock-advance` word fires
+the seat itself, on the Business Analyst's payload (the BA is the sender), and
+a replacement under a new hash takes its place; no `fire` word is needed. A
+stalled Business Analyst is not fired: it is raised to the person.
 Each activity mark sets the seat's lease, `lease_expires_tick`, 3 ticks past
 the mark. A
 report records work from where the seat left off and stops before the next
