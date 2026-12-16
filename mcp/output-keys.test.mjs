@@ -1,5 +1,6 @@
-// S-48 step 5: a real result never holds a key its tool's format does not name. The live output
-// schema stays tolerant of extra keys; only this test is strict.
+// S-48 step 5: a real result never holds a key its tool's format does
+// not name. The live output schema stays tolerant of extra keys; only
+// this test is strict.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
