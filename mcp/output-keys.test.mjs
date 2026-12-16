@@ -49,7 +49,8 @@ test('every tool called here names every key it returns, and only the expected e
   const errored = []
   try {
     for (const [name, args] of [...READS, ...WRITES]) {
-      const out = await server.call(name, NO_DEST.includes(name) ? args : { dest, ...args })
+      const given = NO_DEST.includes(name) ? args : { dest, ...args }
+      const out = await server.call(name, given)
       if (out.isError) {
         errored.push(name)
         continue
