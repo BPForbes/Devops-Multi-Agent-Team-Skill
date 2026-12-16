@@ -40,6 +40,7 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
+import { headsMissing, mainTrees, presenceStep } from './devops-presence.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
@@ -620,7 +621,17 @@ function stepContext(dest, repo = dest) {
   const continueEachSprint = continuesEachSprint(strictnessOf(repo, 'sprints'))
   return {
     ...seatsNow(dest), continueEachSprint, tools: missingTools(repo), checks: checksNow(repo),
+    ...endContext(dest, repo),
   }
+}
+
+/**
+ * What ending the loop needs read from state: the heads main lacks (git read
+ * only). Open goals do not block a client who signed: the person's word wins.
+ */
+function endContext(dest, repo) {
+  if (readLoop(dest)?.state !== 'satisfied') return {}
+  return { missingHeads: headsMissing(readBoard(dest), mainTrees(repo)) }
 }
 
 function draftView(draft) {
@@ -827,9 +838,31 @@ export function raiseSameDay(dest) {
   return out.raised.map(blocker => `raised ${blocker.id} the same day`)
 }
 
+/**
+ * The presence tick (S-59): fires the seats past their lease, re-issues missing
+ * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
+ */
+function presenceTick(dest, delayed = []) {
+  const out = boardChange(dest, board => {
+    const { seats: known } = knownSeats(dest, board)
+    const { board: next, ...done } = presenceStep(board, {
+      plan: board.staffing, at: now(), known, loopBa: analystOf(dest), delayed,
+    })
+    return { board: next, ...done }
+  })
+  for (const row of [...out.fired, ...out.reissued]) {
+    const moved = { seat: row.seat, replacement: row.replacement, team: row.team }
+    replaceMember(dest, moved)
+    renameAnalyst(dest, moved)
+  }
+  logLending(dest, 'presence', out.log)
+  return out
+}
+
 /** The advance's lending: best effort. */
 function keepSeatsBusy(dest) {
   try {
+    if (readBoard(dest).staffing != null) presenceTick(dest)
     const out = lendSeats(dest)
     logLending(dest, 'loop-advance', out.log)
     if (out.dashboardError !== undefined) {
@@ -929,11 +962,13 @@ const WORDS = {
       return { value: state, ...rest }
     })
     const view = clockNow(dest)
+    const presence = out.delayed.length > 0 ? presenceTick(dest, out.delayed) : undefined
     const ba = out.delayed.length > 0 || out.carry.length > 0 ? analystOf(dest) : undefined
     return {
       moved: out.moved, stop: out.stop, clock: view.text, due: view.due,
       waiting_on: view.waiting_on,
       delayed: out.delayed, carry: out.carry, notes: out.notes, ...(ba === undefined ? {} : { ba }),
+      ...(presence === undefined ? {} : { fired: presence.fired, raised: presence.raised }),
     }
   },
   // A seat records its working ticks on its own work, or idle ticks.

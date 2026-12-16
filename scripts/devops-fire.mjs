@@ -13,6 +13,7 @@ export const FIRED = 'fired'
 const MAX_REASON = 2000
 const ANALYST = 'business-analyst'
 const CLIENT = 'client'
+const ORCHESTRATION = 'orchestration'
 /** What a seat did, in the person's terms; the BA's payload names one. */
 export const BREACHES = Object.freeze({
   ignored: 'did not do what the person said',
@@ -208,6 +209,84 @@ export function fireSeat(given, args) {
   return {
     board, fired: { seat, replacement, role, team: place.team, breach, lead }, work, brief,
   }
+}
+
+/** What a re-issued seat's brief says it was: not a breach, a place left empty. */
+export const MISSING_BREACH = Object.freeze({
+  kind: 'missing', said: 'was missing from its place in the staffing plan', ruling: undefined,
+})
+
+/** The firing record a re-issue writes: the earlier reason is kept when the seat was fired. */
+function reissueRecord(board, { seat, replacement, role, team, at }) {
+  const earlier = board.fired?.[seat]
+  return {
+    seat, replacement, role, team, at, by: ORCHESTRATION, breach: MISSING_BREACH,
+    reason: earlier?.reason ?? 'the seat is missing: no live session holds its place',
+    lead: undefined, work: [], handed: [],
+  }
+}
+
+/** Makes `replacement` the lead of the team `seat` led, when it led one. */
+function passLead(board, { seat, replacement }) {
+  const led = ledTeam(board, seat)
+  const row = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
+    .findLast(t => t.team === led)
+  if (row !== undefined) row.lead = replacement
+}
+
+/**
+ * Re-issues a seat that has no live session (S-59): a replacement under a new
+ * hash takes its role, team, open work and lead place, and the firing record
+ * names both hashes for the Business Analyst's log. A missing Business
+ * Analyst is never re-issued here: replacing one is the person's word.
+ */
+export function reissueSeat(given, args) {
+  const { seat, role, team = null, at, mint = mintAgentId } = args
+  need(isAgentId(seat), `not an agent hash: ${seat}`)
+  need(role !== undefined && role !== ANALYST, "a missing business-analyst is the person's word")
+  const board = normalizeBoard(structuredClone(given))
+  need(board.fired?.[seat]?.replacement === undefined, `${seat} already has a replacement`)
+  const replacement = freshSeat(board, mint)
+  passLead(board, { seat, replacement })
+  const work = handOver(board, { seat, replacement, at })
+  passMeetings(board, { seat, to: replacement })
+  const fired = { ...reissueRecord(board, { seat, replacement, role, team, at }),
+    work: work.map(item => item.id), handed: work }
+  recordFiring(board, fired)
+  const brief = fireBrief(fired, work)
+  board.fired[seat].brief = brief
+  return { board, fired: { seat, replacement, role, team, breach: MISSING_BREACH }, work, brief }
+}
+
+const BA_STALL_NOTE = 'a stalled business-analyst is raised to the person, not fired here'
+
+/** Whether `seat` is a Business Analyst: the loop's, or holding the role on the board. */
+const holdsAnalyst = (board, seat, loopBa) => seat === loopBa
+  || normalizeBoard(board).seatRoles[seat]?.current === ANALYST
+
+/**
+ * Fires every seat the clock listed as delayed at the lease limit (S-23), on
+ * the loop's Business Analyst's payload. The firing replaces the seat's
+ * one-on-one: a seat past its lease is replaced, not talked to. A stalled BA
+ * is raised to the person; a seat that cannot be fired is reported.
+ */
+export function fireStalled(given, { delayed, at, known = [], loopBa, mint }) {
+  const out = { board: given, fired: [], raised: [], skipped: [] }
+  for (const { fire } of delayed) {
+    if (isFired(out.board, fire.seat)) continue
+    if (holdsAnalyst(out.board, fire.seat, loopBa)) {
+      out.raised.push({ seat: fire.seat, note: BA_STALL_NOTE })
+      continue
+    }
+    try {
+      const made = fireSeat(out.board, { ...fire, by: loopBa, at, known, loopBa, mint })
+      out.board = made.board
+      out.fired.push({ ...made.fired, brief: made.brief })
+    } catch (error) {
+      out.skipped.push({ seat: fire.seat, reason: error.message })
+    }
+  }
+  return out
 }
 
 /** The firings Orchestration has not taken yet, each with its brief. */

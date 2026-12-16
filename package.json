@@ -110,6 +110,7 @@
     "scripts/devops-story-board.mjs",
     "scripts/devops-ideas.mjs",
     "scripts/devops-client-route.mjs",
+    "scripts/devops-presence.mjs",
     "scripts/devops-staffing.mjs",
     "scripts/devops-tags.mjs",
     "scripts/devops-ids.mjs",

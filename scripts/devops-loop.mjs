@@ -4,6 +4,7 @@ import path from 'node:path'
 import { clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
+import { loopDone } from './devops-presence.mjs'
 import { need } from './devops-store.mjs'
 import { runBudget } from './devops-run-budget.mjs'
 import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
@@ -142,6 +143,13 @@ function stalled(loop) {
     && recent.every(report => report.done.length === 0)
 }
 
+/** The step once the client signed: none only when loopDone holds, else wait for what is left. */
+function endStep({ tasksDone = true, missingHeads = [] }, wait) {
+  const { done, blockers } = loopDone({ tasksDone, missingHeads, signed: true })
+  if (done) return { action: 'none', reason: 'the client is satisfied' }
+  return { ...wait(blockers[0]), missingHeads }
+}
+
 /**
  * What the loop does next: nothing once the client is satisfied. It runs on
  * its own until the requested work is done, and pauses whenever it needs the
@@ -153,8 +161,8 @@ function stalled(loop) {
  */
 export function nextStep(loop, board, context = {}) {
   const { idle = [], seats = [], continueEachSprint = false, tools = [], checks = [] } = context
-  if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
   const wait = reason => ({ action: 'wait', reason, idle })
+  if (loop.state === 'satisfied') return endStep(context, wait)
   if (loop.pause) return wait(loop.pause.reason)
   if (tools.length > 0) return { ...wait('tools-missing'), tools }
   const open = loop.sprints.at(-1)

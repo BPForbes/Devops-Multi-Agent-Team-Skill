@@ -102,14 +102,15 @@ test('lockstep: the clock waits on every working seat; a slow seat comes back de
   assert.deepEqual(third.delayed.map(d => d.fire), [{
     seat: SEAT.coder, kind: 'delayed', reason: third.delayed[0].fire.reason, order: STALL_ORDER,
   }])
-  assert.equal(third.ba, SEAT.ba, 'the BA is named to send the fire')
-  const fired = call(dest, 'fire', SEAT.ba, third.delayed[0].fire)
-  assert.equal(fired.fired.seat, SEAT.coder, 'the clock payload fires the seat unchanged')
+  assert.equal(third.ba, SEAT.ba, 'the BA is named for the log')
+  const [fired] = third.fired
+  assert.equal(fired.seat, SEAT.coder, 'the loop fires the stalled seat at the lease limit')
   const log = readBoard(dest).fired[SEAT.coder]
+  assert.equal(log.by, SEAT.ba, 'the firing is on the BA\'s payload')
   assert.equal(log.team, TEAM)
   assert.ok(log.handed.some(row => row.id === work.main && row.team === TEAM),
     'the BA log names what was handed off')
-  assert.equal(readBoard(dest).seatRoles[fired.fired.replacement].current, log.role)
+  assert.equal(readBoard(dest).seatRoles[fired.replacement].current, log.role)
 })
 
 test('a seat that asks or comments is not idle: its mark keeps it off the delayed list', () => {

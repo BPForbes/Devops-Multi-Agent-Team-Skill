@@ -417,7 +417,7 @@ const JUDGED_LIST = Object.freeze({
 export const goalsOfRole = (row, role) => row?.[JUDGED_LIST[role] ?? 'goals'] ?? []
 
 /** The team a need falls to: the team allocated to judge it, else the team building it. */
-function needTeam(board, { goal, job }) {
+export function needTeam(board, { goal, job }) {
   const list = JUDGED_LIST[job]
   if (list === undefined) return buildingTeam(board, goal)
   const sprint = allocatedSprintOf(board, goal)
