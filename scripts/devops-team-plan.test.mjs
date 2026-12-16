@@ -213,6 +213,13 @@ test('the team gate allows what it cannot read', () => {
 })
 
 test('the team gate rolls back a task for a role no teammate holds', (t) => {
+  const flag = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
+  const saved = process.env[flag]
+  delete process.env[flag]
+  t.after(() => {
+    if (saved === undefined) delete process.env[flag]
+    else process.env[flag] = saved
+  })
   const busy = judgeAll(planned(), { job: 'security', team: teamOf(planned(), 'security') })
   const judged = judgeAll(busy, { job: 'qa', team: teamOf(busy, 'qa'), count: 1 })
   const { deferred } = plan(judged)
@@ -220,8 +227,7 @@ test('the team gate rolls back a task for a role no teammate holds', (t) => {
   const work = judged.ids[0]
   const input = { task_id: '2', task_subject: `${work} qa` }
   assert.equal(gate(judged, 'TaskCreated', input), undefined, 'agent teams are off')
-  process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = '1'
-  t.after(() => delete process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS)
+  process.env[flag] = '1'
   const refused = gate(judged, 'TaskCreated', input)
   assert.match(refused, /no teammate in this sprint's team plan holds qa on team-/)
   const security = busy.ids[0]
