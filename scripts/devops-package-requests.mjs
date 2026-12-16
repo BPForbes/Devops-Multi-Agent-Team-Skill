@@ -24,8 +24,12 @@ function requestOf(state, id, goal) {
 
 const saved = (state, request) => ({ requests: { ...state.requests, [request.id]: request } })
 
-/** A seat asks for a package on a goal, and says why. The loop does not pause for it. */
-export function requestPackage(state, { goal, work, name, by, why, at, mint }) {
+/**
+ * A seat asks for a package on a goal, and says why. The loop does not pause
+ * for it. A package the maintainers list (`listed`) needs no scan and no
+ * lead decision: it is approved on request.
+ */
+export function requestPackage(state, { goal, work, name, by, why, at, mint, listed = [] }) {
   need(filled(name), 'a package request names the package')
   need(filled(why), 'a package request says why it is needed')
   const open = Object.values(state.requests).find(r => r.name === name.trim()
@@ -34,7 +38,8 @@ export function requestPackage(state, { goal, work, name, by, why, at, mint }) {
   const id = mintId('package', state.requests, mint)
   const request = {
     id, goal, ...(filled(work) ? { work } : {}), name: name.trim(), by, why: why.trim(),
-    state: 'requested', requested: at,
+    state: listed.includes(name.trim()) ? 'approved' : 'requested', requested: at,
+    ...(listed.includes(name.trim()) ? { maintainer: true } : {}),
   }
   return { state: saved(state, request), id }
 }

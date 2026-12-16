@@ -87,6 +87,7 @@ import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installPlan, installResult, leadDecision,
   pendingInstalls, requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
+import { loadPackages } from './devops-packages.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
@@ -1655,8 +1656,11 @@ const WORDS = {
   'package-request'({ dest, input }) {
     const out = requestsChange(dest, state => requestPackage(state, {
       goal: input.goal, work: input.work, name: input.name, by: input.caller, why: input.why,
-      at: now(),
+      at: now(), listed: maintainerListed(),
     }))
+    if (out.state.requests[out.id].state === 'approved') {
+      return { request: out.id, state: 'approved', next: 'Maintainer-listed: install it' }
+    }
     return { request: out.id, state: 'requested', next: 'Security scans it (package_scan)' }
   },
   'package-scan'({ dest, input }) {
@@ -1725,6 +1729,11 @@ const ruleChange = (dest, rel, empty, change) => changeFile(dest, rel, empty, cu
 const blockersChange = (dest, change) => ruleChange(dest, BLOCKERS_FILE, emptyBlockers(), change)
 const requestsChange = (dest, change) => ruleChange(
   dest, PACKAGE_REQUESTS_FILE, emptyRequests(), change)
+
+/** The packages the maintainers list in packages.json as default or required tooling. */
+const maintainerListed = () => loadPackages()
+  .filter(row => row.tier === 'default' || row.tier === 'required')
+  .map(row => row.id)
 
 /** `limits sprints 20 rework 5`: either limit, or none to show them. */
 function limitsInput(words) {

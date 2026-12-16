@@ -116,3 +116,21 @@ test('the install plan prints one command per approved package and runs nothing'
   assert.ok(none.every(p => p.command === null && /no package manifest/.test(p.note)))
   assert.equal(installPlan(state, { manifests: ['go.mod'] })[0].command, 'go get zod')
 })
+
+test('a maintainer-listed package is approved on request, with no scan or lead decision', () => {
+  const { state, id } = requestPackage(emptyRequests(), {
+    goal: GOAL, name: 'shellcheck', by: CODER, why: 'lint the scripts', at: AT, mint,
+    listed: ['shellcheck', 'actionlint'],
+  })
+  assert.equal(state.requests[id].state, 'approved')
+  assert.equal(state.requests[id].maintainer, true)
+  assert.ok(mayInstall(state, 'shellcheck'))
+})
+
+test('a package the maintainers do not list still waits for the scan', () => {
+  const { state, id } = requestPackage(emptyRequests(), {
+    goal: GOAL, name: 'zod', by: CODER, why: 'validate', at: AT, mint, listed: ['shellcheck'],
+  })
+  assert.equal(state.requests[id].state, 'requested')
+  assert.equal(mayInstall(state, 'zod'), false)
+})
