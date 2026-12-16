@@ -77,6 +77,16 @@ export function vacancies(board, plan, live) {
     .filter(seat => isFired(next, seat.holder) || (live !== undefined && !live.has(seat.holder)))
 }
 
+/**
+ * The holders of plan seats that no team file can show: shared seats and seats of a
+ * team with no file in `filed`. The team-file source cannot judge them, so they count as live.
+ */
+export function unobservedHolders(board, plan, filed) {
+  const next = normalizeBoard(board)
+  return seatsOf(plan).filter(seat => seat.team === null || !filed.has(seat.team))
+    .map(seat => chainEnd(next, seat.agent))
+}
+
 /** The plan's seats still filled: a fired seat counts only through a replacement. */
 function seated(board, plan) {
   const gone = new Set(vacancies(board, plan).map(seat => seat.agent))

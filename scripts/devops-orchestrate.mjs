@@ -41,6 +41,7 @@ import {
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
 import { headsMissing, mainTrees, presenceStep } from './devops-presence.mjs'
+import { unobservedHolders } from './devops-staffing.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
@@ -675,16 +676,17 @@ function takeFired(dest, input) {
   return { pending }
 }
 
-/** Puts the fired seat's replacement in its place on its team's own board. */
-function replaceMember(dest, { seat, replacement, team }) {
+/** Puts the replacement in the fired seat's place on its team's board; a seat never listed is added. */
+function replaceMember(dest, { seat, replacement, team, role }) {
   if (team === null || !fs.existsSync(teamFile(dest, team))) return
-  teamAction(dest, team, current => ({
-    board: {
-      ...current,
-      members: (current.members ?? []).map(member => (member.agent === seat
-        ? { ...member, agent: replacement } : member)),
-    },
-  }))
+  teamAction(dest, team, current => {
+    const members = current.members ?? []
+    const listed = members.some(member => member.agent === seat)
+    const next = listed ? members.map(member => (member.agent === seat
+      ? { ...member, agent: replacement } : member))
+      : [...members, { agent: replacement, roles: [role] }]
+    return { board: { ...current, members: next } }
+  })
 }
 
 /** A fired Business Analyst's replacement becomes the BA the loop and the draft name. */
@@ -840,9 +842,16 @@ export function raiseSameDay(dest) {
   return out.raised.map(blocker => `raised ${blocker.id} the same day`)
 }
 
-/** The seats with a session on a team file, the loop's BA too; undefined when none is filed. */
-const liveSeats = (known, loopBa) => (known.length === 0 ? undefined
-  : new Set([...known.map(seat => seat.agent), loopBa]))
+/**
+ * The seats judged live: those on a team file, the loop's BA, and the holders of plan seats
+ * no team file can show (shared seats, teams with no file). Undefined when no file lists a seat.
+ */
+const liveSeats = (known, { board, loopBa }) => {
+  if (known.length === 0) return undefined
+  const filed = new Set(known.flatMap(seat => seat.teams))
+  const unseen = unobservedHolders(board, board.staffing, filed)
+  return new Set([...known.map(seat => seat.agent), loopBa, ...unseen])
+}
 
 /**
  * The presence tick (S-59): fires the seats past their lease, re-issues missing
@@ -853,12 +862,13 @@ export function presenceTick(dest, delayed = []) {
     const { seats: known } = knownSeats(dest, board)
     const loopBa = analystOf(dest)
     const { board: next, ...done } = presenceStep(board, {
-      plan: board.staffing, live: liveSeats(known, loopBa), at: now(), known, loopBa, delayed,
+      plan: board.staffing, live: liveSeats(known, { board, loopBa }), at: now(), known, loopBa,
+      delayed,
     })
     return { board: next, ...done }
   })
   for (const row of [...out.fired, ...out.reissued]) {
-    const moved = { seat: row.seat, replacement: row.replacement, team: row.team }
+    const moved = { seat: row.seat, replacement: row.replacement, team: row.team, role: row.role }
     replaceMember(dest, moved)
     renameAnalyst(dest, moved)
   }

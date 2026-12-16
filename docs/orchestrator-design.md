@@ -205,8 +205,12 @@ a handoff or a commit.
   not fired.
 - The presence tick (`presenceTick`) runs on each advance and each clock
   advance that lists a delayed seat. It re-issues every planned seat that is
-  missing: fired with no replacement, or on no team file (the seats `seatsNow`
-  uses; the tick judges nothing while no team file exists). The Business
+  missing: fired with no replacement, or absent from its team's file (the
+  seats `seatsNow` uses). The team-file source judges only what it can see: a
+  shared seat (QA, reviewer, security) and a seat of a team with no file always
+  count as live, and the tick judges nothing while no team file lists a seat.
+  A re-issued team seat is added to its team's file, so it is live on the
+  next tick and is not re-issued again. The Business
   Analyst's log names both hashes, the old and the new. A missing Business
   Analyst is never replaced by the loop: replacing it is the person's word.
   A vacancy that cannot be re-issued is listed in `skipped`; it does not stop

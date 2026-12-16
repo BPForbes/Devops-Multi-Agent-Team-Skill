@@ -53,6 +53,13 @@ const READ_FLAGS = Object.freeze({
 })
 const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/@^~{}-]*$/
 
+const KEPT_ENV = new Set(['PATH', 'SYSTEMROOT', 'LANG', 'LC_ALL'])
+
+/** The environment a read-only git child gets: no GIT_* variable (config, exec path, dir) passes. */
+const gitEnv = () => Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => KEPT_ENV.has(name)),
+)
+
 /**
  * Runs a read-only git command or refuses it. Only the subcommands and options in
  * READ_FLAGS pass (no `--output`, no option that takes a path or runs a program), a
@@ -61,7 +68,7 @@ const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/@^~{}-]*$/
  */
 export function readGit(root, args) {
   const [sub, ...rest] = args
-  const flags = READ_FLAGS[sub]
+  const flags = Object.hasOwn(READ_FLAGS, sub) ? READ_FLAGS[sub] : undefined
   need(flags !== undefined, `the loop only reads git state, not ${sub}`)
   const words = rest.at(-1) === '--' ? rest.slice(0, -1) : rest
   const options = words.filter(word => word.startsWith('-'))
@@ -72,7 +79,7 @@ export function readGit(root, args) {
   }
   const argv = [sub, ...options, '--end-of-options', ...refs, ...rest.slice(words.length)]
   const stdio = ['ignore', 'pipe', 'ignore']
-  return execFileSync('git', argv, { cwd: root, encoding: 'utf8', stdio })
+  return execFileSync('git', argv, { cwd: root, encoding: 'utf8', stdio, env: gitEnv() })
 }
 
 /** The trees of the commits on `base`, read with `git`; no fetch is made. */

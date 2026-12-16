@@ -225,3 +225,91 @@ test('the presence tick re-issues a seat whose session vanished from the team fi
     && line.note.includes(after.fired[SEAT.coder].replacement)))
   assert.equal(isFired(after, SEAT.lead), false)
 })
+
+/** A project whose team file lists the lead and coder2, with a plan that adds more seats. */
+function projectWithPlan(plan, members = [SEAT.lead, SEAT.coder2]) {
+  const { dest } = makeProject()
+  const dir = path.join(dest, '.devops', 'teams')
+  fs.mkdirSync(dir, { recursive: true })
+  const rows = members.map(agent => ({ agent, roles: ['coder'] }))
+  fs.writeFileSync(path.join(dir, `${TEAM}.json`), JSON.stringify({ team: TEAM, members: rows }))
+  boardChange(dest, board => ({ board: { ...board, staffing: plan } }))
+  return dest
+}
+
+const seatOf = (agent, primary = 'coder') => ({ agent, primary })
+
+test('a shared seat on no team file is re-issued at most once, never again', () => {
+  const dest = projectWithPlan({
+    teams: [{ team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2)] }],
+    shared: [seatOf(SEAT.ba, 'business-analyst'), seatOf(SEAT.qa, 'qa')],
+  })
+  for (let tick = 0; tick < 3; tick += 1) {
+    const out = presenceTick(dest)
+    assert.deepEqual(out.reissued, [], `tick ${tick} re-issues nothing`)
+    assert.deepEqual(out.raised, [])
+  }
+  assert.equal(readBoard(dest).fired?.[SEAT.qa], undefined)
+})
+
+test('a team seat whose team file is missing is not judged vanished', () => {
+  const other = 'team-0000ff'
+  const dest = projectWithPlan({
+    teams: [
+      { team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2)] },
+      { team: other, lead: SEAT.coder3, seats: [seatOf(SEAT.coder3), seatOf(SEAT.outsider)] },
+    ],
+    shared: [seatOf(SEAT.ba, 'business-analyst')],
+  })
+  for (let tick = 0; tick < 3; tick += 1) {
+    assert.deepEqual(presenceTick(dest).reissued, [], `tick ${tick} re-issues nothing`)
+  }
+})
+
+test('a re-issued seat stays live on later ticks', () => {
+  const dest = projectWithPlan({
+    teams: [{ team: TEAM, lead: SEAT.lead, seats: [
+      seatOf(SEAT.lead), seatOf(SEAT.coder2), seatOf(SEAT.coder)] }],
+    shared: [seatOf(SEAT.ba, 'business-analyst')],
+  })
+  assert.deepEqual(presenceTick(dest).reissued.map(row => row.seat), [SEAT.coder])
+  for (let tick = 0; tick < 3; tick += 1) {
+    assert.deepEqual(presenceTick(dest).reissued, [], `tick ${tick} re-issues nothing`)
+  }
+})
+
+test('read-only git ignores a hostile GIT_CONFIG and refuses inherited prototype names', () => {
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.throws(() => readGit('/nowhere', [name]), /only reads git state/)
+  }
+  const { dest } = makeProject()
+  const keep = Object.fromEntries(['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']
+    .map(name => [name, process.env[name]]))
+  Object.assign(process.env, {
+    GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'alias.log', GIT_CONFIG_VALUE_0: '!touch hostile',
+  })
+  try {
+    assert.match(readGit(dest, ['rev-parse', '--verify', 'HEAD']), /^[0-9a-f]{40}/)
+    assert.equal(fs.existsSync(path.join(dest, 'hostile')), false)
+    const [format] = ['--format=%H']
+    assert.ok(readGit(dest, ['log', '-1', format, 'HEAD', '--']).trim())
+  } finally {
+    for (const [name, value] of Object.entries(keep)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+})
+
+test('an unreadable or stale main never lets the loop end while a pushed head is unseen', () => {
+  const board = { reports: { r1: { pushed_tree: 'tree-a' } } }
+  const unreadable = mainTrees('/nowhere', { git: () => { throw new Error('no git') } })
+  assert.equal(unreadable.stale, true)
+  const missing = headsMissing(board, unreadable.trees)
+  const state = loopDone({ missingHeads: missing, signed: true })
+  assert.deepEqual(state.blockers, ['main-missing-head'])
+  const old = mainTrees('/nowhere', { git: fakeGit([]), now: Date.parse(AT) + 3 * 86400000 })
+  assert.equal(old.stale, true)
+  const behind = headsMissing({ reports: { r1: { pushed_tree: 'tree-z' } } }, old.trees)
+  assert.equal(loopDone({ missingHeads: behind, signed: true }).done, false)
+})
