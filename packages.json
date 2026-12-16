@@ -26,6 +26,29 @@
       "note": "Run as an external program only."
     },
     {
+      "id": "tsc", "tier": "required", "kind": "npm", "license": "Apache-2.0",
+      "purpose": "Type checks the TypeScript files (hooks) before QA",
+      "usedBy": ["lint"], "detect": { "command": "tsc --version" },
+      "install": { "npm": "npm install --global typescript" },
+      "note": "Run as an external program only."
+    },
+    {
+      "id": "shellcheck", "tier": "required", "kind": "binary", "license": "GPL-3.0-or-later",
+      "purpose": "Lints the shell scripts",
+      "usedBy": ["lint"], "detect": { "command": "shellcheck --version" },
+      "install": { "apt": "sudo apt-get install -y shellcheck", "brew": "brew install shellcheck" },
+      "note": "Run as an external program only; never bundled."
+    },
+    {
+      "id": "actionlint", "tier": "required", "kind": "binary", "license": "MIT",
+      "purpose": "Lints the GitHub Actions workflows",
+      "usedBy": ["lint"], "detect": { "command": "actionlint --version" },
+      "install": {
+        "go": "go install github.com/rhysd/actionlint/cmd/actionlint@latest",
+        "brew": "brew install actionlint"
+      }
+    },
+    {
       "id": "docker", "tier": "recommended", "kind": "binary", "license": "Apache-2.0",
       "purpose": "Runs seat commands in the sandbox with the network off",
       "usedBy": ["sandbox"], "detect": { "service": "docker" },
