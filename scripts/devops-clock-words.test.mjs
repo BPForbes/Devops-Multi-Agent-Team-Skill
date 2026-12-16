@@ -14,6 +14,7 @@ import {
   boardChange, clockMeetingHeld, clockMeetingRefusal, clockTouch, inputFor, readBoard, readClock,
   stampClosedWork, wordInput,
 } from './devops-orchestrate.mjs'
+import { markThinking } from './devops-effort.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
 /** Puts a held planning of TEAM on the board, as meeting_hold leaves it. */
@@ -496,4 +497,27 @@ test('S-06: the typed form of schedule-book reads kind, team, day, tick, subject
     kind: 'refinement', team: TEAM, day: 7, tick: 3, goal: 'goal-3c9e41',
     users: [SEAT.lead, SEAT.coder], ticks: 2, with: [OTHER_TEAM],
   })
+})
+
+/** The clock's last activity mark for `seat`, or undefined. */
+const activeOf = (dest, seat) => readClock(dest).agents[seat]?.active
+
+test('a typed word that asks or raises renews the lease like a comment', () => {
+  const { dest } = makeProject()
+  started(dest)
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  const [goal] = Object.keys(readBoard(dest).goals)
+  assert.equal(activeOf(dest, SEAT.lead), undefined)
+  call(dest, 'deadlock-raise', SEAT.lead, { goal, reason: 'the parser is stuck' })
+  assert.equal(activeOf(dest, SEAT.lead), readClock(dest).now - 1)
+})
+
+test('a turn that only thinks renews the lease through the stop hook', async () => {
+  const { dest } = makeProject()
+  started(dest)
+  assert.equal(activeOf(dest, SEAT.coder), undefined)
+  assert.equal(await markThinking(dest, { seat: SEAT.coder, active_ms: 0 }), false)
+  assert.equal(activeOf(dest, SEAT.coder), undefined, 'no active time, no mark')
+  assert.equal(await markThinking(dest, { seat: SEAT.coder, active_ms: 5000 }), true)
+  assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1)
 })

@@ -880,6 +880,44 @@ test('a comment by a bound seat marks it active on the clock; with no clock noth
   assert.equal(readClock(dest).agents[SEAT.coder].active, readClock(dest).now - 1)
 })
 
+/** A project whose clock has started. */
+async function clockedProject() {
+  const made = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: made.dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest: made.dest, ticks: 1 })
+  })
+  return made.dest
+}
+
+const activeOf = (dest, seat) => readClock(dest).agents[seat]?.active
+
+test('a thread opened and a thread reply renew the lease through the server', async () => {
+  const dest = await clockedProject()
+  const open = { goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'Which one?' }
+  const opened = await callAs(dest, SEAT.coder, 'thread_open', open)
+  assert.equal(opened.isError, false, opened.text)
+  assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1, 'asking renews the lease')
+  assert.equal(activeOf(dest, SEAT.coder2), undefined)
+  const thread = JSON.parse(opened.text).thread
+  const reply = { thread, agent: SEAT.coder2, body: 'The old one.' }
+  const replied = await callAs(dest, SEAT.coder2, 'thread_reply', reply)
+  assert.equal(replied.isError, false, replied.text)
+  assert.equal(activeOf(dest, SEAT.coder2), readClock(dest).now - 1, 'answering renews it')
+})
+
+test('a hand-off sent by a seat renews its lease through the server', async () => {
+  const dest = await clockedProject()
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder,
+    fromAgent: SEAT.coder, fromTeam: TEAM, toAgent: SEAT.reviewer, toTeam: 'team-7a8b9c',
+    created: '2026-11-23T10:00:00Z',
+  })
+  assert.equal(activeOf(dest, SEAT.coder), undefined)
+  const sent = await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
+  assert.equal(sent.isError, false, sent.text)
+  assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1)
+})
+
 const GATE_TEXT = /waits: a meeting is due/
 
 test('a coder is not held by a due capacity meeting; a lead is; unbound is strict', async () => {

@@ -313,3 +313,22 @@ test('an unreadable or stale main never lets the loop end while a pushed head is
   const behind = headsMissing({ reports: { r1: { pushed_tree: 'tree-z' } } }, old.trees)
   assert.equal(loopDone({ missingHeads: behind, signed: true }).done, false)
 })
+
+test('the BA log line names the team and the work handed off', () => {
+  const { dest, work } = makeProject()
+  const out = presenceStep(readBoard(dest), {
+    delayed: [delayedFor(SEAT.coder)], at: AT, mint: countingMint(), loopBa: SEAT.ba,
+  })
+  const line = out.log.map(row => row.note).find(note => note.includes('lease limit'))
+  assert.ok(line.includes(SEAT.coder) && line.includes(out.fired[0].replacement))
+  assert.ok(line.includes(`team ${TEAM}`), line)
+  assert.ok(line.includes(work.main), 'the handed-off work id is in the line')
+})
+
+test('a seat with no task of its role stays idle and is reported', () => {
+  const seat = { id: hex(1), team: 'A', role: 'coder' }
+  const out = idleLadder({
+    seats: [seat], tasks: [{ id: 't1', team: 'A', role: 'qa' }], reassignRoles: false,
+  })
+  assert.deepEqual(out, { moves: [], idle: [hex(1)] })
+})

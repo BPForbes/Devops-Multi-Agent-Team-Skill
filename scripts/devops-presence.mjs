@@ -86,7 +86,7 @@ function reissueVacancies(board, { plan, live, at, mint, loopBa }) {
         seat: gap.holder, role: gap.primary, team: gap.team, at, mint, loopBa,
       })
       out.board = made.board
-      out.reissued.push({ ...made.fired, brief: made.brief })
+      out.reissued.push({ ...made.fired, handed: made.work, brief: made.brief })
     } catch (error) {
       out.skipped.push({ seat: gap.holder, reason: error.message })
     }
@@ -111,6 +111,10 @@ function applyMoves(board, moves, { at, mint, known }) {
   return { ...done, moves: moves.filter(move => !failed.has(move.seat)) }
 }
 
+/** The team and the handed-off work a log line names. */
+const placeOf = row => ` [team ${row.team ?? 'none'}; handed off: `
+  + `${row.handed?.length > 0 ? row.handed.map(item => item.id).join(', ') : 'nothing'}]`
+
 /**
  * One presence tick: fires the seats past their lease (`delayed`, from the
  * clock), re-issues every planned seat that is missing, then gives every idle
@@ -129,8 +133,9 @@ export function presenceStep(given, ctx) {
   const applied = applyMoves(gaps.board, ladder.moves, { at, mint, known })
   const log = [
     ...stalled.fired.map(row => `seat ${row.seat} fired at its lease limit; `
-      + `${row.replacement} replaces it`),
-    ...gaps.reissued.map(row => `seat ${row.seat} re-issued as ${row.replacement} (${row.role})`),
+      + `${row.replacement} replaces it${placeOf(row)}`),
+    ...gaps.reissued.map(row => `seat ${row.seat} re-issued as ${row.replacement} `
+      + `(${row.role})${placeOf(row)}`),
     ...applied.moves.map(moveNote),
   ].map(note => ({ note }))
   return {

@@ -211,7 +211,8 @@ a handoff or a commit.
   count as live, and the tick judges nothing while no team file lists a seat.
   A re-issued team seat is added to its team's file, so it is live on the
   next tick and is not re-issued again. The Business
-  Analyst's log names both hashes, the old and the new. A missing Business
+  Analyst's log names both hashes, the old and the new, the team, and the ids
+  of the work handed off (`[team T; handed off: w1, w2]`). A missing Business
   Analyst is never replaced by the loop: replacing it is the person's word.
   A vacancy that cannot be re-issued is listed in `skipped`; it does not stop
   the other vacancies or the idle ladder. A re-issue keeps an earlier firing
@@ -242,6 +243,25 @@ output carries `missingHeads` and `main` (`tip`, `at`, `stale`); `stale` is
 true when the tip is over a day old or cannot be read. Fetch, then advance
 again. A head merged together with other changes has a different tree and
 reads as missing (the same limit as the chain's `onBase`).
+
+Activity that renews a lease (S-23): the tools in `ACTIVITY_TOOLS` (work,
+thread, hand-off, raise and bug tools) through the server, the typed words in
+`ACTIVITY_WORDS` (`hours`, `comment`, `deadlock-raise`, `blocker-raise`,
+`pass-send`), and a turn that only thinks, through the stop hook
+(`markThinking`). A seat with no task of its role stays idle and is listed in
+`idle`; the ladder never invents work for it.
+
+Deliberate deviations from the plan (S-23, S-59):
+
+- The presence tick runs on each loop advance and on a clock advance that lists
+  a delayed seat, not on every clock tick.
+- The side-work rung is unreachable in production: nothing supplies `sideWork`,
+  so it is a parameter that only tests pass.
+- The new-role rung is a temporary loan: the seat keeps its role and no team is
+  reorganized.
+- `loopDone` ignores open goals: a signed client ends the loop once main holds
+  the heads, because the person's word outranks them. The plan's "highest-order
+  task done" term is dropped.
 
 ### 4.2 Item state machine
 

@@ -65,7 +65,9 @@ export const ACTIVITY_TOOLS = Object.freeze([
 const ACTIVE = new Set(ACTIVITY_TOOLS)
 
 /** The /devops words that count as activity, for a seat that types them. */
-export const ACTIVITY_WORDS = Object.freeze(['hours', 'comment'])
+export const ACTIVITY_WORDS = Object.freeze([
+  'hours', 'comment', 'deadlock-raise', 'blocker-raise', 'pass-send',
+])
 
 /** True when a call of `tool` counts as activity of the calling seat. */
 export const isActivity = tool => ACTIVE.has(tool.name)

@@ -283,7 +283,7 @@ export function fireStalled(given, { delayed, at, known = [], loopBa, mint }) {
     try {
       const made = fireSeat(out.board, { ...fire, by: loopBa, at, known, loopBa, mint })
       out.board = made.board
-      out.fired.push({ ...made.fired, brief: made.brief })
+      out.fired.push({ ...made.fired, handed: made.work, brief: made.brief })
     } catch (error) {
       out.skipped.push({ seat: fire.seat, reason: error.message })
     }
