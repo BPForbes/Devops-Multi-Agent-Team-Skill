@@ -83,6 +83,8 @@ import {
 } from '../scripts/devops-teams.mjs'
 
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
+import { recordShape } from './record-shapes.mjs'
+import { NO_RESULT, buildTools, defineTool } from './define-tool.mjs'
 import {
   COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS, checkCriterion, enterStory, importIssues,
   linkIssue, planStories, pullResource, storiesView,
@@ -758,7 +760,7 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => {
       if (!Array.isArray(args.ids) || !args.ids.every(id => typeof id === 'string' && ID.test(id))) throw new Error('ids must be a list of language/service ids')
-      return checkToolchain(projectDir(args), args.ids)
+      return { tools: checkToolchain(projectDir(args), args.ids) }
     },
   },
   {
@@ -1270,8 +1272,9 @@ const TOOLS = [
       name: args.name, weeks: args.weeks, at: now(),
     })),
   },
-  {
+  defineTool({
     name: 'board_add_goal',
+    output: NO_RESULT,
     description: 'Put a goal (a goal hash from goal memory) on the board: a sprint or the backlog.',
     inputSchema: {
       type: 'object',
@@ -1295,9 +1298,10 @@ const TOOLS = [
         at: now(),
       }),
     })),
-  },
-  {
+  }),
+  defineTool({
     name: 'board_move_goal',
+    output: NO_RESULT,
     description: 'Move a goal one step along the board states, or to blocked and back.',
     inputSchema: {
       type: 'object',
@@ -1313,7 +1317,7 @@ const TOOLS = [
     run: args => boardChange(args, board => ({
       board: moveGoal(board, { goal: args.goal, state: args.state, at: now() }),
     })),
-  },
+  }),
   {
     name: 'handoff_send',
     description: 'Send a handoff payload (see references/handoff-payloads.md).',
@@ -1333,8 +1337,9 @@ const TOOLS = [
       return sent
     },
   },
-  {
+  defineTool({
     name: 'handoff_route',
+    output: NO_RESULT,
     description: 'Orchestration picks the receiving seat for an unrouted handoff.',
     inputSchema: {
       type: 'object',
@@ -1351,9 +1356,10 @@ const TOOLS = [
         mayJudge: orch.judgeFor(dirOf(args)),
       }),
     })),
-  },
-  {
+  }),
+  defineTool({
     name: 'handoff_lead_decide',
+    output: NO_RESULT,
     description: [
       'The sending team\'s lead approves a review request, or sends it back to the coder',
       'with feedback (`reason`), before another team routes, reads or reviews it, whether',
@@ -1380,9 +1386,10 @@ const TOOLS = [
         }),
       }
     }),
-  },
-  {
+  }),
+  defineTool({
     name: 'handoff_ack',
+    output: NO_RESULT,
     description: 'The addressee acknowledges a handoff it has read.',
     inputSchema: {
       type: 'object',
@@ -1394,7 +1401,7 @@ const TOOLS = [
     run: args => boardChange(args, board => ({
       board: ackHandoff(board, { id: args.id, agent: args.agent, at: now() }),
     })),
-  },
+  }),
   {
     name: 'thread_open',
     description: [
@@ -1450,8 +1457,9 @@ const TOOLS = [
       at: now(),
     })),
   },
-  {
+  defineTool({
     name: 'thread_resolve',
+    output: NO_RESULT,
     description: 'Close a thread. The seat that opened it resolves it; a meeting\'s question to '
       + 'the BA or the client (16.36) may also be resolved by that meeting\'s lead, the BA or '
       + 'Orchestration.',
@@ -1465,9 +1473,10 @@ const TOOLS = [
     run: (args, { role }) => boardChange(args, board => ({
       board: resolveOn(board, { thread: args.thread, agent: args.agent, role, at: now() }),
     })),
-  },
-  {
+  }),
+  defineTool({
     name: 'thread_mark_read',
+    output: NO_RESULT,
     description: 'Mark a thread read up to its latest message, for one participant seat.',
     inputSchema: {
       type: 'object',
@@ -1479,9 +1488,10 @@ const TOOLS = [
     run: args => boardChange(args, board => ({
       board: markThreadRead(board, { thread: args.thread, agent: args.agent }),
     })),
-  },
-  {
+  }),
+  defineTool({
     name: 'handoff_close',
+    output: NO_RESULT,
     description: 'The addressee marks an acknowledged handoff done once its work is finished.',
     inputSchema: {
       type: 'object',
@@ -1493,7 +1503,7 @@ const TOOLS = [
     run: args => boardChange(args, board => ({
       board: closeHandoff(board, { id: args.id, agent: args.agent, at: now() }),
     })),
-  },
+  }),
   {
     name: 'board_spin_up',
     description: [
@@ -1599,8 +1609,9 @@ const TOOLS = [
       return report === undefined ? marked : { ...marked, sprintReport: report }
     },
   },
-  {
+  defineTool({
     name: 'goal_merge',
+    output: NO_RESULT,
     description: [
       'merge-ok or merge-deny on the Done-chain step a goal waits for, by that step\'s',
       'signer (`caller`): a team member (peer), the team lead (another member when the lead',
@@ -1627,9 +1638,10 @@ const TOOLS = [
         decision: args.decision, reason: args.reason, override: args.override, at: now(),
       }),
     })),
-  },
-  {
+  }),
+  defineTool({
     name: 'goal_scan',
+    output: NO_RESULT,
     description: [
       'The Business Analyst (`caller`) scans the Done-chain step a goal waits for, as',
       'needed: merge-ok pings the BA (devops://reports lists open pings) and goes ahead',
@@ -1652,7 +1664,7 @@ const TOOLS = [
         goal: args.goal, ba: args.caller, verdict: args.verdict, reason: args.reason, at: now(),
       }),
     })),
-  },
+  }),
   {
     name: 'goal_done',
     description: [
@@ -1694,8 +1706,9 @@ const TOOLS = [
       return final === undefined ? signed : { ...signed, final }
     },
   },
-  {
+  defineTool({
     name: 'goal_raise',
+    output: NO_RESULT,
     description: [
       'A bug goal found during development (no client objective): the seat that signed its',
       'lead step (`caller`) raises it to the Business Analyst with a reason, so the BA may',
@@ -1716,7 +1729,7 @@ const TOOLS = [
         goal: args.goal, lead: args.caller, reason: args.reason, at: now(),
       }),
     })),
-  },
+  }),
   {
     name: 'goal_signoff',
     description: [
@@ -1740,8 +1753,9 @@ const TOOLS = [
       members: signerMembers(board, args), at: now(), waivers: waiversOf(args),
     })),
   },
-  {
+  defineTool({
     name: 'report_prepare',
+    output: NO_RESULT,
     description: [
       'Orchestration only: start preparing the merge presentation for done reports the BA',
       'signed once. This opens the BA\'s second signature; report_forward then delivers the',
@@ -1760,9 +1774,10 @@ const TOOLS = [
         board: prepareMerge(board, { ids: args.ids, at: now() }),
       }))
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'report_new_approach',
+    output: NO_RESULT,
     description: [
       'After the client denies a merge report, the building team\'s Business Analyst',
       '(`caller`) files the new approach: new backlog goals, each with the objective it',
@@ -1785,7 +1800,7 @@ const TOOLS = [
         report: args.report, ba: args.caller, goals: args.goals, at: now(),
       }),
     })),
-  },
+  }),
   {
     name: 'bug_report',
     description: [
@@ -1832,8 +1847,9 @@ const TOOLS = [
       assign: args.assign, found: placeAt(dirOf(args)), at: now(),
     })),
   },
-  {
+  defineTool({
     name: 'bug_filed',
+    output: NO_RESULT,
     description: [
       'The team lead (`caller`) records the real issue it filed for a bug goal: the goal and',
       'its draft are titled "#<number> <description>", the draft names the work item hash',
@@ -1854,7 +1870,7 @@ const TOOLS = [
         goal: args.goal, lead: args.caller, number: args.number, at: now(),
       }),
     })),
-  },
+  }),
   {
     name: 'work_decide',
     description: [
@@ -1879,8 +1895,9 @@ const TOOLS = [
       id: args.work, ba: args.caller, decision: args.decision, reason: args.reason, at: now(),
     })),
   },
-  {
+  defineTool({
     name: 'report_forward',
+    output: NO_RESULT,
     description: [
       'Orchestration only: deliver the done reports the BA signed twice to the client as one',
       'merge report: a summary and the big-picture merge plan (the real branch, how it fits',
@@ -1925,9 +1942,10 @@ const TOOLS = [
         }),
       }))
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_allow_same_team',
+    output: NO_RESULT,
     description: [
       'Orchestration only: let one team judge a goal it authored, if resources are low.',
       `The reason "${BUSY_REASON}" says the other teams are busy; only Orchestration gives it.`,
@@ -1952,7 +1970,7 @@ const TOOLS = [
         }),
       }))
     },
-  },
+  }),
   {
     name: 'work_assign',
     description: [
@@ -2002,8 +2020,9 @@ const TOOLS = [
       return { ...assigned, context: deliver(args, { work: assigned.id, row, slice }) }
     },
   },
-  {
+  defineTool({
     name: 'work_accept',
+    output: NO_RESULT,
     description: [
       'The assigned seat accepts the work it was given. Refused while a clock meeting is due',
       '(clock_status): the lead holds it or the person waives it first.',
@@ -2016,9 +2035,10 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => acceptWorkOn(args),
-  },
-  {
+  }),
+  defineTool({
     name: 'work_complete',
+    output: NO_RESULT,
     description: 'The assigned seat reports accepted work done.',
     inputSchema: {
       type: 'object',
@@ -2037,7 +2057,7 @@ const TOOLS = [
       orch.stampClosedWork(dirOf(args), args.id)
       return out
     },
-  },
+  }),
   {
     name: 'team_board_open',
     description: "Open a team's own board; the lead is its manager. Refused if it exists.",
@@ -2848,8 +2868,9 @@ const TOOLS = [
       return orch.runWord(projectDir(args), 'deadlock-raise', claimed(args))
     },
   },
-  {
+  defineTool({
     name: 'deadlock_resolve',
+    output: NO_RESULT,
     description: [
       'The Business Analyst (`caller`) decides a raised deadlock: `vision` gives the client\'s',
       'vision from what it reads (feedback goes to the team lead), or `question` asks the',
@@ -2869,9 +2890,10 @@ const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'deadlock-resolve', claimed(args))
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'deadlock_forward',
+    output: NO_RESULT,
     description: [
       'The team lead (`caller`) forwards the BA\'s feedback to the team\'s members, at standup or',
       'refinement (`meeting`). Closes the deadlock.',
@@ -2888,7 +2910,7 @@ const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'deadlock-forward', claimed(args))
     },
-  },
+  }),
   {
     name: 'loop_status',
     description: [
@@ -4490,6 +4512,7 @@ const CHANGE_TOOLS = [
 ]
 
 TOOLS.push(...CHANGE_TOOLS)
+buildTools(TOOLS)
 
 /** The tools whose results are structure the plugin itself computes (language and service tables. */
 const STRUCTURAL_RESULT_TOOLS = new Set([
@@ -4535,6 +4558,7 @@ function callTool(id, params) {
     const result = tool.run(args, authorizeCall(tool, args))
     markActive(tool, args)
     const shown = STRUCTURAL_RESULT_TOOLS.has(tool.name) ? result : fenceFields(result)
+    recordShape(tool.name, structured(shown))
     const problem = outputProblem(tool.name, shown)
     need(problem === undefined, `the call ran, but its result breaks the agreed format: ${problem}`)
     reply(id, text(shown))
@@ -4547,7 +4571,7 @@ function callTool(id, params) {
  * A tool as the list shows it. The tools work on the project folder only, so
  * each says it is closed-world unless it names itself open.
  */
-const listed = ({ run, argumentRules, ...tool }) => ({
+const listed = ({ run, argumentRules, output, ...tool }) => ({
   ...tool, outputSchema: outputSchemaOf(tool.name),
   annotations: { openWorldHint: false, ...tool.annotations },
 })

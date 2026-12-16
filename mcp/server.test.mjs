@@ -24,9 +24,13 @@ function tmp(files = {}) {
   return dir
 }
 
+/** Forwards the shape recording switch to the server child. */
+const recording = () => (process.env.DEVOPS_RECORD_SHAPES
+  ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
+
 function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = {}) {
   const child = spawn(process.execPath, [SERVER], {
-    cwd, env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'inherit'],
+    cwd, env: { PATH: process.env.PATH, ...recording(), ...env }, stdio: ['pipe', 'pipe', 'inherit'],
   })
   const waiting = new Map()
   const notes = []
@@ -213,7 +217,7 @@ test('check_toolchain reports tools and env vars by name, never values', async (
   try {
     const result = await c.call('check_toolchain', { ids: ['javascript', 'anthropic', 'zig'] })
     assert.ok(!result.text.includes('sk-test-should-never-appear'))
-    const rows = Object.fromEntries(result.json().map(r => [r.id, r]))
+    const rows = Object.fromEntries(result.json().tools.map(r => [r.id, r]))
     assert.equal(rows.javascript.checked, true)
     assert.equal(rows.anthropic.env.ANTHROPIC_API_KEY, 'set')
     assert.equal(rows.anthropic.checked, false)

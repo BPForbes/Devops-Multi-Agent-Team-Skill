@@ -41,7 +41,7 @@ export function requestPackage(state, { goal, work, name, by, why, at, mint, lis
     state: listed.includes(name.trim()) ? 'approved' : 'requested', requested: at,
     ...(listed.includes(name.trim()) ? { maintainer: true } : {}),
   }
-  return { state: saved(state, request), id }
+  return { state: saved(state, request), id, request }
 }
 
 /** Security scans the package first. A flagged package is refused. */

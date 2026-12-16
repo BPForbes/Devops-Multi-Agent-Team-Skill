@@ -1658,7 +1658,7 @@ const WORDS = {
       goal: input.goal, work: input.work, name: input.name, by: input.caller, why: input.why,
       at: now(), listed: maintainerListed(),
     }))
-    if (out.state.requests[out.id].state === 'approved') {
+    if (out.request.state === 'approved') {
       return { request: out.id, state: 'approved', next: 'Maintainer-listed: install it' }
     }
     return { request: out.id, state: 'requested', next: 'Security scans it (package_scan)' }

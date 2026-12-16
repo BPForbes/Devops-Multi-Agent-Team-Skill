@@ -108,9 +108,13 @@ function rpcOf(child, waiting) {
   return { send, rpc }
 }
 
+/** Forwards the shape recording switch to the server child. */
+const recording = () => (process.env.DEVOPS_RECORD_SHAPES
+  ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
+
 function client(env, clientName = 'test') {
   const child = spawn('node', [SERVER], {
-    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...recording(), ...env }, stdio: ['pipe', 'pipe', 'pipe'],
   })
   const waiting = new Map()
   reader(child, waiting)
