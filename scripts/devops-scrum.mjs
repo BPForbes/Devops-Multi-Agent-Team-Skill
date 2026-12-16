@@ -8,7 +8,7 @@ import {
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
-  calibrationFor, closedItems, correlation, focusFactor, rangeMultipliers, splitCutoff,
+  calibrationFor, closedItems, focusFactor, measuredRho, rangeMultipliers, splitCutoff,
   sprintScoresOf,
 } from './devops-calibration.mjs'
 import {
@@ -233,8 +233,7 @@ function commitOf(board, meeting, goals, estimates) {
   const closed = closedItems(board)
   const multipliers = rangeMultipliers(closed)
   // The correlation replaces the default (none) once enough sprints measure it.
-  const measured = correlation(closed)
-  const rho = measured.source === 'measured' ? measured.value : undefined
+  const rho = measuredRho(closed)
   const plan = { capacity: held.record, goals, estimates, multipliers, rho }
   return { commit: planningCommit(board, plan) }
 }

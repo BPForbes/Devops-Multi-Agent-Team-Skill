@@ -3,8 +3,8 @@
 import { OPEN_WORK_STATES, need, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
-  calibrationFor, closedItems, correlation, estimateOf, focusFactor, rangeMultipliers, splitCutoff,
-  sprintScoresOf,
+  calibrationFor, closedItems, estimateOf, focusFactor, measuredRho, rangeMultipliers,
+  splitCutoff, sprintScoresOf,
 } from './devops-calibration.mjs'
 import {
   capacityRecord, commitChance, deliveredPoints, goalBudget, oversizedGoals, sharedGoals,
@@ -39,7 +39,7 @@ function capacityPreview(board, { sprint, team }, seats) {
  * [0, buffer_limit] when that window holds none; null when neither does. A
  * goal is past_stop when its next point buys under EFFICIENCY_FLOOR.
  */
-function stopOf(range, { budget, buffer_limit: limit, efficiency }) {
+export function stopOf(range, { budget, buffer_limit: limit, efficiency }) {
   const box = boxOf(range)
   const found = [budget, limit].filter(hi => hi > 0)
     .map(hi => mvtPoint(0, hi, box).c).find(c => c !== undefined)
@@ -67,34 +67,6 @@ const openGoals = (board, { sprint, team }) =>
   ((board.allocations[sprint]?.teams ?? []).find(t => t.team === team)?.goals ?? [])
     .filter(goal => board.goals[goal]?.state !== 'done')
 
-/**
- * S-60: the chance in percent that the team's open sized work fits the
- * capacity left. K is the held capacity record's plan_points less the points
- * already done (else the preview's capacity_points); R is the sum of TE over
- * the open work rows with a budget; sigma_C and rho are the record's and the
- * measured ones. Null with no capacity or no sized open work.
- */
-function chanceToFinish(board, where, seats) {
-  const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
-  const items = Object.values(board.assignments)
-    .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
-    .map(estimateOf).filter(estimate => estimate !== null)
-  if (record === null || items.length === 0) return null
-  const left = (record.plan_points ?? record.capacity_points)
-    - deliveredPoints(board, where.sprint, where.team)
-  const rho = correlation(closedItems(board)).value
-  const { pr_fits: fits } = commitChance({
-    capacity: left, sigmaC: record.sigma_c ?? 0, items, rho,
-  })
-  return fits * PERCENT
-}
-
-/** The team's open work that is over its budget. */
-const overBudgetOf = (board, team) => Object.entries(board.assignments)
-  .filter(([id, row]) => row.team === team && OPEN_WORK_STATES.has(row.state)
-    && budgetOf(board, id).over)
-  .map(([id]) => id)
-
 const PERCENT = 100
 
 /** z above this needs attention; below its negative the item is going well. */
@@ -110,10 +82,38 @@ function bandOf(z) {
 /** S-61: the team's closed items of the sprint with the retro's scores and band. */
 const closedScores = (board, { sprint, team }) => closedItems(board)
   .filter(item => item.sprint === sprint && item.team === team)
-  .map(({ work, goal, points, te, sigma, z }) => ({
-    work, goal, actual: points, te: te ?? null, sigma: sigma ?? null, z: z ?? null,
-    band: bandOf(z ?? null),
-  }))
+  .map(({ work, goal, points, te, sigma, z: score }) => {
+    const z = score ?? null
+    return { work, goal, actual: points, te: te ?? null, sigma: sigma ?? null, z, band: bandOf(z) }
+  })
+
+/**
+ * S-60: the chance in percent that the team's open sized work fits the
+ * capacity left. K is the held capacity record's plan_points less the points
+ * already done (else the preview's capacity_points); R is the sum of TE over
+ * the open work rows with a budget; sigma_C and rho are the record's and the
+ * measured ones. Null with no capacity or no sized open work.
+ */
+function chanceToFinish(board, where, seats) {
+  const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
+  const items = Object.values(board.assignments)
+    .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
+    .map(estimateOf).filter(estimate => estimate !== null)
+  if (record === null || items.length === 0) return null
+  const left = (record.plan_points ?? record.capacity_points)
+    - deliveredPoints(board, where.sprint, where.team)
+  const rho = measuredRho(closedItems(board)) ?? 0
+  const { pr_fits: fits } = commitChance({
+    capacity: left, sigmaC: record.sigma_c ?? 0, items, rho,
+  })
+  return fits * PERCENT
+}
+
+/** The team's open work that is over its budget. */
+const overBudgetOf = (board, team) => Object.entries(board.assignments)
+  .filter(([id, row]) => row.team === team && OPEN_WORK_STATES.has(row.state)
+    && budgetOf(board, id).over)
+  .map(([id]) => id)
 
 const BRIEFS = {
   capacity: (board, where, { seats }) => ({

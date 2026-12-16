@@ -209,6 +209,12 @@ export function correlation(items) {
   return labelled(clamp(top / bottom, 0, RHO_MAX), have)
 }
 
+/** The correlation once measured; undefined while it is only the placeholder (no correlation). */
+export function measuredRho(items) {
+  const rho = correlation(items)
+  return rho.source === MEASURED ? rho.value : undefined
+}
+
 /**
  * The cold-start multipliers of likely: the 10th and 90th percentile of
  * actual over likely. A measured pair that does not straddle 1 is rejected
