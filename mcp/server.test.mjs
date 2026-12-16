@@ -30,7 +30,8 @@ const recording = () => (process.env.DEVOPS_RECORD_SHAPES
 
 function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = {}) {
   const child = spawn(process.execPath, [SERVER], {
-    cwd, env: { PATH: process.env.PATH, ...recording(), ...env }, stdio: ['pipe', 'pipe', 'inherit'],
+    cwd, env: { PATH: process.env.PATH, ...recording(), ...env },
+    stdio: ['pipe', 'pipe', 'inherit'],
   })
   const waiting = new Map()
   const notes = []

@@ -1,5 +1,6 @@
-// S-48: a tool declares its result format next to its code. One function and one registry; the
-// tools not yet moved are named in LEGACY, which only shrinks (see define-tool.test.mjs).
+// S-48: a tool declares its result format next to its code. One function and
+// one registry; the tools not yet moved are named in LEGACY, which only shrinks
+// (see define-tool.test.mjs).
 import { defineShape } from './output-shapes.mjs'
 
 /** The declared format of a tool that returns an object with no keys, by design. */

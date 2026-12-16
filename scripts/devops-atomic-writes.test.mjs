@@ -1,4 +1,5 @@
-// S-49: the files a person owns are written atomically, through the fileWriter factory.
+// S-49: the files a person owns are written atomically, through the fileWriter
+// factory.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,11 +10,14 @@ import { changeSetting } from './devops-config.mjs'
 import { addLocalLanguage, connectClients, install } from './devops-setup.mjs'
 import { guidance, newStory } from './devops-stories.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
-import { fileWriter, writeAtomic, writeBoard, writeConfig, writeGenerated } from './devops-store.mjs'
+import {
+  fileWriter, writeAtomic, writeBoard, writeConfig, writeGenerated,
+} from './devops-store.mjs'
 
 const REFUSED = 'disk refused the rename'
 const KEPT = Buffer.from([0x7b, 0x0a, 0xc3, 0x28, 0x00, 0x20, 0x7d, 0x0a])
-const KEPT_STANDARDS = Buffer.from('{ "schemaVersion": 1, "defaults": { "function": { "maxLines": 50 } } } \n')
+const KEPT_STANDARDS = Buffer.from(
+  '{ "schemaVersion": 1, "defaults": { "function": { "maxLines": 50 } } } \n')
 const KEPT_JSON = Buffer.from('{ "keep": "\u00e9\\u0000", "env": {} } \n')
 const realRename = fs.renameSync
 
@@ -112,7 +116,8 @@ const WRITES = [
   ['.gitignore', dir => install({ dest: dir, target: 'claude' }), KEPT],
   ['.mcp.json', dir => connectClients({ dest: dir, clients: 'claude' }), KEPT_JSON],
   ['.codex/config.toml', dir => connectClients({ dest: dir, clients: 'codex' }), KEPT],
-  ['.claude/settings.json', dir => setPluginEnabled(dir, { enabled: false, apply: true }), KEPT_JSON],
+  ['.claude/settings.json', dir => setPluginEnabled(dir, { enabled: false, apply: true }),
+    KEPT_JSON],
   ['.claude/settings.local.json', dir => setEnv(dir, {
     name: AGENT_TEAMS_ENV, value: '1', apply: true }), KEPT_JSON],
 ]

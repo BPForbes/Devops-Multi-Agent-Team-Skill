@@ -1,4 +1,5 @@
-// A small stdio client for tests that talk to the MCP server as one seat of a fixture project.
+// A small stdio client for tests that talk to the MCP server as one seat of a
+// fixture project.
 import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'

@@ -114,7 +114,8 @@ const recording = () => (process.env.DEVOPS_RECORD_SHAPES
 
 function client(env, clientName = 'test') {
   const child = spawn('node', [SERVER], {
-    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...recording(), ...env }, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...recording(), ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
   })
   const waiting = new Map()
   reader(child, waiting)

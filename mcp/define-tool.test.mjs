@@ -1,4 +1,5 @@
-// S-48: every MCP tool lists an output shape; defineTool, buildTools and the LEGACY ratchet.
+// S-48: every MCP tool lists an output shape; defineTool, buildTools and the
+// LEGACY ratchet.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,7 +33,7 @@ async function liveTools() {
 
 const keysOf = tool => Object.keys(tool.outputSchema.properties ?? {})
 
-test('every tool the server lists names its result keys, or is declared to return none', async () => {
+test('every tool lists its result keys, or is declared to return none', async () => {
   const tools = await liveTools()
   const missing = tools.filter(tool => keysOf(tool).length === 0
     && !RETURNS_NO_KEYS.includes(tool.name)).map(tool => tool.name)
@@ -42,7 +43,7 @@ test('every tool the server lists names its result keys, or is declared to retur
   assert.equal(named.length, RETURNS_NO_KEYS.length, 'each allowed name is a live tool')
 })
 
-test('the live tools minus OUTPUT_SHAPES are the declared no-key tools, and no shape is empty', async () => {
+test('the live tools minus OUTPUT_SHAPES are the no-key tools; no shape is empty', async () => {
   const live = (await liveTools()).map(tool => tool.name)
   const unlisted = live.filter(name => OUTPUT_SHAPES[name] === undefined)
   assert.deepEqual(unlisted.sort(), [...RETURNS_NO_KEYS].sort())

@@ -1,5 +1,5 @@
-// S-48: the seven tools no other test called: get_service, packages_list, package_scan,
-// package_approve, strictness_show, seat_fire and fire_pending.
+// S-48: the seven tools no other test called: get_service, packages_list,
+// package_scan, package_approve, strictness_show, seat_fire and fire_pending.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -63,7 +63,7 @@ test('a package goes request, scan, lead decision, and packages_list shows each 
   assert.equal(listed.structured.requests[0].state, 'approved')
 })
 
-test('seat_fire fires a seat for the Business Analyst, and fire_pending lists it for Orchestration', async () => {
+test('seat_fire fires a seat for the BA, and fire_pending lists it for Orchestration', async () => {
   const { dest } = makeProject()
   const fired = await asSeat(dest, SEAT.ba, 'seat_fire', {
     seat: SEAT.coder2, kind: 'ignored', reason: 'did not do the work', order: 'fix the parser',
