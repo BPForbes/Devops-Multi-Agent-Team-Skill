@@ -37,11 +37,10 @@ function refuseLink(file) {
   if (stat.isSymbolicLink()) throw new Error(`refusing to replace a symbolic link: ${file}`)
 }
 
-/** Makes the temp file with `text`; with `fsync` the bytes are on disk before it returns. */
-function writeTemp(tmp, text, mode, fsync) {
-  const fd = fs.openSync(tmp, 'wx', mode)
+/** Writes `text` to the open temp file and closes it; `fsync` puts the bytes on disk first. */
+function fillTemp(fd, text, { mode, fsync }) {
   try {
-    fs.fchmodSync(fd, mode)
+    if (mode !== undefined) fs.fchmodSync(fd, mode)
     fs.writeSync(fd, text)
     if (fsync) fs.fsyncSync(fd)
   } finally {
@@ -71,12 +70,16 @@ function syncDirectory(dir) {
 export function writeAtomic(file, text, { fsync = false } = {}) {
   refuseLink(file)
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(UUID_BYTES).toString('hex')}.tmp`
-  const mode = fs.existsSync(file) ? fs.statSync(file).mode & MODE_MASK : DEFAULT_MODE
+  const mode = fs.existsSync(file) ? fs.statSync(file).mode & MODE_MASK : undefined
+  let created = false
   try {
-    writeTemp(tmp, text, mode, fsync)
+    // A new file takes the umask's default mode; an existing file's mode is kept.
+    const fd = fs.openSync(tmp, 'wx', DEFAULT_MODE)
+    created = true
+    fillTemp(fd, text, { mode, fsync })
     fs.renameSync(tmp, file)
   } catch (error) {
-    fs.rmSync(tmp, { force: true })
+    if (created) fs.rmSync(tmp, { force: true })
     throw error
   }
   if (fsync) syncDirectory(path.dirname(file))

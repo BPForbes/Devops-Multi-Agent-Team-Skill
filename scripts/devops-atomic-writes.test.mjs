@@ -240,3 +240,35 @@ test('a dangling link is refused too', () => {
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.equal(fs.existsSync(path.join(dir, 'missing.json')), false)
 })
+
+test('a new file gets the umask default, never wider: 0644 under 022, 0600 under 077', () => {
+  const dir = project()
+  for (const [umask, expected] of [[0o022, 0o644], [0o077, 0o600]]) {
+    const file = path.join(dir, `new-${umask}.json`)
+    const before = process.umask(umask)
+    try {
+      writeAtomic(file, 'x')
+    } finally {
+      process.umask(before)
+    }
+    assert.equal(fs.statSync(file).mode & 0o777, expected)
+  }
+})
+
+test('a temp file this call did not create is left alone when the exclusive open fails', () => {
+  const dir = project()
+  const file = path.join(dir, 'e.json')
+  const other = path.join(dir, 'other.tmp')
+  fs.writeFileSync(other, 'not ours')
+  mock.method(fs, 'openSync', () => {
+    const error = new Error('exists')
+    error.code = 'EEXIST'
+    throw error
+  })
+  try {
+    assert.throws(() => writeAtomic(file, 'x'), /exists/)
+  } finally {
+    mock.restoreAll()
+  }
+  assert.equal(fs.readFileSync(other, 'utf8'), 'not ours')
+})
