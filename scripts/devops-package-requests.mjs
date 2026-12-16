@@ -1,6 +1,7 @@
 // Package requests: Security scans first, the team lead confirms the need, and
 // only then may Orchestration install in the background. A refusal stands
-// unless the client allows the package. Pure rules; the words persist them.
+// unless the client allows the package. A required tool the maintainers list
+// in packages.json skips the scan and is installed with its own listed line. Pure rules; the words persist them.
 import path from 'node:path'
 
 import { mintId } from './devops-board.mjs'
@@ -32,14 +33,15 @@ const saved = (state, request) => ({ requests: { ...state.requests, [request.id]
 export function requestPackage(state, { goal, work, name, by, why, at, mint, listed = [] }) {
   need(filled(name), 'a package request names the package')
   need(filled(why), 'a package request says why it is needed')
+  const maintainer = listed.includes(name.trim())
   const open = Object.values(state.requests).find(r => r.name === name.trim()
     && !['installed', 'refused', 'failed'].includes(r.state))
   need(open === undefined, `${name.trim()} is already requested (${open?.id})`)
   const id = mintId('package', state.requests, mint)
   const request = {
     id, goal, ...(filled(work) ? { work } : {}), name: name.trim(), by, why: why.trim(),
-    state: listed.includes(name.trim()) ? 'approved' : 'requested', requested: at,
-    ...(listed.includes(name.trim()) ? { maintainer: true } : {}),
+    state: maintainer ? 'approved' : 'requested', requested: at,
+    ...(maintainer ? { maintainer: true } : {}),
   }
   return { state: saved(state, request), id, request }
 }
@@ -136,10 +138,19 @@ function listedLine(install) {
   return tool === undefined ? undefined : { tool, command: install[tool] }
 }
 
+/** The plan row of a maintainer-listed request: its own line, or none and why. */
+function listedPlan({ id, name }, install, note) {
+  const line = listedLine(install)
+  if (line === undefined) return { id, name, command: null,
+    note: 'packages.json gives no install line for it; install it by hand' }
+  return { id, name, ...line, note }
+}
+
 /**
  * The install command for each approved package, printed for the person or a
- * sandbox to run. Nothing here runs it. A package packages.json lists uses
- * its own install line (`listed`: package id to its install lines). Any other uses the first
+ * sandbox to run. Nothing here runs it. A maintainer-listed request prints its
+ * own install line from packages.json (`listed`: id to install lines) and
+ * never one inferred from the manifest. Any other request uses the first
  * package manager `manifests` match, and a name that is not a plain package
  * name is refused so a printed command cannot carry more.
  */
@@ -148,8 +159,7 @@ export function installPlan(state, { manifests, listed = {} }) {
   const note = 'run in a sandbox, then report the result with package_result'
   return pendingInstalls(state).map(request => {
     const { id, name } = request
-    const line = listedLine(listed[name])
-    if (line !== undefined) return { id, name, ...line, note }
+    if (request.maintainer === true) return listedPlan(request, listed[name], note)
     if (manager === undefined) return { id, name, command: null,
       note: 'no package manifest found; name the manager before installing' }
     if (!SAFE_NAME.test(name)) return { id, name, command: null,

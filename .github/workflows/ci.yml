@@ -33,9 +33,9 @@ jobs:
         run: npm ci
       - name: Required lint tooling (tsc, shellcheck, actionlint)
         run: |
-          npm install --global typescript
+          npm install --global typescript@6.0.2
           command -v shellcheck || sudo apt-get install -y shellcheck
-          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Language and standards data
         run: node scripts/check-languages.mjs

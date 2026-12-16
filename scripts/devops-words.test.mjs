@@ -357,3 +357,17 @@ test('a seat going in circles is replanned twice, then the loop pauses; continue
   fs.writeFileSync(file, JSON.stringify(resumed))
   assert.notEqual(runWord(dest, 'loop-advance', { caller: 'orchestration' }).action, 'replan')
 })
+
+test('package-request approves a required listed tool on request and scans any other', () => {
+  const dest = tempDir('words-')
+  const ask = name => runWord(dest, 'package-request', { caller: 'agent-0a0a0a',
+    goal: 'goal-3c9e41', name, why: 'needed for the work' })
+  const tool = ask('shellcheck')
+  assert.equal(tool.state, 'approved')
+  assert.match(tool.next, /package_plan/)
+  assert.equal(ask('ajv').state, 'requested', 'a default-tier row ships with the package')
+  assert.equal(ask('zod').state, 'requested')
+  const plan = runWord(dest, 'package-plan', {}).plan
+  assert.deepEqual(plan.map(p => [p.name, p.command]),
+    [['shellcheck', 'sudo apt-get install -y shellcheck']])
+})

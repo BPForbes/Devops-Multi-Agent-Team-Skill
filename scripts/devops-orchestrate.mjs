@@ -1659,7 +1659,7 @@ const WORDS = {
       at: now(), listed: maintainerListed(),
     }))
     if (out.request.state === 'approved') {
-      return { request: out.id, state: 'approved', next: 'Maintainer-listed: install it' }
+      return { request: out.id, state: 'approved', next: 'Maintainer-listed: package_plan prints its install line' }
     }
     return { request: out.id, state: 'requested', next: 'Security scans it (package_scan)' }
   },
@@ -1730,9 +1730,9 @@ const blockersChange = (dest, change) => ruleChange(dest, BLOCKERS_FILE, emptyBl
 const requestsChange = (dest, change) => ruleChange(
   dest, PACKAGE_REQUESTS_FILE, emptyRequests(), change)
 
-/** The packages the maintainers list in packages.json as default or required tooling. */
+/** The required tools packages.json lists with an install line: approved on request. */
 const maintainerListed = () => loadPackages()
-  .filter(row => row.tier === 'default' || row.tier === 'required')
+  .filter(row => row.tier === 'required' && row.install !== undefined)
   .map(row => row.id)
 
 /** The install lines packages.json gives each package that has any, by id. */
