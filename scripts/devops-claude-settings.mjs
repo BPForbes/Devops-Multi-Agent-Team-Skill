@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assertInside, resolveDest } from './devops-setup.mjs'
 import { isMain } from './devops-main.mjs'
+import { writeConfig } from './devops-store.mjs'
 
 export const PLUGIN_ID = 'devops-multi-agent-team@devops-multi-agent-team'
 export const SETTINGS_REL = path.join('.claude', 'settings.json')
@@ -113,7 +114,7 @@ function writeSettings(dest, settings, rel = SETTINGS_REL) {
   }
   JSON.parse(JSON.stringify(settings))
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`)
+  writeConfig(file, `${JSON.stringify(settings, null, 2)}\n`)
   return file
 }
 
