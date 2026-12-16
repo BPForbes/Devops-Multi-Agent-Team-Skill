@@ -31,10 +31,13 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Install dependencies
         run: npm ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
       - name: Required lint tooling (tsc, shellcheck, actionlint)
         run: |
           npm install --global typescript@6.0.2
-          command -v shellcheck || sudo apt-get install -y shellcheck
+          command -v shellcheck || { sudo apt-get update && sudo apt-get install -y shellcheck; }
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Language and standards data

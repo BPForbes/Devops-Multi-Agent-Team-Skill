@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assertInside, loadLanguages, resolveDest } from './devops-setup.mjs'
 import { isMain } from './devops-main.mjs'
+import { writeConfig } from './devops-store.mjs'
 
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/
 export const REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?:[~^]\d{0,3})*$/
@@ -300,7 +301,7 @@ export function setVersion(destInput, { version, roots } = {}) {
     const json = JSON.parse(fs.readFileSync(full, 'utf8'))
     if (json.version === plain) continue
     json.version = plain
-    fs.writeFileSync(full, `${JSON.stringify(json, null, 2)}\n`)
+    writeConfig(full, `${JSON.stringify(json, null, 2)}\n`)
     changed.push(file)
   }
   return { dest, version: plain, changed }

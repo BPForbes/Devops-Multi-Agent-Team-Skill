@@ -165,15 +165,81 @@ test('a refused write leaves the story catalog, a story and the guidance as they
   assert.deepEqual(leftovers(dir), [])
 })
 
+/**
+ * Tier 1, in one place: the modules that write the files a person owns (project profile and
+ * standards, languages.local.json, AGENTS.md, the MCP config, .claude settings, the story files,
+ * package.json and plugin.json versions, the .github files and SECURITY.md). Each may write
+ * only through the fileWriter in devops-store.mjs, except the lines listed in ALLOWED.
+ */
 const TIER_ONE = [
   'devops-config.mjs', 'devops-setup.mjs', 'devops-claude-settings.mjs', 'devops-stories.mjs',
+  'devops-tags.mjs', 'devops-ghas.mjs',
 ]
 
-test('fence: no tier-1 file writes with fs.writeFileSync; each goes through a fileWriter', () => {
+/** The remaining direct writes: the trimmed line, and why it is not a person-owned file. */
+const ALLOWED = {
+  'devops-setup.mjs': [{
+    line: 'fs.copyFileSync(source, target)',
+    reason: 'copies the kit files that install generates again; copyFileSync keeps their mode',
+  }],
+  'devops-tags.mjs': [
+    { line: 'fs.writeFileSync(file, JSON.stringify(snapshot, null, 2) + \'\\n\')',
+      reason: 'a tag snapshot under .devops, written again by tag_plan: a later tier' },
+    { line: 'fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\\n`)',
+      reason: 'a tag record under .devops: a later tier' },
+  ],
+}
+
+const DIRECT_WRITE = [
+  /\b(?:writeFileSync|appendFileSync|copyFileSync|cpSync|createWriteStream)\b/,
+  /\.\s*(?:writeFile|appendFile|copyFile|cp)\s*\(/,
+  /node:fs\/promises|from\s+['"]fs\/promises['"]/,
+]
+
+/** The trimmed lines of `source` that write a file directly, by any alias or import. */
+const directWrites = source => source.split('\n').map(line => line.trim())
+  .filter(line => !line.startsWith('//') && DIRECT_WRITE.some(re => re.test(line)))
+
+test('the fence catches each way of writing a file directly', () => {
+  for (const line of [
+    'fs.writeFileSync(a, b)', 'fs.writeFileSync (a, b)', 'writeFileSync(a, b)',
+    "import { writeFileSync as put } from 'node:fs'", 'const { appendFileSync } = fs',
+    'fs.copyFileSync(a, b)', 'await fs.promises.writeFile(a, b)', 'fsp.appendFile(a, b)',
+    'fs.createWriteStream(a)', "import fsp from 'node:fs/promises'", 'fs.cpSync(a, b, {})',
+  ]) assert.equal(directWrites(line).length, 1, line)
+  assert.deepEqual(directWrites('writeConfig(a, b)\nfs.readFileSync(a)\n// fs.writeFileSync(a)'), [])
+})
+
+test('fence: tier-1 modules write only through a fileWriter, bar the listed lines', () => {
   const here = path.dirname(new URL(import.meta.url).pathname)
   for (const name of TIER_ONE) {
-    const source = fs.readFileSync(path.join(here, name), 'utf8')
-    assert.ok(!/fs\.writeFileSync\(/.test(source), `${name} calls fs.writeFileSync`)
-    assert.ok(/write(Config|Generated)/.test(source), `${name} uses a fileWriter`)
+    const found = directWrites(fs.readFileSync(path.join(here, name), 'utf8'))
+    const allowed = (ALLOWED[name] ?? []).map(entry => entry.line)
+    assert.ok((ALLOWED[name] ?? []).every(entry => entry.reason.length > 0))
+    assert.deepEqual(found.filter(line => !allowed.includes(line)), [], `${name} writes directly`)
+    assert.deepEqual(allowed.filter(line => !found.includes(line)), [], `${name} allow-list is stale`)
   }
+})
+
+test('writeAtomic keeps a 0o664 mode even under a 022 umask', () => {
+  const dir = project()
+  const file = path.join(dir, 'm.json')
+  fs.writeFileSync(file, 'old')
+  fs.chmodSync(file, 0o664)
+  const before = process.umask(0o022)
+  try {
+    writeAtomic(file, 'new')
+  } finally {
+    process.umask(before)
+  }
+  assert.equal(fs.statSync(file).mode & 0o777, 0o664)
+})
+
+test('a dangling link is refused too', () => {
+  const dir = project()
+  const link = path.join(dir, 'dangling.json')
+  fs.symlinkSync(path.join(dir, 'missing.json'), link)
+  assert.throws(() => writeAtomic(link, 'x'), /symbolic link/)
+  assert.ok(fs.lstatSync(link).isSymbolicLink())
+  assert.equal(fs.existsSync(path.join(dir, 'missing.json')), false)
 })

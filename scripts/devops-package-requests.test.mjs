@@ -144,6 +144,18 @@ test('a maintainer-listed request prints its own line, never one from the manife
   assert.equal(bare.command, null)
 })
 
+test('any listed package prints its own line, whatever its tier or request path', () => {
+  const state = { requests: Object.fromEntries(['docker', 'universal-ctags', 'web-tree-sitter',
+    'zod'].map(name => [name, { id: `package-${name}`, name, state: 'approved' }])) }
+  const listed = Object.fromEntries(loadPackages().map(row => [row.id, row.install ?? {}]))
+  const byName = Object.fromEntries(
+    installPlan(state, { manifests: ['package.json'], listed }).map(p => [p.name, p]))
+  assert.equal(byName.docker.command, 'sudo apt-get install -y docker.io')
+  assert.equal(byName['universal-ctags'].command, 'sudo apt-get install -y universal-ctags')
+  assert.equal(byName['web-tree-sitter'].command, 'npm install web-tree-sitter@0.25 tree-sitter-wasms')
+  assert.equal(byName.zod.command, 'npm install zod')
+})
+
 test('a maintainer-listed request with no install line prints no command', () => {
   const state = { requests: { a: { id: 'package-a', name: 'x', state: 'approved',
     maintainer: true } } }

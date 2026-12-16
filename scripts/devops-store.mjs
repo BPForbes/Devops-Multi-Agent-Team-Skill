@@ -27,15 +27,21 @@ export function projectPath(root, rel) {
 
 /** Refuses a symbolic link at `file`: the rename would replace the link, not write through it. */
 function refuseLink(file) {
-  if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) {
-    throw new Error(`refusing to replace a symbolic link: ${file}`)
+  let stat
+  try {
+    stat = fs.lstatSync(file)
+  } catch (error) {
+    if (error.code === 'ENOENT') return
+    throw error
   }
+  if (stat.isSymbolicLink()) throw new Error(`refusing to replace a symbolic link: ${file}`)
 }
 
 /** Makes the temp file with `text`; with `fsync` the bytes are on disk before it returns. */
 function writeTemp(tmp, text, mode, fsync) {
   const fd = fs.openSync(tmp, 'wx', mode)
   try {
+    fs.fchmodSync(fd, mode)
     fs.writeSync(fd, text)
     if (fsync) fs.fsyncSync(fd)
   } finally {

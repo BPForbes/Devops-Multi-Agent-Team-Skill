@@ -1,5 +1,5 @@
-// Package requests: Security scans first, the team lead confirms the need, and
-// only then may Orchestration install in the background. A refusal stands
+// Package requests: Security scans first. The team lead confirms the need.
+// Only then may Orchestration install in the background. A refusal stands
 // unless the client allows the package. A required tool the maintainers list
 // in packages.json skips the scan and is installed with its own listed line.
 // Pure rules; the words persist them.
@@ -151,7 +151,8 @@ function listedPlan({ id, name }, install, note) {
  * The install command for each approved package, printed for the person or a
  * sandbox to run. Nothing here runs it. A maintainer-listed request prints its
  * own install line from packages.json (`listed`: id to install lines) and
- * never one inferred from the manifest. Any other request uses the first
+ * never one inferred from the manifest; so does any request for a package
+ * that file lists, whatever its tier. Any other request uses the first
  * package manager `manifests` match, and a name that is not a plain package
  * name is refused so a printed command cannot carry more.
  */
@@ -160,7 +161,9 @@ export function installPlan(state, { manifests, listed = {} }) {
   const note = 'run in a sandbox, then report the result with package_result'
   return pendingInstalls(state).map(request => {
     const { id, name } = request
-    if (request.maintainer === true) return listedPlan(request, listed[name], note)
+    if (request.maintainer === true || Object.hasOwn(listed, name)) {
+      return listedPlan(request, listed[name], note)
+    }
     if (manager === undefined) return { id, name, command: null,
       note: 'no package manifest found; name the manager before installing' }
     if (!SAFE_NAME.test(name)) return { id, name, command: null,

@@ -1,7 +1,7 @@
 // S-48: a tool declares its result format next to its code. One function and
 // one registry; the tools not yet moved are named in LEGACY, which only shrinks
 // (see define-tool.test.mjs).
-import { defineShape } from './output-shapes.mjs'
+import { defineShape, OUTPUT_SHAPES } from './output-shapes.mjs'
 
 /** The declared format of a tool that returns an object with no keys, by design. */
 export const NO_RESULT = Object.freeze({})
@@ -33,7 +33,11 @@ export function buildTools(tools) {
   for (const tool of tools) {
     if (seen.has(tool.name)) throw new Error(`two tools are named ${tool.name}`)
     seen.add(tool.name)
-    if (isDefined(tool)) defineShape(tool.name, tool.output)
+    if (!isDefined(tool)) continue
+    if (Object.hasOwn(OUTPUT_SHAPES, tool.name)) {
+      throw new Error(`${tool.name} is defined and also listed in OUTPUT_SHAPES`)
+    }
+    defineShape(tool.name, tool.output)
   }
   return tools
 }

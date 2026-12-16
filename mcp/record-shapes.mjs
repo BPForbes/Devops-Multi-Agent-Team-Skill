@@ -14,7 +14,11 @@ export function recordShape(tool, result, file = process.env.DEVOPS_RECORD_SHAPE
   const keys = Object.fromEntries(Object.entries(result)
     .filter(([, value]) => value !== null && value !== undefined)
     .map(([key, value]) => [key, kindOf(value)]))
-  fs.appendFileSync(file, `${JSON.stringify({ tool, keys })}\n`)
+  try {
+    fs.appendFileSync(file, `${JSON.stringify({ tool, keys })}\n`)
+  } catch {
+    // Recording is a test aid; a failed write must never fail the tool call.
+  }
 }
 
 /** Merges recorded lines into one shape per tool; keys that differ in kind become `any`. */

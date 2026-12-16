@@ -1736,10 +1736,9 @@ const maintainerListed = () => loadPackages()
   .filter(row => row.tier === 'required' && row.install !== undefined)
   .map(row => row.id)
 
-/** The install lines packages.json gives each package that has any, by id. */
+/** The install lines packages.json gives each package it lists, by id; none for a row without. */
 const listedInstalls = () => Object.fromEntries(loadPackages()
-  .filter(row => row.install !== undefined)
-  .map(row => [row.id, row.install]))
+  .map(row => [row.id, row.install ?? {}]))
 
 /** `limits sprints 20 rework 5`: either limit, or none to show them. */
 function limitsInput(words) {
