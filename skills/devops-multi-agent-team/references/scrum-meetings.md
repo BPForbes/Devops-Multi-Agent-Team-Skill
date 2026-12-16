@@ -105,7 +105,15 @@ clock stores who attended each meeting, by hash.
 **Brief.** `meeting_brief` (read-only) gives the lead the numbers for one
 meeting: its items of concern and, by kind, the capacity preview, the
 candidate goals with a suggested budget each, work over budget, the split
-cutoff, or the measured figures. It takes a meeting id (board or clock), or
+cutoff, or the measured figures. The daily brief gives one
+`chance_to_finish` percent, phi(Z) with Z = (K - R) / sqrt(sum sigma^2 +
+sigma_C^2): K is the held capacity record's plan points less the points
+already done (else the capacity preview), R the sum of TE over the team's
+open work with a budget; it is null with no sized item. The review brief
+lists each closed item with actual, TE, sigma and z (the retro's scores) and
+a band: z above 1 needs attention, z below -1 is going well. The planning
+brief adds `mvt_point`, `efficiency` and `past_stop` (efficiency under 0.5)
+to each sized goal. None of these adds a gate. It takes a meeting id (board or clock), or
 a kind and a team. It changes nothing and no tool waits on it.
 
 A daily brief also lists `open_blockers`: every open blocker on the team's
