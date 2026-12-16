@@ -73,7 +73,7 @@ export function writeAtomic(file, text, { fsync = false } = {}) {
   const mode = fs.existsSync(file) ? fs.statSync(file).mode & MODE_MASK : undefined
   let created = false
   try {
-    // A new file takes the umask's default mode; an existing file's mode is kept.
+    // A new file takes the umask default mode; an existing file keeps its own.
     const fd = fs.openSync(tmp, 'wx', DEFAULT_MODE)
     created = true
     fillTemp(fd, text, { mode, fsync })
