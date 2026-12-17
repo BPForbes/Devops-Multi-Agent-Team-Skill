@@ -14,10 +14,10 @@ import {
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief } from './devops-brief.mjs'
-import { closedItems, rangeMultipliers, stampActual } from './devops-calibration.mjs'
-import { capacitySeats } from './devops-capacity.mjs'
+import {
+  capacitySeats, closedItems, rangeMultipliers, stampActual, suggest,
+} from './math-engine/index.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
-import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,

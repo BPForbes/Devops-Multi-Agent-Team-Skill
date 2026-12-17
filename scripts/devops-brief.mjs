@@ -3,16 +3,11 @@
 import { OPEN_WORK_STATES, need, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
-  calibrationFor, closedItems, estimateOf, focusFactor, measuredRho, rangeMultipliers,
-  splitCutoff, sprintScoresOf,
-} from './devops-calibration.mjs'
-import {
-  capacityRecord, commitChance, deliveredPoints, goalBudget, oversizedGoals, sharedGoals,
+  EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
+  commitChance, deliveredPoints, estimateOf, focusFactor, goalBudget, measuredRho, mvtPoint,
+  oversizedGoals, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf, suggest,
   velocityOf,
-} from './devops-capacity.mjs'
-import {
-  EFFICIENCY_FLOOR, boxOf, capacityFor, mvtPoint, rangeOf, suggest,
-} from './devops-confidence.mjs'
+} from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
 /** The record of the team's first held meeting of `kind` in the sprint, if any. */

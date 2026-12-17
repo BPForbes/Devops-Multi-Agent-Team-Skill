@@ -2,8 +2,7 @@ import {
   JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, addAuthor, assignWork, cleanText, need,
   normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
-import { closedItems, rangeMultipliers } from './devops-calibration.mjs'
-import { checkItem, rangeOf } from './devops-confidence.mjs'
+import { checkItem, closedItems, rangeMultipliers, rangeOf } from './math-engine/index.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
 export const BUDGET_UNITS = Object.freeze(['points', 'hours'])

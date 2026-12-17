@@ -88,7 +88,7 @@ efficiency of the next point (1 at the most a point can buy, 0.5 at the
 buffer limit) and `buffer_limit`, past which each point buys under half the
 best gain. The capacity brief lists `oversized`: goals whose 85% budget is
 more than one coder can do in a sprint (272 ticks, 34 points), to split or
-spike. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
+spike. The maths is `scripts/math-engine/` (docs/math-engine.md) (the PERT confidence
 tab of the plan).
 
 **Log, then attend.** While a meeting that takes a seat is due, that seat's

@@ -8,12 +8,9 @@ import {
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
-  calibrationFor, closedItems, focusFactor, measuredRho, rangeMultipliers, splitCutoff,
-  sprintScoresOf,
-} from './devops-calibration.mjs'
-import {
-  capacityRecord, planningCommit, sharedGoals, spreadOf, velocityOf,
-} from './devops-capacity.mjs'
+  calibrationFor, capacityRecord, closedItems, focusFactor, measuredRho, planningCommit,
+  rangeMultipliers, sharedGoals, splitCutoff, spreadOf, sprintScoresOf, velocityOf,
+} from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
