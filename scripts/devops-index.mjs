@@ -11,6 +11,7 @@ import {
 } from './devops-research.mjs'
 import { assertInside, resolveDest, walk } from './devops-setup.mjs'
 import { indexProblems } from './devops-index-schema.mjs'
+import { writeGenerated } from './devops-store.mjs'
 
 export const INDEX_DIR = path.join('.devops', 'index')
 export const INDEX_FILE = 'index.json'
@@ -317,8 +318,8 @@ function writeIndex(dest, index) {
   const file = indexFile(dest)
   assertInside(dest, file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(path.join(path.dirname(file), '.gitignore'), '*\n')
-  fs.writeFileSync(file, JSON.stringify(index))
+  writeGenerated(path.join(path.dirname(file), '.gitignore'), '*\n')
+  writeGenerated(file, JSON.stringify(index))
 }
 
 function countMethods(files) {

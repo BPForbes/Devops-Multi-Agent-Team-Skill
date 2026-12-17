@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assertInside, loadLanguages, resolveDest } from './devops-setup.mjs'
 import { isMain } from './devops-main.mjs'
-import { writeConfig } from './devops-store.mjs'
+import { writeConfig, writeGenerated } from './devops-store.mjs'
 
 const SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/
 export const REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}(?:[~^]\d{0,3})*$/
@@ -152,7 +152,7 @@ export function tagHistory(destInput, { limit = 30, save = false, roots } = {}) 
     }
     assertInside(dest, file)
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, JSON.stringify(snapshot, null, 2) + '\n')
+    writeGenerated(file, JSON.stringify(snapshot, null, 2) + '\n')
     result.saved = file
   }
   return result
@@ -328,7 +328,7 @@ export function versionSeen(file, current, { mark = false } = {}) {
   if (mark && newer) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const record = { version: current, at: new Date().toISOString() }
-    fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`)
+    writeGenerated(file, `${JSON.stringify(record, null, 2)}\n`)
   }
   const was = seen ?? 'not recorded'
   const notice = `new version ${current} of the DevOps skill (was ${was})`

@@ -1,6 +1,7 @@
 // S-49: the files a person owns are written atomically, through the fileWriter
 // factory.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,6 +9,10 @@ import test, { mock } from 'node:test'
 
 import { AGENT_TEAMS_ENV, setEnv, setPluginEnabled } from './devops-claude-settings.mjs'
 import { changeSetting } from './devops-config.mjs'
+import { snapshot } from './devops-cleanup.mjs'
+import { refreshIndex } from './devops-index.mjs'
+import { buildMindMap, mindMapNote } from './devops-mindmap.mjs'
+import { tagHistory, versionSeen } from './devops-tags.mjs'
 import { addLocalLanguage, connectClients, install } from './devops-setup.mjs'
 import { guidance, newStory } from './devops-stories.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
@@ -141,6 +146,66 @@ for (const [rel, run, seed] of WRITES) {
   })
 }
 
+/** A project with one commit and a tag, for the tag history. */
+function taggedProject() {
+  const dir = project()
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@t')
+  git('add', '.')
+  git('commit', '-q', '-m', 'feat: first')
+  git('tag', '-a', 'v1.0.0', '-m', 'one')
+  return dir
+}
+
+/** The generated files: each is replaced whole, and a refused rename leaves its old bytes. */
+const GENERATED_WRITES = [
+  ['.devops/index/index.json', dir => refreshIndex(dir, { full: true }), KEPT_JSON],
+  ['.devops/index/.gitignore', dir => refreshIndex(dir, { full: true }), KEPT],
+  ['.devops/mindmap/mindmap.json', dir => buildMindMap(dir, { save: true }), KEPT],
+  ['.devops/mindmap/MINDMAP.md', dir => buildMindMap(dir, { save: true }), KEPT],
+  ['.devops/mindmap/OVERVIEW.md', dir => buildMindMap(dir, { save: true }), KEPT],
+  ['.devops/mindmap/NOTES.md', dir => mindMapNote(dir,
+    { node: 'project', text: 'a note', apply: true }), KEPT],
+  ['.devops/tags/history.json', dir => tagHistory(dir, { save: true }), KEPT_JSON],
+  ['devops-skill/thoughts/non-final/cleanup-before.json', dir => snapshot(dir, 'before',
+    { summary: {} }, { save: true }), KEPT_JSON],
+]
+
+for (const [rel, run, seed] of GENERATED_WRITES) {
+  test(`a refused write leaves ${rel} byte for byte, with no temp file`, () => {
+    const dir = taggedProject()
+    const file = path.join(dir, rel)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, seed)
+    const refused = refuseRename(rel.split('/').at(-1))
+    try {
+      assert.throws(() => run(dir), new RegExp(REFUSED))
+    } finally {
+      mock.restoreAll()
+    }
+    assert.ok(refused.length > 0, `the write of ${rel} was attempted`)
+    assert.ok(Buffer.compare(fs.readFileSync(file), seed) === 0, `${rel} changed`)
+    assert.deepEqual(leftovers(dir), [])
+  })
+}
+
+test('a refused write leaves the version record as it was', () => {
+  const dir = project()
+  const file = path.join(dir, '.devops', 'version.json')
+  fs.mkdirSync(path.dirname(file))
+  fs.writeFileSync(file, KEPT_JSON)
+  refuseRename('version.json')
+  try {
+    assert.throws(() => versionSeen(file, '2.0.0', { mark: true }), new RegExp(REFUSED))
+  } finally {
+    mock.restoreAll()
+  }
+  assert.ok(Buffer.compare(fs.readFileSync(file), KEPT_JSON) === 0)
+  assert.deepEqual(leftovers(dir), [])
+})
+
 test('a refused write leaves the story catalog, a story and the guidance as they were', () => {
   const dir = project()
   install({ dest: dir, target: 'claude' })
@@ -172,18 +237,17 @@ const TIER_ONE = [
   'devops-tags.mjs', 'devops-ghas.mjs',
 ]
 
+/** Tier 2: the modules that write files the plugin can generate again. No allow-list entries. */
+const TIER_TWO = [
+  'devops-index.mjs', 'devops-mindmap.mjs', 'devops-cleanup.mjs',
+]
+
 /** The remaining direct writes: the trimmed line, and why it is not a person-owned file. */
 const ALLOWED = {
   'devops-setup.mjs': [{
     line: 'fs.copyFileSync(source, target)',
     reason: 'copies the kit files that install generates again; copyFileSync keeps their mode',
   }],
-  'devops-tags.mjs': [
-    { line: 'fs.writeFileSync(file, JSON.stringify(snapshot, null, 2) + \'\\n\')',
-      reason: 'a tag snapshot under .devops, written again by tag_plan: a later tier' },
-    { line: 'fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\\n`)',
-      reason: 'a tag record under .devops: a later tier' },
-  ],
 }
 
 const DIRECT_WRITE = [
@@ -207,9 +271,9 @@ test('the fence catches each way of writing a file directly', () => {
   assert.deepEqual(directWrites(clean), [])
 })
 
-test('fence: tier-1 modules write only through a fileWriter, bar the listed lines', () => {
+test('fence: tier-1 and tier-2 modules write only through a fileWriter, bar the list', () => {
   const here = path.dirname(new URL(import.meta.url).pathname)
-  for (const name of TIER_ONE) {
+  for (const name of [...TIER_ONE, ...TIER_TWO]) {
     const found = directWrites(fs.readFileSync(path.join(here, name), 'utf8'))
     const allowed = (ALLOWED[name] ?? []).map(entry => entry.line)
     assert.ok((ALLOWED[name] ?? []).every(entry => entry.reason.length > 0))
