@@ -611,7 +611,8 @@ export const TOOLS = [
     output: {
       comments: 'object', detect: 'object', docs: 'object', id: 'scalar', interactsWith: 'array',
       layers: 'array', name: 'scalar', sandboxImage: 'scalar', security: 'object',
-      toolchain: 'object', validate: 'array',
+      sensitiveHints: 'array', setupNotes: 'array', style: 'array', toolchain: 'object',
+      validate: 'array',
     },
     description: 'Full setup entry for one language: install steps, validation, security tools, style, how it interacts with other languages.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
@@ -880,7 +881,9 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'mindmap_overview',
-    output: { dest: 'scalar', overview: 'scalar', source: 'scalar' },
+    output: {
+      changedFiles: 'scalar', dest: 'scalar', overview: 'scalar', source: 'scalar', stale: 'scalar',
+    },
     description: MINDMAP_TEXT.t('toolOverview'),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -955,7 +958,10 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'tag_plan',
-    output: { commands: 'array', commit: 'scalar', dest: 'scalar', next: 'scalar', notes: 'array' },
+    output: {
+      commands: 'array', commit: 'scalar', dest: 'scalar', latest: 'scalar', next: 'scalar',
+      notes: 'array',
+    },
     description: 'Plan the next release tag from the latest semver tag and a bump (major, minor, patch) or an explicit version. Prints the commands; changes nothing. Pushing the tag is publishing and needs QA PASS and the human\'s go.',
     inputSchema: { type: 'object', properties: { dest, bump: { type: 'string', enum: ['major', 'minor', 'patch'] }, version: { type: 'string' }, ref: { type: 'string' } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -3723,7 +3729,8 @@ export const TOOLS = [
   defineTool({
     name: 'boundaries_check',
     output: {
-      coverage: 'object', dest: 'scalar', rules: 'scalar', scope: 'scalar', violations: 'array',
+      coverage: 'object', dest: 'scalar', note: 'scalar', rules: 'scalar', scope: 'scalar',
+      violations: 'array',
     },
     description: [
       'List the dependencies between modules that break .devops/boundaries.json (forbidden',
@@ -4824,7 +4831,7 @@ const CHANGE_TOOLS = [
   }),
   defineTool({
     name: 'staffing_report',
-    output: { idle: 'array', moves: 'array', unowned: 'array' },
+    output: { idle: 'array', moves: 'array', plan: 'any', unowned: 'array' },
     description: [
       'Read-only (S-29, S-30): headcount against the staffing plan, the roles below plan, the',
       'idle seats, the unowned work per team (most first) and the moves suggested for the idle',

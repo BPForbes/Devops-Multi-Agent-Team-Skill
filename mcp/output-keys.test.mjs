@@ -25,10 +25,18 @@ const READS = [
   ['dictionary_lookup', { text: 'circle back' }], ['list_services', {}],
   ['get_service', { id: 'docker' }], ['roles_balance', {}], ['mindmap_status', {}],
   ...MEETING_KINDS.map(kind => ['meeting_brief', { kind, team: TEAM }]),
+  ['detect_project', {}], ['get_profile', {}], ['module_map', {}], ['mindmap_overview', {}],
+  ['mindmap_tree', {}], ['tag_plan', {}], ['comment_audit', {}], ['lint_check', {}],
+  ['lint_commands', {}], ['formal_check', {}], ['catalog_index', {}], ['autopilot_status', {}],
+  ['deadlock_scan', {}], ['package_plan', {}], ['schedule_due', {}], ['closure_show', {}],
+  ['boundaries_check', {}], ['packages_report', {}], ['memory_feedback_list', {}],
+  ['memory_learned_list', {}], ['board_stories', {}], ['client_messages', {}],
+  ['staffing_report', {}], ['goal_trail', { goal: GOAL }], ['list_languages', {}],
+  ['get_language', { id: 'javascript' }],
 ]
 
 /** These two take no project folder. */
-const NO_DEST = ['list_services', 'get_service']
+const NO_DEST = ['list_services', 'get_service', 'list_languages', 'get_language']
 
 /** The only call allowed to error: the fixture has no board for the team it asks about. */
 const EXPECTED_ERRORS = ['needs_attention']
