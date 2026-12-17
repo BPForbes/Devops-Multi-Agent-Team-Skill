@@ -210,7 +210,9 @@ a handoff or a commit.
   shared seat (QA, reviewer, security) and a seat of a team with no file always
   count as live, and the tick judges nothing while no team file lists a seat.
   A re-issued team seat is added to its team's file, so it is live on the
-  next tick and is not re-issued again. The Business
+  next tick and is not re-issued again. The file is written inside the board change: when that write fails the
+  board is left as it was, no seat is minted, the tick returns `failed` (and
+  `clock-advance` returns `presence_error`) and the next tick tries again. The Business
   Analyst's log names both hashes, the old and the new, the team, and the ids
   of the work handed off (`[team T; handed off: w1, w2]`). A missing Business
   Analyst is never replaced by the loop: replacing it is the person's word.

@@ -860,27 +860,51 @@ const liveSeats = (known, { board, loopBa }) => {
   return new Set([...known.map(seat => seat.agent), loopBa, ...unseen])
 }
 
-/**
- * The presence tick (S-59): fires the seats past their lease, re-issues missing
- * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
- */
-export function presenceTick(dest, delayed = []) {
-  const out = boardChange(dest, board => {
-    const { seats: known } = knownSeats(dest, board)
-    const loopBa = analystOf(dest)
-    const { board: next, ...done } = presenceStep(board, {
-      plan: board.staffing, live: liveSeats(known, { board, loopBa }), at: now(), known, loopBa,
-      delayed,
-    })
-    return { board: next, ...done }
-  })
-  for (const row of [...out.fired, ...out.reissued]) {
+/** Where each seat the tick fired or re-issued is written: the team file and the BA's name. */
+function recordSeats(dest, rows) {
+  for (const row of rows) if (row.team != null) teamFile(dest, row.team)
+  for (const row of rows) {
     const moved = { seat: row.seat, replacement: row.replacement, team: row.team, role: row.role }
     replaceMember(dest, moved)
     renameAnalyst(dest, moved)
   }
-  logLending(dest, 'presence', out.log)
-  return out
+}
+
+/** What a tick returns when it changed nothing because a write failed. */
+const failedTick = error => ({
+  fired: [], reissued: [], raised: [], skipped: [], moves: [], idle: [], log: [],
+  failed: boundedMessage(error),
+})
+
+/**
+ * The presence tick (S-59): fires the seats past their lease, re-issues missing
+ * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
+ * The team files are written inside the board change, so a failed write leaves
+ * the board as it was: no seat is minted, the next tick tries the same again,
+ * and the tick returns `failed` instead of throwing.
+ */
+export function presenceTick(dest, delayed = []) {
+  try {
+    const out = boardChange(dest, board => presenceChange(dest, board, delayed))
+    logLending(dest, 'presence', out.log)
+    return out
+  } catch (error) {
+    recordLog(dest, { word: 'presence', caller: 'orchestration', ok: false,
+      error: boundedMessage(error) })
+    return failedTick(error)
+  }
+}
+
+/** One board change of the tick: the step, then the team files and the BA's name. */
+function presenceChange(dest, board, delayed) {
+  const { seats: known } = knownSeats(dest, board)
+  const loopBa = analystOf(dest)
+  const live = liveSeats(known, { board, loopBa })
+  const { board: next, ...done } = presenceStep(board, {
+    plan: board.staffing, live, at: now(), known, loopBa, delayed,
+  })
+  recordSeats(dest, [...done.fired, ...done.reissued])
+  return { board: next, ...done }
 }
 
 /** The advance's lending: best effort. */
@@ -904,6 +928,11 @@ function keepSeatsBusy(dest) {
 }
 
 const NO_LENDING = new Set(['none', 'paused'])
+
+/** The part of a presence tick the clock-advance result carries. */
+const presenceView = ({ fired, raised, failed }) => ({
+  fired, raised, ...(failed === undefined ? {} : { presence_error: failed }),
+})
 
 /**
  * A seat refused the same way three times running is going in circles. Its
@@ -992,7 +1021,7 @@ const WORDS = {
       moved: out.moved, stop: out.stop, clock: view.text, due: view.due,
       waiting_on: view.waiting_on,
       delayed: out.delayed, carry: out.carry, notes: out.notes, ...(ba === undefined ? {} : { ba }),
-      ...(presence === undefined ? {} : { fired: presence.fired, raised: presence.raised }),
+      ...(presence === undefined ? {} : presenceView(presence)),
     }
   },
   // A seat records its working ticks on its own work, or idle ticks.

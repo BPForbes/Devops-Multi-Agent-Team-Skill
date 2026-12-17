@@ -434,3 +434,29 @@ test('the server reads the top tasks: open work holds a signed loop, a blocker p
   assert.deepEqual(topTasks(board, parked.state), [])
   assert.equal(nextStep(loop, board, { topOpen: topTasks(board, parked.state) }).action, 'none')
 })
+
+/** A project whose plan lists a coder the team file lacks, with the team file made a symlink. */
+function projectWithLinkedTeamFile() {
+  const dest = projectWithPlan({
+    teams: [{ team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2),
+      seatOf(SEAT.coder)] }],
+    shared: [seatOf(SEAT.ba, 'business-analyst')],
+  })
+  const file = path.join(dest, '.devops', 'teams', `${TEAM}.json`)
+  const real = path.join(dest, 'elsewhere.json')
+  fs.renameSync(file, real)
+  fs.symlinkSync(real, file)
+  return dest
+}
+
+test('a failed team-file write re-issues nothing on later ticks and mints no seat', () => {
+  const dest = projectWithLinkedTeamFile()
+  const before = JSON.stringify(readBoard(dest))
+  for (let tick = 0; tick < 3; tick += 1) {
+    const out = presenceTick(dest)
+    assert.deepEqual(out.reissued, [], `tick ${tick} re-issues nothing`)
+    assert.equal(typeof out.failed, 'string')
+  }
+  assert.equal(JSON.stringify(readBoard(dest)), before, 'the board is left as it was')
+  assert.deepEqual(readBoard(dest).fired ?? {}, {})
+})

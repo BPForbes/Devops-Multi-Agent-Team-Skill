@@ -553,3 +553,27 @@ test('a turn that only thinks renews the lease through the stop hook', async () 
   assert.equal(await markThinking(dest, { seat: SEAT.coder, active_ms: 5000 }), true)
   assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1)
 })
+
+test('a delayed seat whose team file cannot be written does not fail the clock advance', () => {
+  const { dest } = makeProject()
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  for (const team of [TEAM, OTHER_TEAM]) {
+    personCall(dest, 'clock-waive', { meeting: planningId(team), reason: 'test sprint' })
+  }
+  const dir = path.join(dest, '.devops', 'teams')
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `${TEAM}.json`)
+  const rows = [{ agent: SEAT.coder, roles: ['coder'] }]
+  fs.writeFileSync(file, JSON.stringify({ team: TEAM, members: rows }))
+  fs.mkdirSync(`${file}.lock`)
+  for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 8 })
+  const before = JSON.stringify(readBoard(dest))
+  const outs = [3, 3, 3].map(ticks => call(dest, 'clock-advance', ORCHESTRATION, { ticks }))
+  assert.ok(outs.some(out => out.delayed.length > 0), 'a seat was delayed')
+  for (const out of outs.filter(each => each.delayed.length > 0)) {
+    assert.equal(typeof out.presence_error, 'string')
+    assert.deepEqual(out.fired, [])
+  }
+  const fired = JSON.parse(before).fired ?? {}
+  assert.deepEqual(readBoard(dest).fired ?? {}, fired, 'no seat was minted')
+})
