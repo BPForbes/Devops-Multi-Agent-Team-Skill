@@ -735,8 +735,11 @@ export const TOOLS = [
       return { dest: d, applied: optionalBool(args, 'apply', false), ...report }
     },
   },
-  {
+  defineTool({
     name: 'add_language',
+    output: {
+      applied: 'scalar', file: 'scalar', ok: 'scalar', problems: 'array', replaced: 'scalar',
+    },
     description: 'Define a language that is not in the list (or override one) by chat. The entry is validated against the same rules as the built-in ones and, with apply=true, saved to .devops/languages.local.json. Commands in the entry are guidance for the team; the server never runs them. toolchain.verify must be "<tool> --version" style.',
     inputSchema: {
       type: 'object',
@@ -753,7 +756,7 @@ export const TOOLS = [
       const apply = optionalBool(args, 'apply', false)
       return addLocalLanguage(projectDir(args), entry, { apply })
     },
-  },
+  }),
   {
     name: 'check_toolchain',
     description: 'Is the tool for each language or service id installed on this machine? Runs only "<tool> --version". Environment variables a service needs are reported by name as set or unset, never by value.',
@@ -1174,8 +1177,9 @@ export const TOOLS = [
       return result
     },
   },
-  {
+  defineTool({
     name: 'allocation_plan',
+    output: { parallel: 'object', task: 'scalar', teams: 'array', totals: 'object' },
     description: [
       'Plan teams and seats from allocation research (references/allocation-research.md):',
       'the task split into streams, each with files, modules, languages, risks, unknowns,',
@@ -1190,7 +1194,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true },
     run: args => planAllocation(args.research),
-  },
+  }),
   {
     name: 'story_parse',
     description: 'Parse a story written in the catalog format (a GitHub issue body or a story file) into structure: catalog id, project, baseline sha, status, depends on, needed by, files, OLD blocks (path, lines, text) and NEW blocks (compiled or not), and which sections are present. Pass the text you read from the issue. Pure; reads nothing from the project.',
@@ -1259,8 +1263,9 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => ghasPlan(projectDir(args), { branch: typeof args.branch === 'string' ? args.branch : 'main', apply: optionalBool(args, 'apply', false), force: optionalBool(args, 'force', false), roots: allowedRoots() }),
   },
-  {
+  defineTool({
     name: 'board_create_sprint',
+    output: { id: 'scalar' },
     description: 'Open a sprint on the goal board. Any seat may read the board at devops://board.',
     inputSchema: {
       type: 'object',
@@ -1272,7 +1277,7 @@ export const TOOLS = [
     run: args => boardChange(args, board => createSprint(board, {
       name: args.name, weeks: args.weeks, at: now(),
     })),
-  },
+  }),
   defineTool({
     name: 'board_add_goal',
     output: NO_RESULT,
@@ -1505,8 +1510,9 @@ export const TOOLS = [
       board: closeHandoff(board, { id: args.id, agent: args.agent, at: now() }),
     })),
   }),
-  {
+  defineTool({
     name: 'board_spin_up',
+    output: { meetings: 'array', setup: 'array', sprint: 'scalar' },
     description: [
       'Orchestration only: from allocation research, plan the teams, open the sprint, put',
       'each stream on the backlog as a goal, record the allocation, and hand each authoring',
@@ -1539,7 +1545,7 @@ export const TOOLS = [
         versions,
       }))
     },
-  },
+  }),
   {
     name: 'meeting_schedule',
     description: "Schedule a team's meeting in a sprint, led by `caller` (the team lead): "
@@ -1802,8 +1808,9 @@ export const TOOLS = [
       }),
     })),
   }),
-  {
+  defineTool({
     name: 'bug_report',
+    output: { id: 'scalar' },
     description: [
       'The Business Analyst (`caller`) reports a bug the team raised at a held Daily Scrum',
       '(record.bugs[index]) to the client through Orchestration: a bug.report with the',
@@ -1824,9 +1831,10 @@ export const TOOLS = [
     run: args => boardChange(args, board => fileBugReport(board, {
       meeting: args.meeting, index: args.index, ba: args.caller, report: args.report, at: now(),
     })),
-  },
-  {
+  }),
+  defineTool({
     name: 'bug_issue',
+    output: { held: 'any', work: 'any' },
     description: [
       'The team lead (`caller`) makes the issue from a bug report the client had fixed: a',
       'backlog goal of kind bug with the issue draft the lead files in the project repo.',
@@ -1847,7 +1855,7 @@ export const TOOLS = [
       id: args.report, lead: args.caller, goal: args.goal, title: args.title,
       assign: args.assign, found: placeAt(dirOf(args)), at: now(),
     })),
-  },
+  }),
   defineTool({
     name: 'bug_filed',
     output: NO_RESULT,
@@ -2196,8 +2204,9 @@ export const TOOLS = [
       return { ...view, catalogRequests: pendingRequests(readLedger(args), members) }
     },
   },
-  {
+  defineTool({
     name: 'catalog_index',
+    output: { generatedAt: 'scalar', index: 'object' },
     description: [
       'The mind map\'s catalog index: each module\'s record hash, for quick lookup.',
       'Give `module` for its hash, or `hash` for its module.',
@@ -2219,9 +2228,13 @@ export const TOOLS = [
       }
       return { generatedAt: map.generatedAt, index }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'catalog_release',
+    output: {
+      changed: 'scalar', mapReuse: 'object', mapSaved: 'scalar', newHash: 'scalar',
+      notified: 'array', oldHash: 'scalar',
+    },
     description: [
       'A seat is done with a module of its catalog (its code is satisfying).',
       'The server rehashes the module, saves the whole mind map, tells every other',
@@ -2249,9 +2262,10 @@ export const TOOLS = [
         return { ledger: next, ...result, mapSaved: true, mapReuse: built.reuse }
       })
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'catalog_pull',
+    output: { entry: 'object' },
     description: 'Take the current entry for a module you hold, after an '
       + '"update is available" notice.',
     inputSchema: {
@@ -2270,9 +2284,10 @@ export const TOOLS = [
         entry,
       }))
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'catalog_request',
+    output: { granted: 'scalar', request: 'scalar' },
     description: [
       'Ask for a module your work\'s catalog does not include. Granted at once when the',
       'work already reaches it; otherwise held for your team lead (catalog_decide).',
@@ -2300,9 +2315,13 @@ export const TOOLS = [
       }
       return { ...asked, context: deliverModule(args, { work: args.work, module: args.module }) }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'autopilot_draft',
+    output: {
+      ba: 'scalar', plan: 'object', questions: 'array', state: 'scalar', tasks: 'array',
+      title: 'scalar', totals: 'object', weeks: 'scalar',
+    },
     description: [
       'Orchestration only: start autopilot for the first sprint. Each task is measured',
       'against the mind map (scope from its files, modules or symbols, or matched from its',
@@ -2334,9 +2353,13 @@ export const TOOLS = [
       onlyOrchestration('starts autopilot')
       return orch.runWord(projectDir(args), 'draft', claimed(args), { roots: allowedRoots() })
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'autopilot_steer',
+    output: {
+      ba: 'scalar', caps: 'object', plan: 'object', questions: 'array', state: 'scalar',
+      tasks: 'array', title: 'scalar', totals: 'object', weeks: 'scalar',
+    },
     description: [
       'The Business Analyst (`caller`) guides autopilot until seats are allocated: per task',
       '(`decisions`) the owning module of a task that spans modules, a new `scope`, the',
@@ -2373,9 +2396,13 @@ export const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'steer', claimed(args), { roots: allowedRoots() })
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'autopilot_allocate',
+    output: {
+      catalogs: 'scalar', launch: 'object', overflow: 'object', publication: 'object',
+      sprint: 'scalar',
+    },
     description: [
       'The Business Analyst (`caller`) allocates the steered draft, once every question is',
       'answered: mints each team\'s hash, lead and seats; opens the sprint, its goals (with',
@@ -2396,9 +2423,14 @@ export const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'allocate', claimed(args), { roots: allowedRoots() })
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'autopilot_status',
+    output: {
+      at: 'scalar', ba: 'scalar', caps: 'object', launch: 'object', plan: 'object',
+      questions: 'array', sprint: 'scalar', state: 'scalar', tasks: 'array', title: 'scalar',
+      totals: 'object', weeks: 'scalar',
+    },
     description: 'The autopilot draft: its state, the questions for the BA, the plan, and once '
       + 'allocated the launch list. For the BA it also lists the Sprint Review candidates: the '
       + 'sprint\'s done goals whose merge report is with the person (default: the current '
@@ -2410,7 +2442,7 @@ export const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'status', claimed(args))
     },
-  },
+  }),
   {
     name: 'goal_vision',
     description: [
@@ -2469,8 +2501,9 @@ export const TOOLS = [
       return orch.runWord(projectDir(args), 'rework-escalate', claimed(args))
     },
   },
-  {
+  defineTool({
     name: 'blocker_note',
+    output: { blocker: 'scalar', state: 'scalar' },
     description: [
       'A seat (`caller`) notes a blocker on its work item `work`, with what stops it. The',
       'blocker is',
@@ -2486,9 +2519,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-note', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_clear',
+    output: { blocker: 'scalar', cleared: 'scalar' },
     description: [
       'The work item is unblocked. A blocker that was never raised is removed and never mentioned;',
       'a raised one is kept as cleared, with `how` it was solved.',
@@ -2502,9 +2536,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: true },
     run: args => orch.runWord(projectDir(args), 'blocker-clear', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_raise',
+    output: { raised: 'array', team: 'scalar' },
     description: [
       'The team lead (`caller`) raises the noted blockers of `team` at the daily. Returns the',
       'blockers raised; only these are discussed.',
@@ -2518,9 +2553,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-raise', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'advice_sign',
+    output: { blocker: 'scalar', decision: 'any' },
     description: [
       'The team lead signs (`decision` sign) or declines (decline) the advisor\'s options on',
       'the blocker of work item `work`. Unsigned advice changes nothing.',
@@ -2534,9 +2570,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'advice-sign', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'advice_check',
+    output: { blocker: 'scalar', option: 'any', usable: 'scalar' },
     description: [
       'The Business Analyst checks one signed option (`option`, such as Y1) against the',
       'client\'s vision and the board objective: `fits` true or false, with a `note`. A fit',
@@ -2551,7 +2588,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'advice-check', claimed(args)),
-  },
+  }),
   {
     name: 'package_plan',
     description: [
@@ -2618,8 +2655,9 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'retry', claimed(args)),
   },
-  {
+  defineTool({
     name: 'blocker_concern',
+    output: { blocker: 'scalar', concerns_client: 'scalar' },
     description: [
       'The Business Analyst marks the blocker of work item `work` as one that concerns the',
       'client. Only a marked blocker may be parked for the client.',
@@ -2632,9 +2670,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-concern', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_park',
+    output: { blocker: 'scalar', sprint: 'any', state: 'scalar' },
     description: [
       'The Business Analyst parks a marked blocker for the client with a `question`. Only that',
       'item waits: the shared clock and the other goals keep moving. The asks in a sprint',
@@ -2649,9 +2688,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-park', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_consult',
+    output: { blocker: 'scalar', brief: 'any', model: 'any' },
     description: [
       'The one consult with the advisor model for the blocker of work item `work`, a last',
       'resort: a seat paired on the blocker, or a reviewer on a stalled review, after the',
@@ -2666,9 +2706,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-consult', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_advice',
+    output: { blocker: 'scalar', state: 'scalar' },
     description: [
       'Store the advisor\'s `options` (each with `text`) for the blocker of work item `work`:',
       'Y1 to Yn, never a replacement solution. They are unsigned until the lead and the BA sign.',
@@ -2684,9 +2725,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-advice', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_pair',
+    output: { blocker: 'scalar', pair: 'any' },
     description: [
       'The team lead pairs two seats (`seats`) from those on the raised blocker\'s item `work`,',
       'so the two look into it together.',
@@ -2700,9 +2742,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-pair', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_pass',
+    output: { blocker: 'scalar', passed: 'scalar', state: 'scalar' },
     description: [
       'The lead takes a noted blocker marked severe the same day, before the daily. A blocker',
       'not marked severe waits for the daily.',
@@ -2715,9 +2758,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-pass', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_research',
+    output: { blocker: 'scalar', none: 'scalar', solutions: 'array', sources: 'array' },
     description: [
       'The temporary research on a blocker of work item `work` (lead or Orchestration): searches',
       'the mind map, the documents, the client\'s wishes and the board, and returns solutions',
@@ -2731,9 +2775,13 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-research', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blocker_try',
+    output: {
+      blocker: 'scalar', next: 'any', recorded: 'any', solution: 'any', state: 'scalar',
+      trying: 'any',
+    },
     description: [
       'Solutions are tried one at a time. Without `result` the next solution starts; with',
       '`solution` and `result` (worked or failed) the one being tried ends and its result is',
@@ -2749,9 +2797,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-try', claimed(args)),
-  },
-  {
+  }),
+  defineTool({
     name: 'blockers_list',
+    output: { blockers: 'array' },
     description: [
       'The raised blockers, plus the noted blockers of `caller` itself.',
     ].join(' '),
@@ -2763,7 +2812,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blockers', claimed(args)),
-  },
+  }),
   {
     name: 'package_request',
     description: [
@@ -3016,8 +3065,12 @@ export const TOOLS = [
       finalized: readLedger(args).finals?.[args.goal] ?? null,
     }),
   },
-  {
+  defineTool({
     name: 'catalog_finalize',
+    output: {
+      alreadyFinal: 'scalar', files: 'array', goal: 'scalar', mapReuse: 'object', modules: 'object',
+      notified: 'object',
+    },
     description: [
       'Orchestration only: finalize an item whose Done chain carries the Business Analyst\'s',
       'second signature, if goal_done did not already. Updates and saves the map first,',
@@ -3037,9 +3090,10 @@ export const TOOLS = [
       }
       return finalizeGoal(args, args.goal) ?? { goal: args.goal, alreadyFinal: true }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'catalog_decide',
+    output: { context: 'object', id: 'scalar', state: 'scalar' },
     description: [
       'The team lead decides a held catalog request, keeping the team on course.',
       'An approved module is delivered to the seat; a refusal needs a reason.',
@@ -3071,7 +3125,7 @@ export const TOOLS = [
       const context = deliverModule(args, { work: request.work, module: request.module })
       return { id: args.id, state: 'approved', context }
     },
-  },
+  }),
   {
     name: 'work_comment',
     description: [
@@ -3345,8 +3399,12 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'budget'),
   },
-  {
+  defineTool({
     name: 'budget_suggest',
+    output: {
+      amount: 'scalar', cold: 'scalar', confidence: 'scalar', high: 'scalar', likely: 'scalar',
+      low: 'scalar', percent: 'scalar', points: 'scalar', ticks: 'scalar', unit: 'scalar',
+    },
     description: [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
@@ -3366,7 +3424,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'budget-suggest'),
-  },
+  }),
   {
     name: 'work_reassign',
     description: [
@@ -3464,8 +3522,11 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => projectMap(projectDir(args), args, allowedRoots()),
   },
-  {
+  defineTool({
     name: 'boundaries_check',
+    output: {
+      coverage: 'object', dest: 'scalar', rules: 'scalar', scope: 'scalar', violations: 'array',
+    },
     description: [
       'List the dependencies between modules that break .devops/boundaries.json (forbidden',
       'rules, and edges outside an allowed list). With base, only the edges added since that',
@@ -3482,7 +3543,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => checkBoundaries(projectDir(args),
       { base: args.base, engine: args.engine, roots: allowedRoots() }),
-  },
+  }),
   {
     name: 'gitdiagram_read',
     description: [
@@ -4119,8 +4180,13 @@ function resourceOf(args, board) {
 }
 
 const STORY_TOOLS = [
-  {
+  defineTool({
     name: 'board_story_enter',
+    output: {
+      counterpart: 'scalar', criteria: 'array', estimate: 'object', goal: 'scalar', id: 'scalar',
+      issue: 'object', kind: 'scalar', level: 'scalar', parent: 'scalar', resources: 'array',
+      state: 'scalar', title: 'scalar', totals: 'object',
+    },
     description: [
       'Enter one story on the board (S-38). The board mints its item hash (item-<6 hex>) and',
       'stores the parent hash, the acceptance criteria and the estimate. A story made here is',
@@ -4148,9 +4214,10 @@ const STORY_TOOLS = [
       })
       return storiesView(made.board).stories.find(row => row.id === made.id)
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_story_import',
+    output: { changed: 'array', entered: 'array' },
     description: [
       'Import real issues the caller read from Git or GitHub (S-32, S-36). A new issue becomes a',
       'real story with its external id and its item hash. An issue already on the board is',
@@ -4184,9 +4251,10 @@ const STORY_TOOLS = [
       })
       return { entered: out.entered, changed: out.changed }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_story_plan',
+    output: { made: 'array' },
     description: [
       'Make a virtual story for each goal that has none (S-32): the named goals, else every',
       'goal on the board. Goals that already have a story are left as they are.',
@@ -4210,9 +4278,14 @@ const STORY_TOOLS = [
       })
       return { made: out.made }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_story_issue',
+    output: {
+      counterpart: 'scalar', criteria: 'array', estimate: 'object', goal: 'scalar', id: 'scalar',
+      issue: 'object', kind: 'scalar', level: 'scalar', parent: 'scalar', resources: 'array',
+      state: 'scalar', title: 'scalar', totals: 'object',
+    },
     description: [
       'Link a story to its real issue (S-36, S-39): the item hash and the external id are stored',
       'together, and a held virtual story is released. This records the link only; making the',
@@ -4233,9 +4306,10 @@ const STORY_TOOLS = [
       })
       return storiesView(next).stories.find(row => row.id === args.id)
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_story_resource',
+    output: { id: 'scalar', resources: 'array' },
     description: [
       'Pull a resource for a story by its hash (S-33): a board document id (doc-<hex>) or the',
       'content hash of a file, document or module in the saved mind map. `why` is required and',
@@ -4260,9 +4334,10 @@ const STORY_TOOLS = [
       })
       return { id: args.id, resources: next.stories[args.id].resources }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_story_criterion',
+    output: { id: 'scalar', sent_back: 'object', state: 'scalar' },
     description: [
       'QA checks one acceptance criterion of a story (S-37), by its number from 1. Only a seat',
       'acting as QA may. A failed criterion needs a note and sends the story back with the',
@@ -4288,9 +4363,13 @@ const STORY_TOOLS = [
       const { board: _board, ...shown } = out
       return { id: args.id, ...shown }
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'board_stories',
+    output: {
+      awaiting_review: 'array', held: 'array', notices: 'array', sent_back: 'array',
+      stories: 'array',
+    },
     description: [
       'The stories on the board (S-34, S-35): each with its state, issue link, criteria checks,',
       'pulled resources and roll-up (expected points, hours and variance summed from its',
@@ -4305,7 +4384,7 @@ const STORY_TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => storiesView(readBoard(args), { budget: args.budget }),
-  },
+  }),
 ]
 
 TOOLS.push(...STORY_TOOLS)
