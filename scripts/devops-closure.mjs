@@ -50,6 +50,7 @@ const READ_FLAGS = Object.freeze({
   log: new Set(['--format=%T', '--format=%H', '--format=%cI', '-1']),
   'rev-parse': new Set(['--verify']),
   'merge-base': new Set(['--is-ancestor']),
+  diff: new Set(['--numstat', '--no-renames', '--no-ext-diff', '--no-textconv']),
 })
 const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/@^~{}-]*$/
 
