@@ -7,7 +7,7 @@ import { isLead } from './devops-teams.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
   didAs, goalAuthors, holdsBuildWork, isExempt, judgedBefore, movedTeam, need,
-  normalizeBoard, releaseWork, roleView, stakesOn,
+  isFired, normalizeBoard, releaseWork, roleView, stakesOn,
 } from './devops-board.mjs'
 
 const STAGE_JOB = Object.freeze({
@@ -486,8 +486,18 @@ export function demandedRole(board, { agent, row, known = [] }) {
     .find(entry => takes(entry.role))?.role
 }
 
+/** The seats that can hold a claim: on the board or registered, and not fired. */
+const claimSeats = (board, known) => ({
+  live: new Set([...Object.keys(normalizeBoard(board).seatRoles), ...known.map(e => e.agent)]
+    .filter(seat => !isFired(board, seat))),
+})
+
+/** The board with the side-work moves claimed; claims of gone seats and old ones drop. */
+export const claimMoves = (board, moves, { at, known = [] }) =>
+  claimSideWork(board, moves, at, claimSeats(board, known))
+
 /** The idle seats and the open work on the board, in the idle algorithm's shape. */
-export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known = [] } = {}) {
+export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known = [], at } = {}) {
   const seats = idleSeats(board, known).map(id => ({
     id, team: seatTeam(board, id, known), role: roleOf(board, id, known),
   })).filter(seat => seat.role !== undefined)
@@ -495,15 +505,15 @@ export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known
     id: `${entry.goal}/${entry.job}`, goal: entry.goal, job: entry.job,
     role: entry.job, team: needTeam(board, entry),
   }))
-  const load = teamLoad(board, goals)
-  return { seats, tasks, side: sideWorkItems(board), load, working: teamSeats(board),
-    claimed: claimants(board) }
+  const claims = { ...claimSeats(board, known), at }
+  return { seats, tasks, side: sideWorkItems(board, claims), load: teamLoad(board, goals),
+    working: teamSeats(board), claimed: claimants(board, claims) }
 }
 
 /** The idle algorithm's moves for the idle seats of `goals`: tasks and side work. */
-function idleMoves(given, { goals, known, limit }) {
+function idleMoves(given, { goals, known, limit, at }) {
   const board = settleLoans(given).board
-  const input = idleInput(board, { goals, known })
+  const input = idleInput(board, { goals, known, at })
   const fits = (seat, { goal, job }) => canTake(board, seat.id, { goal, job }, known)
   return { board, moves: idleLadder({ ...input, fits, limit }).moves }
 }
@@ -569,7 +579,7 @@ function lentNotes(plan, assigned) {
 export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
   const after = settleLoans(board, at)
   const goals = Object.keys(after.board.goals)
-  const { moves } = idleMoves(after.board, { goals, known, limit })
+  const { moves } = idleMoves(after.board, { goals, known, limit, at })
   const plan = moves.filter(move => move.task !== null)
     .map(move => planEntry(after.board, move.seat, move.task, known))
   const done = applyDuty(after.board, plan, { at, mint, known })
@@ -582,7 +592,7 @@ export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_AD
     ...skipped.map(({ seat, reason }) => note(`seat ${seat} skipped: ${reason}`)),
   ]
   return {
-    board: claimSideWork(done.board, moves, at), returned: after.returned,
+    board: claimMoves(done.board, moves, { at, known }), returned: after.returned,
     assigned: done.assigned, skipped, log,
   }
 }

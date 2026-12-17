@@ -2,11 +2,11 @@
 // work, and the loop ends only when main holds the pushed work and the client
 // signs. Pure rules over the board; the only git it touches is a read.
 import { INTEGRATION_BASE, readGit, treesOn } from './devops-closure.mjs'
-import { applyDuty, idleInput } from './devops-duty.mjs'
+import { applyDuty, claimMoves, idleInput } from './devops-duty.mjs'
 import { emptyBlockers, openBlockerOn } from './devops-blockers.mjs'
 import { OPEN_WORK_STATES, normalizeBoard } from './devops-board.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
-import { claimSideWork, idleLadder, sideNote } from './devops-idle.mjs'
+import { idleLadder, sideNote } from './devops-idle.mjs'
 import { vacancies } from './devops-staffing.mjs'
 
 const ANALYST = 'business-analyst'
@@ -47,7 +47,7 @@ function applyMoves(given, moves, { at, mint, known }) {
   }))
   const done = applyDuty(given, plan, { at, mint, known })
   const failed = new Set(done.skipped.map(row => row.seat))
-  const board = claimSideWork(done.board, moves, at)
+  const board = claimMoves(done.board, moves, { at, known })
   return { ...done, board, moves: moves.filter(move => !failed.has(move.seat)) }
 }
 
@@ -67,7 +67,7 @@ export function presenceStep(given, ctx) {
   const gaps = plan == null
     ? { board: stalled.board, reissued: [], raised: [], skipped: [] }
     : reissueVacancies(stalled.board, { plan, live, at, mint, loopBa })
-  const input = idleInput(gaps.board, { known })
+  const input = idleInput(gaps.board, { known, at })
   const ladder = idleLadder({ ...input, reassignRoles: ctx.reassignRoles })
   const applied = applyMoves(gaps.board, ladder.moves, { at, mint, known })
   const log = [

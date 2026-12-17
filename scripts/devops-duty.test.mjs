@@ -479,3 +479,13 @@ test('a finished team joins the team with the most work per seat, not one alread
   const lent = lendIdle(board, { at: AT, mint, known })
   assert.ok(lent.log.some(line => line.note.startsWith('team-00000c joined team-00000d')))
 })
+
+test('side work does not use up dutyPlan\'s limit: one loan is still planned', () => {
+  let board = planned(inReview(boardWith(G1, G2), G1))
+  board.goals[G1].authors = [TEAM]
+  board = seatDid(seatDid(board, { agent: A, job: 'researcher', goal: G2 }),
+    { agent: B, job: 'researcher', goal: G2, team: OTHER })
+  board.ideas = { 'idea-0000b1': { state: 'with_lead' } }
+  const jobs = dutyPlan(board, undefined, { limit: 1 }).map(({ seat, job }) => `${seat} ${job}`)
+  assert.deepEqual(jobs, [`${B} reviewer`], 'the first seat took the idea, the next one the loan')
+})

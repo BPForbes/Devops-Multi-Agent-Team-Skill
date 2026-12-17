@@ -115,3 +115,17 @@ test('a fifth idle seat waits for the next advance', () => {
   assert.deepEqual(idleSeats(first.board), [seats[4]], 'the last seat in order waits')
   assert.deepEqual(first.skipped, [])
 })
+
+test('a backlog goal costs an idle seat one advance, then the cross-role loan', () => {
+  const board = qaSeatBoard()
+  board.goals[G2].state = 'done'
+  board.goals['goal-000004'] = { state: 'backlog', title: 'refine me' }
+  const first = lendIdle(board, { at: AT, mint })
+  assert.equal(first.assigned.length, 0, 'no loan in the pass that claims the item')
+  assert.equal(first.board.sideClaims['goal-000004'].seat, QA)
+  assert.deepEqual(first.log.map(line => line.note),
+    [`seat ${QA} took refinement goal-000004 (side-work)`])
+  const second = lendIdle(first.board, { at: AT, mint })
+  assert.deepEqual(second.log.map(line => line.note), [`seat ${QA} lent to reviewer on goal ${G1}`])
+  assert.equal(second.board.sideClaims['goal-000004'].seat, QA, 'the claim is kept')
+})

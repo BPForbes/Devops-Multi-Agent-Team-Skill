@@ -68,7 +68,7 @@ function consume(ctx, move) {
  * open side-work items, `load` and `working` (per team: goals left and seats
  * at work) to balance teams, `claimed` the seats already on side work (one
  * item each), `fits(seat, task)` the seat's own-limit check and
- * `limit` the most moves. Seats go in id order; no task or item goes twice.
+ * `limit` the most task moves (side work is not counted). Seats go in id order; no task or item goes twice.
  */
 export function idleLadder(input) {
   const { seats, tasks, side = [], fits = () => true, reassignRoles = true } = input
@@ -79,8 +79,9 @@ export function idleLadder(input) {
   }
   const moves = []
   const idle = []
+  const tasksTaken = () => moves.filter(move => move.task !== null).length
   for (const seat of [...seats].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (moves.length >= (input.limit ?? Infinity)) break
+    if (tasksTaken() >= (input.limit ?? Infinity)) break
     const move = rungFor(seat, ctx)
     if (move === undefined) idle.push(seat.id)
     else moves.push(move)
@@ -105,23 +106,36 @@ export function openSideWork(board) {
   return [...refine, ...spike].sort((a, b) => a.id.localeCompare(b.id))
 }
 
-/** The open side work nobody has claimed yet. */
-export const sideWorkItems = board => openSideWork(board)
-  .filter(item => board.sideClaims?.[item.id] === undefined)
+const CLAIM_MS = 24 * 60 * 60 * 1000
 
-/** The seats that hold a claim on side work still open. */
-export function claimants(board) {
+/** A claim that is over a day old at `at`: its seat has not finished the item. */
+const lapsed = (claim, at) => at !== undefined && Date.parse(at) - Date.parse(claim.at) > CLAIM_MS
+
+/**
+ * The claims on side work still open, as [item id, claim]. A claim is dropped
+ * when its seat is not in `live` (fired, re-issued or gone) or when it lapsed.
+ */
+function openClaims(board, { live, at } = {}) {
   const open = new Set(openSideWork(board).map(item => item.id))
-  return new Set(Object.entries(board.sideClaims ?? {})
-    .filter(([id]) => open.has(id)).map(([, claim]) => claim.seat))
+  return Object.entries(board.sideClaims ?? {}).filter(([id, claim]) => open.has(id)
+    && (live === undefined || live.has(claim.seat)) && !lapsed(claim, at))
 }
 
-/** The board with each side-work move claimed by its seat; claims on closed items drop. */
-export function claimSideWork(board, moves, at) {
-  const open = new Set(openSideWork(board).map(item => item.id))
-  const kept = Object.entries(board.sideClaims ?? {}).filter(([id]) => open.has(id))
+/** The open side work nobody holds a live claim on. */
+export function sideWorkItems(board, options) {
+  const held = new Set(openClaims(board, options).map(([id]) => id))
+  return openSideWork(board).filter(item => !held.has(item.id))
+}
+
+/** The seats that hold a live claim on side work still open. */
+export const claimants = (board, options) =>
+  new Set(openClaims(board, options).map(([, claim]) => claim.seat))
+
+/** The board with each side-work move claimed by its seat; dead and closed claims drop. */
+export function claimSideWork(board, moves, at, options = {}) {
   const made = moves.filter(move => move.task === null)
     .map(({ seat, item }) => [item.id, { seat, kind: item.kind, at }])
+  const kept = openClaims(board, { ...options, at })
   return { ...board, sideClaims: Object.fromEntries([...kept, ...made]) }
 }
 

@@ -239,7 +239,8 @@ the most goals left per working seat.
    documentation records, so documentation is not a source. The seat is
    recorded in `board.sideClaims` until the item is no longer open; the item
    is not given to a second seat, and a seat holds one claim at a time. A
-   claim never keeps a seat from a task of rungs 1, 2 or 4.
+   claim never keeps a seat from a task of rungs 1, 2 or 4. A claim is released when its seat is fired, re-issued
+   or no longer on the board, and lapses after a day. `limit` counts task moves only.
 4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
    role, and the log says so.
 

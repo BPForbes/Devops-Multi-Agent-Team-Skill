@@ -11,6 +11,7 @@ import { readGit } from './devops-closure.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
 import { nextStep, startLoop } from './devops-loop.mjs'
 import { boardChange, presenceTick } from './devops-orchestrate.mjs'
+import { claimMoves } from './devops-duty.mjs'
 import { emptyBlockers, noteBlocker } from './devops-blockers.mjs'
 import {
   IDLE_ORDER, claimSideWork, claimants, idleLadder, sideWorkItems,
@@ -497,4 +498,32 @@ test('a tick that fails on its second team leaves every team file and the BA as 
     assert.deepEqual(files.map(file => fs.readFileSync(file, 'utf8')), before)
     assert.equal(JSON.stringify(readBoard(dest)), board)
   }
+})
+
+test('side-work moves do not use up the limit: a loan still comes in the same pass', () => {
+  const seats = [{ id: hex(1), team: 'A', role: 'coder' }, { id: hex(2), team: 'A', role: 'coder' }]
+  const side = [{ id: 'goal-0000a1', kind: 'refinement' }]
+  const tasks = [{ id: 't1', team: 'A', role: 'qa' }]
+  const out = idleLadder({ seats, tasks, side, limit: 1 })
+  assert.deepEqual(out.moves.map(move => move.rung), ['side-work', 'new-role'])
+})
+
+test('a claim by a seat that is gone or fired frees the item; an old claim lapses', () => {
+  const board = emptyBoard({
+    goals: { 'goal-0000a1': goalRow('backlog') },
+    seatRoles: { [hex(1)]: { primary: 'coder', current: 'coder', history: [] } },
+    sideClaims: { 'goal-0000a1': { seat: 'agent-dead01', kind: 'refinement', at: AT } },
+  })
+  const live = new Set([hex(1)])
+  assert.deepEqual(sideWorkItems(board).map(item => item.id), [], 'no live set: claim stands')
+  assert.deepEqual(sideWorkItems(board, { live }).map(item => item.id), ['goal-0000a1'])
+  assert.deepEqual([...claimants(board, { live })], [])
+  const claim = { seat: hex(1), kind: 'refinement', at: AT }
+  const mine = { ...board, sideClaims: { 'goal-0000a1': claim } }
+  assert.deepEqual(sideWorkItems(mine, { live, at: AT }).map(item => item.id), [])
+  const later = '2026-01-03T00:00:00.000Z'
+  assert.deepEqual(sideWorkItems(mine, { live, at: later }).map(item => item.id), ['goal-0000a1'])
+  const fired = { ...mine, fired: { [hex(1)]: { replacement: hex(9) } } }
+  const kept = claimMoves(fired, [], { at: AT })
+  assert.deepEqual(kept.sideClaims, {}, 'a fired seat\'s claim is released')
 })
