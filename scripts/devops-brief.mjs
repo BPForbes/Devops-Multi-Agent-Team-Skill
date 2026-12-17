@@ -54,9 +54,10 @@ function rangeFor(board, where, goal, multipliers) {
   return rangeOf(given ?? { likely: board.goals[goal].points }, multipliers)
 }
 
-/** Points of the budgets set on the work rows of `goal`; 0 when none is set. */
+/** Points of the budgets on the open work rows of `goal`; 0 when none is set. */
 const workBudgetOf = (board, goal) => Object.values(board.assignments)
-  .filter(row => row.goal === goal && row.budget !== undefined)
+  .filter(row => row.goal === goal && row.budget !== undefined
+    && OPEN_WORK_STATES.has(row.state))
   .reduce((sum, row) => sum + pointsOf(row.budget.amount, row.budget.unit), 0)
 
 /**

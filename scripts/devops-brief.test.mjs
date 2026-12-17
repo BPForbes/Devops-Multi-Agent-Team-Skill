@@ -339,6 +339,21 @@ test('S-62: a budget far below the estimate is not past the stop', () => {
   assert.equal(brief(limit + 0.1).past_stop, true)
 })
 
+test('S-62: only open work rows count toward the set budget', () => {
+  const { board, sprint } = seeded()
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.goals[goal].points = 20
+  withEstimate(board, sprint, goal, WIDE)
+  board.assignments = {
+    w1: { goal, team: TEAM, state: 'accepted', budget: { unit: 'points', amount: 5 } },
+    w2: { goal, team: TEAM, state: 'done', budget: { unit: 'points', amount: 40 } },
+  }
+  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+    .goals.find(g => g.goal === goal)
+  assert.equal(row.set_budget, 5)
+  assert.equal(row.past_stop, false)
+})
+
 /** A held capacity record of one coder with focus 0.8, as the capacity meeting stores it. */
 function withSeatRecord(board, sprint) {
   withOpenWork(board, sprint, 16, ITEMS)
