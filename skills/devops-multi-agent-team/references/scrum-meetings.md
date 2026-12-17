@@ -250,10 +250,10 @@ in it; the booker or an attendee holds it with `schedule_hold`, or the person
 waives it. Circle backs are threads, not bookings.
 
 **Helpers.** A lead may name seats of other teams as `helpers` (typed: `helpers
-SEATS` after the other arguments). A helper sits in the meeting and its time is
-taken like any attendee's, but the helper is never required: the row's
-`required` list leaves it out, so its absence blocks nothing. A helper must be
-a seat of another team and never stands in for a named attendee.
+SEATS` after the other arguments). A helper is listed on the meeting only: it is
+never required, never due, takes no clock time, blocks no booking by a clash,
+cannot hold the meeting and is never recorded as attended. A helper must be a
+seat of another team and never a seat of the booking teams.
 
 **Fast lookups (S-08).** The schedule is indexed once per call: per seat,
 its meetings sorted by start with each prefix's latest end, and the notes it

@@ -577,3 +577,29 @@ test('a delayed seat whose team file cannot be written does not fail the clock a
   const fired = JSON.parse(before).fired ?? {}
   assert.deepEqual(readBoard(dest).fired ?? {}, fired, 'no seat was minted')
 })
+
+test('helpers SEATS: the typed form reads the list, and the helper is not due then', () => {
+  assert.deepEqual(wordInput('schedule-book', ['daily', TEAM, '6', '32', 'goal-3c9e41',
+    SEAT.lead, 'helpers', SEAT.otherLead]).helpers, [SEAT.otherLead])
+  const { dest } = makeProject()
+  started(dest)
+  const [goal] = Object.keys(readBoard(dest).goals)
+  const input = bookingAt(goal, { users: [SEAT.lead], helpers: [SEAT.otherLead] })
+  const { booked } = call(dest, 'schedule-book', SEAT.lead, input)
+  const row = call(dest, 'schedule', SEAT.lead).schedule.find(r => r.id === booked)
+  assert.deepEqual([row.users, row.required], [[SEAT.lead], [SEAT.lead]])
+  clockAt(dest, { sprint: 1, day: 6, tick: 32 })
+  const due = call(dest, 'schedule-due', SEAT.otherLead).attend
+  assert.equal(due.some(r => r.id === booked), false, 'the helper owes no attendance')
+  refuses(() => call(dest, 'schedule-hold', SEAT.otherLead, { meeting: booked }),
+    /neither booked nor attends/)
+  assert.equal(call(dest, 'schedule-due', SEAT.lead).attend.some(r => r.id === booked), true)
+})
+
+test('a helper from the booking team itself is refused', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const [goal] = Object.keys(readBoard(dest).goals)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead,
+    bookingAt(goal, { users: [SEAT.lead], helpers: [SEAT.coder] })), /not a helper/)
+})

@@ -192,8 +192,11 @@ function checkWhen({ kind, day, tick, ticks }, config) {
   need(tick + ticks - 1 <= config.ticksPerDay, 'a meeting ends inside its day')
 }
 
-/** The seats of `row` that must attend: every attendee except a helper from another team. */
-export const requiredOf = row => row.users.filter(seat => !(row.helpers ?? []).includes(seat))
+/**
+ * The seats that must attend `row`: its `users`. A helper from another team is
+ * kept out of `users`, so it is never due, never clashes and takes no clock time.
+ */
+export const requiredOf = row => row.users
 
 /** Refuses a helper who is not a seat of another known team, or is already on the named ones. */
 function checkHelpers(helpers, { teams, known, members }, own) {
@@ -242,10 +245,9 @@ export function bookMeeting(state, { rows, booking, by, at, known, roster, membe
   const when = { kind, day: booking.day, tick: booking.tick,
     ticks: booking.ticks ?? MEETING_TICKS[kind] }
   checkWhen(when, config)
-  const named = [...new Set(booking.users ?? [])]
+  const users = [...new Set(booking.users ?? [])]
   const helpers = [...new Set(booking.helpers ?? [])]
-  checkWho({ teams: booking.teams, users: named, helpers, by }, { known, roster, members })
-  const users = [...named, ...helpers]
+  checkWho({ teams: booking.teams, users, helpers, by }, { known, roster, members })
   const { sprint } = positionOf(state.now, config)
   const start = indexOf({ sprint, day: when.day, tick: when.tick }, config)
   need(start >= state.now, 'a meeting is booked now or later, never in the past')

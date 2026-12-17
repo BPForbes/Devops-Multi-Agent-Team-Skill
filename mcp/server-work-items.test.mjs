@@ -1207,3 +1207,20 @@ test('work_budget stores a range; budget_suggest is read-only and writes nothing
     assert.equal(refused.isError, true)
   })
 })
+
+test('schedule_book takes helpers of another team through the tool and lists them not required',
+  async () => {
+  const dest = await clockedProject()
+  const goal = Object.keys(readBoard(dest).goals)[0]
+  const args = { team: TEAM, kind: 'daily', day: 6, tick: 32, users: [SEAT.lead], goal }
+  const bad = await callAs(dest, SEAT.lead, 'schedule_book', { ...args, helpers: ['nobody'] })
+  assert.equal(bad.isError, true, 'the schema refuses a helper that is no hash')
+  const own = await callAs(dest, SEAT.lead, 'schedule_book', { ...args, helpers: [SEAT.coder] })
+  assert.match(own.text, /not a helper/)
+  const helper = { ...args, helpers: [SEAT.otherLead] }
+  const made = await callAs(dest, SEAT.lead, 'schedule_book', helper)
+  assert.equal(made.isError, false, made.text)
+  const shown = await callAs(dest, SEAT.lead, 'schedule_status', {})
+  const row = JSON.parse(shown.text).schedule.find(r => r.id === JSON.parse(made.text).booked)
+  assert.deepEqual([row.users, row.required], [[SEAT.lead], [SEAT.lead]])
+})
