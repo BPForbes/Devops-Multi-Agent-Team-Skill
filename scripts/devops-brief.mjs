@@ -4,9 +4,10 @@ import { OPEN_WORK_STATES, need, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
-  capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf, focusFactor,
-  goalBudget, measuredRho, mvtPoint, oversizedGoals, pointsOf, rangeMultipliers, rangeOf,
-  sharedGoals, splitCutoff, sprintScoresOf, suggest, velocityOf,
+  capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
+  farFromPeers, focusFactor, goalBudget, measuredRho, mvtPoint, oversizedGoals,
+  pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf,
+  suggest, velocityOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
@@ -94,6 +95,11 @@ function candidates(board, where, multipliers) {
     }
   })
 }
+
+/** Every goal of the board that has points, for the peer comparison. */
+const sizedGoals = board => Object.entries(board.goals ?? {})
+  .filter(([, goal]) => goal.points !== undefined)
+  .map(([goal, row]) => ({ goal, points: row.points }))
 
 /** The team's open goals of the sprint. */
 const openGoals = (board, { sprint, team }) =>
@@ -197,6 +203,7 @@ const BRIEFS = {
   refinement: (board, where) => ({
     split_cutoff: splitCutoff(closedItems(board)),
     far_from_estimate: sprintScoresOf(board, where).far_from_estimate,
+    far_from_peers: farFromPeers(sizedGoals(board)),
   }),
   review: (board, where) => ({ closed: closedScores(board, where) }),
   retro: (board, where) => ({ measured: calibrationFor(board, where) }),

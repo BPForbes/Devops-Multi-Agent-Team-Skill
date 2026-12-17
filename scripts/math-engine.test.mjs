@@ -52,3 +52,10 @@ test('Capacity and Calibration give the numbers of the functions', () => {
   const board = { assignments: {}, goals: {}, sprints: {}, meetings: {} }
   assert.deepEqual(new Calibration(board).estimate(), calibrationFor(board, {}))
 })
+
+test('farFromPeers needs 8 peers and flags only the outlier', () => {
+  const peers = Array.from({ length: 9 }, (_, i) => ({ goal: `g${i}`, points: i % 2 ? 5 : 3 }))
+  const flagged = engine.farFromPeers([...peers, { goal: 'big', points: 100 }])
+  assert.deepEqual(flagged.map(row => row.goal), ['big'])
+  assert.deepEqual(engine.farFromPeers(peers.slice(0, 5)), [])
+})

@@ -21,7 +21,7 @@ const FIELDS = {
   capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
   planning: ['plan_points', 'backlog', 'capacity', 'multipliers', 'goals', 'commit'],
   daily: ['blockers', 'done_since', 'over_budget', 'chance_to_finish', 'finish'],
-  refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate'],
+  refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate', 'far_from_peers'],
   review: ['done', 'closed'],
   retro: ['done', 'items', 'far_from_estimate', 'measured'],
 }
@@ -348,4 +348,21 @@ test('S-60: with no clock position K stays the plan points less the points deliv
   withSeatRecord(board, sprint)
   const fallback = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS }).pr_fits * 100
   assert.ok(Math.abs(dailyAt(board, sprint, undefined).percent - fallback) < 0.05)
+})
+
+test('Phase 3: the refinement brief flags a goal far from its peers on the log scale', () => {
+  const { board, sprint } = seeded()
+  const peers = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`g${i}`,
+    { points: i % 2 === 0 ? 3 : 5, state: 'open' }]))
+  board.goals = { ...board.goals, ...peers, big: { points: 100, state: 'open' } }
+  const far = meetingBrief(board, { kind: 'refinement', sprint, team: TEAM }).far_from_peers
+  assert.deepEqual(far.map(row => row.goal), ['big'])
+  assert.ok(far[0].z > 2)
+})
+
+test('Phase 3: fewer than 8 peers flag nothing', () => {
+  const { board, sprint } = seeded()
+  board.goals = { a: { points: 1 }, b: { points: 100 } }
+  assert.deepEqual(meetingBrief(board, { kind: 'refinement', sprint, team: TEAM })
+    .far_from_peers, [])
 })

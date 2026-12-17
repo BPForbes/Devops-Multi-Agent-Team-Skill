@@ -248,6 +248,25 @@ export function splitCutoff(items) {
 }
 
 /**
+ * The goals whose points sit more than FAR_Z deviations from their peers, on
+ * the log scale (points grow by ratio). `sized` is [{ goal, points }]; each
+ * goal is judged against the others and only when they number ITEMS_NEEDED.
+ */
+export function farFromPeers(sized) {
+  const logs = sized.filter(row => row.points > 0)
+    .map(row => [row.goal, Math.log(row.points), row.points])
+  return logs.flatMap(([goal, value, points]) => {
+    const peers = logs.filter(([other]) => other !== goal).map(([, log]) => log)
+    if (peers.length < ITEMS_NEEDED) return []
+    const mean = peers.reduce((sum, log) => sum + log, 0) / peers.length
+    const squares = peers.reduce((sum, log) => sum + (log - mean) ** 2, 0)
+    const sd = Math.sqrt(squares / (peers.length - 1))
+    const z = sd > 0 ? (value - mean) / sd : 0
+    return Math.abs(z) > FAR_Z ? [{ goal, points, z }] : []
+  })
+}
+
+/**
  * Every measured figure with its label: f per team, the rest over the whole
  * project. Derived from the board on each call; nothing is stored.
  * `sprint` names a sprint still open whose retro is running.
