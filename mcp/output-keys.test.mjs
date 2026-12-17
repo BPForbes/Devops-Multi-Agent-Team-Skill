@@ -62,6 +62,7 @@ test('every tool called here names every key it returns; one error is expected',
   const extra = []
   const ran = []
   const errored = []
+  const warned = []
   try {
     for (const [name, args] of [...READS, ...WRITES]) {
       const given = NO_DEST.includes(name) ? args : { dest, ...args }
@@ -71,6 +72,7 @@ test('every tool called here names every key it returns; one error is expected',
         continue
       }
       ran.push(name)
+      if (out.structured.formatWarning !== undefined) warned.push(name)
       const written = WRITES.some(([write]) => write === name)
       const keys = written ? Object.keys(out.structured) : unnamedKeys(name, out.structured)
       if (keys.length > 0) extra.push(`${name}: ${keys}`)
@@ -79,6 +81,7 @@ test('every tool called here names every key it returns; one error is expected',
     server.close()
   }
   assert.deepEqual(extra, [])
+  assert.deepEqual(warned, [], 'a live result breaks its declared kinds')
   assert.deepEqual(errored, EXPECTED_ERRORS)
   assert.equal(ran.length, READS.length + WRITES.length - EXPECTED_ERRORS.length)
 })
@@ -110,7 +113,7 @@ const STATE_READS = [
   ['mindmap_query', { library: 'os' }], ['mindmap_query', { library: 'fs' }],
 ]
 
-test('reads in a tagged project with a changed map name every key', async () => {
+test('reads in a tagged project with a changed map name every key and break no kind', async () => {
   const dest = await changedProject()
   const server = await openServer(dest)
   const problems = []
@@ -120,8 +123,9 @@ test('reads in a tagged project with a changed map name every key', async () => 
     for (const [name, args] of STATE_READS) {
       const out = await server.call(name, { dest, ...args })
       const keys = out.isError ? [out.text] : unnamedKeys(name, out.structured)
+      const warning = out.structured?.formatWarning
       const where = `${name} ${JSON.stringify(args)}`
-      if (keys.length > 0) problems.push(`${where}: ${keys}`)
+      if (keys.length > 0 || warning) problems.push(`${where}: ${keys} ${warning ?? ''}`)
     }
     const overview = await server.call('mindmap_overview', { dest })
     assert.equal(typeof overview.structured.next, 'string', 'the changed-files state was reached')
