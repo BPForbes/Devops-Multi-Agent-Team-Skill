@@ -527,3 +527,15 @@ test('a claim by a seat that is gone or fired frees the item; an old claim lapse
   const kept = claimMoves(fired, [], { at: AT })
   assert.deepEqual(kept.sideClaims, {}, 'a fired seat\'s claim is released')
 })
+
+test('a seat takes at most one side-work item: a claimant takes none, others one each', () => {
+  const item = id => ({ id, kind: 'refinement' })
+  const side = [item('goal-0000a1'), item('goal-0000a2')]
+  const seat = { id: hex(1), team: 'A', role: 'coder' }
+  const claimant = idleLadder({ seats: [seat], tasks: [], side, claimed: [hex(1)] })
+  assert.deepEqual(claimant, { moves: [], idle: [hex(1)] }, 'a claimant takes no second item')
+  const one = idleLadder({ seats: [seat], tasks: [], side })
+  assert.deepEqual(one.moves.map(move => move.item.id), ['goal-0000a1'])
+  const two = idleLadder({ seats: [seat, { ...seat, id: hex(2) }], tasks: [], side })
+  assert.deepEqual(two.moves.map(move => move.item.id), ['goal-0000a1', 'goal-0000a2'])
+})
