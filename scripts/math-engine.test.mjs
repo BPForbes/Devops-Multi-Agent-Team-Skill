@@ -76,6 +76,14 @@ test('ratioByJob gives one geometric mean per job, measured at 8 items', () => {
   assert.deepEqual([out.reviewer.value, out.reviewer.source], [1, 'placeholder'])
 })
 
+test('ratioByJob does not count a zero ratio toward measured', () => {
+  const rows = {}
+  for (let i = 1; i <= 8; i += 1) rows[`c${i}`] = doneRow('coder', i === 1 ? 0 : 2, 2, i)
+  const out = engine.ratioByJob({ assignments: rows })
+  assert.equal(out.coder.have, 7)
+  assert.equal(out.coder.source, 'placeholder')
+})
+
 test('farFromPeers needs 8 peers and flags only the outlier', () => {
   const peers = Array.from({ length: 9 }, (_, i) => ({ goal: `g${i}`, points: i % 2 ? 5 : 3 }))
   const flagged = engine.farFromPeers([...peers, { goal: 'big', points: 100 }])

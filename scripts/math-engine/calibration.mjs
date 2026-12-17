@@ -263,7 +263,7 @@ export function ratioByJob(board) {
   const byJob = new Map()
   for (const item of closedItems(board)) {
     const job = board.assignments[item.work]?.job
-    if (job === undefined || item.ratio === undefined) continue
+    if (job === undefined || !(item.ratio > 0)) continue
     byJob.set(job, [...(byJob.get(job) ?? []), item.ratio])
   }
   return Object.fromEntries([...byJob].map(([job, ratios]) => [
