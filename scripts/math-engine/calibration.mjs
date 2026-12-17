@@ -247,6 +247,30 @@ export function splitCutoff(items) {
   return labelled(Math.max(CUTOFF_FLOOR, percentile(spreads, CUTOFF_PERCENTILE)), have)
 }
 
+/** The geometric mean of positive `values`; undefined when there are none. */
+export function geometricMean(values) {
+  const positive = values.filter(value => value > 0)
+  if (positive.length === 0) return undefined
+  return Math.exp(positive.reduce((sum, value) => sum + Math.log(value), 0) / positive.length)
+}
+
+/**
+ * The geometric mean of actual over likely for each job type of the closed
+ * items, labelled measured once a job has ITEMS_NEEDED of them. A ratio is
+ * multiplicative, so the geometric mean treats 2x and 0.5x as opposites.
+ */
+export function ratioByJob(board) {
+  const byJob = new Map()
+  for (const item of closedItems(board)) {
+    const job = board.assignments[item.work]?.job
+    if (job === undefined || item.ratio === undefined) continue
+    byJob.set(job, [...(byJob.get(job) ?? []), item.ratio])
+  }
+  return Object.fromEntries([...byJob].map(([job, ratios]) => [
+    job, labelled(geometricMean(ratios), { have: ratios.length, needs: ITEMS_NEEDED }),
+  ]))
+}
+
 /**
  * The goals whose points sit more than FAR_Z deviations from their peers, on
  * the log scale (points grow by ratio). `sized` is [{ goal, points }]; each
@@ -280,6 +304,7 @@ export function calibrationFor(board, { team, sprint } = {}) {
     rho: correlation(items),
     multipliers: rangeMultipliers(items),
     split_cutoff: splitCutoff(items),
+    ratio_by_job: ratioByJob(board),
     items: items.length,
     unmeasured: unmeasuredCount(board),
   }

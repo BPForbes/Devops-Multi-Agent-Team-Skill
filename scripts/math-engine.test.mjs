@@ -53,6 +53,29 @@ test('Capacity and Calibration give the numbers of the functions', () => {
   assert.deepEqual(new Calibration(board).estimate(), calibrationFor(board, {}))
 })
 
+test('geometricMean is the exp of the mean log, and skips non-positive values', () => {
+  assert.ok(Math.abs(engine.geometricMean([2, 8]) - 4) < 1e-9)
+  assert.ok(Math.abs(engine.geometricMean([2, 0.5]) - 1) < 1e-9)
+  assert.equal(engine.geometricMean([0, -1]), undefined)
+})
+
+/** A done work row of `job` that took `points` against a likely of `likely`. */
+function doneRow(job, points, likely, end) {
+  const estimate = { low: likely, likely, high: likely, cold: false }
+  return { goal: 'g', team: 'team-aaaaaa', job, state: 'done', actual: {
+    ticks: 8, points, estimate, sprint: 's1', clock_sprint: 1, end: [1, end] } }
+}
+
+test('ratioByJob gives one geometric mean per job, measured at 8 items', () => {
+  const rows = {}
+  for (let i = 1; i <= 8; i += 1) rows[`c${i}`] = doneRow('coder', i % 2 === 0 ? 4 : 1, 2, i)
+  rows.r1 = doneRow('reviewer', 3, 3, 9)
+  const out = engine.ratioByJob({ assignments: rows })
+  assert.ok(Math.abs(out.coder.value - 1) < 1e-9, '2x and 0.5x cancel')
+  assert.equal(out.coder.source, 'measured')
+  assert.deepEqual([out.reviewer.value, out.reviewer.source], [1, 'placeholder'])
+})
+
 test('farFromPeers needs 8 peers and flags only the outlier', () => {
   const peers = Array.from({ length: 9 }, (_, i) => ({ goal: `g${i}`, points: i % 2 ? 5 : 3 }))
   const flagged = engine.farFromPeers([...peers, { goal: 'big', points: 100 }])
