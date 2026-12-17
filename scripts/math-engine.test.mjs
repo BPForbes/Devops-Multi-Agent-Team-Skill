@@ -125,3 +125,11 @@ test('capacityLeft is f times the ticks left over 8, 0 with no seats or f of 0',
   assert.equal(engine.capacityLeft({ seats, f: 0 }, start), 0)
   assert.ok(Number.isNaN(engine.capacityLeft({ seats }, start)), 'the caller guards a missing f')
 })
+
+test('farFromPeers judges a goal only against 8 or more peers', () => {
+  const peers = count => Array.from({ length: count }, (_, i) => ({ goal: `g${i}`, points: 2 }))
+  const big = { goal: 'big', points: 200 }
+  assert.deepEqual(engine.farFromPeers([...peers(7), big]), [], '7 peers: no flag')
+  assert.deepEqual(engine.farFromPeers([...peers(8), big]).map(row => row.goal), ['big'],
+    '8 peers: flagged')
+})
