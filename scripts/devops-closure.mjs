@@ -54,6 +54,10 @@ const READ_FLAGS = Object.freeze({
 })
 const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/@^~{}-]*$/
 
+/** Output cap of one read-only git call: a numstat of a big change is not 1 MiB. */
+const BYTES_PER_MIB = 1024 * 1024
+const GIT_MAX_BUFFER = 256 * BYTES_PER_MIB
+
 const KEPT_ENV = new Set(['PATH', 'SYSTEMROOT', 'LANG', 'LC_ALL'])
 
 /** The environment a read-only git child gets: no GIT_* variable (config, exec path, dir) passes. */
@@ -80,7 +84,9 @@ export function readGit(root, args) {
   }
   const argv = [sub, ...options, '--end-of-options', ...refs, ...rest.slice(words.length)]
   const stdio = ['ignore', 'pipe', 'ignore']
-  return execFileSync('git', argv, { cwd: root, encoding: 'utf8', stdio, env: gitEnv() })
+  return execFileSync('git', argv, {
+    cwd: root, encoding: 'utf8', stdio, env: gitEnv(), maxBuffer: GIT_MAX_BUFFER,
+  })
 }
 
 /** The trees of the commits on `base`, read with `git`; no fetch is made. */
