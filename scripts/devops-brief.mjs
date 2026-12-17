@@ -73,9 +73,12 @@ function stopFigures(board, where, goal, multipliers) {
   const set = workBudgetOf(board, goal)
   const efficiency = set > 0 ? efficiencyAt(set, box) : used.efficiency
   const window = { low: capacityFor(WINDOW_LOW_CONFIDENCE, box), high: budget.budget }
+  const stop = stopOf(box, { ...window, ...used, efficiency })
+  // A set budget is past the stop only above the limit: a small one is not.
+  const past = set > 0 ? set > used.buffer_limit : stop.past_stop
   return {
     efficiency, buffer_limit: used.buffer_limit, set_budget: set > 0 ? set : null,
-    ...stopOf(box, { ...window, ...used, efficiency }),
+    ...stop, past_stop: past,
   }
 }
 
