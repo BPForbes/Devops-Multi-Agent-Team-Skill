@@ -25,6 +25,19 @@ and allocation are read at `devops://meetings/<sprint>`.
 | Sprint Review | once every goal of the sprint is done, every team's; **once for the whole sprint** (joint) | 1 hour per sprint week | BA's attendance and demo roster (ahead); **live demos** of features/improvements via GUI / browser / terminal (bugs optional); AI questions and answers; feedback; new backlog goals |
 | Sprint Retrospective | after the joint review, once per team | 45 minutes per sprint week | went well, bottlenecks, at least one agreed improvement; **reproduce** a bottleneck or fix only when proof is needed |
 
+Sources checked against the code (`timebox` in `scripts/devops-scrum.mjs`):
+the Scrum Guide 2020 (https://scrumguides.org/scrum-guide.html) gives Sprint
+Planning at most 8 hours, the Sprint Review 4 and the Retrospective 3 for a
+one-month Sprint (shorter for shorter Sprints), and the Daily Scrum 15
+minutes. The per-week boxes above make exactly 8, 4 and 3 hours over 4
+weeks, and `scripts/devops-timeboxes.test.mjs` pins that. Capacity and
+Refinement are this project's own meetings, not Guide events. The repository
+holds no COCOMO constants; the values to use if an effort model is added are
+Basic COCOMO from Boehm, *Software Engineering Economics* (1981), as printed
+at https://en.wikipedia.org/wiki/COCOMO: effort = a * KLOC^b with (a, b) =
+(2.4, 1.05) organic, (3.0, 1.12) semi-detached, (3.6, 1.20) embedded;
+intermediate COCOMO uses a = 3.2, 3.0, 2.8 with the same b.
+
 Teams share one sprint. Order: each team's Planning first, once; each team
 holds its own Daily Scrums and Refinement all sprint, never blocked by
 another team; one joint Review for the sprint, refused until every goal of
