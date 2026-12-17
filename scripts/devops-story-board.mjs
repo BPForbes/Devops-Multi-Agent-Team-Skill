@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 
 import { mintId, need } from './devops-board.mjs'
-import { checkRange, pert, phi, rangeOf } from './devops-confidence.mjs'
+import { checkRange, pert, phi, rangeOf } from './math-engine/index.mjs'
 import { isGoalId, isItemId } from './devops-ids.mjs'
 
 /** The levels estimates roll up through, lowest first. */

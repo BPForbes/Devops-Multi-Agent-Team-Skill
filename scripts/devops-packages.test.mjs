@@ -152,3 +152,25 @@ test('a hosted package counts as present and is never recommended for install', 
   assert.ok(isInstalled('gitdiagram', tempDir('pkg-')))
   assert.ok(!recommendations(tempDir('pkg-')).some(r => r.id === 'gitdiagram'))
 })
+
+test('npmName names the registry package of a command id, and only on an npm row', () => {
+  assert.equal(loadPackages().find(r => r.id === 'tsc').npmName, 'typescript')
+  assert.deepEqual(packageProblems(file([row({ npmName: 'typescript' })])), [])
+  assert.match(packageProblems(file([row({ npmName: '' })])).join(), /npmName must be text/)
+  const binary = row({ kind: 'binary', npmName: 'x' })
+  assert.match(packageProblems(file([binary])).join(), /npmName belongs to an npm package/)
+})
+
+test('the pinned install lines are the ones CI runs, with no @latest', () => {
+  const ci = fs.readFileSync(path.join(HERE, '..', '.github', 'workflows', 'ci.yml'), 'utf8')
+  const rows = loadPackages()
+  for (const id of ['tsc', 'actionlint']) {
+    const line = Object.values(rows.find(r => r.id === id).install)[0]
+    assert.ok(!line.includes('@latest'), `${id} is pinned`)
+    assert.match(line, /@v?\d+\.\d+\.\d+/, `${id} names a version`)
+    assert.ok(ci.includes(line), `ci.yml runs the ${id} line of packages.json`)
+  }
+  const tsc = rows.find(r => r.id === 'tsc')
+  assert.ok(tsc.install.npm.includes(`${tsc.npmName}@`), 'the line installs the npm name')
+  assert.ok(!ci.includes('@latest'))
+})

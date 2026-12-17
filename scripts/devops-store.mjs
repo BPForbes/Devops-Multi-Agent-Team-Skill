@@ -6,6 +6,8 @@ const LOCK_WAIT_MS = 5000
 const RETRY_MS = 20
 const UUID_BYTES = 4
 const INT32_BYTES = 4
+const MODE_MASK = 0o7777
+const DEFAULT_MODE = 0o666
 
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(INT32_BYTES)), 0, 0, ms)
@@ -23,12 +25,75 @@ export function projectPath(root, rel) {
   return at
 }
 
-/** Writes text to a temp file beside `file`, then renames it over `file`. */
-export function writeAtomic(file, text) {
-  const tmp = `${file}.${process.pid}.${crypto.randomBytes(UUID_BYTES).toString('hex')}.tmp`
-  fs.writeFileSync(tmp, text)
-  fs.renameSync(tmp, file)
+/** Refuses a symbolic link at `file`: the rename would replace the link, not write through it. */
+function refuseLink(file) {
+  let stat
+  try {
+    stat = fs.lstatSync(file)
+  } catch (error) {
+    if (error.code === 'ENOENT') return
+    throw error
+  }
+  if (stat.isSymbolicLink()) throw new Error(`refusing to replace a symbolic link: ${file}`)
 }
+
+/** Writes `text` to the open temp file and closes it; `fsync` puts the bytes on disk first. */
+function fillTemp(fd, text, { mode, fsync }) {
+  try {
+    if (mode !== undefined) fs.fchmodSync(fd, mode)
+    fs.writeSync(fd, text)
+    if (fsync) fs.fsyncSync(fd)
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** Flushes the directory entry the rename made, where the platform lets a directory be opened. */
+function syncDirectory(dir) {
+  let fd
+  try {
+    fd = fs.openSync(dir, 'r')
+    fs.fsyncSync(fd)
+  } catch {
+    // Not every platform opens a directory; the file itself is already flushed.
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+/**
+ * Writes text to a temp file beside `file`, then renames it over `file`, so a reader sees the old
+ * file or the new one and a failed write leaves the old bytes. The temp file is removed when the
+ * write or the rename throws. A link at `file` is refused, and the file mode is kept.
+ * `fsync` also flushes the file and its directory: for files a person owns, not the board.
+ */
+export function writeAtomic(file, text, { fsync = false } = {}) {
+  refuseLink(file)
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(UUID_BYTES).toString('hex')}.tmp`
+  const mode = fs.existsSync(file) ? fs.statSync(file).mode & MODE_MASK : undefined
+  let created = false
+  try {
+    // A new file takes the umask default mode; an existing file keeps its own.
+    const fd = fs.openSync(tmp, 'wx', DEFAULT_MODE)
+    created = true
+    fillTemp(fd, text, { mode, fsync })
+    fs.renameSync(tmp, file)
+  } catch (error) {
+    if (created) fs.rmSync(tmp, { force: true })
+    throw error
+  }
+  if (fsync) syncDirectory(path.dirname(file))
+}
+
+/** A writer for one kind of file: `fsync` is on for the files a person owns. */
+export const fileWriter = ({ fsync }) => (file, text) => writeAtomic(file, text, { fsync })
+
+/** Configuration, stories and the AGENTS.md block: flushed to disk. */
+export const writeConfig = fileWriter({ fsync: true })
+/** The board and its rule files: replaced whole, not flushed. */
+export const writeBoard = fileWriter({ fsync: false })
+/** Files the plugin can generate again: replaced whole, not flushed. */
+export const writeGenerated = fileWriter({ fsync: false })
 
 /** The parsed JSON in `file`, or `fallback` when there is no such file. */
 export function readJson(file, fallback) {
@@ -189,7 +254,7 @@ export function updateJson(file, fallback, change, fence) {
       ? JSON.parse(fs.readFileSync(file, 'utf8'))
       : structuredClone(fallback)
     const next = change(structuredClone(current))
-    writeAtomic(file, `${JSON.stringify(next, null, 2)}\n`)
+    writeBoard(file, `${JSON.stringify(next, null, 2)}\n`)
     return next
   }))
 }

@@ -85,6 +85,8 @@ as `repeating` for the client.
 | `sprint-end` | `sprints` strictness is above 66, so the person starts each sprint | `/devops continue` |
 | `repeating` | one seat was refused the same way three times in a row, and its lead already replanned twice; the report names the seat, the word and the error | change what the seat is doing, then `/devops continue` (earlier refusals no longer count and the replans start again) |
 | `limit` | the loop reached the sprint limit the client set (`sprintLimit` on `autopilot_draft`; none by default) | `/devops continue` (10 more), or `--more N` |
+| `budget` | the closed work of a sprint took more ticks, over every seat, than the 85% goal budgets planning stored; the pause carries the budget and what was spent | `/devops continue` accepts that sprint's overrun once |
+| `retry-limit` | a step was retried past `retry.limit` (3 by default, `config_set retry.limit`); the report names the step | fix the cause, clear the step with `retry_step` and `done`, then `/devops continue` |
 
 `--more N` on a `continue` also caps a loop with no limit at N more sprints.
 A loop file written before this change keeps the limit stored in it.

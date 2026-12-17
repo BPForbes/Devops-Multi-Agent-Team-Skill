@@ -192,8 +192,24 @@ function checkWhen({ kind, day, tick, ticks }, config) {
   need(tick + ticks - 1 <= config.ticksPerDay, 'a meeting ends inside its day')
 }
 
+/**
+ * The seats that must attend `row`: its `users`. A helper from another team is
+ * kept out of `users`, so it is never due, never clashes and takes no clock time.
+ */
+export const requiredOf = row => row.users
+
+/** Refuses a helper who is not a seat of another known team, or is already on the named ones. */
+function checkHelpers(helpers, { teams, known, members }, own) {
+  need(Array.isArray(helpers) && helpers.every(isAgentId), 'helpers are agent hashes')
+  const others = new Set(known.filter(team => !teams.includes(team))
+    .flatMap(team => members.get(team) ?? []))
+  for (const seat of helpers) {
+    need(others.has(seat) && !own.has(seat), `${seat} is not a helper from another team`)
+  }
+}
+
 /** Refuses attendees, teams or a booker the rosters do not hold. */
-function checkWho({ teams, users, by }, { known, roster, members }) {
+function checkWho({ teams, users, helpers = [], by }, { known, roster, members }) {
   need(Array.isArray(teams) && teams.length > 0, 'a booking names its teams')
   for (const team of teams) need(known.includes(team), `${team} is not on this sprint's clock`)
   need(teams.some(team => BOOKERS.some(role => roster[role]?.[team] === by)),
@@ -204,6 +220,7 @@ function checkWho({ teams, users, by }, { known, roster, members }) {
   for (const seat of users) {
     need(seats.has(seat), `${seat} is not on the roster of ${teams.join(', ')}`)
   }
+  checkHelpers(helpers, { teams, known, members }, seats)
 }
 
 /** Refuses a booking any attendee already has a meeting across (S-08 index). */
@@ -229,7 +246,8 @@ export function bookMeeting(state, { rows, booking, by, at, known, roster, membe
     ticks: booking.ticks ?? MEETING_TICKS[kind] }
   checkWhen(when, config)
   const users = [...new Set(booking.users ?? [])]
-  checkWho({ teams: booking.teams, users, by }, { known, roster, members })
+  const helpers = [...new Set(booking.helpers ?? [])]
+  checkWho({ teams: booking.teams, users, helpers, by }, { known, roster, members })
   const { sprint } = positionOf(state.now, config)
   const start = indexOf({ sprint, day: when.day, tick: when.tick }, config)
   need(start >= state.now, 'a meeting is booked now or later, never in the past')
@@ -237,7 +255,8 @@ export function bookMeeting(state, { rows, booking, by, at, known, roster, membe
   const label = { ...when, team: `booked${Object.keys(state.booked ?? {}).length + 1}` }
   const id = meetingId(sprint, label)
   const row = { id, slot: meetingSlot(sprint, label), ...when, team: booking.teams[0],
-    teams: [...booking.teams], users, subject: booking.subject, sprint, by, at }
+    teams: [...booking.teams], users, subject: booking.subject, sprint, by, at,
+    ...(helpers.length === 0 ? {} : { helpers }) }
   const next = structuredClone(state)
   next.booked = { ...next.booked, [id]: row }
   return { state: next, meeting: id }

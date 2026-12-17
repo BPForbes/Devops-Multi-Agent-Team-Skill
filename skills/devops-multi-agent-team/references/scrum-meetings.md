@@ -25,6 +25,19 @@ and allocation are read at `devops://meetings/<sprint>`.
 | Sprint Review | once every goal of the sprint is done, every team's; **once for the whole sprint** (joint) | 1 hour per sprint week | BA's attendance and demo roster (ahead); **live demos** of features/improvements via GUI / browser / terminal (bugs optional); AI questions and answers; feedback; new backlog goals |
 | Sprint Retrospective | after the joint review, once per team | 45 minutes per sprint week | went well, bottlenecks, at least one agreed improvement; **reproduce** a bottleneck or fix only when proof is needed |
 
+Sources checked against the code (`timebox` in `scripts/devops-scrum.mjs`):
+the Scrum Guide 2020 (https://scrumguides.org/scrum-guide.html) gives Sprint
+Planning at most 8 hours, the Sprint Review 4 and the Retrospective 3 for a
+one-month Sprint (shorter for shorter Sprints), and the Daily Scrum 15
+minutes. The per-week boxes above make exactly 8, 4 and 3 hours over 4
+weeks, and `scripts/devops-timeboxes.test.mjs` pins that. Capacity and
+Refinement are this project's own meetings, not Guide events. The repository
+holds no COCOMO constants; the values to use if an effort model is added are
+Basic COCOMO from Boehm, *Software Engineering Economics* (1981), as printed
+at https://en.wikipedia.org/wiki/COCOMO: effort = a * KLOC^b with (a, b) =
+(2.4, 1.05) organic, (3.0, 1.12) semi-detached, (3.6, 1.20) embedded;
+intermediate COCOMO uses a = 3.2, 3.0, 2.8 with the same b.
+
 Teams share one sprint. Order: each team's Planning first, once; each team
 holds its own Daily Scrums and Refinement all sprint, never blocked by
 another team; one joint Review for the sprint, refused until every goal of
@@ -88,7 +101,7 @@ efficiency of the next point (1 at the most a point can buy, 0.5 at the
 buffer limit) and `buffer_limit`, past which each point buys under half the
 best gain. The capacity brief lists `oversized`: goals whose 85% budget is
 more than one coder can do in a sprint (272 ticks, 34 points), to split or
-spike. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
+spike. The maths is `scripts/math-engine/` (docs/math-engine.md) (the PERT confidence
 tab of the plan).
 
 **Log, then attend.** While a meeting that takes a seat is due, that seat's
@@ -106,7 +119,43 @@ clock stores who attended each meeting, by hash.
 meeting: its items of concern and, by kind, the capacity preview, the
 candidate goals with a suggested budget each, work over budget, the split
 cutoff, or the measured figures. It takes a meeting id (board or clock), or
-a kind and a team. It changes nothing and no tool waits on it.
+a kind and a team. It changes nothing, adds no gate and no tool waits on it.
+
+The daily brief gives `finish`, `{ percent, z }`: the chance in percent
+(one decimal) that the team's open work fits the capacity left, phi(Z), with
+Z (two decimals) = (K - R) / sqrt(sum sigma^2 + sigma_C^2). `chance_to_finish`
+repeats the percent. K is f times the seats' working ticks left over 8: the
+record's seats, minus the meetings still ahead, read from the clock position
+the server passes. With no clock or no seats in the record, K falls back to
+the held record's plan points less the points already done (else the capacity
+preview when seats are given). R is the sum of TE over the team's open work
+with a budget. rho is the measured
+correlation after 3 sprints, else 0, the same rule as the planning commit.
+`finish` is null with no capacity or no sized item (Z is also null when there
+is no spread).
+
+The review brief is the one joint review: it lists every item closed in the
+sprint, all teams, each with its team, actual, TE, sigma and z (the retro's
+scores) and a band: z above 1 is `needs-attention`, z below -1 is
+`going-well`, otherwise `on estimate`; an item with no sigma or no estimate
+has no z and the band `no spread`.
+
+The planning brief adds `mvt_point`, `efficiency`, `past_stop` and
+`set_budget` to each sized goal. The goal's range is the estimate given at
+Sprint Planning (kept in the planning record as `estimates`), else the cold
+start around its points. `set_budget` is the sum of the budgets set on the
+goal's work rows, in points; `efficiency` is read there, so `past_stop` is
+true when the buffer set is past the stop (efficiency under 0.5). With no
+budget set, `efficiency` and `buffer_limit` come from the budget the
+planning meeting stored, else from the range at the 85% budget, about 0.585
+for any single range, so `past_stop` is false. `mvt_point` is searched
+between the 50% budget and the 85% budget, then in [0, buffer_limit] when
+that window holds none, and is null when neither does.
+
+A daily brief also lists `open_blockers`: every open blocker on the team's
+work or goals, noted, raised or parked, with its item, goal, the seat that
+noted it and the reason. The lead raises the noted ones at the daily
+(`blocker_raise`).
 
 **Actual against estimate.** When a seat reports a work item done on the
 clock, the item's actual ticks are stored on its work row beside the
@@ -156,7 +205,10 @@ then `/devops clock-leave`) the clock does not move. While a meeting is due a
 seat can neither report work nor accept new work. A seat holds the clock
 while it has not finished the current tick; once the rest of the team has
 worked (or waited, idle) 3 ticks past that tick, the seat is returned as
-`delayed`, with the fire payload the Business Analyst sends (`seat_fire`).
+`delayed`, with the fire payload of a firing. The `clock-advance` word fires
+the seat itself, on the Business Analyst's payload (the BA is the sender), and
+a replacement under a new hash takes its place; no `fire` word is needed. A
+stalled Business Analyst is not fired: it is raised to the person.
 Each activity mark sets the seat's lease, `lease_expires_tick`, 3 ticks past
 the mark. A
 report records work from where the seat left off and stops before the next
@@ -171,7 +223,8 @@ unfinished items come back as `carry` for the next Sprint Planning.
 
 ### Meeting ids and the schedule
 
-A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`), and a
+A clock meeting has an `id`, `meeting-` and 6 hex (`meeting-3f9a21`; every id
+is a hex, see [role-identity.md](role-identity.md)), and a
 `slot`, the older `s1-d3t2-refinement-team-ab12cd` form. Every word and tool
 that takes a meeting (`clock-waive`, `clock-join`, `schedule_skip`,
 `schedule_forward`) accepts either for one release; records are written under
@@ -195,6 +248,12 @@ rosters, or over a meeting an attendee already has is refused. When it is due
 it stops the clock like the calendar's meetings and only its attendees sit
 in it; the booker or an attendee holds it with `schedule_hold`, or the person
 waives it. Circle backs are threads, not bookings.
+
+**Helpers.** A lead may name seats of other teams as `helpers` (typed: `helpers
+SEATS` after the other arguments). A helper is listed on the meeting only: it is
+never required, never due, takes no clock time, blocks no booking by a clash,
+cannot hold the meeting and is never recorded as attended. A helper must be a
+seat of another team and never a seat of the booking teams.
 
 **Fast lookups (S-08).** The schedule is indexed once per call: per seat,
 its meetings sorted by start with each prefix's latest end, and the notes it

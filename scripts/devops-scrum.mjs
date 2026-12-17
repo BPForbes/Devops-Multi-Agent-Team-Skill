@@ -8,12 +8,9 @@ import {
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
-  calibrationFor, closedItems, correlation, focusFactor, rangeMultipliers, splitCutoff,
-  sprintScoresOf,
-} from './devops-calibration.mjs'
-import {
-  capacityRecord, planningCommit, sharedGoals, spreadOf, velocityOf,
-} from './devops-capacity.mjs'
+  calibrationFor, capacityRecord, closedItems, focusFactor, measuredRho, planningCommit,
+  rangeMultipliers, sharedGoals, splitCutoff, spreadOf, sprintScoresOf, velocityOf,
+} from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
@@ -216,6 +213,7 @@ function planning(next, meeting, record, options) {
   row.team_goals = { ...(row.team_goals ?? {}), [meeting.team]: sprintGoal }
   const tasks = record.tasks.map(t => ({ goal: t.goal, job: t.job, title: t.title.trim() }))
   const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen),
+    ...(record.estimates === undefined ? {} : { estimates: record.estimates }),
     ...commitOf(board, meeting, chosen, record.estimates) }
   return askAnalyst(board, meeting, { record, out, goals: chosen, ...options })
 }
@@ -233,8 +231,7 @@ function commitOf(board, meeting, goals, estimates) {
   const closed = closedItems(board)
   const multipliers = rangeMultipliers(closed)
   // The correlation replaces the default (none) once enough sprints measure it.
-  const measured = correlation(closed)
-  const rho = measured.source === 'measured' ? measured.value : undefined
+  const rho = measuredRho(closed)
   const plan = { capacity: held.record, goals, estimates, multipliers, rho }
   return { commit: planningCommit(board, plan) }
 }

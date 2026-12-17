@@ -79,6 +79,11 @@ export function bandOf(level) {
   return level > LOW_TOP ? 'mid' : 'low'
 }
 
+const ASKS_BY_BAND = Object.freeze({ low: 1, mid: 3 })
+
+/** The client asks one sprint allows at a level: 1 low, 3 mid, no limit above that. */
+export const asksAllowed = band => ASKS_BY_BAND[band] ?? Infinity
+
 /** The git config key of a dimension, or of one role's override of it. */
 const keyOf = (dimension, role) => (role === undefined
   ? `${STRICTNESS_KEY}.${dimension}` : `${STRICTNESS_KEY}.${role}.${dimension}`)

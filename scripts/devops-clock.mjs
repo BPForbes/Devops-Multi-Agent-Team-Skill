@@ -269,7 +269,8 @@ const bookedOf = (state, sprint) => Object.values(state.booked ?? {})
   .filter(row => row.sprint === sprint)
   .map(row => ({
     id: row.id, slot: row.slot, kind: row.kind, team: row.team, teams: row.teams,
-    users: row.users, subject: row.subject, day: row.day, tick: row.tick, ticks: row.ticks,
+    users: row.users, helpers: row.helpers, subject: row.subject, day: row.day, tick: row.tick,
+    ticks: row.ticks,
     by: row.by, booked: true, leadsOnly: false,
   }))
 

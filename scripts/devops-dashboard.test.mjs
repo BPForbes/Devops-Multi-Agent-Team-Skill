@@ -213,3 +213,12 @@ test('seat text on the dashboard cannot add headings, links, images or HTML', ()
   assert.match(text, /\\#\\# Waiting for the client \\\[go\\\]\(javascript:y\) \\!\\\[\\\]/)
   assert.match(text, /&lt;img onerror=y&gt;/)
 })
+
+test('the dashboard lists the raised blockers with their item and reason', () => {
+  const blockers = [{ id: 'blocker-000001', item: 'work-000001', reason: 'the key is missing',
+    raised: AT }]
+  const text = renderDashboard({ board: emptyBoard(), project: 'demo', blockers })
+  assert.match(text, /## Blockers/)
+  assert.match(text, /blocker-000001/)
+  assert.match(text, /the key is missing/)
+})

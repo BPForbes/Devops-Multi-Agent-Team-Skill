@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
+// Loading the server registers the formats its tools declare.
+import './server.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
@@ -24,9 +26,14 @@ function tmp(files = {}) {
   return dir
 }
 
+/** Forwards the shape recording switch to the server child. */
+const recording = () => (process.env.DEVOPS_RECORD_SHAPES
+  ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
+
 function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = {}) {
   const child = spawn(process.execPath, [SERVER], {
-    cwd, env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'inherit'],
+    cwd, env: { PATH: process.env.PATH, ...recording(), ...env },
+    stdio: ['pipe', 'pipe', 'inherit'],
   })
   const waiting = new Map()
   const notes = []
@@ -88,14 +95,16 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 160)
+    assert.equal(tools.length, 174)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
       'autopilot_draft', 'autopilot_steer', 'autopilot_allocate', 'autopilot_status',
       'loop_status', 'loop_report_sign', 'loop_advance', 'word_outcome',
       'goal_vision', 'deadlock_scan', 'rework_escalate', 'deadlock_raise', 'deadlock_resolve',
-      'deadlock_forward',
+      'deadlock_forward', 'blocker_research', 'blocker_try', 'blocker_pair', 'blocker_pass',
+      'blocker_consult', 'blocker_advice', 'blocker_concern', 'blocker_park', 'retry_step',
+      'pass_send', 'pass_retry', 'package_plan', 'advice_sign', 'advice_check',
     ]
     for (const name of catalogTools) assert.ok(tools.includes(name), name)
     const scrum = [
@@ -211,7 +220,7 @@ test('check_toolchain reports tools and env vars by name, never values', async (
   try {
     const result = await c.call('check_toolchain', { ids: ['javascript', 'anthropic', 'zig'] })
     assert.ok(!result.text.includes('sk-test-should-never-appear'))
-    const rows = Object.fromEntries(result.json().map(r => [r.id, r]))
+    const rows = Object.fromEntries(result.json().tools.map(r => [r.id, r]))
     assert.equal(rows.javascript.checked, true)
     assert.equal(rows.anthropic.env.ANTHROPIC_API_KEY, 'set')
     assert.equal(rows.anthropic.checked, false)
@@ -1162,6 +1171,12 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
       String(token.stdout).trim()])
     assert.equal(ran.status, 0, String(ran.stderr))
     assert.equal((await c.call('loop_status')).json().state, 'satisfied')
+    const held = (await c.call('loop_advance')).json()
+    assert.deepEqual([held.action, held.reason], ['wait', 'tasks-open'], 'open work holds the loop')
+    const file = path.join(root, BOARD)
+    const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+    for (const row of Object.values(board.assignments)) row.state = 'done'
+    fs.writeFileSync(file, JSON.stringify(board))
     assert.equal((await c.call('loop_advance')).json().action, 'none')
   } finally {
     c.close()
@@ -1271,6 +1286,57 @@ test('thread_resolve and thread_reply through the server: meeting questions and 
       c.close()
     }
   })
+
+const TASK_BOARD = {
+  goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [], priority: 3 } },
+  assignments: { 'work-000001': { goal: 'goal-3c9e41', agent: 'agent-0a0a0a', job: 'coder',
+    state: 'accepted', team: 'team-1a2b3c' } },
+}
+
+test('the blocker, package, retry and passing tools run through the server', async () => {
+  const root = tmp({
+    'package.json': '{}',
+    [path.join('.devops', 'package-requests.json')]: JSON.stringify({ requests: {
+      'package-00000a': { id: 'package-00000a', goal: 'goal-3c9e41', work: 'work-000001',
+        name: 'zod', by: 'agent-0a0a0a', why: 'validation', state: 'approved' } } }),
+    [path.join('devops-skill', 'thoughts', 'non-final', 'board.json')]: JSON.stringify(TASK_BOARD),
+  })
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const coder = 'agent-0a0a0a'
+    const hit = (await c.call('dictionary_lookup', { text: 'I am stuck, a blocker' })).json()
+    assert.equal(hit.matches[0].tool, 'blocker_note')
+    const plan = (await c.call('package_plan')).json().plan
+    assert.deepEqual(plan.map(p => p.command), ['npm install zod'])
+    const failed = (await c.call('package_result',
+      { caller: 'orchestration', id: 'package-00000a', result: 'failed' })).json()
+    assert.match(failed.blocker, /^blocker-/)
+    const listed = (await c.call('blockers_list', { caller: coder })).json().blockers
+    assert.equal(listed.length, 1)
+    assert.notEqual((await c.call('blocker_raise',
+      { caller: 'orchestration', team: 'team-1a2b3c' })).isError, true)
+    const found = (await c.call('blocker_research',
+      { caller: 'orchestration', work: 'work-000001' })).json()
+    assert.equal(typeof found.none, 'boolean')
+    const cleared = await c.call('blocker_clear', { caller: 'orchestration', work: 'work-000001',
+      how: 'solved' })
+    assert.equal(cleared.json().cleared, true)
+    const syn = await c.call('pass_send', { caller: coder, work: 'work-000001', kind: 'syn',
+      ids: ['goal-3c9e41'] })
+    assert.notEqual(syn.isError, true, syn.text)
+    const bad = await c.call('pass_send', { caller: coder, work: 'work-000001', kind: 'ack',
+      ids: [coder] })
+    assert.equal(bad.isError, true)
+    for (let i = 1; i <= 3; i += 1) {
+      assert.equal((await c.call('retry_step', { caller: 'orchestration', step: 's' }))
+        .json().attempt, i)
+    }
+    assert.equal((await c.call('retry_step', { caller: 'orchestration', step: 's' }))
+      .json().stopped, true)
+  } finally {
+    c.close()
+  }
+})
 
 test('the server follows the protocol: versions, results, hints and briefs', async t => {
   const root = tmp()

@@ -108,9 +108,14 @@ function rpcOf(child, waiting) {
   return { send, rpc }
 }
 
+/** Forwards the shape recording switch to the server child. */
+const recording = () => (process.env.DEVOPS_RECORD_SHAPES
+  ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
+
 function client(env, clientName = 'test') {
   const child = spawn('node', [SERVER], {
-    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...recording(), ...env },
+    stdio: ['pipe', 'pipe', 'pipe'],
   })
   const waiting = new Map()
   reader(child, waiting)
@@ -875,6 +880,44 @@ test('a comment by a bound seat marks it active on the clock; with no clock noth
   assert.equal(readClock(dest).agents[SEAT.coder].active, readClock(dest).now - 1)
 })
 
+/** A project whose clock has started. */
+async function clockedProject() {
+  const made = makeProject()
+  await withServer({ DEVOPS_MCP_ROOTS: made.dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest: made.dest, ticks: 1 })
+  })
+  return made.dest
+}
+
+const activeOf = (dest, seat) => readClock(dest).agents[seat]?.active
+
+test('a thread opened and a thread reply renew the lease through the server', async () => {
+  const dest = await clockedProject()
+  const open = { goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'Which one?' }
+  const opened = await callAs(dest, SEAT.coder, 'thread_open', open)
+  assert.equal(opened.isError, false, opened.text)
+  assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1, 'asking renews the lease')
+  assert.equal(activeOf(dest, SEAT.coder2), undefined)
+  const thread = JSON.parse(opened.text).thread
+  const reply = { thread, agent: SEAT.coder2, body: 'The old one.' }
+  const replied = await callAs(dest, SEAT.coder2, 'thread_reply', reply)
+  assert.equal(replied.isError, false, replied.text)
+  assert.equal(activeOf(dest, SEAT.coder2), readClock(dest).now - 1, 'answering renews it')
+})
+
+test('a hand-off sent by a seat renews its lease through the server', async () => {
+  const dest = await clockedProject()
+  const payload = makeHandoff('coder-to-review', {
+    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder,
+    fromAgent: SEAT.coder, fromTeam: TEAM, toAgent: SEAT.reviewer, toTeam: 'team-7a8b9c',
+    created: '2026-11-23T10:00:00Z',
+  })
+  assert.equal(activeOf(dest, SEAT.coder), undefined)
+  const sent = await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
+  assert.equal(sent.isError, false, sent.text)
+  assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1)
+})
+
 const GATE_TEXT = /waits: a meeting is due/
 
 test('a coder is not held by a due capacity meeting; a lead is; unbound is strict', async () => {
@@ -1163,4 +1206,21 @@ test('work_budget stores a range; budget_suggest is read-only and writes nothing
     })
     assert.equal(refused.isError, true)
   })
+})
+
+test('schedule_book takes helpers of another team through the tool and lists them not required',
+  async () => {
+  const dest = await clockedProject()
+  const goal = Object.keys(readBoard(dest).goals)[0]
+  const args = { team: TEAM, kind: 'daily', day: 6, tick: 32, users: [SEAT.lead], goal }
+  const bad = await callAs(dest, SEAT.lead, 'schedule_book', { ...args, helpers: ['nobody'] })
+  assert.equal(bad.isError, true, 'the schema refuses a helper that is no hash')
+  const own = await callAs(dest, SEAT.lead, 'schedule_book', { ...args, helpers: [SEAT.coder] })
+  assert.match(own.text, /not a helper/)
+  const helper = { ...args, helpers: [SEAT.otherLead] }
+  const made = await callAs(dest, SEAT.lead, 'schedule_book', helper)
+  assert.equal(made.isError, false, made.text)
+  const shown = await callAs(dest, SEAT.lead, 'schedule_status', {})
+  const row = JSON.parse(shown.text).schedule.find(r => r.id === JSON.parse(made.text).booked)
+  assert.deepEqual([row.users, row.required], [[SEAT.lead], [SEAT.lead]])
 })

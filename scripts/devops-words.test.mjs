@@ -36,7 +36,11 @@ test('the short words resolve to their loop and deadlock words', () => {
 /** Words only the MCP server runs; the hook has no typed form for them. */
 const MCP_ONLY = [
   'status', 'loop-status', 'goal-vision', 'rework-escalate',
-  'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers',
+  'blocker-note', 'blocker-clear', 'blocker-raise', 'blockers', 'blocker-research',
+  'blocker-try', 'blocker-pair', 'blocker-pass',
+  'blocker-consult', 'blocker-advice',
+  'blocker-concern', 'blocker-park', 'retry',
+  'pass-send', 'pass-retry', 'package-plan', 'advice-sign', 'advice-check',
   'package-request', 'package-scan', 'package-approve', 'package-result', 'packages',
 ]
 
@@ -120,6 +124,195 @@ test('the outcome word reads the log for a word that ran', () => {
   assert.equal(runWord(dest, 'outcome', { word: 'satisfied', since }).outcome, 'unknown')
 })
 
+test('research finds a documented answer, and its solutions are tried one at a time', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put(BOARD_FILE, { goals: {}, documents: { 'doc-000001': {
+    id: 'doc-000001', kind: 'decision', title: 'Keys', body: 'the vault holds every key',
+    state: 'passed',
+  } } })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: 'agent-0a0a0a', state: 'raised',
+    reason: 'the vault key is missing', noted: '2026-12-15T10:00:00Z',
+  } } })
+  const found = runWord(dest, 'blocker-research', { ...orch, work: 'work-000001' })
+  assert.equal(found.none, false)
+  assert.equal(found.solutions[0].source, 'documents')
+  const first = runWord(dest, 'blocker-try', { ...orch, work: 'work-000001' })
+  assert.equal(first.trying.id, 's1')
+  assert.throws(() => runWord(dest, 'blocker-try', { ...orch, work: 'work-000001' }),
+    /no solution to try now/)
+  const ended = runWord(dest, 'blocker-try', { ...orch, work: 'work-000001', solution: 's1',
+    result: 'failed' })
+  assert.equal(ended.next, null)
+  assert.throws(() => runWord(dest, 'blocker-research', { ...orch, work: 'work-000009' }),
+    /no open blocker/)
+})
+
+test('a paired seat consults the advisor once; Orchestration stores the options unsigned', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const coder = 'agent-0a0a0a'
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put(BOARD_FILE, { goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    assignments: { 'work-000001': { goal: 'goal-3c9e41', agent: coder, job: 'coder',
+      state: 'accepted', team: 'team-1a2b3c' } } })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: coder, state: 'raised', reason: 'stuck',
+    pair: [coder, 'agent-0b0b0b'],
+    research: { solutions: [{ id: 's1', source: 'documents', text: 'x', result: 'failed' }] },
+  } } })
+  const asked = runWord(dest, 'blocker-consult', { caller: coder, work: 'work-000001' })
+  assert.equal(asked.model, 'opus')
+  assert.deepEqual(asked.brief.tried, [{ solution: 's1', source: 'documents', result: 'failed' }])
+  assert.throws(() => runWord(dest, 'blocker-consult', { caller: coder, work: 'work-000001' }),
+    /already consulted once/)
+  const stored = runWord(dest, 'blocker-advice', { ...orch, work: 'work-000001',
+    options: [{ text: 'ask the vault owner' }] })
+  assert.equal(stored.state, 'unsigned')
+})
+
+test('the BA parks a client blocker; no loop pause is set, and the client answers it', () => {
+  const dest = tempDir('words-')
+  const ba = 'agent-0d0d0d'
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  const loop = { state: 'running', ba, limit: null, reworkLimit: 3, sprints: ['sprint-000001'],
+    reports: {}, carry: {}, scopes: {}, deferred: [], pause: null, waivers: {} }
+  put('.devops/loop.json', loop)
+  put(BOARD_FILE, { goals: {} })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: 'agent-0a0a0a', state: 'raised', reason: 'scope',
+  } } })
+  const work = 'work-000001'
+  assert.throws(() => runWord(dest, 'blocker-park', { caller: ba, work, question: 'ok?' }),
+    /marked as the client's/)
+  runWord(dest, 'blocker-concern', { caller: ba, work })
+  const parked = runWord(dest, 'blocker-park', { caller: ba, work, question: 'ship scope A?' })
+  assert.equal(parked.state, 'parked')
+  assert.throws(() => runWord(dest, 'blocker-answer', { caller: ba, work, answer: 'yes' }),
+    /needs client/)
+  const after = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
+  assert.equal(after.pause, null)
+  const answered = runWord(dest, 'blocker-answer', { work, answer: 'yes, scope A' },
+    { person: true })
+  assert.equal(answered.state, 'raised')
+})
+
+test('a step retried past the limit stops the loop with a report; done clears it', () => {
+  const dest = tempDir('words-')
+  const orch = { caller: 'orchestration' }
+  const loop = { state: 'running', ba: 'agent-0d0d0d', limit: null, reworkLimit: 3,
+    sprints: ['sprint-000001'], reports: {}, carry: {}, scopes: {}, deferred: [], pause: null,
+    waivers: {} }
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(loop))
+  const step = 'lint-gate'
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    assert.equal(runWord(dest, 'retry', { ...orch, step }).attempt, attempt)
+  }
+  const stopped = runWord(dest, 'retry', { ...orch, step })
+  assert.equal(stopped.stopped, true)
+  assert.match(stopped.report.note, /tried 3 times/)
+  const after = JSON.parse(fs.readFileSync(path.join(dest, '.devops', 'loop.json'), 'utf8'))
+  assert.equal(after.pause.reason, 'retry-limit')
+  const lifted = clientDecision(after, { decision: 'continue', at: new Date().toISOString() })
+  assert.equal(lifted.pause, null, 'the client lifts a retry-limit pause')
+  assert.equal(runWord(dest, 'retry', { ...orch, step, done: true }).cleared, true)
+  assert.equal(runWord(dest, 'retry', { ...orch, step }).attempt, 1)
+})
+
+test('seats on an item pass SYN and ACK; a missing ACK is retried within the limit', () => {
+  const dest = tempDir('words-')
+  const [a, b] = ['agent-0a0a0a', 'agent-0b0b0b']
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  const row = agent => ({ goal: 'goal-3c9e41', agent, job: 'coder', state: 'accepted',
+    team: 'team-1a2b3c' })
+  fs.mkdirSync(path.dirname(path.join(dest, BOARD_FILE)), { recursive: true })
+  fs.writeFileSync(path.join(dest, BOARD_FILE), JSON.stringify({
+    goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    assignments: { 'work-000001': row(a), 'work-000002': row(b) },
+  }))
+  const work = 'work-000001'
+  runWord(dest, 'pass-send', { caller: a, work, kind: 'syn', ids: ['goal-3c9e41'] })
+  assert.throws(() => runWord(dest, 'pass-send', { caller: a, work, kind: 'ack', ids: [a] }),
+    /next pass is ack|does not answer/)
+  assert.equal(runWord(dest, 'pass-retry', { caller: 'orchestration', work }).retry, 1)
+  runWord(dest, 'pass-send', { caller: b, work: 'work-000002', kind: 'ack', ranges: [[1, 3]] })
+  assert.throws(() => runWord(dest, 'pass-retry', { caller: 'orchestration', work }),
+    /only a SYN/)
+})
+
+test('the install plan lists the approved package as a command and installs nothing', () => {
+  const dest = tempDir('words-')
+  fs.writeFileSync(path.join(dest, 'package.json'), '{}')
+  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
+  fs.writeFileSync(path.join(dest, '.devops', 'package-requests.json'), JSON.stringify({
+    requests: { 'package-00000a': { id: 'package-00000a', goal: 'goal-3c9e41', name: 'zod',
+      by: 'agent-0a0a0a', why: 'validation', state: 'approved' } } }))
+  const out = runWord(dest, 'package-plan', {})
+  assert.deepEqual(out.plan.map(p => p.command), ['npm install zod'])
+  assert.equal(fs.existsSync(path.join(dest, 'node_modules')), false)
+})
+
+test('the lead signs advice, the BA checks it, and the goal records the check', () => {
+  const dest = tempDir('words-')
+  const [lead, ba, coder] = ['agent-0e0e0e', 'agent-0d0d0d', 'agent-0a0a0a']
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put('.devops/loop.json', { state: 'running', ba, limit: null, reworkLimit: 3, sprints: [],
+    reports: {}, carry: {}, scopes: {}, deferred: [], pause: null, waivers: {} })
+  put(BOARD_FILE, {
+    goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [] } },
+    assignments: { 'work-000001': { goal: 'goal-3c9e41', agent: coder, job: 'coder',
+      state: 'accepted', team: 'team-1a2b3c' } },
+    allocations: { 'sprint-000001': { teams: [{ team: 'team-1a2b3c', goals: ['goal-3c9e41'],
+      lead }] } },
+    teams: { 'team-1a2b3c': { lead } },
+  })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'work-000001', by: coder, state: 'raised', reason: 'stuck',
+    advice: { state: 'unsigned', options: [{ id: 'Y1', text: 'ask ops' }] },
+  } } })
+  const work = 'work-000001'
+  assert.throws(() => runWord(dest, 'advice-check', { caller: ba, work, option: 'Y1', fits: true,
+    note: 'fits' }), /is unsigned/)
+  const signed = runWord(dest, 'advice-sign', { caller: lead, work, decision: 'sign' })
+  assert.equal(signed.decision, 'sign')
+  const checked = runWord(dest, 'advice-check', { caller: ba, work, option: 'Y1', fits: true,
+    note: 'keeps the objective' })
+  assert.equal(checked.usable, true)
+  const board = JSON.parse(fs.readFileSync(path.join(dest, BOARD_FILE), 'utf8'))
+  assert.match(board.goals['goal-3c9e41'].vision.at(-1).text, /Advice Y1 accepted/)
+})
+
+test('the advance raises a noted blocker the same day when a seat is free', async () => {
+  const { raiseSameDay } = await import('./devops-orchestrate.mjs')
+  const dest = tempDir('words-')
+  const put = (rel, value) => {
+    fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
+  }
+  put(BOARD_FILE, { goals: { 'goal-3c9e41': { title: 'Slugs', state: 'in_progress', history: [],
+    priority: 3 } }, seatRoles: { 'agent-0b0b0b': 'coder' } })
+  put('.devops/blockers.json', { blockers: { 'blocker-000001': {
+    id: 'blocker-000001', item: 'goal-3c9e41', by: 'agent-0a0a0a', state: 'noted', reason: 'stuck',
+  } } })
+  assert.deepEqual(raiseSameDay(dest), ['raised blocker-000001 the same day'])
+  assert.deepEqual(raiseSameDay(dest), [])
+})
+
 test('an unknown outcome is decided from the state: rerun when nothing was written', () => {
   const dest = tempDir('words-')
   runWord(dest, 'clock-advance', { caller: 'orchestration', ticks: 1 })
@@ -163,4 +356,18 @@ test('a seat going in circles is replanned twice, then the loop pauses; continue
   assert.deepEqual([resumed.pause, resumed.replans], [null, 0])
   fs.writeFileSync(file, JSON.stringify(resumed))
   assert.notEqual(runWord(dest, 'loop-advance', { caller: 'orchestration' }).action, 'replan')
+})
+
+test('package-request approves a required listed tool on request and scans any other', () => {
+  const dest = tempDir('words-')
+  const ask = name => runWord(dest, 'package-request', { caller: 'agent-0a0a0a',
+    goal: 'goal-3c9e41', name, why: 'needed for the work' })
+  const tool = ask('shellcheck')
+  assert.equal(tool.state, 'approved')
+  assert.match(tool.next, /package_plan/)
+  assert.equal(ask('ajv').state, 'requested', 'a default-tier row ships with the package')
+  assert.equal(ask('zod').state, 'requested')
+  const plan = runWord(dest, 'package-plan', {}).plan
+  assert.deepEqual(plan.map(p => [p.name, p.command]),
+    [['shellcheck', 'sudo apt-get install -y shellcheck']])
 })

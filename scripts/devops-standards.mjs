@@ -8,6 +8,7 @@ const INT = 'int'
 const RATIO = 'ratio'
 const NUMBERS = 'numbers'
 const BOOL = 'bool'
+const NAME = 'name'
 const DEFAULTS_SHAPE = {
   lineLength: { comment: INT, code: INT },
   function: { maxLines: INT, maxNesting: INT, maxParams: INT },
@@ -30,11 +31,15 @@ const LEAF_CHECKS = {
   ],
   [NUMBERS]: [v => Array.isArray(v) && v.every(Number.isFinite), 'must be a list of numbers'],
   [BOOL]: [v => typeof v === 'boolean', 'must be true or false'],
+  [NAME]: [v => typeof v === 'string' && /^[\w.:-]{1,80}$/.test(v),
+    'must be a model name without spaces'],
 }
+const ADVISOR_SHAPE = { model: NAME }
+const RETRY_SHAPE = { limit: INT }
 const MEMORY_SHAPE = { share: BOOL, maxBytes: INT, briefChars: INT, falsePositiveMin: INT }
 const TOP_LEVEL = [
   'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'map',
-  'memory',
+  'memory', 'advisor', 'retry',
 ]
 const LINTER_KEYS = ['tool', 'command', 'configFile', 'options']
 const LINT_KEYS = ['rules', 'exclude', 'exemptPublic']
@@ -179,6 +184,8 @@ export function validateStandards(standards, { languageIds = [], partial = false
     ...lintersProblems(standards.linters, { languageIds, partial }),
     ...lintProblems(standards.lint),
     ...checkShape(standards.memory ?? {}, MEMORY_SHAPE, 'memory', mode),
+    ...checkShape(standards.advisor ?? {}, ADVISOR_SHAPE, 'advisor', mode),
+    ...checkShape(standards.retry ?? {}, RETRY_SHAPE, 'retry', mode),
   ]
   return partial ? problems : [...problems, ...orderProblems(standards)]
 }

@@ -5,7 +5,8 @@ import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal, roleView,
 } from './devops-board.mjs'
 import {
-  applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, mayJudge, mayJudgeAllowed,
+  applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, lendIdle, mayJudge,
+  mayJudgeAllowed,
   releaseTemporary, settleLoans,
   temporaryWork,
 } from './devops-duty.mjs'
@@ -24,6 +25,12 @@ const mint = () => (counter += 1).toString(16).padStart(6, '0')
 
 function boardWith(...goals) {
   return goals.reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }), emptyBoard())
+}
+
+/** The goals put in a sprint, so none of them is backlog waiting for refinement. */
+function planned(board) {
+  board.sprints['sprint-0000aa'] = { status: 'active', goals: Object.keys(board.goals) }
+  return board
 }
 
 function inReview(board, goal) {
@@ -180,7 +187,7 @@ test('never 9: no idle value or loan marker without a work row', () => {
 })
 
 test('never 10: one idle test and one judge test serve plan, loan and view', () => {
-  let board = inReview(boardWith(G1, G2), G1)
+  let board = planned(inReview(boardWith(G1, G2), G1))
   board.goals[G1].authors = [TEAM]
   board = seatDid(seatDid(board, { agent: A, job: 'researcher', goal: G2 }),
     { agent: B, job: 'researcher', goal: G2, team: OTHER })
@@ -190,7 +197,7 @@ test('never 10: one idle test and one judge test serve plan, loan and view', () 
 })
 
 test('applyDuty assigns the plan and the view reports it', () => {
-  const board = seatDid(boardWith(G1, G2), { agent: A, job: 'researcher', goal: G2 })
+  const board = seatDid(planned(boardWith(G1, G2)), { agent: A, job: 'researcher', goal: G2 })
   const applied = applyDuty(board, dutyPlan(board, [G1]), { at: AT, mint })
   assert.equal(applied.assigned.length, 1)
   assert.equal(applied.assigned[0].temporary, true)
@@ -291,7 +298,7 @@ test('a registered seat with no work rows is idle and lendable, role from the bo
 })
 
 test('the plan lends a registered seat with no rows to the goal that needs its job', () => {
-  const board = inReview(boardWith(G1, G2), G1)
+  const board = planned(inReview(boardWith(G1, G2), G1))
   const plan = dutyPlan(board, [G1], { known: [FRESH] })
   assert.deepEqual(plan.map(({ seat, job }) => `${seat} ${job}`), [`${FRESH.agent} reviewer`])
 })
@@ -440,4 +447,54 @@ test('an allowance still refuses when an author has no known team', () => {
   const stray = structuredClone(board)
   stray.goals[G1].author_agents = ['agent-0000a9']
   assert.equal(mayJudgeAllowed(stray, B, G1, { team: TEAM }), false, 'an author of unknown team')
+})
+
+test('an idle seat goes to the team with the most work left, then the next busiest', () => {
+  const G3 = 'goal-000003'
+  const board = boardWith(G1, G2, G3)
+  board.sprints['sprint-000001'] = { status: 'active', goals: [G1, G2, G3] }
+  board.allocations['sprint-000001'] = { teams: [
+    { team: TEAM, goals: [G1], judged_goals: [] },
+    { team: OTHER, goals: [G2, G3], judged_goals: [] },
+  ] }
+  const plan = dutyPlan(board, undefined, { known: [FRESH, { ...FRESH, agent: C }] })
+  assert.deepEqual(plan.map(({ goal }) => goal), [G2, G3])
+})
+
+test('a finished team joins the team with the most work per seat, not one already helped', () => {
+  const [B1, B2, B3, D1, D2] = ['goal-0000b1', 'goal-0000b2', 'goal-0000b3', 'goal-0000d1',
+    'goal-0000d2']
+  const board = boardWith(B1, B2, B3, D1, D2)
+  board.sprints['sprint-000001'] = { status: 'active', goals: [B1, B2, B3, D1, D2] }
+  board.allocations['sprint-000001'] = { teams: [
+    { team: 'team-00000b', goals: [B1, B2, B3], judged_goals: [] },
+    { team: 'team-00000d', goals: [D1, D2], judged_goals: [] },
+  ] }
+  const seat = (agent, team) => ({ agent, team, teams: [team], roles: ['researcher'] })
+  const known = [seat('agent-00000a', 'team-00000a'), seat('agent-00000c', 'team-00000c')]
+  const plan = dutyPlan(board, undefined, { known })
+  assert.deepEqual(plan.map(({ seat: who, from, team }) => `${who} ${from}>${team}`), [
+    'agent-00000a team-00000a>team-00000b', 'agent-00000c team-00000c>team-00000d',
+  ])
+  const lent = lendIdle(board, { at: AT, mint, known })
+  assert.ok(lent.log.some(line => line.note.startsWith('team-00000c joined team-00000d')))
+})
+
+test('side work does not use up dutyPlan\'s limit: one loan is still planned', () => {
+  let board = planned(inReview(boardWith(G1, G2), G1))
+  board.goals[G1].authors = [TEAM]
+  board = seatDid(seatDid(board, { agent: A, job: 'researcher', goal: G2 }),
+    { agent: B, job: 'researcher', goal: G2, team: OTHER })
+  board.ideas = { 'idea-0000b1': { state: 'with_lead' } }
+  const jobs = dutyPlan(board, undefined, { limit: 1 }).map(({ seat, job }) => `${seat} ${job}`)
+  assert.deepEqual(jobs, [`${B} reviewer`], 'the first seat took the idea, the next one the loan')
+})
+
+test('dutyPlan stops at its limit: two loans exist, limit 1 plans one', () => {
+  let board = planned(inReview(boardWith(G1, G2), G1))
+  board.goals[G1].authors = [TEAM]
+  board = seatDid(seatDid(board, { agent: A, job: 'researcher', goal: G2 }),
+    { agent: B, job: 'researcher', goal: G2, team: OTHER })
+  assert.equal(dutyPlan(board).length, 2)
+  assert.deepEqual(dutyPlan(board, undefined, { limit: 1 }).map(({ seat }) => seat), [A])
 })

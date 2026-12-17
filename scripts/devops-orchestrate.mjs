@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot, teamPlan,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, remeasureAutopilot,
+  steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
   BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
@@ -13,10 +14,10 @@ import {
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief } from './devops-brief.mjs'
-import { closedItems, rangeMultipliers, stampActual } from './devops-calibration.mjs'
-import { capacitySeats } from './devops-capacity.mjs'
+import {
+  capacitySeats, closedItems, rangeMultipliers, stampActual, suggest,
+} from './math-engine/index.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
-import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
@@ -39,6 +40,8 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
+import { headsMissing, mainTrees, presenceStep, openUnblockedWork } from './devops-presence.mjs'
+import { unobservedHolders } from './devops-staffing.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
@@ -46,6 +49,16 @@ import {
 } from './devops-duty.mjs'
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
+import { researchReaders } from './devops-blocker-readers.mjs'
+import {
+  baAdvice, leadAdvice, recordAdvice, requestConsult,
+} from './devops-advice.mjs'
+import { advisorModel, retryLimit } from './devops-config.mjs'
+import { PASSING_FILE, emptyPassing, retryPass, sendPass } from './devops-passing.mjs'
+import { RETRIES_FILE, clearRetries, countRetry, emptyRetries } from './devops-retries.mjs'
+import {
+  nextSolution, recordTry, researchBlocker, startTry, storeResearch,
+} from './devops-blocker-research.mjs'
 import { guard, needsPerson } from './devops-permissions.mjs'
 import { analystFor, leadOf } from './devops-roster.mjs'
 import { agendaOf, candidatesFor, commentOn, logHours } from './devops-scrum.mjs'
@@ -56,7 +69,7 @@ import { clientAnswersMessage } from './devops-client-route.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import {
-  continuesEachSprint, setStrictness, strictnessOf, strictnessView,
+  asksAllowed, bandOf, continuesEachSprint, setStrictness, strictnessOf, strictnessView,
 } from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
@@ -68,12 +81,15 @@ import {
 } from './devops-log.mjs'
 import {
   BLOCKERS_FILE, blockersFor, clearBlocker, emptyBlockers, noteBlocker, openBlockerOn,
-  raiseBlockers,
+  teamBlockers,
+  answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
+  raiseBlockers, sameDayRaise, seatsOn,
 } from './devops-blockers.mjs'
 import {
-  PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installResult, leadDecision,
+  PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installPlan, installResult, leadDecision,
   pendingInstalls, requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
+import { loadPackages } from './devops-packages.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
@@ -245,6 +261,7 @@ function checkSubject(board, { goal, work }) {
 /** The booking a schedule-book input describes. */
 const bookingOf = input => ({
   kind: input.kind, day: input.day, tick: input.tick, ticks: input.ticks, users: input.users,
+  helpers: input.helpers,
   teams: [input.team, ...(input.with ?? []).filter(team => team !== input.team)],
   subject: input.goal === undefined ? { work: input.work } : { goal: input.goal },
 })
@@ -539,6 +556,9 @@ function teamCapacitySeats(dest, board, team) {
     ? counted : [{ agent: lead, role: 'lead' }, ...counted]
 }
 
+/** The brief kinds that read the team's seats: capacity, and daily for its fallback. */
+const SEATED_BRIEFS = new Set(['capacity', 'daily'])
+
 /**
  * The meeting a brief is for: a board meeting id, a clock meeting id (its
  * team's open sprint), or a kind and a team (the team's open sprint unless
@@ -606,7 +626,23 @@ function stepContext(dest, repo = dest) {
   const continueEachSprint = continuesEachSprint(strictnessOf(repo, 'sprints'))
   return {
     ...seatsNow(dest), continueEachSprint, tools: missingTools(repo), checks: checksNow(repo),
+    ...endContext(dest, repo),
   }
+}
+
+/**
+ * What ending the loop needs read from state: the unblocked open work still
+ * open, the heads main lacks, and the tip,
+ * date and `stale` flag of the local main it read (git read only, no fetch).
+ * Open goals do not block a client who signed: the person's word wins.
+ */
+function endContext(dest, repo) {
+  if (readLoop(dest)?.state !== 'satisfied') return {}
+  const { trees, ...main } = mainTrees(repo)
+  const board = readBoard(dest)
+  const blockers = readState(dest, BLOCKERS_FILE, emptyBlockers())
+  const workOpen = openUnblockedWork(board, blockers)
+  return { workOpen, missingHeads: headsMissing(board, trees), main }
 }
 
 function draftView(draft) {
@@ -648,16 +684,17 @@ function takeFired(dest, input) {
   return { pending }
 }
 
-/** Puts the fired seat's replacement in its place on its team's own board. */
-function replaceMember(dest, { seat, replacement, team }) {
+/** Puts the replacement in the fired seat's place on its team's board; a seat never listed is added. */
+function replaceMember(dest, { seat, replacement, team, role }) {
   if (team === null || !fs.existsSync(teamFile(dest, team))) return
-  teamAction(dest, team, current => ({
-    board: {
-      ...current,
-      members: (current.members ?? []).map(member => (member.agent === seat
-        ? { ...member, agent: replacement } : member)),
-    },
-  }))
+  teamAction(dest, team, current => {
+    const members = current.members ?? []
+    const listed = members.some(member => member.agent === seat)
+    const next = listed ? members.map(member => (member.agent === seat
+      ? { ...member, agent: replacement } : member))
+      : [...members, { agent: replacement, roles: [role] }]
+    return { board: { ...current, members: next } }
+  })
 }
 
 /** A fired Business Analyst's replacement becomes the BA the loop and the draft name. */
@@ -739,9 +776,12 @@ function allocateDraft(dest, roots, by, repo = dest) {
   return withLock(loopFile, () => {
     const saved = readDraft(dest)
     if (saved === undefined) throw new Error('no autopilot draft: autopilot_draft starts one')
-    const { draft, loop, report } = migrateLegacyState(dest, {
+    const moved = migrateLegacyState(dest, {
       loop: readJson(loopFile, undefined), draft: saved,
     })
+    const { loop, report } = moved
+    const draft = remeasureAutopilot(currentMap(dest, roots), moved.draft)
+    if (draft !== moved.draft) draftChange(dest, () => ({ draft }))
     need(loop?.state !== 'satisfied', 'the client is satisfied; no new sprint is allocated')
     const versions = { node: process.versions.node, schema: '1' }
     const mapStale = mapStaleAt(dest, roots)
@@ -802,9 +842,99 @@ function lendSignerTo(dest, input) {
   return { lent: { seat: out.seat, team: out.team, work: out.id, goal: input.signer } }
 }
 
+/** Raises the noted blockers that may not wait for the daily: a seat is free. */
+export function raiseSameDay(dest) {
+  const board = readBoard(dest)
+  const idle = idleSeats(board, knownSeats(dest, board).seats)
+  const out = blockersChange(dest, state => sameDayRaise(state, { board, idle, at: now() }))
+  return out.raised.map(blocker => `raised ${blocker.id} the same day`)
+}
+
+/**
+ * The seats judged live: those on a team file, the loop's BA, and the holders of plan seats
+ * no team file can show (shared seats, teams with no file). Undefined when no file lists a seat.
+ */
+const liveSeats = (known, { board, loopBa }) => {
+  if (known.length === 0) return undefined
+  const filed = new Set(known.flatMap(seat => seat.teams))
+  const unseen = unobservedHolders(board, board.staffing, filed)
+  return new Set([...known.map(seat => seat.agent), loopBa, ...unseen])
+}
+
+/** The file's text now, kept so a failed tick can put it back; null when absent. */
+const snapshot = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
+
+/** Puts every journalled file back as it was, the latest entry first. */
+function restoreFiles(journal) {
+  for (const { file, text } of [...journal].reverse()) {
+    if (text === null) fs.rmSync(file, { force: true })
+    else fs.writeFileSync(file, text)
+  }
+}
+
+/** The files a fired or re-issued seat changes: its team file, the loop and the draft. */
+const touchedFiles = (dest, rows) => [...new Set([
+  ...rows.filter(row => row.team != null).map(row => teamFile(dest, row.team)),
+  fileOf(dest, LOOP_FILE), fileOf(dest, AUTOPILOT_FILE),
+])]
+
+/**
+ * Where each seat the tick fired or re-issued is written: the team file and the
+ * BA's name. Every file is journalled before the first write, so the caller can
+ * restore them all when any row, or the board commit after, fails.
+ */
+function recordSeats(dest, rows, journal) {
+  for (const file of touchedFiles(dest, rows)) journal.push({ file, text: snapshot(file) })
+  for (const row of rows) {
+    const moved = { seat: row.seat, replacement: row.replacement, team: row.team, role: row.role }
+    replaceMember(dest, moved)
+    renameAnalyst(dest, moved)
+  }
+}
+
+/** What a tick returns when it changed nothing because a write failed. */
+const failedTick = error => ({
+  fired: [], reissued: [], raised: [], skipped: [], moves: [], idle: [], log: [],
+  failed: boundedMessage(error),
+})
+
+/**
+ * The presence tick (S-59): fires the seats past their lease, re-issues missing
+ * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
+ * The team files are written inside the board change and restored when any
+ * write fails. A failed tick returns `failed` and leaves the board and the
+ * files unchanged.
+ */
+export function presenceTick(dest, delayed = []) {
+  const journal = []
+  try {
+    const out = boardChange(dest, board => presenceChange(dest, board, delayed, journal))
+    logLending(dest, 'presence', out.log)
+    return out
+  } catch (error) {
+    restoreFiles(journal)
+    recordLog(dest, { word: 'presence', caller: 'orchestration', ok: false,
+      error: boundedMessage(error) })
+    return failedTick(error)
+  }
+}
+
+/** One board change of the tick: the step, then the team files and the BA's name. */
+function presenceChange(dest, board, delayed, journal) {
+  const { seats: known } = knownSeats(dest, board)
+  const loopBa = analystOf(dest)
+  const live = liveSeats(known, { board, loopBa })
+  const { board: next, ...done } = presenceStep(board, {
+    plan: board.staffing, live, at: now(), known, loopBa, delayed,
+  })
+  recordSeats(dest, [...done.fired, ...done.reissued], journal)
+  return { board: next, ...done }
+}
+
 /** The advance's lending: best effort. */
 function keepSeatsBusy(dest) {
   try {
+    if (readBoard(dest).staffing != null) presenceTick(dest)
     const out = lendSeats(dest)
     logLending(dest, 'loop-advance', out.log)
     if (out.dashboardError !== undefined) {
@@ -812,7 +942,7 @@ function keepSeatsBusy(dest) {
         word: 'loop-advance', caller: 'orchestration', ok: false, error: out.dashboardError,
       })
     }
-    const busy = { busy: out.log.map(line => line.note) }
+    const busy = { busy: [...out.log.map(line => line.note), ...raiseSameDay(dest)] }
     return out.dashboardError === undefined ? busy : { ...busy, busyError: out.dashboardError }
   } catch (error) {
     const failed = { word: 'loop-advance', caller: 'orchestration', ok: false }
@@ -822,6 +952,11 @@ function keepSeatsBusy(dest) {
 }
 
 const NO_LENDING = new Set(['none', 'paused'])
+
+/** The part of a presence tick the clock-advance result carries. */
+const presenceView = ({ fired, raised, failed }) => ({
+  fired, raised, ...(failed === undefined ? {} : { presence_error: failed }),
+})
 
 /**
  * A seat refused the same way three times running is going in circles. Its
@@ -851,7 +986,7 @@ function advanceLoop(dest, roots, repo = dest) {
   if (circling !== undefined) return circling
   const step = nextStep(loop, readBoard(dest), stepContext(dest, repo))
   if (step.action === 'pause') {
-    loopChange(dest, current => ({ loop: pauseLoop(current, step.reason) }))
+    loopChange(dest, current => ({ loop: pauseLoop(current, step.reason, step.detail) }))
     return { action: 'paused', reason: step.reason }
   }
   if (step.action !== 'draft') return step
@@ -904,11 +1039,13 @@ const WORDS = {
       return { value: state, ...rest }
     })
     const view = clockNow(dest)
+    const presence = out.delayed.length > 0 ? presenceTick(dest, out.delayed) : undefined
     const ba = out.delayed.length > 0 || out.carry.length > 0 ? analystOf(dest) : undefined
     return {
       moved: out.moved, stop: out.stop, clock: view.text, due: view.due,
       waiting_on: view.waiting_on,
       delayed: out.delayed, carry: out.carry, notes: out.notes, ...(ba === undefined ? {} : { ba }),
+      ...(presence === undefined ? {} : presenceView(presence)),
     }
   },
   // A seat records its working ticks on its own work, or idle ticks.
@@ -956,9 +1093,14 @@ const WORDS = {
   'meeting-brief'({ dest, input }) {
     const board = readBoard(dest)
     const where = briefTarget(dest, board, input)
-    const lead = where.kind === 'capacity' && leadOf(board, where.team) !== undefined
+    const lead = SEATED_BRIEFS.has(where.kind) && leadOf(board, where.team) !== undefined
     const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
-    return meetingBrief(board, { ...where, seats })
+    const clock = storedClock(dest)
+    const position = clock === undefined ? undefined : positionOf(clock.now)
+    const brief = meetingBrief(board, { ...where, seats, position })
+    if (where.kind !== 'daily') return brief
+    const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
+    return { ...brief, open_blockers: teamBlockers(held, board, where.team) }
   },
   // The derived schedule of the sprint, read-only: nothing is stored for it.
   schedule({ dest }) {
@@ -1065,7 +1207,12 @@ const WORDS = {
   },
   status({ dest, input }) {
     if (input.goal !== undefined) {
-      return { goal: input.goal, status: statusOf(readBoard(dest), input.goal) }
+      const board = readBoard(dest)
+      const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
+      const stopped = raisedOnGoal(held, board, input.goal)
+        .map(b => ({ id: b.id, item: b.item, reason: b.reason }))
+      return { goal: input.goal, status: statusOf(board, input.goal),
+        ...(stopped.length > 0 ? { blockers: stopped } : {}) }
     }
     const draft = readDraft(dest)
     const view = draft === undefined ? { state: 'none' } : draftView(draft)
@@ -1321,6 +1468,7 @@ const WORDS = {
   'loop-advance'({ dest, roots, input }) {
     const step = stepLoop(dest, roots, repoOf(dest, input))
     const halted = NO_LENDING.has(step.action) || step.reason === 'tools-missing'
+      || readLoop(dest)?.state === 'satisfied'
     if (halted || readLoop(dest)?.pause != null) return { ...step, busy: [] }
     const lent = keepSeatsBusy(dest)
     return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
@@ -1433,7 +1581,8 @@ const WORDS = {
   },
   'blocker-note'({ dest, input }) {
     const out = blockersChange(dest, state => noteBlocker(state, {
-      item: input.work, by: input.caller, reason: input.reason, at: now(), mint: undefined,
+      item: input.work, by: input.caller, reason: input.reason, severe: input.severe === true,
+      at: now(), mint: undefined,
     }))
     return { blocker: out.id, state: 'noted' }
   },
@@ -1457,6 +1606,164 @@ const WORDS = {
     }))
     return { team: input.team, raised: out.raised }
   },
+  // The lead pairs two seats from those on a raised blocker's item.
+  'blocker-pair'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const board = readBoard(dest)
+    blockersChange(dest, state => ({ state: pairBlocker(state, {
+      id: open.id, seats: input.seats, board, at: now() }) }))
+    return { blocker: open.id, pair: input.seats }
+  },
+  // A seat passes one SYN or ACK object in the exchange on its goal.
+  'pass-send'({ dest, input }) {
+    const board = readBoard(dest)
+    const seats = seatsOn(board, input.work)
+    const item = board.assignments?.[input.work]?.goal ?? input.work
+    const object = { ...(input.ids ? { ids: input.ids } : {}),
+      ...(input.ranges ? { ranges: input.ranges } : {}) }
+    ruleChange(dest, PASSING_FILE, emptyPassing(), state => ({ state: sendPass(
+      state, { item, by: input.caller, kind: input.kind, object, seats, at: now() }) }))
+    return { item, kind: input.kind }
+  },
+  // An unanswered SYN is asked again within the retry limit, then reported.
+  'pass-retry'({ dest, input }) {
+    const limit = retryLimit(dest)
+    const item = readBoard(dest).assignments?.[input.work]?.goal ?? input.work
+    const out = ruleChange(dest, PASSING_FILE, emptyPassing(), state => retryPass(state, {
+      item, limit, at: now() }))
+    return { item, retry: out.retry, ...(out.report ? { report: out.report } : {}) }
+  },
+  // Read-only: the install commands for the approved packages, to be run in a
+  // sandbox by the person. Nothing is run here.
+  'package-plan'({ dest }) {
+    const state = readState(dest, PACKAGE_REQUESTS_FILE, emptyRequests())
+    const manifests = fs.readdirSync(dest)
+    return { plan: installPlan(state, { manifests, listed: listedInstalls() }) }
+  },
+  // Counts a retry of a step; past the limit the loop stops and reports.
+  retry({ dest, input }) {
+    if (input.done === true) {
+      ruleChange(dest, RETRIES_FILE, emptyRetries(), state => ({
+        state: clearRetries(state, { step: input.step }) }))
+      return { step: input.step, cleared: true }
+    }
+    const limit = retryLimit(dest)
+    const out = ruleChange(dest, RETRIES_FILE, emptyRetries(), state => countRetry(state, {
+      step: input.step, limit, at: now() }))
+    if (out.allowed) return { step: input.step, attempt: out.attempt, limit, allowed: true }
+    if (readLoop(dest) !== undefined) {
+      loopChange(dest, current => ({ loop: pauseLoop(current, 'retry-limit') }))
+    }
+    return { step: input.step, allowed: false, stopped: true, report: out.report }
+  },
+  // One advisor consult per blocker: the brief by reference, plus the model.
+  'blocker-consult'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const board = readBoard(dest)
+    const goal = board.assignments?.[open.item]?.goal ?? open.item
+    const reviewer = Object.values(board.assignments ?? {}).some(row => row.goal === goal
+      && row.agent === input.caller && row.job === 'reviewer')
+    const stalled = stalledGoals(board).some(row => row.goal === goal)
+    const out = blockersChange(dest, state => requestConsult(state, {
+      id: open.id, by: input.caller, reviewer, stalled, model: advisorModel(dest), at: now() }))
+    return { blocker: open.id, model: advisorModel(dest), brief: out.brief }
+  },
+  // The lead signs or declines the options; unsigned advice changes nothing.
+  'advice-sign'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: leadAdvice(state, {
+      id: open.id, by: input.caller, decision: input.decision, at: now() }) }))
+    return { blocker: open.id, decision: input.decision }
+  },
+  // The BA checks a signed option against the vision and the objective; the
+  // board carries the check as a vision note.
+  'advice-check'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const out = blockersChange(dest, state => ({ state: baAdvice(state, {
+      id: open.id, by: input.caller, option: input.option, fits: input.fits, note: input.note,
+      at: now() }) }))
+    const goal = readBoard(dest).assignments?.[input.work]?.goal
+    if (input.fits && goal !== undefined) {
+      boardChange(dest, board => ({ board: addVisionNote(board, { goal, source: 'ba',
+        text: `Advice ${input.option} accepted for ${input.work}: ${input.note}`,
+        by: input.caller, at: now() }) }))
+    }
+    return { blocker: open.id, option: input.option, usable: input.fits === true, ...out }
+  },
+  // Orchestration stores the advisor's options, unsigned, on the blocker.
+  'blocker-advice'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: recordAdvice(state, {
+      id: open.id, options: input.options, at: now() }) }))
+    return { blocker: open.id, state: 'unsigned' }
+  },
+  // The BA marks a blocker as the client's; only such a blocker is parked.
+  'blocker-concern'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: markClientConcern(state, {
+      id: open.id, by: input.caller, ba: analystOf(dest), at: now() }) }))
+    return { blocker: open.id, concerns_client: true }
+  },
+  // The BA parks a marked blocker for the client. Nothing else waits: no loop
+  // pause is set, so the shared clock and the other goals keep moving.
+  'blocker-park'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const sprint = readLoop(dest)?.sprints.at(-1) ?? 'none'
+    const allowed = asksAllowed(bandOf(strictnessOf(dest, 'sprints', 'ba')))
+    blockersChange(dest, state => ({ state: parkBlocker(state, {
+      id: open.id, sprint, question: input.question, allowed, at: now() }) }))
+    return { blocker: open.id, state: 'parked', sprint }
+  },
+  // The client answers a parked blocker; it returns to the raised ones.
+  'blocker-answer'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: answerParked(state, {
+      id: open.id, answer: input.answer, at: now() }) }))
+    return { blocker: open.id, state: 'raised' }
+  },
+  // A severe blocker reaches the lead the same day, outside a daily.
+  'blocker-pass'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    blockersChange(dest, state => ({ state: passBlocker(state, { id: open.id, at: now() }) }))
+    return { blocker: open.id, state: 'raised', passed: true }
+  },
+  // The temporary research on an open blocker: searched once, kept on it.
+  'blocker-research'({ dest, input }) {
+    const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
+    const open = openBlockerOn(held, input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    const research = researchBlocker(open, researchReaders(dest, readBoard(dest)))
+    blockersChange(dest, state => ({ state: storeResearch(state, {
+      id: open.id, research, at: now() }) }))
+    return { blocker: open.id, sources: research.sources, solutions: research.solutions,
+      none: research.none }
+  },
+  // One solution at a time: no result starts the next, a result ends it.
+  'blocker-try'({ dest, input }) {
+    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    need(open !== undefined, `${input.work} has no open blocker`)
+    if (input.result === undefined) {
+      const out = blockersChange(dest, state => {
+        const started = startTry(state, { id: open.id, at: now() })
+        return { state: started.state, solution: started.solution }
+      })
+      return { blocker: open.id, trying: out.solution }
+    }
+    const { solution, result, note } = input
+    blockersChange(dest, state => ({ state: recordTry(state, {
+      id: open.id, solution, result, note, at: now() }) }))
+    const after = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
+    return { blocker: open.id, recorded: input.solution, next: nextSolution(after) ?? null }
+  },
   blockers({ dest, input }) {
     const state = readState(dest, BLOCKERS_FILE, emptyBlockers())
     return { blockers: blockersFor(state, input.caller) }
@@ -1464,8 +1771,12 @@ const WORDS = {
   'package-request'({ dest, input }) {
     const out = requestsChange(dest, state => requestPackage(state, {
       goal: input.goal, work: input.work, name: input.name, by: input.caller, why: input.why,
-      at: now(),
+      at: now(), listed: maintainerListed(),
     }))
+    if (out.request.state === 'approved') {
+      return { request: out.id, state: 'approved',
+        next: 'Maintainer-listed: package_plan prints its install line' }
+    }
     return { request: out.id, state: 'requested', next: 'Security scans it (package_scan)' }
   },
   'package-scan'({ dest, input }) {
@@ -1529,9 +1840,20 @@ const ruleChange = (dest, rel, empty, change) => changeFile(dest, rel, empty, cu
   const { state, ...rest } = change(current)
   return { value: state, ...rest }
 })
+
+
 const blockersChange = (dest, change) => ruleChange(dest, BLOCKERS_FILE, emptyBlockers(), change)
 const requestsChange = (dest, change) => ruleChange(
   dest, PACKAGE_REQUESTS_FILE, emptyRequests(), change)
+
+/** The required tools packages.json lists with an install line: approved on request. */
+const maintainerListed = () => loadPackages()
+  .filter(row => row.tier === 'required' && row.install !== undefined)
+  .map(row => row.id)
+
+/** The install lines packages.json gives each package it lists, by id; none for a row without. */
+const listedInstalls = () => Object.fromEntries(loadPackages()
+  .map(row => [row.id, row.install ?? {}]))
 
 /** `limits sprints 20 rework 5`: either limit, or none to show them. */
 function limitsInput(words) {
@@ -1738,18 +2060,23 @@ function briefInput([first, team, sprint]) {
 /** A comma list typed as one word. */
 const listOf = text => text.split(',').map(part => part.trim()).filter(Boolean)
 
+const BOOK_KEYWORDS = Object.freeze(['with', 'helpers'])
+
 /**
- * `schedule-book KIND TEAM DAY TICK SUBJECT USERS [TICKS] [with TEAMS]`:
- * SUBJECT is a goal or work id, USERS and TEAMS comma lists.
+ * `schedule-book KIND TEAM DAY TICK SUBJECT USERS [TICKS] [with TEAMS] [helpers SEATS]`:
+ * SUBJECT is a goal or work id, USERS, TEAMS and SEATS comma lists.
  */
 function bookInput([kind, team, day, tick, subject, users, ...rest]) {
   const at = rest.indexOf('with')
-  const ticks = rest[0] !== undefined && rest[0] !== 'with' ? Number(rest[0]) : undefined
+  const helperAt = rest.indexOf('helpers')
+  const ticks = rest[0] !== undefined && !BOOK_KEYWORDS.includes(rest[0]) ? Number(rest[0])
+    : undefined
   const key = String(subject).startsWith('work-') ? 'work' : 'goal'
   return {
     kind, team, day: Number(day), tick: Number(tick), [key]: subject, users: listOf(users ?? ''),
     ...(ticks === undefined ? {} : { ticks }),
     ...(at < 0 ? {} : { with: listOf(rest[at + 1] ?? '') }),
+    ...(helperAt < 0 ? {} : { helpers: listOf(rest[helperAt + 1] ?? '') }),
   }
 }
 
@@ -1773,6 +2100,7 @@ function clockInput(word, words) {
     case 'limits': return limitsInput(words)
     case 'outcome': return { word: first, since: rest[0] }
     case 'package-override': return { id: first, reason: rest.join(' ') }
+    case 'blocker-answer': return { work: first, answer: rest.join(' ') }
     default: return undefined
   }
 }

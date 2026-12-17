@@ -6,6 +6,7 @@ import {
   deepMerge, loadStandards, packageStandards, standardsFor, validateStandards,
 } from './devops-standards.mjs'
 import { isMain } from './devops-main.mjs'
+import { writeConfig } from './devops-store.mjs'
 
 const PROJECT_FILE = path.join('.devops', 'standards.json')
 const PROJECT_SOURCE = '.devops/standards.json'
@@ -148,7 +149,7 @@ function writeProject(dest, project) {
   const file = path.join(dest, PROJECT_FILE)
   assertInside(dest, file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(project, null, 2) + '\n')
+  writeConfig(file, JSON.stringify(project, null, 2) + '\n')
   return file
 }
 
@@ -226,4 +227,14 @@ if (isMain(import.meta.url)) {
     console.error(`devops-config: ${error.message}`)
     process.exitCode = 2
   }
+}
+
+/** The model the one advisor consult uses: the project's setting, Opus by default. */
+export function advisorModel(destInput, { roots } = {}) {
+  return loadStandards(resolveDest(destInput, roots)).advisor.model
+}
+
+/** How many times a step is retried before the loop stops and reports. */
+export function retryLimit(destInput, { roots } = {}) {
+  return loadStandards(resolveDest(destInput, roots)).retry.limit
 }
