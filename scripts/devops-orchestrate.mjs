@@ -2061,6 +2061,8 @@ function briefInput([first, team, sprint]) {
 /** A comma list typed as one word. */
 const listOf = text => text.split(',').map(part => part.trim()).filter(Boolean)
 
+const BOOK_KEYWORDS = Object.freeze(['with', 'helpers'])
+
 /**
  * `schedule-book KIND TEAM DAY TICK SUBJECT USERS [TICKS] [with TEAMS] [helpers SEATS]`:
  * SUBJECT is a goal or work id, USERS, TEAMS and SEATS comma lists.
@@ -2068,7 +2070,8 @@ const listOf = text => text.split(',').map(part => part.trim()).filter(Boolean)
 function bookInput([kind, team, day, tick, subject, users, ...rest]) {
   const at = rest.indexOf('with')
   const helperAt = rest.indexOf('helpers')
-  const ticks = rest[0] !== undefined && rest[0] !== 'with' ? Number(rest[0]) : undefined
+  const ticks = rest[0] !== undefined && !BOOK_KEYWORDS.includes(rest[0]) ? Number(rest[0])
+    : undefined
   const key = String(subject).startsWith('work-') ? 'work' : 'goal'
   return {
     kind, team, day: Number(day), tick: Number(tick), [key]: subject, users: listOf(users ?? ''),

@@ -603,3 +603,20 @@ test('a helper from the booking team itself is refused', () => {
   refuses(() => call(dest, 'schedule-book', SEAT.lead,
     bookingAt(goal, { users: [SEAT.lead], helpers: [SEAT.coder] })), /not a helper/)
 })
+
+test('schedule-book optional words read in every order, with and without TICKS', () => {
+  const base = ['daily', TEAM, '6', '32', 'goal-3c9e41', SEAT.lead]
+  const read = (...rest) => wordInput('schedule-book', [...base, ...rest])
+  const pick = input => [input.ticks, input.with, input.helpers]
+  const other = [OTHER_TEAM]
+  const help = [SEAT.otherLead]
+  assert.deepEqual(pick(read()), [undefined, undefined, undefined])
+  assert.deepEqual(pick(read('2')), [2, undefined, undefined])
+  assert.deepEqual(pick(read('with', OTHER_TEAM)), [undefined, other, undefined])
+  assert.deepEqual(pick(read('helpers', SEAT.otherLead)), [undefined, undefined, help])
+  assert.deepEqual(pick(read('with', OTHER_TEAM, 'helpers', SEAT.otherLead)),
+    [undefined, other, help])
+  assert.deepEqual(pick(read('2', 'with', OTHER_TEAM, 'helpers', SEAT.otherLead)),
+    [2, other, help])
+  assert.deepEqual(pick(read('2', 'helpers', SEAT.otherLead)), [2, undefined, help])
+})
