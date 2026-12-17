@@ -13,7 +13,7 @@ export function defineTool(tool) {
   if (typeof name !== 'string' || typeof run !== 'function') {
     throw new TypeError(`a tool has a name and a run function: ${name}`)
   }
-  if (output === null || typeof output !== 'object') {
+  if (output === null || typeof output !== 'object' || Array.isArray(output)) {
     throw new TypeError(`${name}: output names the result keys, or is NO_RESULT`)
   }
   declared.add(tool)

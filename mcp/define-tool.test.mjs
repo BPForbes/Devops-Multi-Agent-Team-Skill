@@ -67,6 +67,7 @@ test('check_toolchain returns an object, and its declared format names the tools
 test('defineTool needs a name, a run function and an output; buildTools refuses a repeat', () => {
   const run = () => ({})
   assert.throws(() => defineTool({ name: 'x', run }), /output/)
+  assert.throws(() => defineTool({ name: 'x', run, output: ['key'] }), /output/)
   assert.throws(() => defineTool({ name: 'x', output: NO_RESULT }), /run function/)
   const one = defineTool({ name: 'one', run, output: NO_RESULT })
   const two = defineTool({ name: 'two', run, output: { key: 'scalar' } })

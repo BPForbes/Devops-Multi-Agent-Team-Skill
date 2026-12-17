@@ -7,7 +7,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { GOAL, SEAT, TEAM, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
+import {
+  GOAL, ORCHESTRATION, SEAT, TEAM, makeProject,
+} from '../scripts/devops-acceptance-fixture.mjs'
 import { openServer } from './mcp-test-client.mjs'
 import { unnamedKeys } from './output-shapes.mjs'
 // Loading the server registers the formats its tools declare.
@@ -133,4 +135,29 @@ test('reads in a tagged project with a changed map name every key and break no k
     server.close()
   }
   assert.deepEqual(problems, [])
+})
+
+test('three no-result tools return an empty object live', async () => {
+  const { dest } = makeProject()
+  const lead = await openServer(dest, SEAT.lead)
+  const orchestration = await openServer(dest, ORCHESTRATION)
+  try {
+    const opened = await lead.call('thread_open', {
+      dest, goal: GOAL, topic: 'a question', agent: SEAT.lead, team: TEAM, body: 'hello',
+    })
+    const thread = opened.structured.thread
+    const calls = [
+      [lead, 'thread_mark_read', { thread, agent: SEAT.lead }],
+      [lead, 'thread_resolve', { thread, agent: SEAT.lead }],
+      [orchestration, 'board_allow_same_team', { goal: GOAL, team: TEAM, reason: 'small team' }],
+    ]
+    for (const [server, name, args] of calls) {
+      const out = await server.call(name, { dest, ...args })
+      assert.equal(out.isError, false, out.text)
+      assert.deepEqual(out.structured, {}, name)
+    }
+  } finally {
+    lead.close()
+    orchestration.close()
+  }
 })
