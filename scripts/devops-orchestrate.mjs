@@ -40,7 +40,7 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
-import { headsMissing, mainTrees, presenceStep, topTasks } from './devops-presence.mjs'
+import { headsMissing, mainTrees, presenceStep, openUnblockedWork } from './devops-presence.mjs'
 import { unobservedHolders } from './devops-staffing.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
@@ -631,7 +631,7 @@ function stepContext(dest, repo = dest) {
 }
 
 /**
- * What ending the loop needs read from state: the unblocked top tasks still
+ * What ending the loop needs read from state: the unblocked open work still
  * open, the heads main lacks, and the tip,
  * date and `stale` flag of the local main it read (git read only, no fetch).
  * Open goals do not block a client who signed: the person's word wins.
@@ -641,7 +641,8 @@ function endContext(dest, repo) {
   const { trees, ...main } = mainTrees(repo)
   const board = readBoard(dest)
   const blockers = readState(dest, BLOCKERS_FILE, emptyBlockers())
-  return { topOpen: topTasks(board, blockers), missingHeads: headsMissing(board, trees), main }
+  const workOpen = openUnblockedWork(board, blockers)
+  return { workOpen, missingHeads: headsMissing(board, trees), main }
 }
 
 function draftView(draft) {

@@ -244,16 +244,16 @@ the most goals left per working seat.
    role, and the log says so.
 
 `loopDone` ends the loop only when the client has signed, main holds every
-pushed head and no top task is open. The top task of a job (`topTasks`) is
-the open work row of the goal with the lowest priority number; a row whose
-work or goal carries an open blocker is parked, and the next row in its job
-takes its place, so a blocked task never holds the loop. Only work in flight
-counts: open goals with no work started do not block a signed client, because
-the person's word outranks them. The heads are read from the local
+pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
+the board's `OPEN_WORK_STATES` rows (assigned, accepted) on goals not yet
+done. Work held for a seat move, work on a done goal, and work or a goal with
+an open blocker are parked, so a blocked task never holds the loop. Open goals
+with no work started do not block a signed client, because the person's word
+outranks them. The heads are read from the local
 `origin/main` with read-only
 git (`readGit`: a per-subcommand option allow-list, no `--output`, no
 dash-leading ref) and no fetch is made, so the read may be stale. The wait
-output carries `topOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
+output carries `workOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
 `stale` is true when the tip is over a day old or cannot be read. Fetch, then
 advance again. A head merged together with other changes has a different tree
 and reads as missing (the same limit as the chain's `onBase`).
@@ -273,8 +273,8 @@ Deliberate deviations from the plan (S-23, S-59):
   reorganized.
 - `loopDone` ignores open goals: a signed client ends the loop once main holds
   the heads, because the person's word outranks them. The plan's "highest-order
-  task done" term holds only for unblocked work in flight (`topTasks`); a
-  blocked task is parked and the loop moves on.
+  task done" term holds only for unblocked work in flight
+  (`openUnblockedWork`); a blocked task is parked and the loop moves on.
 
 ### 4.2 Item state machine
 

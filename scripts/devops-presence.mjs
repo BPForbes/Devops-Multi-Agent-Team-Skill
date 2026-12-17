@@ -4,7 +4,7 @@
 import { INTEGRATION_BASE, readGit, treesOn } from './devops-closure.mjs'
 import { applyDuty, idleInput } from './devops-duty.mjs'
 import { emptyBlockers, openBlockerOn } from './devops-blockers.mjs'
-import { normalizeBoard } from './devops-board.mjs'
+import { OPEN_WORK_STATES, normalizeBoard } from './devops-board.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
 import { claimSideWork, idleLadder, sideNote } from './devops-idle.mjs'
 import { vacancies } from './devops-staffing.mjs'
@@ -111,36 +111,32 @@ export function headsMissing(board, trees) {
     .map(([id]) => id)
 }
 
-const OPEN_WORK = new Set(['assigned', 'accepted', 'held'])
-
 /** A work row or its goal carries an open blocker: the loop parks it and moves on. */
 const isParked = (blockers, id, row) =>
   openBlockerOn(blockers, id) !== undefined || openBlockerOn(blockers, row.goal) !== undefined
 
 /**
- * The highest-order task of each job: the open work row of the goal with the
- * lowest priority number, unless it or its goal is blocked (a blocked task is
- * parked and the next one in the job takes its place). Only work in flight
- * counts: an open goal with no work started never holds the loop.
+ * The open work (OPEN_WORK_STATES) of goals still being worked that holds a
+ * signed loop open, by id. Work on a done goal, work paused by a seat move
+ * (`held`) and work that or whose goal has an open blocker are parked: the
+ * loop moves on. Open goals with no work started never hold it.
  */
-export function topTasks(board, blockers = emptyBlockers()) {
-  const rank = ([, row]) => board.goals?.[row.goal]?.priority ?? Infinity
-  const open = Object.entries(board.assignments ?? {})
-    .filter(([id, row]) => OPEN_WORK.has(row.state) && !isParked(blockers, id, row))
-    .sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0]))
-  const top = new Map()
-  for (const [id, row] of open) if (!top.has(row.job)) top.set(row.job, id)
-  return [...top.values()].sort()
+export function openUnblockedWork(board, blockers = emptyBlockers()) {
+  const live = row => board.goals?.[row.goal]?.state !== 'done'
+  return Object.entries(board.assignments ?? {})
+    .filter(([id, row]) => OPEN_WORK_STATES.has(row.state) && live(row)
+      && !isParked(blockers, id, row))
+    .map(([id]) => id).sort()
 }
 
 /**
- * Whether the loop may end: no unblocked top task is open, main holds every
+ * Whether the loop may end: no unblocked work is open, main holds every
  * pushed head and the client signed. Open goals do not block a signed client:
  * the person's word outranks them. `blockers` names what is left.
  */
-export function loopDone({ topOpen = [], missingHeads, signed }) {
+export function loopDone({ workOpen = [], missingHeads, signed }) {
   const blockers = [
-    ...(topOpen.length === 0 ? [] : ['tasks-open']),
+    ...(workOpen.length === 0 ? [] : ['tasks-open']),
     ...(missingHeads.length === 0 ? [] : ['main-missing-head']),
     ...(signed ? [] : ['client-sign-off']),
   ]
