@@ -901,10 +901,9 @@ const failedTick = error => ({
 /**
  * The presence tick (S-59): fires the seats past their lease, re-issues missing
  * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
- * The team files are written inside the board change and put back when any
- * write fails, so a failed tick leaves the board and the files as they were:
- * no seat is minted, the next tick tries the same again, and the tick returns
- * `failed` instead of throwing.
+ * The team files are written inside the board change and restored when any
+ * write fails. A failed tick returns `failed` and leaves the board and the
+ * files unchanged.
  */
 export function presenceTick(dest, delayed = []) {
   const journal = []
