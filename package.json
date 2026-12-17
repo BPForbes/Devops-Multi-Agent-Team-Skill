@@ -157,6 +157,7 @@
     "scripts/devops-closure.mjs",
     "scripts/devops-concerns.mjs",
     "scripts/devops-duty.mjs",
+    "scripts/devops-idle.mjs",
     "scripts/devops-permissions.mjs",
     "scripts/devops-roster.mjs",
     "scripts/devops-seat-move.mjs",

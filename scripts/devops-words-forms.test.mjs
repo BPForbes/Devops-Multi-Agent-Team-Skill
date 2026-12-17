@@ -225,6 +225,14 @@ test('duty assign and the advance share one lending path; seats come back in the
   assert.ok(readLog(dest).some(entry => entry.word === 'duty' && /lent/.test(entry.note ?? '')))
 })
 
+/** Finishes every open work row: only open work holds a satisfied loop. */
+function settleWork(dest) {
+  boardChange(dest, board => {
+    for (const row of Object.values(board.assignments)) row.state = 'done'
+    return { board }
+  })
+}
+
 test('advance does not lend once the client is satisfied, and says no idle seat it lent', () => {
   const { dest } = makeProject()
   startLoopFile(dest)
@@ -237,6 +245,9 @@ test('advance does not lend once the client is satisfied, and says no idle seat 
   const file = path.join(done.dest, LOOP_FILE)
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')),
     state: 'satisfied' }))
+  const held = call(done.dest, 'advance', ORCHESTRATION, {})
+  assert.deepEqual([held.action, held.reason], ['wait', 'tasks-open'])
+  settleWork(done.dest)
   const none = call(done.dest, 'advance', ORCHESTRATION, {})
   assert.deepEqual([none.action, none.busy], ['none', []])
   assert.equal(readBoard(done.dest).seatRoles[SEAT.idle].temporary, undefined)
@@ -291,6 +302,7 @@ test('a satisfied loop does not allocate a waiting steering draft on advance', (
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')),
     state: 'satisfied' }))
   draftChange(dest, () => ({ draft: { state: 'steering', questions: [], ba: SEAT.ba, tasks: [] } }))
+  settleWork(dest)
   const sprints = Object.keys(readBoard(dest).sprints).length
   const out = call(dest, 'advance', ORCHESTRATION, {})
   assert.equal(out.action, 'none')

@@ -1171,6 +1171,12 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
       String(token.stdout).trim()])
     assert.equal(ran.status, 0, String(ran.stderr))
     assert.equal((await c.call('loop_status')).json().state, 'satisfied')
+    const held = (await c.call('loop_advance')).json()
+    assert.deepEqual([held.action, held.reason], ['wait', 'tasks-open'], 'open work holds the loop')
+    const file = path.join(root, BOARD)
+    const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+    for (const row of Object.values(board.assignments)) row.state = 'done'
+    fs.writeFileSync(file, JSON.stringify(board))
     assert.equal((await c.call('loop_advance')).json().action, 'none')
   } finally {
     c.close()

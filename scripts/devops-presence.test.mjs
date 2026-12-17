@@ -11,8 +11,12 @@ import { readGit } from './devops-closure.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
 import { nextStep, startLoop } from './devops-loop.mjs'
 import { boardChange, presenceTick } from './devops-orchestrate.mjs'
+import { emptyBlockers, noteBlocker } from './devops-blockers.mjs'
 import {
-  IDLE_ORDER, headsMissing, idleLadder, loopDone, mainTrees, moveNote, presenceStep,
+  IDLE_ORDER, claimSideWork, claimants, idleLadder, sideWorkItems,
+} from './devops-idle.mjs'
+import {
+  headsMissing, loopDone, mainTrees, moveNote, presenceStep, topTasks,
 } from './devops-presence.mjs'
 import { STALL_ORDER } from './devops-clock.mjs'
 import { vacancies } from './devops-staffing.mjs'
@@ -93,8 +97,9 @@ test('an idle seat takes the first rung that applies, in IDLE_ORDER', () => {
     seats: [seat], tasks: [task('t1', 'B'), task('t3', 'C'), task('t4', 'C')],
   })
   assert.deepEqual(busy.moves.map(m => [m.rung, m.task.id]), [['busiest-team', 't3']])
-  const side = idleLadder({ seats: [seat], tasks: [task('t5', 'A', 'qa')], sideWork: 1 })
-  assert.deepEqual(side.moves.map(m => [m.rung, m.task]), [['side-work', null]])
+  const item = { id: 'goal-0000a1', kind: 'refinement' }
+  const side = idleLadder({ seats: [seat], tasks: [task('t5', 'A', 'qa')], side: [item] })
+  assert.deepEqual(side.moves.map(m => [m.rung, m.task, m.item]), [['side-work', null, item]])
   const role = idleLadder({ seats: [seat], tasks: [task('t5', 'A', 'qa')] })
   assert.deepEqual(role.moves.map(m => [m.rung, m.role]), [['new-role', 'qa']])
   const none = idleLadder({ seats: [seat], tasks: [task('t5', 'A', 'qa')], reassignRoles: false })
@@ -331,4 +336,101 @@ test('a seat with no task of its role stays idle and is reported', () => {
     seats: [seat], tasks: [{ id: 't1', team: 'A', role: 'qa' }], reassignRoles: false,
   })
   assert.deepEqual(out, { moves: [], idle: [hex(1)] })
+})
+
+const goalRow = (state, extra = {}) => ({ state, title: 'g', ...extra })
+const workRow = (goal, job, state = 'assigned') => ({ goal, job, state, agent: hex(1) })
+
+test('side work is the backlog goals in no sprint and the ideas still undecided', () => {
+  const board = emptyBoard({
+    goals: {
+      'goal-0000a1': goalRow('backlog'), 'goal-0000a2': goalRow('backlog'),
+      'goal-0000a3': goalRow('ready'),
+    },
+    sprints: { 's-1': { goals: ['goal-0000a2'] } },
+    ideas: { 'idea-0000b1': { state: 'with_lead' }, 'idea-0000b2': { state: 'declined' } },
+  })
+  assert.deepEqual(sideWorkItems(board).map(item => [item.id, item.kind]),
+    [['goal-0000a1', 'refinement'], ['idea-0000b1', 'spike']])
+  const move = { seat: hex(1), task: null, item: sideWorkItems(board)[0] }
+  const taken = claimSideWork(board, [move], AT)
+  assert.deepEqual(sideWorkItems(taken).map(item => item.id), ['idea-0000b1'])
+  assert.deepEqual([...claimants(taken)], [hex(1)])
+  taken.goals['goal-0000a1'].state = 'ready'
+  assert.deepEqual([...claimants(taken)], [], 'the claim ends when the item is no longer open')
+})
+
+test('the side-work rung is reachable through the presence tick, and the claim holds', () => {
+  const dest = projectWithPlan({
+    teams: [{ team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2)] }],
+    shared: [seatOf(SEAT.ba, 'business-analyst')],
+  })
+  boardChange(dest, board => {
+    const goals = { 'goal-00ee01': goalRow('backlog') }
+    return { board: { ...board, goals, assignments: {}, sprints: {}, allocations: {} } }
+  })
+  const first = presenceTick(dest)
+  assert.deepEqual(first.moves.map(move => move.rung), ['side-work'])
+  assert.equal(readBoard(dest).sideClaims['goal-00ee01'].seat, first.moves[0].seat)
+  assert.ok(first.log.some(line => line.note.includes('refinement goal-00ee01')))
+  const second = presenceTick(dest)
+  assert.deepEqual(second.moves, [], 'a seat on side work is not given the item again')
+})
+
+test('the top task of each job is the open work of the highest-order goal', () => {
+  const board = emptyBoard({
+    goals: { 'goal-0000c1': goalRow('in_progress', { priority: 2 }),
+      'goal-0000c2': goalRow('in_progress', { priority: 1 }) },
+    assignments: {
+      'work-0000d1': workRow('goal-0000c1', 'coder'),
+      'work-0000d2': workRow('goal-0000c2', 'coder'),
+      'work-0000d3': workRow('goal-0000c1', 'qa'),
+      'work-0000d4': workRow('goal-0000c2', 'qa', 'done'),
+    },
+  })
+  assert.deepEqual(topTasks(board), ['work-0000d2', 'work-0000d3'])
+})
+
+test('a blocked top task is parked: the next one in its job takes its place', () => {
+  const board = emptyBoard({
+    goals: { 'goal-0000c1': goalRow('in_progress', { priority: 2 }),
+      'goal-0000c2': goalRow('in_progress', { priority: 1 }) },
+    assignments: {
+      'work-0000d1': workRow('goal-0000c1', 'coder'),
+      'work-0000d2': workRow('goal-0000c2', 'coder'),
+    },
+  })
+  const noted = noteBlocker(emptyBlockers(), {
+    item: 'work-0000d2', by: hex(1), reason: 'waits for the client', at: AT, mint: () => '0000e1',
+  })
+  assert.deepEqual(topTasks(board, noted.state), ['work-0000d1'])
+  const goalHeld = noteBlocker(emptyBlockers(), {
+    item: 'goal-0000c1', by: hex(1), reason: 'waits', at: AT, mint: () => '0000e2',
+  })
+  assert.deepEqual(topTasks(board, goalHeld.state), ['work-0000d2'])
+})
+
+test('loopDone holds on an open top task and lets a parked or absent one go', () => {
+  const rest = { missingHeads: [], signed: true }
+  assert.deepEqual(loopDone({ ...rest, topOpen: ['work-0000d1'] }).blockers, ['tasks-open'])
+  assert.deepEqual(loopDone({ ...rest, topOpen: [] }), { done: true, blockers: [] })
+  const loop = { ...startLoop({ ba: hex(101), at: AT }), state: 'satisfied' }
+  const waiting = nextStep(loop, {}, { topOpen: ['work-0000d1'] })
+  assert.deepEqual([waiting.action, waiting.reason, waiting.topOpen],
+    ['wait', 'tasks-open', ['work-0000d1']])
+  assert.equal(nextStep(loop, {}, { topOpen: [] }).action, 'none', 'a blocked task holds nothing')
+})
+
+test('the server reads the top tasks: open work holds a signed loop, a blocker parks it', () => {
+  const { dest } = makeProject()
+  boardChange(dest, board => ({ board: { ...board, assignments: {
+    'work-0000d1': workRow('goal-0000c1', 'coder') } } }))
+  const loop = { ...startLoop({ ba: SEAT.ba, at: AT }), state: 'satisfied' }
+  const board = readBoard(dest)
+  assert.deepEqual(topTasks(board), ['work-0000d1'])
+  const parked = noteBlocker(emptyBlockers(), {
+    item: 'work-0000d1', by: SEAT.coder, reason: 'waits', at: AT, mint: () => '0000e3',
+  })
+  assert.deepEqual(topTasks(board, parked.state), [])
+  assert.equal(nextStep(loop, board, { topOpen: topTasks(board, parked.state) }).action, 'none')
 })

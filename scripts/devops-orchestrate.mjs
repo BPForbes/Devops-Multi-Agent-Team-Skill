@@ -40,7 +40,7 @@ import {
 } from './devops-documents.mjs'
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
-import { headsMissing, mainTrees, presenceStep } from './devops-presence.mjs'
+import { headsMissing, mainTrees, presenceStep, topTasks } from './devops-presence.mjs'
 import { unobservedHolders } from './devops-staffing.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
@@ -631,14 +631,17 @@ function stepContext(dest, repo = dest) {
 }
 
 /**
- * What ending the loop needs read from state: the heads main lacks, and the tip,
+ * What ending the loop needs read from state: the unblocked top tasks still
+ * open, the heads main lacks, and the tip,
  * date and `stale` flag of the local main it read (git read only, no fetch).
  * Open goals do not block a client who signed: the person's word wins.
  */
 function endContext(dest, repo) {
   if (readLoop(dest)?.state !== 'satisfied') return {}
   const { trees, ...main } = mainTrees(repo)
-  return { missingHeads: headsMissing(readBoard(dest), trees), main }
+  const board = readBoard(dest)
+  const blockers = readState(dest, BLOCKERS_FILE, emptyBlockers())
+  return { topOpen: topTasks(board, blockers), missingHeads: headsMissing(board, trees), main }
 }
 
 function draftView(draft) {
@@ -1410,6 +1413,7 @@ const WORDS = {
   'loop-advance'({ dest, roots, input }) {
     const step = stepLoop(dest, roots, repoOf(dest, input))
     const halted = NO_LENDING.has(step.action) || step.reason === 'tools-missing'
+      || readLoop(dest)?.state === 'satisfied'
     if (halted || readLoop(dest)?.pause != null) return { ...step, busy: [] }
     const lent = keepSeatsBusy(dest)
     return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }

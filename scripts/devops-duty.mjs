@@ -1,4 +1,5 @@
 import { CEILING } from './devops-allocation.mjs'
+import { claimSideWork, claimants, idleLadder, sideNote, sideWorkItems } from './devops-idle.mjs'
 import { independenceOk, teamsOf } from './devops-ids.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
@@ -362,12 +363,6 @@ function teamSeats(board) {
 /** Unfinished goals per working seat: a team's share of the work still to do. */
 const shareOf = (load, seats, team) => (load.get(team) ?? 0) / (1 + (seats.get(team) ?? 0))
 
-/** The needs ordered by their team's share, largest first; ties keep their order. */
-const byShare = (needs, load, seats) => needs.map((entry, at) => ({ entry, at }))
-  .sort((a, b) => shareOf(load, seats, b.entry.team) - shareOf(load, seats, a.entry.team)
-    || a.at - b.at)
-  .map(({ entry }) => entry)
-
 /**
  * Goals waiting for a job nobody holds. The team with the most work left per
  * working seat comes first, so a team that finishes goes to help the one that
@@ -491,12 +486,26 @@ export function demandedRole(board, { agent, row, known = [] }) {
     .find(entry => takes(entry.role))?.role
 }
 
-/** The seat's best need: its own role first, else the one closest to done. Probes lazily. */
-function bestFor(board, seat, needs, known) {
-  const mine = roleOf(board, seat, known)
-  if (mine === undefined) return undefined
-  const fits = entry => canTake(board, seat, entry, known)
-  return needs.filter(entry => entry.job === mine).find(fits) ?? needs.find(fits)
+/** The idle seats and the open work on the board, in the idle algorithm's shape. */
+export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known = [] } = {}) {
+  const seats = idleSeats(board, known).map(id => ({
+    id, team: seatTeam(board, id, known), role: roleOf(board, id, known),
+  })).filter(seat => seat.role !== undefined)
+  const tasks = openNeeds(board, goals).map(entry => ({
+    id: `${entry.goal}/${entry.job}`, goal: entry.goal, job: entry.job,
+    role: entry.job, team: needTeam(board, entry),
+  }))
+  const load = teamLoad(board, goals)
+  return { seats, tasks, side: sideWorkItems(board), load, working: teamSeats(board),
+    claimed: claimants(board) }
+}
+
+/** The idle algorithm's moves for the idle seats of `goals`: tasks and side work. */
+function idleMoves(given, { goals, known, limit }) {
+  const board = settleLoans(given).board
+  const input = idleInput(board, { goals, known })
+  const fits = (seat, { goal, job }) => canTake(board, seat.id, { goal, job }, known)
+  return { board, moves: idleLadder({ ...input, fits, limit }).moves }
 }
 
 /** Proposes work for the idle seats from the goals (default: all on the board). */
@@ -504,20 +513,9 @@ export function dutyPlan(given, goals = Object.keys(given.goals), options = {}) 
   need(options !== null && typeof options === 'object',
     'dutyPlan options are { limit, known }, not a number')
   const { limit = Infinity, known = [] } = options
-  const board = settleLoans(given).board
-  const load = teamLoad(board, goals)
-  const seats = teamSeats(board)
-  let needs = openNeeds(board, goals).map(entry => ({ ...entry, team: needTeam(board, entry) }))
-  const plan = []
-  for (const seat of idleSeats(board, known)) {
-    if (plan.length >= limit) break
-    const pick = bestFor(board, seat, byShare(needs, load, seats), known)
-    if (pick === undefined) continue
-    needs = needs.filter(entry => entry !== pick)
-    if (pick.team !== undefined) seats.set(pick.team, (seats.get(pick.team) ?? 0) + 1)
-    plan.push(planEntry(board, seat, pick, known))
-  }
-  return plan
+  const { board, moves } = idleMoves(given, { goals, known, limit })
+  return moves.filter(move => move.task !== null)
+    .map(move => planEntry(board, move.seat, move.task, known))
 }
 
 /** One loan in the plan, naming the team the seat leaves and the one it joins. */
@@ -557,24 +555,34 @@ export function dutyView(given, known = []) {
   return { idle, temporary, line, roles: roleView(board) }
 }
 
-/** One lending pass: returns seats whose loan ended, then lends the idle seats the plan finds. */
-export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
-  const after = settleLoans(board, at)
-  const plan = dutyPlan(after.board, undefined, { limit, known })
-  const applied = applyDuty(after.board, plan, { at, mint, known })
-  const back = after.returned.map(({ seat, to }) => ({ note: `seat ${seat} returned to ${to}` }))
-  const lent = plan.filter(({ seat }) => applied.assigned.some(entry => entry.seat === seat))
+/** The log lines for the plan's loans that were applied. */
+function lentNotes(plan, assigned) {
+  return plan.filter(({ seat }) => assigned.some(entry => entry.seat === seat))
     .flatMap(({ seat, goal, job, from, team }) => [
       { note: `seat ${seat} lent to ${job} on goal ${goal}` },
       ...(from !== undefined && team !== undefined && from !== team
         ? [{ note: `${from} joined ${team}: seat ${seat} on goal ${goal}` }] : []),
     ])
-  const left = [...after.skipped, ...applied.skipped].map(({ seat, reason }) => ({
-    note: `seat ${seat} skipped: ${reason}`,
-  }))
-  const log = [...back, ...lent, ...left]
+}
+
+/** One lending pass: returns seats whose loan ended, then lends the idle seats the plan finds. */
+export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
+  const after = settleLoans(board, at)
+  const goals = Object.keys(after.board.goals)
+  const { moves } = idleMoves(after.board, { goals, known, limit })
+  const plan = moves.filter(move => move.task !== null)
+    .map(move => planEntry(after.board, move.seat, move.task, known))
+  const done = applyDuty(after.board, plan, { at, mint, known })
+  const skipped = [...after.skipped, ...done.skipped]
+  const note = text => ({ note: text })
+  const log = [
+    ...after.returned.map(({ seat, to }) => note(`seat ${seat} returned to ${to}`)),
+    ...lentNotes(plan, done.assigned),
+    ...moves.filter(move => move.task === null).map(move => note(sideNote(move))),
+    ...skipped.map(({ seat, reason }) => note(`seat ${seat} skipped: ${reason}`)),
+  ]
   return {
-    board: applied.board, returned: after.returned, assigned: applied.assigned,
-    skipped: [...after.skipped, ...applied.skipped], log,
+    board: claimSideWork(done.board, moves, at), returned: after.returned,
+    assigned: done.assigned, skipped, log,
   }
 }

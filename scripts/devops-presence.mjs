@@ -2,76 +2,15 @@
 // work, and the loop ends only when main holds the pushed work and the client
 // signs. Pure rules over the board; the only git it touches is a read.
 import { INTEGRATION_BASE, readGit, treesOn } from './devops-closure.mjs'
-import { applyDuty, idleSeats, needTeam, openNeeds, roleOf, seatTeam } from './devops-duty.mjs'
-import { fireStalled, reissueSeat } from './devops-fire.mjs'
+import { applyDuty, idleInput } from './devops-duty.mjs'
+import { emptyBlockers, openBlockerOn } from './devops-blockers.mjs'
 import { normalizeBoard } from './devops-board.mjs'
+import { fireStalled, reissueSeat } from './devops-fire.mjs'
+import { claimSideWork, idleLadder, sideNote } from './devops-idle.mjs'
 import { vacancies } from './devops-staffing.mjs'
 
-/** The order an idle seat looks for work in; the first rung that applies is taken. */
-export const IDLE_ORDER = Object.freeze(['own-team', 'busiest-team', 'side-work', 'new-role'])
 const ANALYST = 'business-analyst'
 const BA_NOTE = "a missing business-analyst is the person's word"
-
-const loadOf = (free, team) => free.filter(task => task.team === team).length
-const busiestFirst = free => [...free].sort((a, b) =>
-  loadOf(free, b.team) - loadOf(free, a.team) || a.id.localeCompare(b.id))
-
-/** Each rung returns the move it makes for `seat`, or undefined when it does not apply. */
-const RUNGS = Object.freeze({
-  'own-team': (seat, { free }) => {
-    const task = free.find(t => t.team === seat.team && t.role === seat.role)
-    return task && { task, team: task.team }
-  },
-  'busiest-team': (seat, { free }) => {
-    const task = busiestFirst(free.filter(t => t.team !== seat.team && t.role === seat.role))[0]
-    return task && { task, team: task.team }
-  },
-  'side-work': (seat, ctx) => (ctx.side > 0 ? { task: null, team: seat.team } : undefined),
-  'new-role': (seat, { free, reassignRoles }) => {
-    const task = reassignRoles ? busiestFirst(free)[0] : undefined
-    return task && { task, team: task.team, role: task.role }
-  },
-})
-
-/** The first rung in IDLE_ORDER that gives `seat` work: its move, else undefined. */
-function rungFor(seat, ctx) {
-  for (const rung of IDLE_ORDER) {
-    const move = RUNGS[rung](seat, ctx)
-    if (move !== undefined) return { seat: seat.id, rung, ...move }
-  }
-  return undefined
-}
-
-/**
- * Gives each idle seat the first rung that applies. `seats` are
- * `{ id, team, role }`, `tasks` the unowned `{ id, team, role }`; `sideWork`
- * counts refinement, spike and documentation items left. Seats go in id order.
- */
-export function idleLadder({ seats, tasks, sideWork = 0, reassignRoles = true }) {
-  const ctx = { free: [...tasks], side: sideWork, reassignRoles }
-  const moves = []
-  const idle = []
-  for (const seat of [...seats].sort((a, b) => a.id.localeCompare(b.id))) {
-    const move = rungFor(seat, ctx)
-    if (move === undefined) idle.push(seat.id)
-    else moves.push(move)
-    if (move?.task) ctx.free = ctx.free.filter(task => task !== move.task)
-    if (move?.rung === 'side-work') ctx.side -= 1
-  }
-  return { moves, idle }
-}
-
-/** The idle seats and the unowned work on the board, in the ladder's shape. */
-export function ladderInput(board, known = []) {
-  const seats = idleSeats(board, known).map(id => ({
-    id, team: seatTeam(board, id, known), role: roleOf(board, id, known),
-  })).filter(seat => seat.role !== undefined)
-  const tasks = openNeeds(board, Object.keys(board.goals ?? {})).map(entry => ({
-    id: `${entry.goal}/${entry.job}`, goal: entry.goal, job: entry.job,
-    role: entry.job, team: needTeam(board, entry),
-  }))
-  return { seats, tasks }
-}
 
 /** Re-issues each vacancy under a new hash; a missing BA is raised to the person instead. */
 function reissueVacancies(board, { plan, live, at, mint, loopBa }) {
@@ -95,20 +34,21 @@ function reissueVacancies(board, { plan, live, at, mint, loopBa }) {
 }
 
 export const moveNote = move => {
-  if (move.task === null) return `seat ${move.seat} took side work (${move.rung})`
+  if (move.task === null) return sideNote(move)
   const what = `${move.task.id} on ${move.team}`
   if (move.role === undefined) return `seat ${move.seat} took ${what} (${move.rung})`
   return `seat ${move.seat} lent as ${move.role} to ${what}: a temporary loan, role unchanged`
 }
 
-/** Applies the ladder's moves that name a task as temporary work; side work stays a log line. */
-function applyMoves(board, moves, { at, mint, known }) {
+/** Applies the ladder's moves that name a task as temporary work; side work becomes a claim. */
+function applyMoves(given, moves, { at, mint, known }) {
   const plan = moves.filter(move => move.task !== null).map(({ seat, task }) => ({
     seat, goal: task.goal, job: task.job, description: `Presence: ${task.job} on ${task.goal}`,
   }))
-  const done = applyDuty(board, plan, { at, mint, known })
+  const done = applyDuty(given, plan, { at, mint, known })
   const failed = new Set(done.skipped.map(row => row.seat))
-  return { ...done, moves: moves.filter(move => !failed.has(move.seat)) }
+  const board = claimSideWork(done.board, moves, at)
+  return { ...done, board, moves: moves.filter(move => !failed.has(move.seat)) }
 }
 
 /** The team and the handed-off work a log line names. */
@@ -127,9 +67,8 @@ export function presenceStep(given, ctx) {
   const gaps = plan == null
     ? { board: stalled.board, reissued: [], raised: [], skipped: [] }
     : reissueVacancies(stalled.board, { plan, live, at, mint, loopBa })
-  const { seats, tasks } = ladderInput(gaps.board, known)
-  const { sideWork, reassignRoles } = ctx
-  const ladder = idleLadder({ seats, tasks, sideWork, reassignRoles })
+  const input = idleInput(gaps.board, { known })
+  const ladder = idleLadder({ ...input, reassignRoles: ctx.reassignRoles })
   const applied = applyMoves(gaps.board, ladder.moves, { at, mint, known })
   const log = [
     ...stalled.fired.map(row => `seat ${row.seat} fired at its lease limit; `
@@ -172,13 +111,36 @@ export function headsMissing(board, trees) {
     .map(([id]) => id)
 }
 
+const OPEN_WORK = new Set(['assigned', 'accepted', 'held'])
+
+/** A work row or its goal carries an open blocker: the loop parks it and moves on. */
+const isParked = (blockers, id, row) =>
+  openBlockerOn(blockers, id) !== undefined || openBlockerOn(blockers, row.goal) !== undefined
+
 /**
- * Whether the loop may end: main holds every pushed head and the client signed.
- * Open goals do not block a signed client: the person's word outranks them.
- * `blockers` names what is left.
+ * The highest-order task of each job: the open work row of the goal with the
+ * lowest priority number, unless it or its goal is blocked (a blocked task is
+ * parked and the next one in the job takes its place). Only work in flight
+ * counts: an open goal with no work started never holds the loop.
  */
-export function loopDone({ missingHeads, signed }) {
+export function topTasks(board, blockers = emptyBlockers()) {
+  const rank = ([, row]) => board.goals?.[row.goal]?.priority ?? Infinity
+  const open = Object.entries(board.assignments ?? {})
+    .filter(([id, row]) => OPEN_WORK.has(row.state) && !isParked(blockers, id, row))
+    .sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0]))
+  const top = new Map()
+  for (const [id, row] of open) if (!top.has(row.job)) top.set(row.job, id)
+  return [...top.values()].sort()
+}
+
+/**
+ * Whether the loop may end: no unblocked top task is open, main holds every
+ * pushed head and the client signed. Open goals do not block a signed client:
+ * the person's word outranks them. `blockers` names what is left.
+ */
+export function loopDone({ topOpen = [], missingHeads, signed }) {
   const blockers = [
+    ...(topOpen.length === 0 ? [] : ['tasks-open']),
     ...(missingHeads.length === 0 ? [] : ['main-missing-head']),
     ...(signed ? [] : ['client-sign-off']),
   ]

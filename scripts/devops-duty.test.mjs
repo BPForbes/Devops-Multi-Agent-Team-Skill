@@ -27,6 +27,12 @@ function boardWith(...goals) {
   return goals.reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }), emptyBoard())
 }
 
+/** The goals put in a sprint, so none of them is backlog waiting for refinement. */
+function planned(board) {
+  board.sprints['sprint-0000aa'] = { status: 'active', goals: Object.keys(board.goals) }
+  return board
+}
+
 function inReview(board, goal) {
   return ['ready', 'in_progress', 'review']
     .reduce((acc, state) => moveGoal(acc, { goal, state, at: AT }), board)
@@ -181,7 +187,7 @@ test('never 9: no idle value or loan marker without a work row', () => {
 })
 
 test('never 10: one idle test and one judge test serve plan, loan and view', () => {
-  let board = inReview(boardWith(G1, G2), G1)
+  let board = planned(inReview(boardWith(G1, G2), G1))
   board.goals[G1].authors = [TEAM]
   board = seatDid(seatDid(board, { agent: A, job: 'researcher', goal: G2 }),
     { agent: B, job: 'researcher', goal: G2, team: OTHER })
@@ -191,7 +197,7 @@ test('never 10: one idle test and one judge test serve plan, loan and view', () 
 })
 
 test('applyDuty assigns the plan and the view reports it', () => {
-  const board = seatDid(boardWith(G1, G2), { agent: A, job: 'researcher', goal: G2 })
+  const board = seatDid(planned(boardWith(G1, G2)), { agent: A, job: 'researcher', goal: G2 })
   const applied = applyDuty(board, dutyPlan(board, [G1]), { at: AT, mint })
   assert.equal(applied.assigned.length, 1)
   assert.equal(applied.assigned[0].temporary, true)
@@ -292,7 +298,7 @@ test('a registered seat with no work rows is idle and lendable, role from the bo
 })
 
 test('the plan lends a registered seat with no rows to the goal that needs its job', () => {
-  const board = inReview(boardWith(G1, G2), G1)
+  const board = planned(inReview(boardWith(G1, G2), G1))
   const plan = dutyPlan(board, [G1], { known: [FRESH] })
   assert.deepEqual(plan.map(({ seat, job }) => `${seat} ${job}`), [`${FRESH.agent} reviewer`])
 })

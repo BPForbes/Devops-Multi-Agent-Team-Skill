@@ -223,26 +223,38 @@ a handoff or a commit.
 
 ### 4.1b The idle ladder and the end of the loop
 
-`IDLE_ORDER` is the order an idle seat looks for work in; the first rung that
-applies is taken, and one task never goes to two seats:
+One idle algorithm (`idleLadder`, `scripts/devops-idle.mjs`) serves the
+presence tick, the loop advance's lending (`lendIdle`), `dutyPlan` and the
+staffing report. `IDLE_ORDER` is the order an idle seat looks for work in; the
+first rung that applies is taken, and one task never goes to two seats. A rung
+only offers work the seat may take (`canTake`), and work goes to the team with
+the most goals left per working seat.
 
 1. `own-team`: an unowned task of its role on its own team.
-2. `busiest-team`: the same, on the team with the most unowned work.
-3. `side-work`: refinement, spike or documentation items. The count is a
-   parameter (`sideWork`); nothing supplies it in production, so this rung is
-   unreachable there.
+2. `busiest-team`: the same, on the team with the most work per working seat.
+3. `side-work`: an open refinement or spike item (`openSideWork`): a backlog
+   goal in no sprint, or an idea not yet decided. The board holds no
+   documentation records, so documentation is not a source. The seat is
+   recorded in `board.sideClaims` until the item is no longer open; the item
+   is not given to a second seat, and a seat holds one claim at a time. A
+   claim never keeps a seat from a task of rungs 1, 2 or 4.
 4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
    role, and the log says so.
 
-`loopDone` ends the loop only when the client has signed and main holds every
-pushed head. Open goals do not block a signed client: the person's word
-outranks them. The heads are read from the local `origin/main` with read-only
+`loopDone` ends the loop only when the client has signed, main holds every
+pushed head and no top task is open. The top task of a job (`topTasks`) is
+the open work row of the goal with the lowest priority number; a row whose
+work or goal carries an open blocker is parked, and the next row in its job
+takes its place, so a blocked task never holds the loop. Only work in flight
+counts: open goals with no work started do not block a signed client, because
+the person's word outranks them. The heads are read from the local
+`origin/main` with read-only
 git (`readGit`: a per-subcommand option allow-list, no `--output`, no
 dash-leading ref) and no fetch is made, so the read may be stale. The wait
-output carries `missingHeads` and `main` (`tip`, `at`, `stale`); `stale` is
-true when the tip is over a day old or cannot be read. Fetch, then advance
-again. A head merged together with other changes has a different tree and
-reads as missing (the same limit as the chain's `onBase`).
+output carries `topOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
+`stale` is true when the tip is over a day old or cannot be read. Fetch, then
+advance again. A head merged together with other changes has a different tree
+and reads as missing (the same limit as the chain's `onBase`).
 
 Activity that renews a lease (S-23): the tools in `ACTIVITY_TOOLS` (work,
 thread, hand-off, raise and bug tools) through the server, the typed words in
@@ -255,13 +267,12 @@ Deliberate deviations from the plan (S-23, S-59):
 
 - The presence tick runs on each loop advance and on a clock advance that lists
   a delayed seat, not on every clock tick.
-- The side-work rung is unreachable in production: nothing supplies `sideWork`,
-  so it is a parameter that only tests pass.
 - The new-role rung is a temporary loan: the seat keeps its role and no team is
   reorganized.
 - `loopDone` ignores open goals: a signed client ends the loop once main holds
   the heads, because the person's word outranks them. The plan's "highest-order
-  task done" term is dropped.
+  task done" term holds only for unblocked work in flight (`topTasks`); a
+  blocked task is parked and the loop moves on.
 
 ### 4.2 Item state machine
 

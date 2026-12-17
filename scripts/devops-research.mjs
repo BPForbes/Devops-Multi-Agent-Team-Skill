@@ -82,6 +82,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-duty-scale.test.mjs': 'people',
   'devops-duty.mjs': 'people',
   'devops-duty.test.mjs': 'people',
+  'devops-idle.mjs': 'people',
   'devops-effort.mjs': 'board-state',
   'devops-effort.test.mjs': 'board-state',
   'devops-envelopes.mjs': 'permissions-handoff',
