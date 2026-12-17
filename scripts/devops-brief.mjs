@@ -150,18 +150,30 @@ const closedScores = (board, { sprint }) => closedItems(board)
     }
   })
 
+/** The clock position is whole and belongs to the open sprint being briefed. */
+function clockFits(board, sprint, position) {
+  if (position === undefined || !Number.isFinite(position.day)) return false
+  if (!Number.isFinite(position.tick)) return false
+  const row = board.sprints?.[sprint]
+  if (row === undefined || row.status === 'closed') return false
+  return row.clock_sprint === undefined || position.sprint === undefined
+    || row.clock_sprint === position.sprint
+}
+
 /**
  * K, the capacity left, in points: f times the seats' working ticks left over
  * 8 when the clock `position` and the record's seats are known; else the
  * record's plan_points (or capacity_points) less the points already done.
  */
 function capacityLeftOf(board, where, record, position) {
-  const seats = record.seats ?? []
-  if (position !== undefined && seats.length > 0) {
-    return capacityLeft({ seats, f: record.f }, position)
-  }
-  return (record.plan_points ?? record.capacity_points)
+  const fallback = (record.plan_points ?? record.capacity_points)
     - deliveredPoints(board, where.sprint, where.team)
+  const seats = record.seats ?? []
+  const usable = seats.length > 0 && clockFits(board, where.sprint, position)
+    && Number.isFinite(record.f)
+  if (!usable) return fallback
+  const left = capacityLeft({ seats, f: record.f }, position)
+  return Number.isFinite(left) ? left : fallback
 }
 
 /**

@@ -98,3 +98,22 @@ test('farFromPeers on a spread peer set flags the outlier and no peer', () => {
   const flagged = engine.farFromPeers([...peers, { goal: 'big', points: 200 }])
   assert.ok(flagged.some(row => row.goal === 'big'))
 })
+
+test('seatTicksLeft counts the sprint ticks and meetings still ahead', () => {
+  assert.equal(engine.seatTicksLeft('coder', { day: 1, tick: 1 }), engine.seatTicks('coder'))
+  assert.equal(engine.seatTicksLeft('lead', { day: 1, tick: 1 }), engine.seatTicks('lead'))
+  assert.ok(engine.seatTicksLeft('coder', { day: 10, tick: 32 }) <= 1, 'the last tick')
+  assert.equal(engine.seatTicksLeft('coder', { day: 99, tick: 1 }), 0, 'past the end is 0')
+  assert.ok(engine.seatTicksLeft('coder', { day: 6, tick: 1 })
+    < engine.seatTicksLeft('coder', { day: 2, tick: 1 }))
+  assert.throws(() => engine.seatTicksLeft('cook', { day: 1, tick: 1 }), /unknown seat role/)
+})
+
+test('capacityLeft is f times the ticks left over 8, 0 with no seats or f of 0', () => {
+  const seats = [{ role: 'coder' }, { role: 'coder' }]
+  const start = { day: 1, tick: 1 }
+  assert.equal(engine.capacityLeft({ seats, f: 0.5 }, start), 0.5 * 2 * 272 / 8)
+  assert.equal(engine.capacityLeft({ seats: [], f: 0.5 }, start), 0)
+  assert.equal(engine.capacityLeft({ seats, f: 0 }, start), 0)
+  assert.ok(Number.isNaN(engine.capacityLeft({ seats }, start)), 'the caller guards a missing f')
+})

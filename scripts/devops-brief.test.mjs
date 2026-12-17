@@ -408,3 +408,26 @@ test('Phase 3: an outlier of another team is not listed in this team\'s brief', 
   const far = meetingBrief(board, { kind: 'refinement', sprint, team: TEAM }).far_from_peers
   assert.deepEqual(far, [])
 })
+
+test('S-60: a closed sprint, a clock of another sprint or a bad tick falls back to points', () => {
+  const { board, sprint } = seeded()
+  withSeatRecord(board, sprint)
+  const fallback = dailyAt(board, sprint, undefined).percent
+  const fromTicks = dailyAt(board, sprint, { day: 1, tick: 1 }).percent
+  assert.notEqual(fromTicks, fallback, 'the ticks form is in use')
+  assert.equal(dailyAt(board, sprint, { day: 1 }).percent, fallback, 'a missing tick')
+  assert.equal(dailyAt(board, sprint, { day: Number.NaN, tick: 1 }).percent, fallback)
+  board.sprints[sprint].clock_sprint = 2
+  assert.equal(dailyAt(board, sprint, { sprint: 3, day: 1, tick: 1 }).percent, fallback)
+  assert.equal(dailyAt(board, sprint, { sprint: 2, day: 1, tick: 1 }).percent, fromTicks)
+  board.sprints[sprint].status = 'closed'
+  assert.equal(dailyAt(board, sprint, { sprint: 2, day: 1, tick: 1 }).percent, fallback)
+})
+
+test('S-60: a record with no f falls back to points, never NaN', () => {
+  const { board, sprint } = seeded()
+  withSeatRecord(board, sprint)
+  delete board.meetings.m1.record.f
+  const got = dailyAt(board, sprint, { day: 1, tick: 1 })
+  assert.ok(Number.isFinite(got.percent))
+})
