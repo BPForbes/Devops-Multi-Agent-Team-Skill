@@ -261,6 +261,7 @@ function checkSubject(board, { goal, work }) {
 /** The booking a schedule-book input describes. */
 const bookingOf = input => ({
   kind: input.kind, day: input.day, tick: input.tick, ticks: input.ticks, users: input.users,
+  helpers: input.helpers,
   teams: [input.team, ...(input.with ?? []).filter(team => team !== input.team)],
   subject: input.goal === undefined ? { work: input.work } : { goal: input.goal },
 })
@@ -1998,17 +1999,19 @@ function briefInput([first, team, sprint]) {
 const listOf = text => text.split(',').map(part => part.trim()).filter(Boolean)
 
 /**
- * `schedule-book KIND TEAM DAY TICK SUBJECT USERS [TICKS] [with TEAMS]`:
- * SUBJECT is a goal or work id, USERS and TEAMS comma lists.
+ * `schedule-book KIND TEAM DAY TICK SUBJECT USERS [TICKS] [with TEAMS] [helpers SEATS]`:
+ * SUBJECT is a goal or work id, USERS, TEAMS and SEATS comma lists.
  */
 function bookInput([kind, team, day, tick, subject, users, ...rest]) {
   const at = rest.indexOf('with')
+  const helperAt = rest.indexOf('helpers')
   const ticks = rest[0] !== undefined && rest[0] !== 'with' ? Number(rest[0]) : undefined
   const key = String(subject).startsWith('work-') ? 'work' : 'goal'
   return {
     kind, team, day: Number(day), tick: Number(tick), [key]: subject, users: listOf(users ?? ''),
     ...(ticks === undefined ? {} : { ticks }),
     ...(at < 0 ? {} : { with: listOf(rest[at + 1] ?? '') }),
+    ...(helperAt < 0 ? {} : { helpers: listOf(rest[helperAt + 1] ?? '') }),
   }
 }
 

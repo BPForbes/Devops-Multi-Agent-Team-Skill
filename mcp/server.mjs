@@ -3271,7 +3271,8 @@ export const TOOLS = [
     description: [
       'The lead or the BA of `team` books a meeting of any kind in the current sprint: its',
       'day (1 to 10), tick (1 to 32), attendees (`users`, agent hashes on the rosters of',
-      '`team` and the teams in `with`) and the goal or work item it is about. `ticks`',
+      '`team` and the teams in `with`), optional `helpers` (seats of other teams, never',
+      'required) and the goal or work item it is about. `ticks`',
       'defaults to the kind\'s length. Refused in the past, across the end of a day, or over',
       'a meeting an attendee already has. When due it stops the clock like the calendar\'s',
       'own meetings; hold it with schedule_hold, or the person waives it.',
@@ -3288,6 +3289,10 @@ export const TOOLS = [
         users: {
           type: 'array', items: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
           minItems: 1, maxItems: MAX_BOOKED_USERS,
+        },
+        helpers: {
+          type: 'array', items: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
+          maxItems: MAX_BOOKED_USERS,
         },
         goal: { type: 'string' }, work: { type: 'string' },
       },

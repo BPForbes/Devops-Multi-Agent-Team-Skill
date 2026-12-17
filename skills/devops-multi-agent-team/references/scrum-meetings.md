@@ -234,6 +234,12 @@ it stops the clock like the calendar's meetings and only its attendees sit
 in it; the booker or an attendee holds it with `schedule_hold`, or the person
 waives it. Circle backs are threads, not bookings.
 
+**Helpers.** A lead may name seats of other teams as `helpers` (typed: `helpers
+SEATS` after the other arguments). A helper sits in the meeting and its time is
+taken like any attendee's, but the helper is never required: the row's
+`required` list leaves it out, so its absence blocks nothing. A helper must be
+a seat of another team and never stands in for a named attendee.
+
 **Fast lookups (S-08).** The schedule is indexed once per call: per seat,
 its meetings sorted by start with each prefix's latest end, and the notes it
 still has to forward. The index is kept for the rows and tick it was built
