@@ -556,6 +556,9 @@ function teamCapacitySeats(dest, board, team) {
     ? counted : [{ agent: lead, role: 'lead' }, ...counted]
 }
 
+/** The brief kinds that read the team's seats: capacity, and daily for its fallback. */
+const SEATED_BRIEFS = new Set(['capacity', 'daily'])
+
 /**
  * The meeting a brief is for: a board meeting id, a clock meeting id (its
  * team's open sprint), or a kind and a team (the team's open sprint unless
@@ -1034,7 +1037,7 @@ const WORDS = {
   'meeting-brief'({ dest, input }) {
     const board = readBoard(dest)
     const where = briefTarget(dest, board, input)
-    const lead = where.kind === 'capacity' && leadOf(board, where.team) !== undefined
+    const lead = SEATED_BRIEFS.has(where.kind) && leadOf(board, where.team) !== undefined
     const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
     const brief = meetingBrief(board, { ...where, seats })
     if (where.kind !== 'daily') return brief

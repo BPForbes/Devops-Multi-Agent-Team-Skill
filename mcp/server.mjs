@@ -4552,8 +4552,20 @@ function checkRate(at = Date.now()) {
   recentCalls.push(at)
 }
 
+const UNSHOWABLE_ERROR = 'the tool failed with an error that cannot be shown'
+
+/** The text of a failure; a value that cannot become a string gets a fixed text. */
+function failureText(error) {
+  try {
+    const shown = error?.message ?? String(error)
+    return typeof shown === 'string' ? shown : UNSHOWABLE_ERROR
+  } catch {
+    return UNSHOWABLE_ERROR
+  }
+}
+
 const replyError = (id, error) => reply(id, {
-  isError: true, content: [{ type: 'text', text: errorText(error?.message ?? String(error)) }],
+  isError: true, content: [{ type: 'text', text: errorText(failureText(error)) }],
 })
 
 /**

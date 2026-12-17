@@ -12,8 +12,9 @@ import {
 } from './devops-clock.mjs'
 import {
   boardChange, clockMeetingHeld, clockMeetingRefusal, clockTouch, inputFor, readBoard, readClock,
-  stampClosedWork, wordInput,
+  stampClosedWork, wordInput, WORD_NAMES,
 } from './devops-orchestrate.mjs'
+import { ACTIVITY_WORDS } from './devops-meeting-gate.mjs'
 import { markThinking } from './devops-effort.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
@@ -510,6 +511,37 @@ test('a typed word that asks or raises renews the lease like a comment', () => {
   assert.equal(activeOf(dest, SEAT.lead), undefined)
   call(dest, 'deadlock-raise', SEAT.lead, { goal, reason: 'the parser is stuck' })
   assert.equal(activeOf(dest, SEAT.lead), readClock(dest).now - 1)
+})
+
+/** The accepted work row of TEAM held by `seat`. */
+const workOf = (dest, seat) => Object.entries(readBoard(dest).assignments)
+  .find(([, row]) => row.team === TEAM && row.agent === seat && row.state === 'accepted')[0]
+
+test('blocker-raise and pass-send renew the lease of the seat that types them', () => {
+  const { dest } = makeProject()
+  started(dest)
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  call(dest, 'blocker-raise', SEAT.lead, { team: TEAM })
+  assert.equal(activeOf(dest, SEAT.lead), readClock(dest).now - 1)
+  const work = workOf(dest, SEAT.coder)
+  assert.equal(activeOf(dest, SEAT.coder), undefined)
+  call(dest, 'pass-send', SEAT.coder, { work, kind: 'syn', ids: [work] })
+  assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1)
+})
+
+test('the daily brief reaches the capacity preview through the word with no held record', () => {
+  const { dest } = makeProject()
+  boardChange(dest, board => {
+    board.assignments[workOf(dest, SEAT.coder)].budget = { unit: 'points', amount: 2 }
+    return { board }
+  })
+  const brief = call(dest, 'meeting-brief', SEAT.coder, { kind: 'daily', team: TEAM })
+  assert.equal(typeof brief.chance_to_finish, 'number', 'the preview of the seats stands in')
+})
+
+test('every activity word is a word of the orchestrator', () => {
+  const unknown = ACTIVITY_WORDS.filter(word => !WORD_NAMES.includes(word))
+  assert.deepEqual(unknown, [], 'a renewal word that runs nothing never renews')
 })
 
 test('a turn that only thinks renews the lease through the stop hook', async () => {

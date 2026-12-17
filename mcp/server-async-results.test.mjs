@@ -44,6 +44,36 @@ test('a tool that rejects with null or throws a string is answered, not fatal', 
   assert.match(written.find(m => m.id === 2).result.content[0].text, /plain text/)
 })
 
+test('a rejection that cannot become a string is answered with a fixed text', async () => {
+  const hostile = { toString() { throw new Error('no text') } }
+  addTool('test_reject_bare', () => Promise.reject(Object.create(null)))
+  addTool('test_reject_hostile', () => Promise.reject(hostile))
+  const written = []
+  const realWrite = process.stdout.write.bind(process.stdout)
+  mock.method(process.stdout, 'write', chunk => {
+    if (!String(chunk).startsWith('{"jsonrpc"')) return realWrite(chunk)
+    written.push(JSON.parse(chunk))
+    return true
+  })
+  const input = new PassThrough()
+  serve(input)
+  const ask = (id, name) => input.write(`${JSON.stringify({
+    jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })}\n`)
+  try {
+    ask(1, 'test_reject_bare')
+    ask(2, 'test_reject_hostile')
+    await new Promise(resolve => setTimeout(resolve, 200))
+  } finally {
+    mock.restoreAll()
+    TOOLS.splice(-2)
+  }
+  assert.deepEqual(written.map(m => m.id).sort(), [1, 2])
+  for (const answer of written) {
+    assert.equal(answer.result.isError, true)
+    assert.match(answer.result.content[0].text, /cannot be shown/)
+  }
+})
+
 test('gitdiagram_read awaits its run: bad arguments error, the server stays up', async () => {
   const { dest } = makeProject()
   const server = await openServer(dest, SEAT.coder)
