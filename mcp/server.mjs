@@ -3374,10 +3374,11 @@ export const TOOLS = [
     output: {
       backlog: 'array', blockers: 'array', capacity: 'any', chance_to_finish: 'any', closed: 'any',
       commit: 'any', done: 'array', done_since: 'array', f: 'object', far_from_estimate: 'array',
-      finish: 'any', flagged: 'array', goals: 'array', items: 'array', kind: 'scalar',
-      measured: 'object', multipliers: 'any', open_blockers: 'any', over_budget: 'array',
-      oversized: 'array', plan_points: 'any', record: 'object', shared: 'array',
-      split_cutoff: 'any', sprint: 'scalar', team: 'scalar', unsized: 'array', velocity: 'any',
+      far_from_peers: 'array', finish: 'any', flagged: 'array', goals: 'array', items: 'array',
+      kind: 'scalar', measured: 'object', multipliers: 'any', open_blockers: 'any',
+      over_budget: 'array', oversized: 'array', plan_points: 'any', record: 'object',
+      shared: 'array', split_cutoff: 'any', sprint: 'scalar', team: 'scalar', unsized: 'array',
+      velocity: 'any',
     },
     description: [
       'Read-only: the brief a lead walks into a meeting with. Give `id` (a board meeting id or',
