@@ -882,7 +882,8 @@ export const TOOLS = [
   defineTool({
     name: 'mindmap_overview',
     output: {
-      changedFiles: 'scalar', dest: 'scalar', overview: 'scalar', source: 'scalar', stale: 'scalar',
+      changedFiles: 'scalar', dest: 'scalar', next: 'scalar', overview: 'scalar', source: 'scalar',
+      stale: 'scalar',
     },
     description: MINDMAP_TEXT.t('toolOverview'),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
@@ -925,8 +926,13 @@ export const TOOLS = [
   defineTool({
     name: 'mindmap_query',
     output: {
-      callees: 'array', callers: 'array', definitions: 'array', dest: 'scalar', source: 'scalar',
-      symbol: 'scalar',
+      callees: 'array', callers: 'array', callsIn: 'array', callsOut: 'array', declaredIn: 'array',
+      definitions: 'array', dependsOn: 'object', dest: 'scalar', doc: 'scalar',
+      documentedBy: 'array', docs: 'array', exports: 'array', file: 'scalar', files: 'array',
+      found: 'scalar', hash: 'scalar', importedBy: 'array', imports: 'array', language: 'scalar',
+      languages: 'object', libraries: 'array', library: 'scalar', lines: 'scalar', module: 'scalar',
+      note: 'scalar', search: 'scalar', source: 'scalar', symbol: 'scalar', symbols: 'array',
+      test: 'scalar', testedBy: 'array', undeclared: 'scalar', usedBy: 'any',
     },
     description: MINDMAP_TEXT.t('toolQuery'),
     inputSchema: {
@@ -947,7 +953,10 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'tag_history',
-    output: { dest: 'scalar', head: 'scalar', nonSemverTags: 'array', releases: 'array' },
+    output: {
+      dest: 'scalar', head: 'scalar', latest: 'scalar', nonSemverTags: 'array', releases: 'array',
+      saved: 'scalar', sinceLastSnapshot: 'object', unreleased: 'object',
+    },
     description: 'Version tracking: read the git tags and report, between consecutive semver tags, commits, files, lines, top directories, languages and commit types, flag releases whose version step does not fit what changed, and show what is unreleased with a suggested bump. With save=true writes .devops/tags/history.json and reports tags new, moved or removed since the last snapshot. Local tags only (run git fetch --tags first, with the human\'s OK, for remote ones).',
     inputSchema: { type: 'object', properties: { dest, limit: { type: 'integer', minimum: 1, maximum: 200 }, save: { type: 'boolean' } }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
@@ -1056,7 +1065,7 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'version_check',
-    output: { current: 'scalar', newer: 'scalar', notice: 'scalar' },
+    output: { current: 'scalar', newer: 'scalar', notice: 'scalar', seen: 'scalar' },
     description: [
       'Is there a new version of the DevOps skill since the one this project last saw? With',
       'mark=true, records the current version as seen, so the notice is given once.',

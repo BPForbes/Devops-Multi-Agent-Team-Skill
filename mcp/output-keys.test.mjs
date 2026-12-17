@@ -2,6 +2,9 @@
 // not name. The live output schema stays tolerant of extra keys; only
 // this test is strict.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
 
 import { GOAL, SEAT, TEAM, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
@@ -78,4 +81,52 @@ test('every tool called here names every key it returns; one error is expected',
   assert.deepEqual(extra, [])
   assert.deepEqual(errored, EXPECTED_ERRORS)
   assert.equal(ran.length, READS.length + WRITES.length - EXPECTED_ERRORS.length)
+})
+
+/** A project with git history and a tag, a saved mind map, and a file changed since the map. */
+async function changedProject() {
+  const { dest } = makeProject()
+  const git = (...args) => execFileSync('git', args, { cwd: dest, stdio: 'ignore' })
+  fs.mkdirSync(path.join(dest, 'src'), { recursive: true })
+  const write = (name, text) => fs.writeFileSync(path.join(dest, 'src', name), text)
+  write('a.py', '"""Doc."""\nimport os\n\ndef f():\n    return os.getcwd()\n')
+  write('b.py', 'from a import f\n\ndef g():\n    return f()\n')
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@t')
+  git('add', '.')
+  git('commit', '-q', '-m', 'feat: first')
+  git('tag', '-a', 'v1.0.0', '-m', 'one')
+  return dest
+}
+
+/** Reads whose keys depend on the project state: a tag, a changed map, each query mode. */
+const STATE_READS = [
+  ['tag_history', {}], ['tag_history', { save: true }], ['version_check', {}],
+  ['mindmap_overview', {}], ['mindmap_tree', { node: 'src/a.py' }],
+  ['mindmap_tree', { node: 'src' }],
+  ['mindmap_query', { symbol: 'f' }], ['mindmap_query', { search: 'print' }],
+  ['mindmap_query', { file: 'src/a.py' }], ['mindmap_query', { module: 'src' }],
+  ['mindmap_query', { library: 'os' }], ['mindmap_query', { library: 'fs' }],
+]
+
+test('reads in a tagged project with a changed map name every key', async () => {
+  const dest = await changedProject()
+  const server = await openServer(dest)
+  const problems = []
+  try {
+    await server.call('mindmap_build', { dest, save: true })
+    fs.writeFileSync(path.join(dest, 'new.py'), 'x = 1\n')
+    for (const [name, args] of STATE_READS) {
+      const out = await server.call(name, { dest, ...args })
+      const keys = out.isError ? [out.text] : unnamedKeys(name, out.structured)
+      const where = `${name} ${JSON.stringify(args)}`
+      if (keys.length > 0) problems.push(`${where}: ${keys}`)
+    }
+    const overview = await server.call('mindmap_overview', { dest })
+    assert.equal(typeof overview.structured.next, 'string', 'the changed-files state was reached')
+  } finally {
+    server.close()
+  }
+  assert.deepEqual(problems, [])
 })
