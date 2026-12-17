@@ -860,9 +860,30 @@ const liveSeats = (known, { board, loopBa }) => {
   return new Set([...known.map(seat => seat.agent), loopBa, ...unseen])
 }
 
-/** Where each seat the tick fired or re-issued is written: the team file and the BA's name. */
-function recordSeats(dest, rows) {
-  for (const row of rows) if (row.team != null) teamFile(dest, row.team)
+/** The file's text now, kept so a failed tick can put it back; null when absent. */
+const snapshot = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
+
+/** Puts every journalled file back as it was, the latest entry first. */
+function restoreFiles(journal) {
+  for (const { file, text } of [...journal].reverse()) {
+    if (text === null) fs.rmSync(file, { force: true })
+    else fs.writeFileSync(file, text)
+  }
+}
+
+/** The files a fired or re-issued seat changes: its team file, the loop and the draft. */
+const touchedFiles = (dest, rows) => [...new Set([
+  ...rows.filter(row => row.team != null).map(row => teamFile(dest, row.team)),
+  fileOf(dest, LOOP_FILE), fileOf(dest, AUTOPILOT_FILE),
+])]
+
+/**
+ * Where each seat the tick fired or re-issued is written: the team file and the
+ * BA's name. Every file is journalled before the first write, so the caller can
+ * restore them all when any row, or the board commit after, fails.
+ */
+function recordSeats(dest, rows, journal) {
+  for (const file of touchedFiles(dest, rows)) journal.push({ file, text: snapshot(file) })
   for (const row of rows) {
     const moved = { seat: row.seat, replacement: row.replacement, team: row.team, role: row.role }
     replaceMember(dest, moved)
@@ -879,16 +900,19 @@ const failedTick = error => ({
 /**
  * The presence tick (S-59): fires the seats past their lease, re-issues missing
  * seats, and gives idle seats work; the Business Analyst's log keeps the hashes.
- * The team files are written inside the board change, so a failed write leaves
- * the board as it was: no seat is minted, the next tick tries the same again,
- * and the tick returns `failed` instead of throwing.
+ * The team files are written inside the board change and put back when any
+ * write fails, so a failed tick leaves the board and the files as they were:
+ * no seat is minted, the next tick tries the same again, and the tick returns
+ * `failed` instead of throwing.
  */
 export function presenceTick(dest, delayed = []) {
+  const journal = []
   try {
-    const out = boardChange(dest, board => presenceChange(dest, board, delayed))
+    const out = boardChange(dest, board => presenceChange(dest, board, delayed, journal))
     logLending(dest, 'presence', out.log)
     return out
   } catch (error) {
+    restoreFiles(journal)
     recordLog(dest, { word: 'presence', caller: 'orchestration', ok: false,
       error: boundedMessage(error) })
     return failedTick(error)
@@ -896,14 +920,14 @@ export function presenceTick(dest, delayed = []) {
 }
 
 /** One board change of the tick: the step, then the team files and the BA's name. */
-function presenceChange(dest, board, delayed) {
+function presenceChange(dest, board, delayed, journal) {
   const { seats: known } = knownSeats(dest, board)
   const loopBa = analystOf(dest)
   const live = liveSeats(known, { board, loopBa })
   const { board: next, ...done } = presenceStep(board, {
     plan: board.staffing, live, at: now(), known, loopBa, delayed,
   })
-  recordSeats(dest, [...done.fired, ...done.reissued])
+  recordSeats(dest, [...done.fired, ...done.reissued], journal)
   return { board: next, ...done }
 }
 

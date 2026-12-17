@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { SEAT, TEAM, makeProject, readBoard } from './devops-acceptance-fixture.mjs'
+import { OTHER_TEAM, SEAT, TEAM, makeProject, readBoard } from './devops-acceptance-fixture.mjs'
 import { isFired } from './devops-board.mjs'
 import { readGit } from './devops-closure.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
@@ -459,4 +459,29 @@ test('a failed team-file write re-issues nothing on later ticks and mints no sea
   }
   assert.equal(JSON.stringify(readBoard(dest)), before, 'the board is left as it was')
   assert.deepEqual(readBoard(dest).fired ?? {}, {})
+})
+
+test('a tick that fails on its second team leaves every team file and the BA as they were', () => {
+  const dest = projectWithPlan({
+    teams: [
+      { team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder)] },
+      { team: OTHER_TEAM, lead: SEAT.otherLead,
+        seats: [seatOf(SEAT.otherLead), seatOf(SEAT.coder3)] },
+    ],
+    shared: [seatOf(SEAT.ba, 'business-analyst')],
+  }, [SEAT.lead])
+  const dir = path.join(dest, '.devops', 'teams')
+  const other = path.join(dir, `${OTHER_TEAM}.json`)
+  const rows = [{ agent: SEAT.otherLead, roles: ['coder'] }]
+  fs.writeFileSync(other, JSON.stringify({ team: OTHER_TEAM, members: rows }))
+  fs.mkdirSync(`${other}.lock`)
+  const files = [path.join(dir, `${TEAM}.json`), other]
+  const before = files.map(file => fs.readFileSync(file, 'utf8'))
+  const board = JSON.stringify(readBoard(dest))
+  for (let tick = 0; tick < 2; tick += 1) {
+    const out = presenceTick(dest)
+    assert.equal(typeof out.failed, 'string', `tick ${tick} fails`)
+    assert.deepEqual(files.map(file => fs.readFileSync(file, 'utf8')), before)
+    assert.equal(JSON.stringify(readBoard(dest)), board)
+  }
 })
