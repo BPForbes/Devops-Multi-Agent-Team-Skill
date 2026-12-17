@@ -82,3 +82,19 @@ test('farFromPeers needs 8 peers and flags only the outlier', () => {
   assert.deepEqual(flagged.map(row => row.goal), ['big'])
   assert.deepEqual(engine.farFromPeers(peers.slice(0, 5)), [])
 })
+
+test('farFromPeers flags an outlier when every peer has the same points', () => {
+  const same = Array.from({ length: 8 }, (_, i) => ({ goal: `g${i}`, points: 2 }))
+  const flagged = engine.farFromPeers([...same, { goal: 'big', points: 200 }])
+  assert.deepEqual(flagged.map(row => row.goal), ['big'])
+  assert.equal(flagged[0].z, null, 'an infinite z is reported as null')
+  assert.deepEqual(engine.farFromPeers(same), [])
+})
+
+test('farFromPeers on a spread peer set flags the outlier and no peer', () => {
+  const sizes = [1, 4, 8, 13, 21, 7, 9, 11]
+  const peers = sizes.map((points, i) => ({ goal: `p${i}`, points }))
+  assert.deepEqual(engine.farFromPeers(peers.slice(0, 8)), [])
+  const flagged = engine.farFromPeers([...peers, { goal: 'big', points: 200 }])
+  assert.ok(flagged.some(row => row.goal === 'big'))
+})

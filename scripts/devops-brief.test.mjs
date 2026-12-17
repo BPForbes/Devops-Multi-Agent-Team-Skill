@@ -387,6 +387,7 @@ test('Phase 3: the refinement brief flags a goal far from its peers on the log s
   const peers = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`g${i}`,
     { points: i % 2 === 0 ? 3 : 5, state: 'open' }]))
   board.goals = { ...board.goals, ...peers, big: { points: 100, state: 'open' } }
+  board.allocations[sprint].teams.find(t => t.team === TEAM).goals.push('big', 'g0')
   const far = meetingBrief(board, { kind: 'refinement', sprint, team: TEAM }).far_from_peers
   assert.deepEqual(far.map(row => row.goal), ['big'])
   assert.ok(far[0].z > 2)
@@ -397,4 +398,13 @@ test('Phase 3: fewer than 8 peers flag nothing', () => {
   board.goals = { a: { points: 1 }, b: { points: 100 } }
   assert.deepEqual(meetingBrief(board, { kind: 'refinement', sprint, team: TEAM })
     .far_from_peers, [])
+})
+
+test('Phase 3: an outlier of another team is not listed in this team\'s brief', () => {
+  const { board, sprint } = seeded()
+  const peers = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`g${i}`,
+    { points: 3, state: 'open' }]))
+  board.goals = { ...board.goals, ...peers, big: { points: 100, state: 'open' } }
+  const far = meetingBrief(board, { kind: 'refinement', sprint, team: TEAM }).far_from_peers
+  assert.deepEqual(far, [])
 })

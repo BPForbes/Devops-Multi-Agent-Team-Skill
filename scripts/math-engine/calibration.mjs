@@ -285,8 +285,8 @@ export function farFromPeers(sized) {
     const mean = peers.reduce((sum, log) => sum + log, 0) / peers.length
     const squares = peers.reduce((sum, log) => sum + (log - mean) ** 2, 0)
     const sd = Math.sqrt(squares / (peers.length - 1))
-    const z = sd > 0 ? (value - mean) / sd : 0
-    return Math.abs(z) > FAR_Z ? [{ goal, points, z }] : []
+    const z = sd > 0 ? (value - mean) / sd : Math.sign(value - mean) * Infinity
+    return Math.abs(z) > FAR_Z ? [{ goal, points, z: Number.isFinite(z) ? z : null }] : []
   })
 }
 

@@ -105,6 +105,13 @@ const sizedGoals = board => Object.entries(board.goals ?? {})
   .filter(([, goal]) => goal.points !== undefined)
   .map(([goal, row]) => ({ goal, points: row.points }))
 
+/** The team's goals that sit far from the peers of every sized goal. */
+function teamFlags(board, where) {
+  const row = (board.allocations[where.sprint]?.teams ?? []).find(t => t.team === where.team)
+  const mine = new Set(row?.goals ?? [])
+  return farFromPeers(sizedGoals(board)).filter(flag => mine.has(flag.goal))
+}
+
 /** The team's open goals of the sprint. */
 const openGoals = (board, { sprint, team }) =>
   ((board.allocations[sprint]?.teams ?? []).find(t => t.team === team)?.goals ?? [])
@@ -207,7 +214,7 @@ const BRIEFS = {
   refinement: (board, where) => ({
     split_cutoff: splitCutoff(closedItems(board)),
     far_from_estimate: sprintScoresOf(board, where).far_from_estimate,
-    far_from_peers: farFromPeers(sizedGoals(board)),
+    far_from_peers: teamFlags(board, where),
   }),
   review: (board, where) => ({ closed: closedScores(board, where) }),
   retro: (board, where) => ({ measured: calibrationFor(board, where) }),
