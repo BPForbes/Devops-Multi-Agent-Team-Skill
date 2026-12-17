@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
+// Loading the server registers the formats its tools declare.
+import './server.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'

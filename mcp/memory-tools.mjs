@@ -5,6 +5,7 @@ import {
   recordHandoff, recordOverride, rejectedFor,
 } from '../scripts/devops-memory-log.mjs'
 import { reindexPaths } from '../scripts/devops-memory-index.mjs'
+import { defineTool } from './define-tool.mjs'
 
 const { short: SHORT, line: LINE, finding: FINDING, reason: REASON } = TEXT_LIMITS
 const MAX_LIST = 200
@@ -23,8 +24,9 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
   const read = { readOnlyHint: true, destructiveHint: false }
   const write = { readOnlyHint: false, destructiveHint: false }
   return [
-    {
+    defineTool({
       name: 'memory_feedback_add',
+      output: { entry: 'object' },
       description: [
         'Record one piece of feedback in the project\'s feedback log (.devops/memory/):',
         'what a reviewer, QA, security, lint or CI said about a change, and how it ended.',
@@ -46,9 +48,10 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         ...pick(args, ENTRY_FIELDS),
         falsePositive: args.falsePositive, who: seatCaller(),
       }),
-    },
-    {
+    }),
+    defineTool({
       name: 'memory_feedback_list',
+      output: { entries: 'array', flags: 'array', rejected: 'array' },
       description: [
         'Read the project\'s feedback log, newest first, with the false-positive flags standing',
         'and, when `case` is named, the approaches the person rejected for that case.',
@@ -68,9 +71,10 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         flags: flagsOf(projectDir(args)),
         rejected: args.case === undefined ? [] : rejectedFor(projectDir(args), args.case),
       }),
-    },
-    {
+    }),
+    defineTool({
       name: 'memory_learned_list',
+      output: { learned: 'array' },
       description: [
         'Read what the project learned from real pushes: each entry names its commit, seat and',
         'date and the command that removes it.',
@@ -82,9 +86,10 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
       },
       annotations: read,
       run: args => ({ learned: listLearned(projectDir(args), pick(args, ['limit'])) }),
-    },
-    {
+    }),
+    defineTool({
       name: 'memory_override_record',
+      output: { entry: 'object', rejected: 'object' },
       description: [
         'Record that the person overrode a seat\'s decision, with the reason they gave, and follow',
         'it without reopening it. `approach` stores the approach they rejected for this `case`',
@@ -105,7 +110,7 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         ...pick(args, ['reason', 'case', 'of', 'rule', 'file', 'approach']), who: seatCaller(),
         attested: false,
       }),
-    },
+    }),
   ]
 }
 

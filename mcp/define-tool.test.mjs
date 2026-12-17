@@ -20,7 +20,7 @@ const RETURNS_NO_KEYS = Object.freeze([
   'handoff_lead_decide', 'handoff_route', 'report_forward', 'report_new_approach',
   'report_prepare', 'thread_mark_read', 'thread_resolve', 'work_accept', 'work_complete',
 ])
-const LEGACY_CEILING = 76
+const LEGACY_CEILING = 38
 
 async function liveTools() {
   const { dest } = makeProject()

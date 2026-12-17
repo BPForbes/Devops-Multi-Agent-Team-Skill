@@ -52,19 +52,11 @@ export function buildTools(tools) {
  * removes its name here; a name is never added (define-tool.test.mjs fails if the list grows).
  */
 export const LEGACY = Object.freeze([
-  'lint_check', 'lint_commands', 'list_languages', 'list_services', 'loop_advance',
-  'loop_report_sign', 'loop_status', 'meeting_brief', 'meeting_hold', 'meeting_schedule',
-  'memory_feedback_add', 'memory_feedback_list', 'memory_learned_list', 'memory_override_record',
-  'mindmap_build', 'mindmap_note', 'mindmap_overview', 'mindmap_query', 'mindmap_status',
-  'mindmap_tree', 'module_map', 'needs_attention', 'package_approve', 'package_plan',
-  'package_request', 'package_result', 'package_scan', 'packages_list', 'packages_report',
-  'pass_retry', 'pass_send', 'project_digest', 'project_map', 'release_version', 'retry_step',
-  'reuse_search', 'rework_escalate', 'roles_balance', 'sandbox_plan', 'schedule_book',
-  'schedule_due', 'schedule_forward', 'schedule_hold', 'schedule_skip', 'schedule_status',
-  'seat_fire', 'seat_move', 'staffing_plan', 'staffing_report', 'status', 'story_check',
-  'story_graph', 'story_guidance', 'story_link', 'story_new', 'story_parse', 'strictness_show',
-  'symbol_find', 'tag_create', 'tag_history', 'tag_plan', 'tag_pr', 'team_board_open',
-  'team_item_add', 'team_item_move', 'team_item_signoff', 'thread_open', 'thread_reply',
-  'version_check', 'word_outcome', 'work_assign', 'work_budget', 'work_comment', 'work_decide',
-  'work_hours', 'work_reassign',
+  'sandbox_plan', 'schedule_book', 'schedule_due', 'schedule_forward', 'schedule_hold',
+  'schedule_skip', 'schedule_status', 'seat_fire', 'seat_move', 'staffing_plan', 'staffing_report',
+  'status', 'story_check', 'story_graph', 'story_guidance', 'story_link', 'story_new',
+  'story_parse', 'strictness_show', 'symbol_find', 'tag_create', 'tag_history', 'tag_plan',
+  'tag_pr', 'team_board_open', 'team_item_add', 'team_item_move', 'team_item_signoff',
+  'thread_open', 'thread_reply', 'version_check', 'word_outcome', 'work_assign', 'work_budget',
+  'work_comment', 'work_decide', 'work_hours', 'work_reassign',
 ])
