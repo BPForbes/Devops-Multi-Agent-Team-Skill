@@ -1,6 +1,6 @@
-// Test-only: DEVOPS_RECORD_SHAPES=<file> appends the key kinds of every tool
-// result to <file> as JSON Lines, so OUTPUT_SHAPES can be filled from real
-// results. Nothing is recorded otherwise.
+// Test-only. With DEVOPS_RECORD_SHAPES=<file> set, the key kinds of every tool
+// result are appended to <file> as JSON Lines, to check a tool's declared
+// output against real results. Nothing is recorded otherwise.
 import fs from 'node:fs'
 
 const kindOf = value => {

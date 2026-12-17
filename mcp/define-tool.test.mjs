@@ -1,5 +1,4 @@
-// S-48: every MCP tool lists an output shape; defineTool, buildTools and the
-// LEGACY ratchet.
+// S-48: every MCP tool lists an output shape; defineTool and buildTools.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -7,8 +6,8 @@ import test from 'node:test'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { SEAT, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
-import { LEGACY, NO_RESULT, buildTools, defineTool, isDefined } from './define-tool.mjs'
-import { OUTPUT_SHAPES, shapeOf } from './output-shapes.mjs'
+import { NO_RESULT, buildTools, defineTool, isDefined } from './define-tool.mjs'
+import { shapeOf } from './output-shapes.mjs'
 import { openServer } from './mcp-test-client.mjs'
 import { mergeShapes, recordShape } from './record-shapes.mjs'
 import { TOOLS } from './server.mjs'
@@ -20,7 +19,6 @@ const RETURNS_NO_KEYS = Object.freeze([
   'handoff_lead_decide', 'handoff_route', 'report_forward', 'report_new_approach',
   'report_prepare', 'thread_mark_read', 'thread_resolve', 'work_accept', 'work_complete',
 ])
-const LEGACY_CEILING = 38
 
 async function liveTools() {
   const { dest } = makeProject()
@@ -44,23 +42,12 @@ test('every tool lists its result keys, or is declared to return none', async ()
   assert.equal(named.length, RETURNS_NO_KEYS.length, 'each allowed name is a live tool')
 })
 
-test('the live tools without a shape are the no-key tools; no shape is empty', async () => {
+test('every live tool is defined; a tool without a shape is the no-key kind', async () => {
   const live = (await liveTools()).map(tool => tool.name)
+  assert.deepEqual(TOOLS.filter(tool => !isDefined(tool)).map(tool => tool.name), [])
+  assert.deepEqual(TOOLS.map(tool => tool.name).sort(), [...live].sort())
   const unlisted = live.filter(name => Object.keys(shapeOf(name) ?? {}).length === 0)
   assert.deepEqual(unlisted.sort(), [...RETURNS_NO_KEYS].sort())
-  assert.deepEqual(Object.keys(OUTPUT_SHAPES).filter(name => !live.includes(name)), [],
-    'a shape names a tool the server does not list')
-  const empty = Object.entries(OUTPUT_SHAPES).filter(([, shape]) => Object.keys(shape).length === 0)
-  assert.deepEqual(empty.map(([name]) => name), [])
-})
-
-test('LEGACY and the defined tools split the live tools, and LEGACY only shrinks', async () => {
-  const live = (await liveTools()).map(tool => tool.name)
-  assert.ok(LEGACY.length <= LEGACY_CEILING, 'a tool is moved out of LEGACY, never added to it')
-  assert.deepEqual(LEGACY.filter(name => !live.includes(name)), [], 'LEGACY names a live tool')
-  const defined = TOOLS.filter(isDefined).map(tool => tool.name)
-  assert.deepEqual(defined.sort(), live.filter(name => !LEGACY.includes(name)).sort())
-  assert.equal(new Set(LEGACY).size, LEGACY.length)
 })
 
 test('check_toolchain returns an object, and its declared format names the tools key', async () => {
@@ -82,8 +69,8 @@ test('defineTool needs a name, a run function and an output; buildTools refuses 
   assert.throws(() => defineTool({ name: 'x', run }), /output/)
   assert.throws(() => defineTool({ name: 'x', output: NO_RESULT }), /run function/)
   const one = defineTool({ name: 'one', run, output: NO_RESULT })
-  const legacy = { name: 'status', run }
-  assert.deepEqual(buildTools([one, legacy]).map(tool => tool.name), ['one', 'status'])
+  const two = defineTool({ name: 'two', run, output: { key: 'scalar' } })
+  assert.deepEqual(buildTools([one, two]).map(tool => tool.name), ['one', 'two'])
   assert.throws(() => buildTools([one, { name: 'one', run }]), /two tools are named one/)
   assert.throws(() => buildTools([{ name: 'no_shape_tool', run }]), /lists no output shape/)
 })

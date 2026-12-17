@@ -7,6 +7,8 @@ import test from 'node:test'
 import { GOAL, SEAT, TEAM, makeProject } from '../scripts/devops-acceptance-fixture.mjs'
 import { openServer } from './mcp-test-client.mjs'
 import { unnamedKeys } from './output-shapes.mjs'
+// Loading the server registers the formats its tools declare.
+import './server.mjs'
 
 const NEW_GOAL = 'goal-a0ffff'
 

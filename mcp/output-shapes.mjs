@@ -2,69 +2,9 @@
  * S-48: the result format of each MCP tool. For a tool whose result is an
  * object, the keys it returns and the kind of each: `scalar` (a string, a
  * number or a boolean), `object`, `array`, or `any` where a key holds more
- * than one kind. A key may be absent or null. A tool made with defineTool
- * declares its own format instead.
+ * than one kind. A key may be absent or null. A tool declares its
+ * own format with defineTool.
  */
-export const OUTPUT_SHAPES = Object.freeze({
-  sandbox_plan: { argv: 'array', shell: 'scalar' },
-  schedule_book: { booked: 'any', meeting: 'any', value: 'any' },
-  schedule_due: { attend: 'array', forward: 'array' },
-  schedule_forward: { forwarded: 'any', meeting: 'any', value: 'any' },
-  schedule_hold: { held: 'any', meeting: 'any', value: 'any' },
-  schedule_skip: { meeting: 'any', skipped: 'any', value: 'any' },
-  schedule_status: { schedule: 'array' },
-  seat_fire: { brief: 'any', fired: 'any', work: 'any' },
-  seat_move: { committed: 'any' },
-  staffing_plan: { shared: 'any', teams: 'any' },
-  staffing_report: { idle: 'array', moves: 'array', unowned: 'array' },
-  status: {
-    agentTeams: 'scalar', claude: 'scalar', codex: 'scalar', cursor: 'scalar', dest: 'scalar',
-    detectedLanguages: 'array', detectedServices: 'array', gitignoreOk: 'scalar',
-    ignoreFile: 'scalar', kit: 'scalar', profile: 'scalar', sandboxDoc: 'scalar',
-    thoughtsDirs: 'scalar',
-  },
-  story_check: { blocks: 'array', ok: 'scalar', problems: 'array', story: 'object' },
-  story_graph: {
-    critical: 'array', crossProject: 'array', levels: 'array', mermaid: 'scalar',
-    patterns: 'object', problems: 'array', projects: 'array', ready: 'array', stories: 'scalar',
-    warnings: 'array',
-  },
-  story_guidance: { applied: 'scalar', file: 'scalar', patterns: 'scalar', text: 'scalar' },
-  story_link: { applied: 'scalar', changes: 'array', foreign: 'array' },
-  story_new: { applied: 'scalar', dest: 'scalar', file: 'scalar', story: 'object' },
-  story_parse: {
-    baseline: 'any', change: 'any', dependsOn: 'array', files: 'array', hasNotVerified: 'scalar',
-    hasWhy: 'scalar', id: 'scalar', neededBy: 'array', newBlocks: 'array', oldBlocks: 'array',
-    project: 'scalar', relationNotes: 'array', sections: 'array', status: 'scalar',
-    statusNote: 'scalar', title: 'scalar',
-  },
-  strictness_show: {
-    guidance: 'object', levels: 'object', role: 'any', roles: 'object', scale: 'scalar',
-  },
-  symbol_find: { definitions: 'array', dest: 'scalar', name: 'scalar', usedBy: 'array' },
-  tag_create: {
-    applied: 'scalar', commit: 'scalar', dest: 'scalar', next: 'scalar', note: 'scalar',
-    tag: 'scalar',
-  },
-  tag_history: { dest: 'scalar', head: 'scalar', nonSemverTags: 'array', releases: 'array' },
-  tag_plan: { commands: 'array', commit: 'scalar', dest: 'scalar', next: 'scalar', notes: 'array' },
-  tag_pr: { applied: 'scalar', commit: 'scalar', dest: 'scalar', note: 'scalar', tag: 'scalar' },
-  team_board_open: { members: 'array', team: 'scalar' },
-  team_item_add: { item: 'scalar' },
-  team_item_move: { item: 'scalar', to: 'scalar' },
-  team_item_signoff: { item: 'scalar', signedOff: 'scalar' },
-  thread_open: { message: 'object', thread: 'scalar' },
-  thread_reply: { message: 'object', thread: 'scalar' },
-  version_check: { current: 'scalar', newer: 'scalar', notice: 'scalar' },
-  word_outcome: { decision: 'scalar', outcome: 'scalar', state: 'object', word: 'scalar' },
-  work_assign: { context: 'object', held: 'scalar', id: 'scalar' },
-  work_budget: { budget: 'object', work: 'scalar' },
-  work_comment: { message: 'object', thread: 'scalar' },
-  work_decide: { report: 'any' },
-  work_hours: { budget: 'any', logged: 'scalar', over: 'scalar', work: 'scalar' },
-  work_reassign: { assigned: 'any', released: 'any' },
-})
-
 const defined = new Map()
 
 /** Records the format a tool declares for itself (see defineTool). */
@@ -73,7 +13,7 @@ export function defineShape(name, shape) {
 }
 
 /** The declared result format of a tool, or undefined. */
-export const shapeOf = name => OUTPUT_SHAPES[name] ?? defined.get(name)
+export const shapeOf = name => defined.get(name)
 
 /** The tools whose result is a list or plain text, and the key it is wrapped under. */
 export const WRAPPED = Object.freeze({ list: 'items', text: 'text', other: 'value' })

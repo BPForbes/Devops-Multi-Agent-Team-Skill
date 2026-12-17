@@ -1,14 +1,13 @@
-// S-48: a tool declares its result format next to its code. One function and
-// one registry; the tools not yet moved are named in LEGACY, which only shrinks
-// (see define-tool.test.mjs).
-import { defineShape, OUTPUT_SHAPES } from './output-shapes.mjs'
+// S-48: a tool declares its result format next to its code, with defineTool.
+// One registry: a tool made any other way stops the server at start-up.
+import { defineShape } from './output-shapes.mjs'
 
 /** The declared format of a tool that returns an object with no keys, by design. */
 export const NO_RESULT = Object.freeze({})
 
 const declared = new WeakSet()
 
-/** A tool that names its result format in `output` (OUTPUT_SHAPES form, or NO_RESULT). */
+/** A tool that names its result format in `output` (a key to kind map, or NO_RESULT). */
 export function defineTool(tool) {
   const { name, output, run } = tool
   if (typeof name !== 'string' || typeof run !== 'function') {
@@ -25,38 +24,16 @@ export function defineTool(tool) {
 export const isDefined = tool => declared.has(tool)
 
 /**
- * Checks the tool list is a registry (one tool per name) and records the format each defined
- * tool declares. Returns the list.
+ * Checks the tool list is a registry (one tool per name) and that each tool is defined, then
+ * records the format each declares. Returns the list.
  */
 export function buildTools(tools) {
   const seen = new Set()
   for (const tool of tools) {
     if (seen.has(tool.name)) throw new Error(`two tools are named ${tool.name}`)
     seen.add(tool.name)
-    if (!isDefined(tool)) {
-      if (!Object.hasOwn(OUTPUT_SHAPES, tool.name)) {
-        throw new Error(`${tool.name} lists no output shape`)
-      }
-      continue
-    }
-    if (Object.hasOwn(OUTPUT_SHAPES, tool.name)) {
-      throw new Error(`${tool.name} is defined and also listed in OUTPUT_SHAPES`)
-    }
+    if (!isDefined(tool)) throw new Error(`${tool.name} lists no output shape`)
     defineShape(tool.name, tool.output)
   }
   return tools
 }
-
-/**
- * The tools not yet moved to defineTool, so their format is still in OUTPUT_SHAPES. Moving a tool
- * removes its name here; a name is never added (define-tool.test.mjs fails if the list grows).
- */
-export const LEGACY = Object.freeze([
-  'sandbox_plan', 'schedule_book', 'schedule_due', 'schedule_forward', 'schedule_hold',
-  'schedule_skip', 'schedule_status', 'seat_fire', 'seat_move', 'staffing_plan', 'staffing_report',
-  'status', 'story_check', 'story_graph', 'story_guidance', 'story_link', 'story_new',
-  'story_parse', 'strictness_show', 'symbol_find', 'tag_create', 'tag_history', 'tag_plan',
-  'tag_pr', 'team_board_open', 'team_item_add', 'team_item_move', 'team_item_signoff',
-  'thread_open', 'thread_reply', 'version_check', 'word_outcome', 'work_assign', 'work_budget',
-  'work_comment', 'work_decide', 'work_hours', 'work_reassign',
-])
