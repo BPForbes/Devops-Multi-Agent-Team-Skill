@@ -281,3 +281,71 @@ test('the commit budget leaves efficiency near 0.58, between the 0.5 floor and 0
     .goals.find(g => g.goal === goal)
   assert.ok(row.efficiency > 0.58 && row.efficiency < 0.59, `${row.efficiency}`)
 })
+
+/** Holds a planning record whose estimate gives `goal` a wide range. */
+function withEstimate(board, sprint, goal, range) {
+  const record = { estimates: [{ goal, ...range }] }
+  board.meetings = { p1: { kind: 'planning', state: 'held', sprint, team: TEAM, record } }
+  board.assignments = {}
+}
+
+const WIDE = { low: 8.42, likely: 20, high: 31.58 }
+
+test('S-62: the planning brief uses the range estimate, window 20 to 24, MVT point inside', () => {
+  const { board, sprint } = seeded()
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.goals[goal].points = 20
+  withEstimate(board, sprint, goal, WIDE)
+  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+    .goals.find(g => g.goal === goal)
+  const { low, high } = windowOf(rangeOf(WIDE))
+  assert.ok(Math.abs(low - 20) < 0.01 && Math.abs(high - 24) < 0.01)
+  assert.equal(row.mvt_point, mvtPoint(low, high, boxOf(rangeOf(WIDE))).c)
+  assert.ok(row.mvt_point > 22 && row.mvt_point < 23, `${row.mvt_point}`)
+  assert.equal(row.past_stop, false, 'no budget set past the stop')
+  assert.equal(row.set_budget, null)
+})
+
+test('S-62: past_stop is true when the budget set on the work rows buys under the floor', () => {
+  const { board, sprint } = seeded()
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.goals[goal].points = 20
+  withEstimate(board, sprint, goal, WIDE)
+  const brief = () => meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+    .goals.find(g => g.goal === goal)
+  board.assignments = { w1: { goal, team: TEAM, state: 'accepted',
+    budget: { unit: 'points', amount: 22 } } }
+  assert.equal(brief().past_stop, false, 'inside the window')
+  board.assignments.w1.budget.amount = 30
+  assert.equal(brief().past_stop, true, 'a buffer past the stop')
+  assert.equal(brief().set_budget, 30)
+  assert.ok(brief().efficiency < 0.5)
+})
+
+/** A held capacity record of one coder with focus 0.8, as the capacity meeting stores it. */
+function withSeatRecord(board, sprint) {
+  withOpenWork(board, sprint, 16, ITEMS)
+  board.meetings.m1.record = { raw_points: 34, plan_points: 16, sigma_c: 0, f: 0.8,
+    seats: [{ agent: SEAT.coder, role: 'coder' }] }
+}
+
+const dailyAt = (board, sprint, position) =>
+  meetingBrief(board, { kind: 'daily', sprint, team: TEAM, position }).finish
+
+test('S-60: K is f times the working ticks left over 8 when the clock position is known', () => {
+  const { board, sprint } = seeded()
+  withSeatRecord(board, sprint)
+  const start = dailyAt(board, sprint, { day: 1, tick: 1 })
+  const k = 0.8 * 272 / 8
+  assert.equal(start.percent, Math.round(
+    commitChance({ capacity: k, sigmaC: 0, items: ITEMS }).pr_fits * 1000) / 10)
+  const later = dailyAt(board, sprint, { day: 6, tick: 1 })
+  assert.ok(later.percent < start.percent, 'less time left, less chance')
+})
+
+test('S-60: with no clock position K stays the plan points less the points delivered', () => {
+  const { board, sprint } = seeded()
+  withSeatRecord(board, sprint)
+  const fallback = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS }).pr_fits * 100
+  assert.ok(Math.abs(dailyAt(board, sprint, undefined).percent - fallback) < 0.05)
+})

@@ -213,6 +213,7 @@ function planning(next, meeting, record, options) {
   row.team_goals = { ...(row.team_goals ?? {}), [meeting.team]: sprintGoal }
   const tasks = record.tasks.map(t => ({ goal: t.goal, job: t.job, title: t.title.trim() }))
   const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen),
+    ...(record.estimates === undefined ? {} : { estimates: record.estimates }),
     ...commitOf(board, meeting, chosen, record.estimates) }
   return askAnalyst(board, meeting, { record, out, goals: chosen, ...options })
 }

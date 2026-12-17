@@ -74,7 +74,7 @@ const ticksOf = (amount, unit) => Math.ceil(
 )
 
 /** The same amount as story points, rounded up to hundredths. */
-const pointsOf = (amount, unit) => (unit === 'hours'
+export const pointsOf = (amount, unit) => (unit === 'hours'
   ? ceilTo(amount * ticksPerHour() / CLOCK_CONFIG.ticksPerPoint) : amount)
 
 /** A suggested budget for a likely value, with the cold start when no range is given. */

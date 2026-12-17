@@ -4,9 +4,9 @@ import { OPEN_WORK_STATES, need, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
-  commitChance, deliveredPoints, estimateOf, focusFactor, goalBudget, measuredRho, mvtPoint,
-  oversizedGoals, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf, suggest,
-  velocityOf,
+  capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf, focusFactor,
+  goalBudget, measuredRho, mvtPoint, oversizedGoals, pointsOf, rangeMultipliers, rangeOf,
+  sharedGoals, splitCutoff, sprintScoresOf, suggest, velocityOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
@@ -25,7 +25,7 @@ function capacityPreview(board, { sprint, team }, seats) {
   return {
     raw_points: raw, capacity_points: capacity, sigma_c: sigma,
     sigma_source: record.sigma_source, plan_points: record.plan_points,
-    plan_against: record.plan_against,
+    plan_against: record.plan_against, f: record.f, seats: record.seats,
   }
 }
 
@@ -47,10 +47,40 @@ export function stopOf(box, { low, high, buffer_limit: limit, efficiency }) {
 const storedBudget = (board, where, goal) =>
   heldRecord(board, where, 'planning')?.commit?.budgets?.find(row => row.goal === goal)
 
+/** The goal's range: the planning meeting's estimate for it, else its points. */
+function rangeFor(board, where, goal, multipliers) {
+  const given = heldRecord(board, where, 'planning')?.estimates?.find(e => e.goal === goal)
+  return rangeOf(given ?? { likely: board.goals[goal].points }, multipliers)
+}
+
+/** Points of the budgets set on the work rows of `goal`; 0 when none is set. */
+const workBudgetOf = (board, goal) => Object.values(board.assignments)
+  .filter(row => row.goal === goal && row.budget !== undefined)
+  .reduce((sum, row) => sum + pointsOf(row.budget.amount, row.budget.unit), 0)
+
 /**
- * The team's goals of the sprint not yet done, each with a suggested budget when sized.
- * Efficiency and buffer_limit come from the budget the planning meeting stored for the
- * goal, else from the range recomputed here.
+ * The stop figures of one sized goal. Its range is the planning estimate
+ * (else the cold start). Efficiency is read at the budget set on its work
+ * rows, so past_stop turns true when the buffer set goes past the stop; with
+ * none set it is the stored planning budget's, else the range's.
+ */
+function stopFigures(board, where, goal, multipliers) {
+  const range = rangeFor(board, where, goal, multipliers)
+  const budget = goalBudget(range)
+  const used = storedBudget(board, where, goal) ?? budget
+  const box = boxOf(range)
+  const set = workBudgetOf(board, goal)
+  const efficiency = set > 0 ? efficiencyAt(set, box) : used.efficiency
+  const window = { low: capacityFor(WINDOW_LOW_CONFIDENCE, box), high: budget.budget }
+  return {
+    efficiency, buffer_limit: used.buffer_limit, set_budget: set > 0 ? set : null,
+    ...stopOf(box, { ...window, ...used, efficiency }),
+  }
+}
+
+/**
+ * The team's goals of the sprint not yet done, each with a suggested budget when sized
+ * and the stop figures of its range estimate (S-62).
  */
 function candidates(board, where, multipliers) {
   const row = (board.allocations[where.sprint]?.teams ?? []).find(t => t.team === where.team)
@@ -58,15 +88,9 @@ function candidates(board, where, multipliers) {
     const points = board.goals[goal]?.points
     if (points === undefined) return { goal, points: null, suggested: null }
     const { amount, low, high } = suggest({ likely: points }, multipliers)
-    const range = rangeOf({ likely: points }, multipliers)
-    const budget = goalBudget(range)
-    const used = storedBudget(board, where, goal) ?? budget
-    const box = boxOf(range)
-    const window = { low: capacityFor(WINDOW_LOW_CONFIDENCE, box), high: budget.budget }
     return {
       goal, points, suggested: { amount, low, high },
-      efficiency: used.efficiency, buffer_limit: used.buffer_limit,
-      ...stopOf(box, { ...window, ...used }),
+      ...stopFigures(board, where, goal, multipliers),
     }
   })
 }
@@ -110,26 +134,35 @@ const closedScores = (board, { sprint }) => closedItems(board)
   })
 
 /**
- * S-60: the chance in percent, with its Z, that the team's open sized work
- * fits the capacity left. K is the held capacity record's plan_points less
- * the points already done (else the preview's capacity_points). It is in
- * points because the board holds no clock position; the plan's schedule
- * form (f times the working ticks left over 8) needs that position, so it is
- * a documented deviation. R is the sum of TE over the open work rows with a
- * budget; sigma_C and rho are the record's and the measured ones. Null with
- * no capacity or no sized open work.
+ * K, the capacity left, in points: f times the seats' working ticks left over
+ * 8 when the clock `position` and the record's seats are known; else the
+ * record's plan_points (or capacity_points) less the points already done.
  */
-function chanceToFinish(board, where, seats) {
+function capacityLeftOf(board, where, record, position) {
+  const seats = record.seats ?? []
+  if (position !== undefined && seats.length > 0) {
+    return capacityLeft({ seats, f: record.f }, position)
+  }
+  return (record.plan_points ?? record.capacity_points)
+    - deliveredPoints(board, where.sprint, where.team)
+}
+
+/**
+ * S-60: the chance in percent, with its Z, that the team's open sized work
+ * fits the capacity left (capacityLeftOf). R is the sum of TE over the open
+ * work rows with a budget; sigma_C and rho are the record's and the measured
+ * ones. Null with no capacity or no sized open work.
+ */
+function chanceToFinish(board, where, { seats, position }) {
   const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
   const items = Object.values(board.assignments)
     .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
     .map(estimateOf).filter(estimate => estimate !== null)
   if (record === null || items.length === 0) return null
-  const left = (record.plan_points ?? record.capacity_points)
-    - deliveredPoints(board, where.sprint, where.team)
   const rho = measuredRho(closedItems(board)) ?? 0
   const { pr_fits: fits, z } = commitChance({
-    capacity: left, sigmaC: record.sigma_c ?? 0, items, rho,
+    capacity: capacityLeftOf(board, where, record, position), sigmaC: record.sigma_c ?? 0,
+    items, rho,
   })
   return { percent: tenths(fits * PERCENT), z: Number.isFinite(z) ? hundredths(z) : null }
 }
@@ -154,8 +187,8 @@ const BRIEFS = {
       commit: heldRecord(board, where, 'planning')?.commit ?? null,
     }
   },
-  daily(board, where, { seats }) {
-    const finish = chanceToFinish(board, where, seats)
+  daily(board, where, options) {
+    const finish = chanceToFinish(board, where, options)
     return {
       over_budget: overBudgetOf(board, where.team),
       chance_to_finish: finish?.percent ?? null, finish,
@@ -172,15 +205,16 @@ const BRIEFS = {
 /**
  * The brief for a meeting of `kind` held by `team` in `sprint`: the items of
  * concern (agendaOf) and the figures that kind works with. `seats` are the
- * team's capacity seats, for the capacity preview.
+ * team's capacity seats, for the capacity preview; `position` is the clock's
+ * { day, tick }, for the daily brief's capacity left.
  */
-export function meetingBrief(given, { kind, sprint, team, seats }) {
+export function meetingBrief(given, { kind, sprint, team, seats, position }) {
   need(MEETING_KINDS.includes(kind), `a meeting is one of: ${MEETING_KINDS.join(', ')}`)
   const board = normalizeBoard(given)
   need(board.sprints?.[sprint] !== undefined, `unknown sprint: ${sprint}`)
   const where = { sprint, team }
   return {
     kind, sprint, team, ...agendaOf(board, { kind, ...where }),
-    ...BRIEFS[kind](board, where, { seats }),
+    ...BRIEFS[kind](board, where, { seats, position }),
   }
 }

@@ -1071,7 +1071,9 @@ const WORDS = {
     const where = briefTarget(dest, board, input)
     const lead = SEATED_BRIEFS.has(where.kind) && leadOf(board, where.team) !== undefined
     const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
-    const brief = meetingBrief(board, { ...where, seats })
+    const clock = storedClock(dest)
+    const position = clock === undefined ? undefined : positionOf(clock.now)
+    const brief = meetingBrief(board, { ...where, seats, position })
     if (where.kind !== 'daily') return brief
     const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
     return { ...brief, open_blockers: teamBlockers(held, board, where.team) }

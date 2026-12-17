@@ -36,6 +36,28 @@ export function seatTicks(role, config = CLOCK_CONFIG) {
   return config.ticksPerDay * config.daysPerSprint - meetings
 }
 
+/** The 0-based tick of a sprint at a { day, tick } position (both from 1). */
+const sprintIndex = ({ day, tick }, config) => (day - 1) * config.ticksPerDay + (tick - 1)
+
+/**
+ * Working ticks of one role still ahead of `position` in the sprint: the
+ * ticks left less the meetings of the role that have not started yet.
+ */
+export function seatTicksLeft(role, position, config = CLOCK_CONFIG) {
+  seatTicks(role, config)
+  const elapsed = sprintIndex(position, config)
+  const ahead = sprintCalendar(ONE_TEAM, config)
+    .filter(row => (role === 'lead' || !row.leadsOnly) && sprintIndex(row, config) >= elapsed)
+    .reduce((sum, row) => sum + row.ticks, 0)
+  return Math.max(0, config.ticksPerDay * config.daysPerSprint - elapsed - ahead)
+}
+
+/** K from the schedule: f times the seats' working ticks left, over ticks per point. */
+export function capacityLeft({ seats, f }, position, config = CLOCK_CONFIG) {
+  const ticks = seats.reduce((sum, seat) => sum + seatTicksLeft(seat.role, position, config), 0)
+  return f * pointsForTicks(ticks, config)
+}
+
 /** R: the team's raw points, the sum of its seats' working ticks over ticks per point. */
 export function rawPoints(seats, config = CLOCK_CONFIG) {
   const ticks = seats.reduce((sum, seat) => sum + seatTicks(seat.role), 0)

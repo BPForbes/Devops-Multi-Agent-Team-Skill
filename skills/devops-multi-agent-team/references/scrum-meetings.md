@@ -111,11 +111,12 @@ a kind and a team. It changes nothing, adds no gate and no tool waits on it.
 The daily brief gives `finish`, `{ percent, z }`: the chance in percent
 (one decimal) that the team's open work fits the capacity left, phi(Z), with
 Z (two decimals) = (K - R) / sqrt(sum sigma^2 + sigma_C^2). `chance_to_finish`
-repeats the percent. K is the held capacity record's plan points less the
-points already done (else the capacity preview when seats are given); R is
-the sum of TE over the team's open work with a budget. Deviation from the
-plan: K is in points, not f times the working ticks left over 8, because the
-board holds no clock position to count ticks from. rho is the measured
+repeats the percent. K is f times the seats' working ticks left over 8: the
+record's seats, minus the meetings still ahead, read from the clock position
+the server passes. With no clock or no seats in the record, K falls back to
+the held record's plan points less the points already done (else the capacity
+preview when seats are given). R is the sum of TE over the team's open work
+with a budget. rho is the measured
 correlation after 3 sprints, else 0, the same rule as the planning commit.
 `finish` is null with no capacity or no sized item (Z is also null when there
 is no spread).
@@ -126,16 +127,17 @@ scores) and a band: z above 1 is `needs-attention`, z below -1 is
 `going-well`, otherwise `on estimate`; an item with no sigma or no estimate
 has no z and the band `no spread`.
 
-The planning brief adds `mvt_point`, `efficiency` and `past_stop` to each
-sized goal. `efficiency` and `buffer_limit` come from the budget the planning
-meeting stored for the goal, else from the range recomputed at the 85%
-budget; they are not taken at the MVT point. `past_stop` is true when
-efficiency is under 0.5. For a single range it is about 0.585 at the 85%
-budget, so `past_stop` is false in the planning brief unless a range
-estimate or a larger stored budget pushes it under 0.5; it is not a live flag
-today. `mvt_point` is searched between the 50% budget and the 85% budget,
-then in [0, buffer_limit] when that window holds none, and is null when
-neither does.
+The planning brief adds `mvt_point`, `efficiency`, `past_stop` and
+`set_budget` to each sized goal. The goal's range is the estimate given at
+Sprint Planning (kept in the planning record as `estimates`), else the cold
+start around its points. `set_budget` is the sum of the budgets set on the
+goal's work rows, in points; `efficiency` is read there, so `past_stop` is
+true when the buffer set is past the stop (efficiency under 0.5). With no
+budget set, `efficiency` and `buffer_limit` come from the budget the
+planning meeting stored, else from the range at the 85% budget, about 0.585
+for any single range, so `past_stop` is false. `mvt_point` is searched
+between the 50% budget and the 85% budget, then in [0, buffer_limit] when
+that window holds none, and is null when neither does.
 
 A daily brief also lists `open_blockers`: every open blocker on the team's
 work or goals, noted, raised or parked, with its item, goal, the seat that
