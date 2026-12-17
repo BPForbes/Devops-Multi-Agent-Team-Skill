@@ -570,8 +570,9 @@ const RANGE_PROPERTIES = {
 
 /** The tool registry; exported so a test can add a tool that fails in an unusual way. */
 export const TOOLS = [
-  {
+  defineTool({
     name: 'dictionary_lookup',
+    output: { matches: 'array' },
     description: [
       'The business dictionary: give a phrase a person or seat used (circle back, quick research,',
       'sanity check, escalate, grooming, green light...) and get what it means and the tool it',
@@ -593,7 +594,7 @@ export const TOOLS = [
     run: args => ({
       matches: triggersFor(args.text, { seat: args.seat, item: args.item, clock: clockFor(args) }),
     }),
-  },
+  }),
   {
     name: 'list_languages',
     description: 'List the languages this package can set up, with their layer tags. Layers only sort the list.',
@@ -604,8 +605,13 @@ export const TOOLS = [
       return config.languages.filter(l => args.layer === undefined || l.layers.includes(args.layer)).map(l => ({ id: l.id, name: l.name, layers: l.layers, sandboxImage: l.sandboxImage }))
     },
   },
-  {
+  defineTool({
     name: 'get_language',
+    output: {
+      comments: 'object', detect: 'object', docs: 'object', id: 'scalar', interactsWith: 'array',
+      layers: 'array', name: 'scalar', sandboxImage: 'scalar', security: 'object',
+      toolchain: 'object', validate: 'array',
+    },
     description: 'Full setup entry for one language: install steps, validation, security tools, style, how it interacts with other languages.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -614,7 +620,7 @@ export const TOOLS = [
       if (!found) throw new Error(`unknown language id: ${args.id} (use list_languages, or add_language to define it)`)
       return found
     },
-  },
+  }),
   {
     name: 'list_services',
     description: 'List supporting services the team can set up and manage: containers (Docker, Podman, devcontainers), Kubernetes, cloud (AWS, GCP, Azure, Cloudflare), AI (Claude, GPT, Gemini, Ollama), VMs (Multipass, Lima, Vagrant, QEMU).',
@@ -622,8 +628,13 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => loadServices(projectDirOrPackage(args)).services.filter(s => args.category === undefined || s.category === args.category).map(s => ({ id: s.id, name: s.name, category: s.category })),
   },
-  {
+  defineTool({
     name: 'get_service',
+    output: {
+      category: 'scalar', config: 'any', detect: 'any', humanConfirm: 'any', id: 'scalar',
+      interactsWith: 'any', name: 'scalar', sandbox: 'any', security: 'any', setup: 'any',
+      toolchain: 'any',
+    },
     description: 'Full entry for one service: install, setup steps, sandbox role, what only the human may run, security rules, interactions.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -632,9 +643,15 @@ export const TOOLS = [
       if (!found) throw new Error(`unknown service id: ${args.id} (use list_services)`)
       return found
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'detect_project',
+    output: {
+      agentTeams: 'scalar', claude: 'scalar', codex: 'scalar', cursor: 'scalar', dest: 'scalar',
+      detectedLanguages: 'array', detectedServices: 'array', gitignoreOk: 'scalar',
+      ignoreFile: 'scalar', kit: 'scalar', languages: 'array', profile: 'scalar',
+      recommendedPackages: 'array', sandboxDoc: 'scalar', services: 'array', thoughtsDirs: 'scalar',
+    },
     description: 'Look at a project folder and report the languages and services its files show, and what is already installed.',
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -646,7 +663,7 @@ export const TOOLS = [
         recommendedPackages,
       }
     },
-  },
+  }),
   {
     name: 'status',
     description: [
@@ -658,8 +675,13 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => status(projectDir(args), allowedRoots()),
   },
-  {
+  defineTool({
     name: 'install_devops_team',
+    output: {
+      candidates: 'array', commands: 'array', created: 'array', dest: 'scalar', dryRun: 'scalar',
+      kit: 'object', languages: 'array', replaced: 'array', same: 'array', services: 'array',
+      shareConfig: 'scalar', skipped: 'array', warnings: 'array',
+    },
     description: [
       'Install the DevOps multi-agent team into a project: the agents rendered from',
       'roles/roles.json for Claude Code, Cursor and Codex, the skill and commands, the tools in',
@@ -702,9 +724,10 @@ export const TOOLS = [
       services: idList(args.services, 'services', { allow: ['auto', 'none'] }),
       sandbox: optionalBool(args, 'sandbox', true), skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }), force: optionalBool(args, 'force', false), dryRun: !optionalBool(args, 'apply', false),
     }),
-  },
-  {
+  }),
+  defineTool({
     name: 'get_profile',
+    output: { text: 'scalar' },
     description: 'Render the .devops/project.md the installer would write for these languages and services, without writing anything.',
     inputSchema: { type: 'object', properties: { dest, languages: langs, services: svcs }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -715,9 +738,13 @@ export const TOOLS = [
       const servicesConfig = loadServices(d)
       return renderProfile(config, config.languages.filter(l => report.languages.includes(l.id)), d, { servicesConfig, services: servicesConfig.services.filter(s => report.services.includes(s.id)), sandbox: true })
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'ensure_gitignore',
+    output: {
+      applied: 'scalar', commands: 'array', created: 'array', dest: 'scalar', replaced: 'array',
+      same: 'array', shareConfig: 'scalar', skipped: 'array', warnings: 'array',
+    },
     description: [
       'Add or repair the managed ignore block that keeps everything the install wrote out of git:',
       'the tools (devops-skill/kit/), thought files, the copies in .claude/ and .cursor/, the MCP',
@@ -734,7 +761,7 @@ export const TOOLS = [
       ensureGitignore(d, { dryRun: !optionalBool(args, 'apply', false), root: d }, report)
       return { dest: d, applied: optionalBool(args, 'apply', false), ...report }
     },
-  },
+  }),
   defineTool({
     name: 'add_language',
     output: {
@@ -757,8 +784,9 @@ export const TOOLS = [
       return addLocalLanguage(projectDir(args), entry, { apply })
     },
   }),
-  {
+  defineTool({
     name: 'check_toolchain',
+    output: { tools: 'array' },
     description: 'Is the tool for each language or service id installed on this machine? Runs only "<tool> --version". Environment variables a service needs are reported by name as set or unset, never by value.',
     inputSchema: { type: 'object', properties: { dest, ids: { type: 'array', items: { type: 'string' }, maxItems: 64 } }, required: ['ids'], additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -766,7 +794,7 @@ export const TOOLS = [
       if (!Array.isArray(args.ids) || !args.ids.every(id => typeof id === 'string' && ID.test(id))) throw new Error('ids must be a list of language/service ids')
       return { tools: checkToolchain(projectDir(args), args.ids) }
     },
-  },
+  }),
   {
     name: 'sandbox_plan',
     description: 'Print the container command that runs a command for a language inside the sandbox (network off except the deps phase, read-only root, no capabilities, no host secrets). Runs nothing.',
@@ -993,8 +1021,12 @@ export const TOOLS = [
       mark: optionalBool(args, 'mark', false),
     }),
   },
-  {
+  defineTool({
     name: 'comment_audit',
+    output: {
+      blocking: 'scalar', codeLinesAdded: 'scalar', commentLinesAdded: 'scalar', dest: 'scalar',
+      docLinesAdded: 'scalar', findings: 'array', nonBlocking: 'scalar', source: 'scalar',
+    },
     description: [
       'Audit the comments a change adds (staged, working tree vs HEAD, or base...head) and',
       'return ready-to-paste Conventional Comments remarks: comments that restate the code,',
@@ -1031,9 +1063,10 @@ export const TOOLS = [
       const budgets = { listed: args.listed, docs: args.docs }
       return commentAudit(projectDir(args), { ...range, ...budgets, roots: allowedRoots() })
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'config_get',
+    output: { dest: 'scalar', language: 'any', path: 'scalar', source: 'scalar', value: 'any' },
     description: [
       'Read the project standards in effect (.devops/standards.json over the package defaults):',
       'line lengths, function limits, magic-number settings, comment density, lint rules and',
@@ -1049,9 +1082,13 @@ export const TOOLS = [
     run: args => getSetting(projectDir(args), {
       path: args.path, language: args.language, roots: allowedRoots(),
     }),
-  },
-  {
+  }),
+  defineTool({
     name: 'config_set',
+    output: {
+      changed: 'scalar', dest: 'scalar', file: 'scalar', now: 'scalar', op: 'scalar',
+      path: 'scalar', problems: 'array', was: 'scalar', written: 'scalar',
+    },
     description: [
       'Change one project standard in .devops/standards.json: op `set` (path, value), `unset`',
       '(back to the default), `add` or `remove` (an item of a list such as lint.exclude or',
@@ -1081,7 +1118,7 @@ export const TOOLS = [
       apply: optionalBool(args, 'apply', false),
       roots: allowedRoots(),
     }),
-  },
+  }),
   {
     name: 'lint_check',
     description: [
@@ -1130,8 +1167,12 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
     run: args => lintCommands(projectDir(args), { roots: allowedRoots() }),
   },
-  {
+  defineTool({
     name: 'formal_check',
+    output: {
+      dest: 'scalar', files: 'scalar', findings: 'array', holes: 'scalar', ok: 'scalar',
+      problems: 'array', records: 'array', skipped: 'array',
+    },
     description: 'Check Lean 4 work without running Lean: find unproved goals (sorry, admit), assumed axioms and the places a proof does not cover (native_decide, unsafe, extern or implemented_by, partial def) in .lean files, and, with `push`, validate the Push JSON `formal` rows (claim, status, covers path:line, notCovers, lean and writeup files inside the project, a counterexample test for a disproved claim, and no hole in a file marked proved). QA and Reviewers run it when Lean is on; it does not replace `lake build`, which runs in the sandbox. Read-only.',
     inputSchema: {
       type: 'object',
@@ -1140,16 +1181,26 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true },
     run: args => formalCheck(projectDir(args), { paths: args.paths, push: args.push, roots: allowedRoots() }),
-  },
-  {
+  }),
+  defineTool({
     name: 'cleanup_brief',
+    output: {
+      constraints: 'array', defaultedGoals: 'scalar', defaults: 'object', dest: 'scalar',
+      generic: 'scalar', goals: 'array', notScanned: 'array', scope: 'object', statement: 'scalar',
+      thresholds: 'object', unrecognized: 'array',
+    },
     description: 'Turn a plain-English cleanup statement (for example "reduce the comments in src/api, call one function instead of the repeated code, split functions over 40 lines, do not touch vendor") into a brief: goals (comments, duplicates, split, dead code, naming), scope (paths named that exist, and exclusions), thresholds, constraints (the standing ones plus your own sentences) and any sentence not understood. Show it to the person and ask about `unrecognized` before scanning. Read-only.',
     inputSchema: { type: 'object', properties: { dest, statement: { type: 'string', maxLength: 2000 } }, required: ['statement'], additionalProperties: false },
     annotations: { readOnlyHint: true },
     run: args => parseStatement(args.statement, projectDir(args), allowedRoots()),
-  },
-  {
+  }),
+  defineTool({
     name: 'cleanup_scan',
+    output: {
+      candidateCount: 'scalar', candidates: 'array', compare: 'object', dest: 'scalar',
+      goals: 'array', note: 'scalar', scope: 'object', snapshot: 'object', summary: 'object',
+      thresholds: 'object', unsupportedLanguages: 'object',
+    },
     description: 'Find cleanup candidates in the project: duplicated blocks (with every location and the number of lines), functions over the length, nesting or parameter limits, flag arguments, functions named for two jobs, magic numbers, vague names, type checks that make code closed to extension, overrides that refuse what the parent promises (Liskov), and noisy or commented-out code, ranked by payoff, with a suggested refactor for each. Give `statement` to scan what a plain-English statement asks for, or `goals`/`paths`/`exclude`/`thresholds` directly. `save` stores the summary under a name in devops-skill/thoughts/non-final/; `compare` shows the change against a saved one (use it after the cleanup to prove the numbers improved and nothing got worse). Heuristic and read-only apart from `save`; it runs no program.',
     inputSchema: {
       type: 'object',
@@ -1176,7 +1227,7 @@ export const TOOLS = [
       if (typeof args.compare === 'string') result.compare = snapshot(dest, args.compare, result)
       return result
     },
-  },
+  }),
   defineTool({
     name: 'allocation_plan',
     output: { parallel: 'object', task: 'scalar', teams: 'array', totals: 'object' },
@@ -1256,13 +1307,17 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => guidance(projectDir(args), { apply: optionalBool(args, 'apply', false), roots: allowedRoots() }),
   },
-  {
+  defineTool({
     name: 'ghas_plan',
+    output: {
+      applied: 'scalar', codeqlLanguages: 'array', dest: 'scalar', ecosystems: 'array',
+      files: 'array', humanOnly: 'scalar', requiredChecks: 'array', warnings: 'array',
+    },
     description: 'Set up GitHub Advanced Security for this project: plan (and with apply=true write) .github/workflows/codeql.yml for the detected languages, dependency-review.yml, .github/dependabot.yml for the package managers found, SECURITY.md, plus .devops/ghas/commands.md (repository settings as gh commands for the HUMAN to run) and a ruleset template. Existing files are kept unless force=true. Changes nothing on GitHub.',
     inputSchema: { type: 'object', properties: { dest, branch: { type: 'string', description: 'Default branch name (default main).' }, apply: { type: 'boolean' }, force: { type: 'boolean' } }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => ghasPlan(projectDir(args), { branch: typeof args.branch === 'string' ? args.branch : 'main', apply: optionalBool(args, 'apply', false), force: optionalBool(args, 'force', false), roots: allowedRoots() }),
-  },
+  }),
   defineTool({
     name: 'board_create_sprint',
     output: { id: 'scalar' },
@@ -1324,8 +1379,9 @@ export const TOOLS = [
       board: moveGoal(board, { goal: args.goal, state: args.state, at: now() }),
     })),
   }),
-  {
+  defineTool({
     name: 'handoff_send',
+    output: { id: 'scalar' },
     description: 'Send a handoff payload (see references/handoff-payloads.md).',
     inputSchema: {
       type: 'object',
@@ -1342,7 +1398,7 @@ export const TOOLS = [
       afterHandoff(projectDir(args), args.payload)
       return sent
     },
-  },
+  }),
   defineTool({
     name: 'handoff_route',
     output: NO_RESULT,
@@ -1672,8 +1728,9 @@ export const TOOLS = [
       }),
     })),
   }),
-  {
+  defineTool({
     name: 'goal_done',
+    output: { id: 'scalar' },
     description: [
       '"done" on the Done-chain step a goal waits for, after the same caller\'s merge-ok',
       '(goal_merge): the peer verifies, the lead signs (filing the done report), the',
@@ -1712,7 +1769,7 @@ export const TOOLS = [
       const final = finalizeGoal(args, args.goal)
       return final === undefined ? signed : { ...signed, final }
     },
-  },
+  }),
   defineTool({
     name: 'goal_raise',
     output: NO_RESULT,
@@ -1737,8 +1794,9 @@ export const TOOLS = [
       }),
     })),
   }),
-  {
+  defineTool({
     name: 'goal_signoff',
+    output: { id: 'any' },
     description: [
       "The lead step's done (goal_done does the same for every step): the team lead",
       '(`caller`), or another member when the lead wrote the goal, after its merge-ok, once',
@@ -1759,7 +1817,7 @@ export const TOOLS = [
       sprint: args.sprint, goal: args.goal, lead: args.caller, team: args.team,
       members: signerMembers(board, args), at: now(), waivers: waiversOf(args),
     })),
-  },
+  }),
   defineTool({
     name: 'report_prepare',
     output: NO_RESULT,
@@ -2443,8 +2501,9 @@ export const TOOLS = [
       return orch.runWord(projectDir(args), 'status', claimed(args))
     },
   }),
-  {
+  defineTool({
     name: 'goal_vision',
+    output: { goal: 'scalar', notes: 'scalar' },
     description: [
       'A vision note on a goal from the BA or the lead (`source`), reading what the client',
       'said. The client\'s own words are added by the person with /devops vision. Notes show on',
@@ -2465,9 +2524,10 @@ export const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'goal-vision', claimed(args))
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'deadlock_scan',
+    output: { reworkLimit: 'scalar', stalled: 'array' },
     description: [
       'Goals that have stopped moving: unchanged across standups of their team, or sent back',
       'the rework limit (3 by default) times, and not yet raised. Each carries `next`, the rung',
@@ -2478,7 +2538,7 @@ export const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'deadlock-scan', claimed(args))
     },
-  },
+  }),
   {
     name: 'rework_escalate',
     description: [
@@ -2897,8 +2957,9 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'packages', claimed(args)),
   },
-  {
+  defineTool({
     name: 'deadlock_raise',
+    output: { id: 'scalar' },
     description: [
       'The team lead (`caller`) raises a stalled goal, with the reason. The record notes',
       'whether the goal already has a vision the lead can read; the Business Analyst decides',
@@ -2917,7 +2978,7 @@ export const TOOLS = [
     run: args => {
       return orch.runWord(projectDir(args), 'deadlock-raise', claimed(args))
     },
-  },
+  }),
   defineTool({
     name: 'deadlock_resolve',
     output: NO_RESULT,
@@ -3046,8 +3107,12 @@ export const TOOLS = [
       return orch.runWord(projectDir(args), 'loop-advance', claimed(args), options)
     },
   },
-  {
+  defineTool({
     name: 'goal_trail',
+    output: {
+      files: 'array', final: 'scalar', finalBy: 'scalar', finalized: 'object', goal: 'scalar',
+      steps: 'array',
+    },
     description: [
       'An item\'s progress and file updates: each hand-off with its signer and the side',
       'branch\'s commit, tree and changed files, each Done-chain signature, and, once the',
@@ -3064,7 +3129,7 @@ export const TOOLS = [
       ...goalTrail(readBoard(args), args.goal),
       finalized: readLedger(args).finals?.[args.goal] ?? null,
     }),
-  },
+  }),
   defineTool({
     name: 'catalog_finalize',
     output: {
@@ -3180,8 +3245,13 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'hours'),
   },
-  {
+  defineTool({
     name: 'clock_status',
+    output: {
+      clock: 'array', day: 'scalar', due: 'array', items: 'array', label: 'scalar', next: 'array',
+      person_in: 'any', sprint: 'scalar', started: 'scalar', text: 'scalar', tick: 'scalar',
+      waiting_on: 'array',
+    },
     description: [
       'The shared virtual clock: sprint, day (1-10, Mon-Fri), tick (15 virtual minutes, 32 a',
       'day, 9 to 5), the meetings due now and next (each with its id `meeting-xxxxxx`, its old',
@@ -3194,7 +3264,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'clock'),
-  },
+  }),
   {
     name: 'meeting_brief',
     description: [
@@ -3218,8 +3288,12 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'meeting-brief'),
   },
-  {
+  defineTool({
     name: 'clock_advance',
+    output: {
+      carry: 'array', clock: 'scalar', delayed: 'array', due: 'array', moved: 'scalar',
+      notes: 'array', stop: 'object', waiting_on: 'array',
+    },
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
       'tick passes only when every seat with open work has finished it (lockstep), no meeting',
@@ -3240,9 +3314,12 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'clock-advance'),
-  },
-  {
+  }),
+  defineTool({
     name: 'clock_report',
+    output: {
+      clock: 'scalar', deferred: 'scalar', item: 'object', recorded: 'scalar', skipped: 'scalar',
+    },
     description: [
       'Record your working ticks on your own work item (8 ticks are one story point), or',
       '`points`; `done` marks the item finished. With `idle` and no work, record ticks spent',
@@ -3267,7 +3344,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'clock-report'),
-  },
+  }),
   {
     name: 'schedule_status',
     description: [
@@ -3447,8 +3524,9 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'reassign'),
   },
-  {
+  defineTool({
     name: 'goal_status',
+    output: { goal: 'scalar', status: 'scalar' },
     description: [
       'The status of a goal in the client\'s words: triaged, open, in-development,',
       'testing, ready-to-test, qa, closed-pending-on-human-check or closed.',
@@ -3461,9 +3539,10 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'status'),
-  },
-  {
+  }),
+  defineTool({
     name: 'goal_concern',
+    output: { concerns: 'object', goal: 'scalar' },
     description: [
       'Orchestration only: record where a goal\'s bug was found or fixed (branch, commit,',
       'tree); each kind is overwritten and the old value is kept in the log.',
@@ -3484,9 +3563,10 @@ export const TOOLS = [
       onlyOrchestration('records where a goal was found or fixed')
       return runAsSeat(args, 'concern')
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'closure_show',
+    output: { level: 'scalar', levels: 'object' },
     description: [
       'The closure level now in force and the ladder of levels (all, bugs-evidenced,',
       'basic-evidenced, all-but-risky); only the person sets it, by typing /devops',
@@ -3495,7 +3575,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'closure'),
-  },
+  }),
   {
     name: 'project_map',
     description: [
@@ -3544,8 +3624,12 @@ export const TOOLS = [
     run: args => checkBoundaries(projectDir(args),
       { base: args.base, engine: args.engine, roots: allowedRoots() }),
   }),
-  {
+  defineTool({
     name: 'gitdiagram_read',
+    output: {
+      available: 'scalar', diagramUrl: 'scalar', explanation: 'scalar', matches: 'scalar',
+      mermaid: 'scalar', note: 'scalar', repository: 'scalar', status: 'scalar',
+    },
     description: [
       'Optional: read a stored architecture diagram (explanation, components, Mermaid) of a PUBLIC',
       'GitHub repository from the hosted GitDiagram MCP, for a dependency or reference project; or',
@@ -3562,7 +3646,7 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
     run: args => gitdiagram(args),
-  },
+  }),
   {
     name: 'project_digest',
     description: [
@@ -3628,8 +3712,9 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => runAsSeat(args, 'strictness'),
   },
-  {
+  defineTool({
     name: 'goal_close',
+    output: { by: 'any', closed: 'scalar', evidence: 'any', goal: 'scalar', level: 'any' },
     description: [
       'Orchestration only: propose closing a goal; it closes only when the closure level',
       'allows it with evidence the board can check, or the client has signed.',
@@ -3664,9 +3749,13 @@ export const TOOLS = [
       onlyOrchestration('proposes a close')
       return runAsSeat(args, 'close')
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'duty_run',
+    output: {
+      assigned: 'array', idle: 'array', lent: 'object', line: 'scalar', plan: 'array',
+      registry: 'array', roles: 'array', temporary: 'array',
+    },
     description: [
       'Orchestration only: list the idle seats, and with assign true give each temporary',
       'work in another role. With signer GOAL, lend one idle seat that did not write the',
@@ -3687,7 +3776,7 @@ export const TOOLS = [
       onlyOrchestration('may run duty')
       return runAsSeat(args, 'duty')
     },
-  },
+  }),
   {
     name: 'seat_move',
     description: [
@@ -3739,8 +3828,9 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true },
     run: args => runAsSeat(args, 'fire'),
   },
-  {
+  defineTool({
     name: 'fire_pending',
+    output: { pending: 'array' },
     description: [
       'Orchestration: the firings a Business Analyst sent that you have not carried out yet,',
       'each with the brief to stop the fired seat\'s session and start its replacement.',
@@ -3749,7 +3839,7 @@ export const TOOLS = [
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'fire'),
-  },
+  }),
   ...memoryTools({ dest, projectDir, seatCaller }),
   {
     name: 'roles_balance',
@@ -4424,8 +4514,12 @@ function changedBoard(args, change, view) {
 }
 
 const CHANGE_TOOLS = [
-  {
+  defineTool({
     name: 'idea_raise',
+    output: {
+      by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', raised: 'scalar',
+      state: 'scalar', text: 'scalar',
+    },
     description: [
       'Raise a better idea on a goal before changing course (S-26). It goes to the team lead,',
       'then the BA, then the client through the BA if needed. Nothing on the goal changes: the',
@@ -4441,9 +4535,13 @@ const CHANGE_TOOLS = [
     run: args => changedBoard(args,
       board => raiseIdea(board, { goal: args.goal, text: args.text, by: seatCaller(), at: now() }),
       (board, made) => board.ideas[made.id]),
-  },
-  {
+  }),
+  defineTool({
     name: 'idea_lead_decide',
+    output: {
+      by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
+      raised: 'scalar', state: 'scalar', text: 'scalar',
+    },
     description: [
       'The team lead forwards an idea to the BA (`forward`) or declines it with a reason',
       '(`decline`).',
@@ -4464,9 +4562,13 @@ const CHANGE_TOOLS = [
         board => leadDecides(board, { ...decided, by: seatCaller(), at: now() }),
         board => board.ideas[args.id])
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'idea_ba_decide',
+    output: {
+      ba: 'object', by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
+      raised: 'scalar', state: 'scalar', text: 'scalar',
+    },
     description: [
       'The BA decides an idea after checking its records and the product vision (read them with',
       'ideas_list and the idea id). `basis` says what the decision rests on. `approve` updates',
@@ -4490,9 +4592,13 @@ const CHANGE_TOOLS = [
         board => analystDecides(board, { ...decided, by: seatCaller(), at: now() }),
         board => board.ideas[args.id])
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'ideas_list',
+    output: {
+      documents: 'array', idea: 'object', ideas: 'any', vision: 'array', with_ba: 'any',
+      with_client: 'any', with_lead: 'any',
+    },
     description: [
       'The ideas on the board and whose turn each is. With `id`: that idea with the goal\'s',
       'vision notes and the BA\'s documents, which the BA reads before deciding. Changes nothing.',
@@ -4503,9 +4609,13 @@ const CHANGE_TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => (args.id === undefined
       ? ideasView(readBoard(args)) : ideaBrief(readBoard(args), args.id)),
-  },
-  {
+  }),
+  defineTool({
     name: 'client_message',
+    output: {
+      ba: 'scalar', checked: 'array', forwarded: 'scalar', goal: 'scalar', history: 'array',
+      id: 'scalar', state: 'scalar', text: 'scalar',
+    },
     description: [
       'Orchestration forwards something the client said to the BA (S-27), on a goal when it is',
       'about one. The BA then looks in the sprint documents, asks the team leads, and only then',
@@ -4523,9 +4633,13 @@ const CHANGE_TOOLS = [
         text: args.text, goal: args.goal ?? null, ba: orch.analystOf(dirOf(args)), at: now(),
       }),
       (board, made) => board.clientMessages[made.id]),
-  },
-  {
+  }),
+  defineTool({
     name: 'client_message_step',
+    output: {
+      answer: 'object', ba: 'scalar', checked: 'array', document: 'scalar', forwarded: 'scalar',
+      goal: 'scalar', history: 'array', id: 'scalar', state: 'scalar', text: 'scalar',
+    },
     description: [
       'One step of the BA\'s lookup for a client message, in order: `docs` (the sprint',
       'documents), then `leads` (the team leads), then `client`. With `found` and `answer` the',
@@ -4549,15 +4663,16 @@ const CHANGE_TOOLS = [
         board => analystStep(board, { ...stepped, by: seatCaller(), at: now() }),
         board => board.clientMessages[args.id])
     },
-  },
-  {
+  }),
+  defineTool({
     name: 'client_messages',
+    output: { messages: 'array', with_ba: 'array', with_client: 'array' },
     description:
       'The client\'s messages, those the BA still works and those waiting for the client.',
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => messagesView(readBoard(args)),
-  },
+  }),
   {
     name: 'staffing_plan',
     description: [
