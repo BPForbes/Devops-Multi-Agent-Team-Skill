@@ -779,7 +779,10 @@ function ownedPaths(dest, { shareConfig }) {
     const own = hostFiles(host).filter(f => isOwnCopy(path.join(dest, f.rel), f.text))
     owned.push(...own.map(f => f.rel))
     if (host === '.cursor') {
-      owned.push('.cursor/hooks.json', '.cursor/hooks/pre-push')
+      const hooks = path.join(dest, '.cursor/hooks.json')
+      const prePush = path.join(dest, '.cursor/hooks/pre-push')
+      if (isOwnCopy(hooks, cursorHooksText(dest))) owned.push('.cursor/hooks.json')
+      if (isOwnCopy(prePush, prePushText(dest))) owned.push('.cursor/hooks/pre-push')
     }
   }
   owned.push(...ownedLocalFiles(dest))

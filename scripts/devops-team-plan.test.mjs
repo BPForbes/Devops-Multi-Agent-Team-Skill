@@ -192,6 +192,25 @@ test('the team gate allows what it cannot read', () => {
   assert.equal(run.status, 0, 'the hook itself fails open')
   assert.deepEqual(idsOf({ task: { subject: 'work-00abcd for goal-00ef12' } }),
     { goal: 'goal-00ef12', work: 'work-00abcd' })
+  assert.deepEqual(idsOf({ task: 'start work-00abcd for goal-00ef12' }),
+    { goal: 'goal-00ef12', work: 'work-00abcd' })
+})
+
+test('a seat.profile keeps a registry job in the job fields and a schema role', () => {
+  const fixture = allocated()
+  const team = plan(fixture).teammates[0]
+  const known = [...fixture.known, {
+    agent: 'agent-0c1c1c', team: team.team, teams: [team.team], roles: ['ci'], lead: false,
+  }]
+  const out = teamPlan(fixture.board, fixture.loop, { known, enabled: true })
+  const profile = out.teammates.find(each => each.team === team.team)
+    .profiles.find(row => row.body.agent === 'agent-0c1c1c')
+  assert.equal(profile.body.role, 'coder')
+  assert.equal(profile.body.initial_job, 'ci')
+  assert.equal(profile.body.primary_job, 'ci')
+  assert.equal(validateEnvelope(profile, {
+    lead: team.seat, seats: [team.seat, 'agent-0c1c1c'],
+  }).ok, true)
 })
 
 test('the team gate rolls back a task for a team past the cap', (t) => {

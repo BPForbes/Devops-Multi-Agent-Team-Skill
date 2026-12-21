@@ -77,6 +77,19 @@ test('cursor writes hooks that call the existing gate, effort and push-gate scri
   assert.equal(has(dir, '.cursor/rules/comments.mdc'), true)
 })
 
+test('a custom Cursor hook file stays visible to git', () => {
+  const dir = project()
+  install({ dest: dir, target: 'cursor', kit: false })
+  fs.writeFileSync(path.join(dir, '.cursor/hooks.json'), '{"version":1,"hooks":{}}\n')
+  install({ dest: dir, target: 'cursor', kit: false })
+  const exclude = fs.readFileSync(path.join(dir, '.git/info/exclude'), 'utf8')
+  assert.doesNotMatch(exclude, /\.cursor\/hooks\.json/)
+  const status = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], {
+    cwd: dir, encoding: 'utf8',
+  })
+  assert.match(status.stdout, /\.cursor\/hooks\.json/)
+})
+
 test('codex writes TOML agents and one team block in AGENTS.md, kept on a rerun', () => {
   const dir = project({ 'AGENTS.md': '# Project\n\nOwn notes.\n' })
   install({ dest: dir, target: 'codex', kit: false })

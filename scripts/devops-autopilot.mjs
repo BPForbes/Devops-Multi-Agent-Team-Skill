@@ -605,6 +605,11 @@ export const seatEnv = (seat, team) => ({ DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM
 
 const jobOf = entry => entry.roles.find(role => role !== 'manager') ?? entry.roles[0]
 
+const PROFILE_ROLES = Object.freeze([
+  'researcher', 'coder', 'reviewer', 'qa', 'security', 'manager', 'server', 'human',
+])
+const profileRole = job => PROFILE_ROLES.includes(job) ? job : 'coder'
+
 const onTeam = (known, team) => known.filter(entry => (entry.teams ?? [entry.team]).includes(team))
 
 function checked(envelope, bound) {
@@ -619,7 +624,7 @@ function seatProfile(entry, team, lead, tick) {
     v: 1, kind: 'seat.profile', id: `seat-${entry.agent.slice(-6)}`,
     from: { agent: lead, role: 'manager', team }, sent_tick: tick,
     body: {
-      agent: entry.agent, team, role, initial_job: role, primary_job: role,
+      agent: entry.agent, team, role: profileRole(role), initial_job: role, primary_job: role,
       temp_job: null, status: 'active', capacity_points: OPEN_WORK_LIMIT,
       key_id: `key-${entry.agent.slice(-6)}`, active_tasks: [],
     },

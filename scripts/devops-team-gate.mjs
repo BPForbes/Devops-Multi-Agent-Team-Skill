@@ -33,8 +33,10 @@ export function parseInput(text) {
 
 /** The first goal and work ids the task's own fields name, flat or under `task`. */
 export function idsOf(input) {
-  const sources = [input, input.task ?? {}]
-  const text = sources.flatMap(source => TASK_FIELDS.map(field => source[field]))
+  const nested = input.task !== null && typeof input.task === 'object' ? input.task : {}
+  const sources = [input, nested]
+  const named = sources.flatMap(source => TASK_FIELDS.map(field => source[field]))
+  const text = [...named, typeof input.task === 'string' ? input.task : '']
     .filter(value => typeof value === 'string').join('\n')
   return { goal: text.match(GOAL_RE)?.[0], work: text.match(WORK_RE)?.[0] }
 }
