@@ -124,8 +124,11 @@ above applies. Limits:
 
 - teammates need an interactive session; a headless (`-p`) run starts them
   as ordinary subagents;
-- one team per session, no nested teams, and every teammate shares the
-  lead's working directory, so coders still work in their own worktrees;
+- one team per session, and no team inside a team; a teammate is the
+  whole team and starts one subagent per role or seat on that team
+  (`docs/epic12-nesting.md`);
+- every teammate shares the lead's working directory, so coders still
+  work in their own worktrees;
 - each teammate costs about a full session.
 
 To move a seat to another team, stop its teammate after it wrote its
