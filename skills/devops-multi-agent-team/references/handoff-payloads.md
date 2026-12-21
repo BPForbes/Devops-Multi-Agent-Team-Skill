@@ -83,6 +83,10 @@ the addressee can acknowledge or close.
 | `review-to-qa` | Reviewer | QA | QA's pod differs |
 | `qa-to-security` | QA | Security | Security's pod differs |
 | `security-signoff` | Security | BA | `result` is `clear` or `blocked` |
+
+A `qa-to-security` item arrives on the Security team's board already
+`in_security` (also on a resend after a send-back), so a team of Security seats
+alone can sign it off. Every other hand-off arrives `queued`.
 | `ba-signoff` | BA | Orchestration | pass; carries artifacts |
 | `ba-send-back` | BA | Coder | the pods differ; send-back |
 | `human-signoff` | Human | Orchestration | pass; the signature stays `chain.signature` |

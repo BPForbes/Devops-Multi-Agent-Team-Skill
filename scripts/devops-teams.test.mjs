@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  needsAttention, openBoard, teamIntake, teamMove, teamSignOff,
+  needsAttention, openBoard, receiveHandoffItem, teamIntake, teamMove, teamSignOff,
 } from './devops-teams.mjs'
 
 const TEAM = 'team-1a2b3c'
@@ -96,4 +96,21 @@ test('a member without the manager role cannot read the lead view', () => {
   ] }).board
   assert.equal(needsAttention(opened, 'agent-coder').ok, false)
   assert.equal(needsAttention(opened, 'agent-lead').ok, true)
+})
+
+test('a QA pass to Security arrives in security review, also on a resend', () => {
+  const payload = {
+    kind: 'qa-to-security', item: 'item-aa11bb', goal: 'goal-7f0a12',
+    from: { job: 'qa' }, to: { team: TEAM, job: 'security' },
+  }
+  const first = receiveHandoffItem(open(), {}, payload, 'handoff-1')
+  assert.equal(first.board.items[0].state, 'in_security')
+  const signed = teamSignOff(first.board, 'agent-sec', { item: payload.item })
+  assert.equal(signed.ok, true)
+  const back = teamMove(first.board, 'agent-sec', { item: payload.item, to: 'in_progress' })
+  const again = receiveHandoffItem(back.board, {}, payload, 'handoff-2')
+  assert.equal(again.board.items[0].state, 'in_security')
+  assert.equal(again.board.items.length, 1)
+  const other = receiveHandoffItem(open(), {}, { ...payload, kind: 'review-to-qa' }, 'h-3')
+  assert.equal(other.board.items[0].state, 'queued')
 })

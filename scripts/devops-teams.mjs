@@ -101,10 +101,24 @@ function handoffJob(payload) {
   return payload.from?.job
 }
 
+// A QA pass to Security: the item was reviewed and QA-checked by the sender,
+// and a Security team has no seat that could make those moves again.
+const TO_SECURITY = 'qa-to-security'
+const BEFORE_SECURITY = new Set(['queued', 'assigned', 'in_progress', 'in_review', 'in_qa'])
+
+/** The item already on this board, moved to security review on a QA pass. */
+function received(board, id, payload) {
+  const items = board.items.map(item =>
+    (item.id === id && payload.kind === TO_SECURITY && BEFORE_SECURITY.has(item.state)
+      ? { ...item, state: 'in_security' } : item))
+  return { ok: true, board: { ...board, items }, item: id }
+}
+
 /**
  * Writes a cross-team hand-off onto the receiving team's board through the
- * same admit path as teamIntake. The item stays queued; the receiving lead
- * assigns it. A second write of the same item is a no-op.
+ * same admit path as teamIntake. The item stays queued and the receiving lead
+ * assigns it, except a QA pass to Security, which arrives in security review.
+ * A second write of the same item adds nothing.
  */
 export function receiveHandoffItem(board, project, payload, handoffId) {
   if (board.team !== payload.to?.team) {
@@ -121,9 +135,10 @@ export function receiveHandoffItem(board, project, payload, handoffId) {
   })
   if (!admitted.ok) return { ok: false, reason: admitted.errors.join('; ') }
   if (board.items.some(i => i.id === admitted.item.id)) {
-    return { ok: true, board, item: admitted.item.id }
+    return received(board, admitted.item.id, payload)
   }
-  return placeItem(board, admitted.item, { handoff: handoffId })
+  const state = payload.kind === TO_SECURITY ? { state: 'in_security' } : {}
+  return placeItem(board, admitted.item, { handoff: handoffId, ...state })
 }
 
 /** Moves an item as one of the caller's roles: the first held role the move is allowed for. */

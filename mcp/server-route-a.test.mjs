@@ -139,17 +139,9 @@ async function securitySignsOff({ root, security }, goal) {
   // The client host of the lead's server is the member's too.
   assert.notEqual(readBoard(root).handoffs[id].host, 'unknown')
   const boardFile = path.join(root, '.devops', 'teams', `${security.team}.json`)
-  const file = JSON.parse(fs.readFileSync(boardFile, 'utf8'))
-  if (!file.items.some(item => item.id === ITEM)) {
-    await ok(security.env, 'team_item_add', {
-      team: security.team, caller: agent, item: ITEM, goal, job: 'security',
-      acceptance: ['reviewed'], points: 1,
-    })
-  }
+  // QA's hand-off put the item in security review: no hand edit is needed.
   const held = JSON.parse(fs.readFileSync(boardFile, 'utf8'))
-  // A judge team's board has no seat that can move an item to security review.
-  held.items.find(item => item.id === ITEM).state = 'in_security'
-  fs.writeFileSync(boardFile, JSON.stringify(held))
+  assert.equal(held.items.find(item => item.id === ITEM).state, 'in_security')
   await ok(security.env, 'team_item_signoff', {
     team: security.team, caller: agent, item: ITEM,
   })
