@@ -37,36 +37,43 @@ const MEASURED = 'measured'
 /**
  * A work row's estimate in points: low, likely and high. An hours budget is
  * converted at 2 hours a point. A budget stored with no range (an old call)
- * takes its amount as likely with the cold-start range, marked `cold`. Null
- * when the row has no budget.
+ * takes its amount as likely with the cold-start range, marked `cold`; that
+ * range uses `multipliers` (measured ones, else the placeholders). Null when
+ * the row has no budget.
  */
-export function estimateOf(row) {
+export function estimateOf(row, multipliers) {
   const budget = row?.budget
   if (budget === undefined) return null
   const scale = budget.unit === 'hours' ? 1 / HOURS_PER_POINT : 1
-  const range = rangeOf({
-    low: budget.low, likely: budget.likely ?? budget.amount, high: budget.high,
-  })
+  const likely = budget.likely ?? budget.amount
+  const range = rangeOf({ low: budget.low, likely, high: budget.high }, multipliers)
   return {
     unit: budget.unit, low: range.low * scale, likely: range.likely * scale,
     high: range.high * scale, cold: range.cold || budget.cold === true,
   }
 }
 
+/** True for a stamped actual that nothing may replace. */
+export const isFinal = actual => actual !== undefined && actual.provisional !== true
+
 /**
  * Stores a closed clock item's actual ticks on its work row, beside the
  * estimate in force. The board is what the retro and the briefs read, and
  * the clock file can be absent, so the board keeps its own copy. The first
- * close wins: a second call changes nothing.
+ * close wins: a second call changes nothing, unless the first was provisional
+ * (closed by completion); then the ticks refresh and the estimate stays.
  */
 export function stampActual(board, { work, item, goalSpans = [] }) {
   const row = board.assignments?.[work]
-  if (row === undefined || item?.end === undefined || row.actual !== undefined) return board
+  if (row === undefined || item?.end === undefined || isFinal(row.actual)) return board
+  const estimate = row.actual === undefined
+    ? estimateOf(row, rangeMultipliers(closedItems(board))) : row.actual.estimate
   const next = structuredClone(board)
   next.assignments[work].actual = {
     ticks: item.ticks, points: item.points, start: item.start.clock, end: item.end.clock,
     clock_sprint: item.end.sprint, sprint: board.goals?.[row.goal]?.sprint ?? '',
-    estimate: estimateOf(row), goal_charged_ticks: chargedTicks(goalSpans),
+    estimate, goal_charged_ticks: chargedTicks(goalSpans),
+    ...(item.provisional ? { provisional: true } : {}),
     ...(item.spans === undefined ? {} : { spans: item.spans }),
   }
   return next

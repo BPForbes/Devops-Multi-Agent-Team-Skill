@@ -12,8 +12,14 @@ const PERT_SPAN = 6
  */
 export const isFlat = box => box.o[0] === box.p[1]
 
-/** Z at a budget `x` for one fixed (o, m, p). */
-export const zScore = (x, o, m, p) => (PERT_SPAN * x - o - PERT_WEIGHT * m - p) / (p - o)
+/**
+ * Z at a budget `x` for one fixed (o, m, p). With p = o the time is certain,
+ * so Z is Z_LIMIT from that value on and -Z_LIMIT below it.
+ */
+export const zScore = (x, o, m, p) => {
+  if (p === o) return x >= o ? Z_LIMIT : -Z_LIMIT
+  return (PERT_SPAN * x - o - PERT_WEIGHT * m - p) / (p - o)
+}
 
 // Five-point Gauss-Legendre nodes and weights on [-1, 1].
 const GL_OUTER = 0.9061798459
@@ -94,23 +100,27 @@ export function boxConfidence(x, box) {
 
 /** The gain of the next point as a share of the most any point can buy (0 to 1). */
 export function efficiency(x, box) {
-  // A certain size: buffer past it buys nothing.
-  if (isFlat(box)) return x > box.m[0] ? 0 : 1
+  // A certain size: no next point buys anything.
+  if (isFlat(box)) return 0
   return Math.exp(-(averageZ(x, box) ** 2) / 2)
 }
 
-/** Z-bar is exactly linear in x: a + s * x. Two evaluations fix the line. */
+/**
+ * Z-bar is exactly linear in x: a + s * x. Two evaluations fix the line. A
+ * certain time has no line (Z-bar is a step), so its slope is 0.
+ */
 export function zLine(box) {
-  if (isFlat(box)) return { a: 0, s: 0 }
   const a = averageZ(0, box)
+  if (isFlat(box)) return { a, s: 0 }
   return { a, s: averageZ(1, box) - a }
 }
 
 /** The budget that reaches confidence `p` over the box: a + s * x = zOf(p). */
 export function capacityFor(p, box) {
+  const z = zOf(p)
   if (isFlat(box)) return box.m[0]
   const { a, s } = zLine(box)
-  return (zOf(p) - a) / s
+  return (z - a) / s
 }
 
 /** A single low, likely, high range as a box with no width. */

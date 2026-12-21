@@ -11,7 +11,7 @@ import { assignWork } from './devops-board.mjs'
 import { DASHBOARD_FILE } from './devops-dashboard.mjs'
 import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import {
-  GOAL, ORCHESTRATION, SEAT, call, makeProject, readBoard, readLog, refuses,
+  GOAL, ORCHESTRATION, SEAT, call, makeProject, personCall, readBoard, readLog, refuses,
 } from './devops-acceptance-fixture.mjs'
 import {
   boardChange, draftChange, inputFor, readDraft, runWord, wordInput,
@@ -308,4 +308,16 @@ test('a satisfied loop does not allocate a waiting steering draft on advance', (
   assert.equal(out.action, 'none')
   assert.equal(Object.keys(readBoard(dest).sprints).length, sprints, 'no sprint was allocated')
   assert.equal(readDraft(dest).state, 'steering')
+})
+
+test('S-44: the satisfied word is refused while the check ledger is red', () => {
+  const { dest } = makeProject()
+  startLoopFile(dest)
+  const ledger = path.join(dest, 'devops-skill', 'thoughts', 'non-final', 'check-ledger.md')
+  fs.mkdirSync(path.dirname(ledger), { recursive: true })
+  fs.writeFileSync(ledger,
+    '2026-03-01T00:00:00Z | npm test | local | non-zero | 1 | unclassified | x | open\n')
+  assert.throws(() => personCall(dest, 'satisfied'), /check is failing: "npm test"/)
+  fs.appendFileSync(ledger, '2026-03-01T00:01:00Z | npm test | local | 0 | 1 | - | - | verified\n')
+  assert.equal(personCall(dest, 'satisfied').state, 'satisfied')
 })

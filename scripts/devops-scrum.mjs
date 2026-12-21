@@ -214,16 +214,17 @@ function planning(next, meeting, record, options) {
   const tasks = record.tasks.map(t => ({ goal: t.goal, job: t.job, title: t.title.trim() }))
   const out = { sprintGoal, goals: [...chosen], tasks, desires: clientDesires(board, chosen),
     ...(record.estimates === undefined ? {} : { estimates: record.estimates }),
-    ...commitOf(board, meeting, chosen, record.estimates) }
+    ...commitOf(board, meeting, chosen, record) }
   return askAnalyst(board, meeting, { record, out, goals: chosen, ...options })
 }
 
 /**
  * The `commit` block of Sprint Planning: Pr(fits) of the chosen goals against
  * the team's capacity record, stored with `below_confidence` when under 85%
- * (stage 3 stores it and does not refuse). None when no capacity was held.
+ * (stage 3 stores it and does not refuse). `record.confidence` replaces the
+ * 85%. None when no capacity was held.
  */
-function commitOf(board, meeting, goals, estimates) {
+function commitOf(board, meeting, goals, { estimates, confidence }) {
   const held = firstHeld(board, meeting.sprint, 'capacity', meeting.team)
   if (held?.record === undefined) return {}
   need(estimates === undefined || (Array.isArray(estimates)
@@ -232,7 +233,7 @@ function commitOf(board, meeting, goals, estimates) {
   const multipliers = rangeMultipliers(closed)
   // The correlation replaces the default (none) once enough sprints measure it.
   const rho = measuredRho(closed)
-  const plan = { capacity: held.record, goals, estimates, multipliers, rho }
+  const plan = { capacity: held.record, goals, estimates, multipliers, rho, confidence }
   return { commit: planningCommit(board, plan) }
 }
 
@@ -741,9 +742,21 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
     `${meeting.kind} is timeboxed to ${most} minutes`)
 }
 
-/** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
+/** S-10: one daily a team a virtual day; `day` is undefined without a clock. */
+function checkDailyOnce(next, meeting, day) {
+  if (meeting.kind !== 'daily' || day === undefined) return
+  const same = heldMeetings(next, { team: meeting.team, kinds: ['daily'] })
+    .find(m => m.virtual_day === day)
+  need(same === undefined,
+    `${meeting.team} already held its Daily Scrum this virtual day (${same?.id})`)
+}
+
+/**
+ * The lead holds a scheduled meeting: who attended, how long it took (within its
+ * timebox). `day` is the clock's virtual day, kept on the meeting.
+ */
 export function holdMeeting(board, args) {
-  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint, seats } = args
+  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint, seats, day } = args
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
@@ -752,7 +765,9 @@ export function holdMeeting(board, args) {
   const { sprint, team } = meeting
   checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team, waivers })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
+  checkDailyOnce(next, meeting, day)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
+  if (day !== undefined) meeting.virtual_day = day
   const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats })
   Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
   return done.board

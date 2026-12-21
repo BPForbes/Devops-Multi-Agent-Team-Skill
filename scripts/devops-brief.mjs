@@ -5,7 +5,7 @@ import { budgetOf } from './devops-budget.mjs'
 import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
   capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
-  farFromPeers, focusFactor, goalBudget, measuredRho, mvtPoint, oversizedGoals,
+  farFromPeers, focusFactor, goalBudget, isFlat, measuredRho, mvtPoint, oversizedGoals,
   pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf,
   suggest, velocityOf,
 } from './math-engine/index.mjs'
@@ -40,7 +40,8 @@ const WINDOW_LOW_CONFIDENCE = 0.5
  * does. A goal is past_stop when its next point buys under EFFICIENCY_FLOOR.
  */
 export function stopOf(box, { low, high, buffer_limit: limit, efficiency }) {
-  const windows = [[low, high], [0, limit]].filter(([lo, hi]) => hi > lo)
+  // A certain size is a step: no window has a point where buffer stops paying.
+  const windows = isFlat(box) ? [] : [[low, high], [0, limit]].filter(([lo, hi]) => hi > lo)
   const found = windows.map(([lo, hi]) => mvtPoint(lo, hi, box).c).find(c => c !== undefined)
   return { mvt_point: found ?? null, past_stop: efficiency < EFFICIENCY_FLOOR }
 }

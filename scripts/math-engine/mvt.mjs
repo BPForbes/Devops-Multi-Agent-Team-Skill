@@ -1,7 +1,7 @@
 import { Estimator } from './estimator.mjs'
 import { need } from '../devops-board.mjs'
 import { TWO_PI, phi } from './normal.mjs'
-import { boxConfidence, isFlat, zLine } from './box.mjs'
+import { isFlat, zLine } from './box.mjs'
 
 /** The share of the best possible gain below which buffer stops paying (Z-bar 1.18). */
 export const EFFICIENCY_FLOOR = 0.5
@@ -14,14 +14,17 @@ export function bufferLimit(box, floor = EFFICIENCY_FLOOR) {
   return (Math.sqrt(-2 * Math.log(floor)) - a) / s
 }
 
+/** mvtPoint of a certain time: its jump inside the window, else the nearer end. */
+function certainMvt(lo, hi, value) {
+  const c = Math.min(hi, Math.max(lo, value))
+  const average = lo < value && value <= hi ? 1 / (hi - lo) : 0
+  return { c, roots: [c], average }
+}
+
 /** The MVT point: the c in [lo, hi] where the instant gain equals the average gain. */
 export function mvtPoint(lo, hi, box) {
   need(hi > lo, 'the window ends above where it starts')
-  if (isFlat(box)) {
-    // A step, not a curve: no point has the average gain.
-    const gain = boxConfidence(hi, box).center - boxConfidence(lo, box).center
-    return { c: undefined, roots: [], average: gain / (hi - lo) }
-  }
+  if (isFlat(box)) return certainMvt(lo, hi, box.m[0])
   const { a, s } = zLine(box)
   const average = (phi(a + s * hi) - phi(a + s * lo)) / (hi - lo)
   const z = Math.sqrt(-2 * Math.log(average * Math.sqrt(TWO_PI) / s))

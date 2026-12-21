@@ -11,8 +11,8 @@ import {
   CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, STALL_ORDER, indexOf, meetingId, meetingsOf,
 } from './devops-clock.mjs'
 import {
-  boardChange, clockMeetingHeld, clockMeetingRefusal, clockTouch, inputFor, readBoard, readClock,
-  stampClosedWork, wordInput, WORD_NAMES,
+  boardChange, clockHoldRefusal, clockMeetingHeld, clockMeetingRefusal, clockTouch, inputFor,
+  readBoard, readClock, stampClosedWork, virtualDayOf, wordInput, WORD_NAMES,
 } from './devops-orchestrate.mjs'
 import { ACTIVITY_WORDS } from './devops-meeting-gate.mjs'
 import { markThinking } from './devops-effort.mjs'
@@ -619,4 +619,66 @@ test('schedule-book optional words read in every order, with and without TICKS',
   assert.deepEqual(pick(read('2', 'with', OTHER_TEAM, 'helpers', SEAT.otherLead)),
     [2, other, help])
   assert.deepEqual(pick(read('2', 'helpers', SEAT.otherLead)), [2, undefined, help])
+})
+
+/** Puts a board meeting of TEAM on the board, or updates it. */
+function boardMeeting(dest, id, more) {
+  boardChange(dest, board => {
+    board.meetings = { ...board.meetings, [id]: {
+      kind: 'planning', team: TEAM, lead: SEAT.lead, state: 'scheduled', ...more,
+    } }
+    return { board }
+  })
+}
+
+test('S-09: planning is held early only once each working attendee logged up to it', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  boardMeeting(dest, 'meeting-e09001', { kind: 'capacity' })
+  boardMeeting(dest, 'meeting-e09002')
+  const attendees = [SEAT.lead, SEAT.coder]
+  assert.equal(clockHoldRefusal(dest, 'meeting-e09001', attendees), undefined, 'it is due')
+  boardMeeting(dest, 'meeting-e09001', { kind: 'capacity', state: 'held' })
+  clockMeetingHeld(dest, 'meeting-e09001')
+  const early = clockHoldRefusal(dest, 'meeting-e09002', attendees)
+  assert.match(early, new RegExp(`${SEAT.coder} log work up to it first`))
+  assert.ok(!early.includes(SEAT.lead), 'capacity covers the lead for ticks 1-4')
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 4 })
+  assert.equal(clockHoldRefusal(dest, 'meeting-e09002', attendees), undefined, 'no deadlock')
+})
+
+test('S-13: a second refinement in week 1 does not spend week 2, even on a late retry', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const refine = { kind: 'refinement', state: 'held', virtual_day: virtualDayOf(dest) }
+  const week = day => meetingId(1, { day, tick: 2, kind: 'refinement', team: TEAM })
+  boardMeeting(dest, 'meeting-e13001', refine)
+  boardMeeting(dest, 'meeting-e13002', refine)
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13001'), week(3))
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13002'), undefined)
+  clockAt(dest, { sprint: 1, day: 8, tick: 1 })
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13002'), undefined, 'held in week 1')
+  boardMeeting(dest, 'meeting-e13003', { ...refine, virtual_day: virtualDayOf(dest) })
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13003'), week(8))
+})
+
+// S-04: the rollover notes every open item on the board, reported or not.
+test('the rollover carries open work never reported, and none closed with no done report', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  clockAt(dest, { sprint: 1, day: 10, tick: 32 })
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 1 })
+  boardChange(dest, board => {
+    Object.assign(board.assignments[work.main], { state: 'done' })
+    return { board }
+  })
+  const open = Object.entries(readBoard(dest).assignments)
+    .filter(([, row]) => row.state === 'assigned' || row.state === 'accepted')
+  for (const seat of WORKING) call(dest, 'clock-report', seat, { idle: true, ticks: 1 })
+  const out = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+  assert.equal(out.moved, 1)
+  assert.ok(open.length > 0)
+  assert.deepEqual(out.carry.map(i => i.work).sort(), open.map(([id]) => id).sort())
+  assert.ok(out.carry.every(i => i.ticks === 0 && i.seat !== undefined))
+  assert.deepEqual(readClock(dest).carried[0].items, out.carry)
 })
