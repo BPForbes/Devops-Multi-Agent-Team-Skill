@@ -12,7 +12,9 @@ import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 import './server.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
-import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
+import {
+  allocatedTo, hookKeyEnv, personCall, signGoals,
+} from '../scripts/devops-acceptance-fixture.mjs'
 import { ARTIFACTS, REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
@@ -1240,6 +1242,10 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
     const board = JSON.parse(fs.readFileSync(file, 'utf8'))
     for (const row of Object.values(board.assignments)) row.state = 'done'
     fs.writeFileSync(file, JSON.stringify(board))
+    const open = (await c.call('loop_advance')).json()
+    assert.deepEqual([open.action, open.reason], ['wait', 'team-open'], 'no goal is signed yet')
+    assert.ok(open.teamsOpen.length > 0, 'the open teams are named')
+    signGoals(root, allocatedTo(board))
     assert.equal((await c.call('loop_advance')).json().action, 'none')
   } finally {
     c.close()

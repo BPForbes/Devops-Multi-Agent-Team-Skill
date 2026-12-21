@@ -109,6 +109,27 @@ const VALID = {
   },
 }
 
+/** A seat lent from one team to another, as settleLends files it. */
+const LEND = {
+  kind: 'seat-lend', item: 'item-3c9e41', goal: 'goal-7f0a12', signed_by: 'orchestration',
+  from: { job: 'orchestrator', agent: 'orchestration', team: 'team-4d5e6f' },
+  to: { job: 'ticket-lead', agent: 'agent-0a0a0a', team: 'team-1a2b3c' },
+  reason: 'team-4d5e6f is finished', blame: null, created: '2026-11-20T10:00:00Z',
+  lend: { seat: 'agent-0c0c0c', role: 'qa', job: 'qa', work: 'work-3c9e41' },
+}
+
+test('a seat lend fits the schema, is Orchestration\'s, and no other kind carries one', () => {
+  assert.deepEqual(validateEnvelope(LEND), { ok: true, errors: [] })
+  assert.equal(validateEnvelope({ ...LEND, lend: undefined }).ok, false)
+  const seat = { ...LEND, signed_by: 'agent-0c0c0c', from: { ...LEND.from, agent: 'agent-0c0c0c' } }
+  assert.equal(validateEnvelope(seat).ok, false)
+  const triage = VALID['handoff.triage']
+  assert.equal(validateEnvelope({ ...triage, lend: LEND.lend }).ok, false)
+  const forged = { ...triage, signed_by: 'orchestration',
+    from: { ...triage.from, agent: 'orchestration' } }
+  assert.equal(validateEnvelope(forged).ok, false)
+})
+
 test('every envelope kind the schema defines has a valid example here', () => {
   for (const kind of envelopeKinds()) {
     assert.ok(kind, 'a kind is named')

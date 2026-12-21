@@ -2,7 +2,9 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
-import { HANDOFF_KINDS, isCrossTeam, makeHandoffAck, validateHandoff } from './devops-handoff.mjs'
+import {
+  HANDOFF_KINDS, isCrossTeam, isLend, makeHandoffAck, validateHandoff,
+} from './devops-handoff.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
 import { hostReviewCommand } from './devops-roles.mjs'
@@ -442,11 +444,14 @@ export function checkLeadOrMember(board, row, { by, team, members, authors, what
   return true
 }
 
-/** Hand-offs for `goal` as [id, row] since its last return to the backlog or reopening. */
+/**
+ * Hand-offs for `goal` as [id, row] since its last return to the backlog or
+ * reopening. A seat lend moves a seat, not the item, so it is never one.
+ */
 export function goalHandoffEntries(board, goal) {
   return Object.entries(board.handoffs ?? {})
     .slice(board.goals[goal]?.judged_from ?? 0)
-    .filter(([, h]) => h.payload.goal === goal)
+    .filter(([, h]) => h.payload.goal === goal && !isLend(h))
 }
 
 /** Hand-offs for `goal` since its last return to the backlog or reopening. */

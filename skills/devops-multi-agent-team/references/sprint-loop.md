@@ -39,7 +39,11 @@ answers.
 
 The client signs off on the BA's work through that report:
 
-- `/devops satisfied [NOTE]` ends the loop. No further sprint starts.
+- `/devops satisfied [NOTE]` says the work is accepted. No further sprint
+  starts. The loop ends once every team is at p = 1 and main holds every
+  pushed head; it waives no goal's signature. Until then `loop_advance` waits
+  with `team-open` and names the teams in `teamsOpen`; sign their goals with
+  `/devops push-ok`.
 - `/devops continue [ANSWER]` answers the BA's question and lifts the pause.
   Orchestration then runs `loop_advance`.
 
@@ -68,6 +72,18 @@ Once the BA has signed, the loop moves on at once, with no further step:
    With agent teams on, spawn the `team` plan instead: one teammate
    per team, at most 5, and teams past the cap when a slot frees
    ([autopilot.md](autopilot.md) section 6).
+
+**Progress.** `loop_status` gives each team's `progress`: `p` is its goals
+with the client's signature over the goals allocated to it, `finished` at 1,
+and `p` is null when nothing is allocated. `open` lists the teams below 1.
+
+**Seats lent between teams.** `loop_advance`, `duty_run` and `clock_advance`
+return `moves`, and `loop_status` the ones still running. For each: end the
+seat's subagent on `end.team` and start one on `start.team` in `start.job`.
+With agent teams on, the teammates do this from their own entry. Each lend is
+a `seat-lend` hand-off the receiving lead acknowledges
+([handoff-payloads.md](handoff-payloads.md)). A move with `returned` brings the
+seat home. A lead is never lent.
 
 ## 5. When the loop pauses
 

@@ -42,7 +42,8 @@ import {
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
 import { headsMissing, mainTrees, presenceStep, openUnblockedWork } from './devops-presence.mjs'
-import { lendMoves, loopProgress, recallLent } from './devops-progress.mjs'
+import { liveMoves, moveLine, recallLent, settleLends } from './devops-lend.mjs'
+import { loopProgress } from './devops-progress.mjs'
 import { unobservedHolders } from './devops-staffing.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
@@ -663,9 +664,8 @@ function stepContext(dest, repo = dest) {
 
 /**
  * What ending the loop needs read from state: the unblocked open work still
- * open, the heads main lacks, and the tip,
+ * open, the teams below p_t = 1, the heads main lacks, and the tip,
  * date and `stale` flag of the local main it read (git read only, no fetch).
- * Open goals do not block a client who signed: the person's word wins.
  */
 function endContext(dest, repo) {
   if (readLoop(dest)?.state !== 'satisfied') return {}
@@ -845,22 +845,26 @@ function logLending(dest, word, lines) {
   for (const line of lines) recordLog(dest, { word, caller: 'orchestration', ok: true, ...line })
 }
 
-/** Settles finished loans and lends the idle seats temporary work, in one board change. */
+/**
+ * Settles finished loans, recalls seats their home team needs again and lends
+ * the idle seats temporary work, in one board change. Each loan to another
+ * team is a hand-off; `moves` are the subagents both teams end and start.
+ */
 function lendSeats(dest, { limit } = {}) {
   const out = changeFile(dest, BOARD_FILE, emptyBoard(), current => {
     const board = normalizeBoard(current)
     const { seats: known } = knownSeats(dest, board)
     const idle = idleSeats(board, known)
-    const recall = recallLent(board, { at: now() })
-    const { board: next, ...done } = lendIdle(recall.board, { at: now(), known, limit })
-    const moves = lendMoves(recall.board, next, done.assigned, known)
-    const back = recall.recalled.map(({ seat, home }) => ({
-      note: `seat ${seat} recalled to ${home}: it has work again`,
+    const recall = recallLent(board, { at: now(), known })
+    const { board: lent, ...done } = lendIdle(recall.board, {
+      at: now(), known, limit, stay: recall.stay,
+    })
+    const { board: next, moves } = settleLends(board, lent, { at: now(), known })
+    const back = recall.recalled.map(({ seat, home, goal }) => ({
+      note: `seat ${seat} recalled to ${home}: it has work again (${goal})`,
     }))
-    const notes = moves.map(({ end, start }) => ({
-      note: `end seat ${end.seat} on ${end.team}; start a ${start.role} subagent on ${start.team}`,
-    }))
-    return { value: next, idle, ...done, moves, log: [...back, ...done.log, ...notes] }
+    const log = [...back, ...done.log, ...moves.map(move => ({ note: moveLine(move) }))]
+    return { value: next, idle, ...done, moves, log }
   })
   try {
     writeDashboard(dest)
@@ -876,11 +880,13 @@ function lendSignerTo(dest, input) {
   need(input.lend === undefined || isAgentId(input.lend), `not an agent hash: ${input.lend}`)
   const out = boardChange(dest, board => {
     const { seats: known } = knownSeats(dest, board)
-    return lendSigner(board, { goal: input.signer, seat: input.lend, at: now(), known })
+    const lent = lendSigner(board, { goal: input.signer, seat: input.lend, at: now(), known })
+    return { ...lent, ...settleLends(board, lent.board, { at: now(), known }) }
   })
   const note = `seat ${out.seat} lent to ${out.team} to sign ${input.signer}`
-  logLending(dest, 'duty', [{ note }])
-  return { lent: { seat: out.seat, team: out.team, work: out.id, goal: input.signer } }
+  logLending(dest, 'duty', [{ note }, ...out.moves.map(move => ({ note: moveLine(move) }))])
+  const lent = { seat: out.seat, team: out.team, work: out.id, goal: input.signer }
+  return { lent, moves: out.moves }
 }
 
 /** Raises the noted blockers that may not wait for the daily: a seat is free. */
@@ -935,7 +941,7 @@ function recordSeats(dest, rows, journal) {
 
 /** What a tick returns when it changed nothing because a write failed. */
 const failedTick = error => ({
-  fired: [], reissued: [], raised: [], skipped: [], moves: [], idle: [], log: [],
+  fired: [], reissued: [], raised: [], skipped: [], moves: [], lends: [], idle: [], log: [],
   failed: boundedMessage(error),
 })
 
@@ -965,25 +971,28 @@ function presenceChange(dest, board, delayed, journal) {
   const { seats: known } = knownSeats(dest, board)
   const loopBa = analystOf(dest)
   const live = liveSeats(known, { board, loopBa })
-  const { board: next, ...done } = presenceStep(board, {
+  const { board: stepped, ...done } = presenceStep(board, {
     plan: board.staffing, live, at: now(), known, loopBa, delayed,
   })
+  const { board: next, moves: lends } = settleLends(board, stepped, { at: now(), known })
   recordSeats(dest, [...done.fired, ...done.reissued], journal)
-  return { board: next, ...done }
+  const log = [...done.log, ...lends.map(move => ({ note: moveLine(move) }))]
+  return { board: next, ...done, lends, log }
 }
 
 /** The advance's lending: best effort. */
 function keepSeatsBusy(dest) {
   try {
-    if (readBoard(dest).staffing != null) presenceTick(dest)
+    const tick = readBoard(dest).staffing != null ? presenceTick(dest) : undefined
     const out = lendSeats(dest)
+    const moves = [...(tick?.lends ?? []), ...out.moves]
     logLending(dest, 'loop-advance', out.log)
     if (out.dashboardError !== undefined) {
       recordLog(dest, {
         word: 'loop-advance', caller: 'orchestration', ok: false, error: out.dashboardError,
       })
     }
-    const busy = { busy: [...out.log.map(line => line.note), ...raiseSameDay(dest)] }
+    const busy = { busy: [...out.log.map(line => line.note), ...raiseSameDay(dest)], moves }
     return out.dashboardError === undefined ? busy : { ...busy, busyError: out.dashboardError }
   } catch (error) {
     const failed = { word: 'loop-advance', caller: 'orchestration', ok: false }
@@ -995,8 +1004,8 @@ function keepSeatsBusy(dest) {
 const NO_LENDING = new Set(['none', 'paused'])
 
 /** The part of a presence tick the clock-advance result carries. */
-const presenceView = ({ fired, raised, failed }) => ({
-  fired, raised, ...(failed === undefined ? {} : { presence_error: failed }),
+const presenceView = ({ fired, raised, lends, failed }) => ({
+  fired, raised, moves: lends, ...(failed === undefined ? {} : { presence_error: failed }),
 })
 
 /**
@@ -1425,7 +1434,8 @@ const WORDS = {
     }
     const out = lendSeats(dest, { limit: Infinity })
     logLending(dest, 'duty', out.log)
-    return { idle: out.idle, assigned: out.assigned, returned: out.returned, skipped: out.skipped }
+    const { idle, assigned, returned, skipped, moves } = out
+    return { idle, assigned, returned, skipped, moves }
   },
   // A BA seat is the person's to move; seatMove refuses Orchestration for one.
   'seat-move'({ dest, input }) {
@@ -1491,8 +1501,10 @@ const WORDS = {
     const loop = readLoop(dest)
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
-    const next = nextStep(loop, readBoard(dest), stepContext(dest, repoOf(dest, input)))
-    return { ...shown, next, team: teamPlanNow(dest) }
+    const board = readBoard(dest)
+    const next = nextStep(loop, board, stepContext(dest, repoOf(dest, input)))
+    const progress = loopProgress(board)
+    return { ...shown, next, progress, moves: liveMoves(board), team: teamPlanNow(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {

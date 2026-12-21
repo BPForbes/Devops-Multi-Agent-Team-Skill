@@ -244,17 +244,20 @@ the most goals left per working seat.
 4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
    role, and the log says so.
 
-`loopDone` ends the loop only when the client has signed, main holds every
-pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
+`loopDone` ends the loop only when the client is satisfied, every team is at
+$p_t = 1$, main holds every pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
 the board's `OPEN_WORK_STATES` rows (assigned, accepted) on goals not yet
 done. Work held for a seat move, work on a done goal, and work or a goal with
-an open blocker are parked, so a blocked task never holds the loop. Open goals
-with no work started do not block a signed client, because the person's word
-outranks them. The heads are read from the local
+an open blocker are parked, so a blocked task never holds the loop. A team's
+progress is $p_t = \text{signed}_t / \text{allocated}_t$ (`progressOf`): a goal
+counts only through the client's `chain.signature` for it. `/devops satisfied`
+waives no goal's signature: while a team is below 1 the loop waits with
+`team-open` and names the teams in `teamsOpen`. A team with nothing allocated
+has no $p_t$ and holds nothing. The heads are read from the local
 `origin/main` with read-only
 git (`readGit`: a per-subcommand option allow-list, no `--output`, no
 dash-leading ref) and no fetch is made, so the read may be stale. The wait
-output carries `workOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
+output carries `workOpen`, `teamsOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
 `stale` is true when the tip is over a day old or cannot be read. Fetch, then
 advance again. A head merged together with other changes has a different tree
 and reads as missing (the same limit as the chain's `onBase`).
@@ -266,15 +269,34 @@ thread, hand-off, raise and bug tools) through the server, the typed words in
 (`markThinking`). A seat with no task of its role stays idle and is listed in
 `idle`; the ladder never invents work for it.
 
+**Lending between teams (S-69).** Each loan to another team is a `seat-lend`
+hand-off on the shared board (`settleLends` in `devops-lend.mjs`), signed by
+Orchestration, from the lending team to the receiving team's lead, who
+acknowledges it with `handoff_ack`. It carries the seat, its own role, the job
+and the work row, and is never read as a step of the item (`isLend`). The word
+that lent the seat (`loop-advance`, `duty`, `clock-advance`) returns `moves`:
+the subagent to end on one team and to start on the other; `loop-status` lists
+the live ones. The code cannot start a subagent, so the teammate or
+Orchestration carries the moves out. The rules:
+
+- A lead (of the team files, or of a team's newest allocation) is never lent.
+- With a staffing plan, a loan to another team in a job that is not the seat's
+  own is refused when its role would act with fewer seats than planned
+  (`floorRefusal`). A loan in its own role leaves the count unchanged.
+- A lent seat is recalled when its home team has a goal it did not have
+  unsigned at the lend, or waiting work of the seat's role. The pass that
+  recalls it gives it work at home only.
+- The lent seat stays a seat of its own team. The receiving team's binding
+  accepts it while the loan runs (`lentSeats`); it gains no vote there.
+
 Deliberate deviations from the plan (S-23, S-59):
 
 - The presence tick runs on each loop advance and on a clock advance that lists
   a delayed seat, not on every clock tick.
 - The new-role rung is a temporary loan: the seat keeps its role and no team is
   reorganized.
-- `loopDone` ignores open goals: a signed client ends the loop once main holds
-  the heads, because the person's word outranks them. The plan's "highest-order
-  task done" term holds only for unblocked work in flight
+- The plan's "highest-order task done" term holds only for unblocked work in
+  flight
   (`openUnblockedWork`); a blocked task is parked and the loop moves on.
 
 ### 4.2 Item state machine
@@ -1402,14 +1424,18 @@ committed; it is still to be recorded there by whoever runs the spike.
 
 **Choice.** One teammate per allocation row of the latest sprint, in row
 order. At most `MAX_TEAMMATES` (5) start; teams past the cap wait in
-`deferred`. With $k$ teams the plan starts $\min(5, k)$ teammates.
+`deferred`. With $k$ teams the plan starts $\min(5, k)$ teammates. A team at
+$p_t = 1$ is in `finished` instead: its teammate ends its run and its place
+goes to a deferred team.
 
 **Teammate.** Each has a `name` (`team-<team hash without team->`), the
 team, the lead seat, a `prompt` that tells it to start one subagent per
 seat, the lead binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`), the seat list,
 and `seat.setup` plus one `seat.profile` per seat, each checked by
-`validateEnvelope`. Route A binds the teammate to the lead seat; its
-subagents act through that binding.
+`validateEnvelope`. It also has the team's `progress` and the `moves` of seats
+lent to or by it (4.1b); a seat lent away is off its list and a seat lent to
+it is on it. Route A binds the teammate to the lead seat; its subagents act
+through that binding.
 
 **Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
 `hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;
@@ -1421,7 +1447,11 @@ on stderr) when:
 |-------|---------|
 | `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, or a lead step missing its Review, QA or Security verdicts, each unless the client waived that gate); a work row that is not accepted. |
 | `TaskCreated` | a task for a work row whose team waits past the cap, or whose team has no seat in that role. |
-| `TeammateIdle` | a team teammate going idle while any of its seats holds accepted work. |
+| `TeammateIdle` | a team teammate going idle while any of its seats holds accepted work. Work of a seat lent away counts for the receiving team. |
+
+For a finished team that holds no accepted work, `TeammateIdle` answers
+`{"continue": false, "stopReason": ...}`, so the teammate stops even when
+another hook would keep it working.
 
 Anything it cannot read, or a project with no loop, is allowed. The board's
 words (`goal_done`, `goal_signoff`, the retrospective that closes a sprint,

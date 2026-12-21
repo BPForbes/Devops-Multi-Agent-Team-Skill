@@ -1,6 +1,7 @@
 import { CEILING } from './devops-allocation.mjs'
 import { claimSideWork, claimants, idleLadder, sideNote, sideWorkItems } from './devops-idle.mjs'
 import { independenceOk, teamsOf } from './devops-ids.mjs'
+import { boardLeads, floorRefusal } from './devops-loans.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
@@ -165,19 +166,34 @@ function checkKnown(known) {
   need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
 }
 
-/** Seats with no open work, no held work and no live temporary assignment. */
+/** Seats with no open work, no held work and no live loan; a team's lead is never one. */
 export function idleSeats(board, known = []) {
   checkKnown(known)
   const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
     ...known.map(entry => entry.agent)])
   const busy = busySeats(board)
+  const leads = boardLeads(board)
   return [...seats].sort()
-    .filter(seat => !busy.has(seat)
+    .filter(seat => !busy.has(seat) && !leads.has(seat)
       && liveMarker(board, seat) === undefined && !isLead(known, seat))
 }
 
+/** The team a loan helps: the one the need falls to, else the one building the goal. */
+export const receivingTeam = (board, { goal, job }) =>
+  needTeam(board, { goal, job }) ?? buildingTeam(board, goal)
+
+/** The staffing floor for a loan to another team; a named `team` is a signer's, not a job swap. */
+function floorReason(board, { seat, job, goal, team }, known) {
+  const to = receivingTeam(board, { goal, job })
+  const stays = to === undefined || to === seatTeam(board, seat, known)
+  return stays || team !== undefined ? undefined : floorRefusal(board, { seat, job, known })
+}
+
 /** The reason the seat may not take this job on the goal; undefined when it may. */
-function lendableReason(board, { seat, job, goal }, known = []) {
+function lendableReason(board, request, known = []) {
+  const { seat, job, goal } = request
+  const floor = board.staffing == null ? undefined : floorReason(board, request, known)
+  if (floor !== undefined) return floor
   if (JUDGES.has(job)) {
     if (judgedBefore(board, seat, goal)) return `${seat} already judged ${goal}`
     return mayJudge(board, seat, goal, known) ? undefined : `${seat} cannot judge ${goal}`
@@ -196,6 +212,8 @@ export function roleOf(board, seat, known) {
 function assertLendable(board, request) {
   const { seat, by, known = [] } = request
   need(by === ORCHESTRATION, 'only orchestration lends a seat to temporary work')
+  need(!boardLeads(board).has(seat) && !isLead(known, seat),
+    `${seat} is not idle: it leads its team, and a lead is never lent`)
   need(idleSeats(board, known).includes(seat), `${seat} is not idle: it holds work or a loan`)
   need(roleOf(board, seat, known) !== undefined, `${seat} has no role to return to`)
   const reason = lendableReason(board, request, known)
@@ -402,7 +420,7 @@ export function stageRoles(board, goals = Object.keys(board.goals)) {
 }
 
 /** True when assignWork would accept the seat for this need; it owns the team independence rule. */
-function canTake(board, seat, { goal, job }, known) {
+export function canTake(board, seat, { goal, job }, known) {
   try {
     if (lendableReason(board, { seat, job, goal }, known) !== undefined) return false
     const team = teamFor(board, seat, known, { goal, job })
@@ -521,11 +539,16 @@ export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known
     working: teamSeats(board), claimed: claimants(board, claims) }
 }
 
-/** The idle algorithm's moves for the idle seats of `goals`: tasks and side work. */
-function idleMoves(given, { goals, known, limit, at }) {
+/**
+ * The idle algorithm's moves for the idle seats of `goals`: tasks and side
+ * work. `stay` maps a seat just recalled to its home, the only team it may help.
+ */
+function idleMoves(given, { goals, known, limit, at, stay = new Map() }) {
   const board = settleLoans(given).board
   const input = idleInput(board, { goals, known, at })
-  const fits = (seat, { goal, job }) => canTake(board, seat.id, { goal, job }, known)
+  const home = (seat, task) => !stay.has(seat.id)
+    || receivingTeam(board, task) === stay.get(seat.id)
+  const fits = (seat, task) => home(seat, task) && canTake(board, seat.id, task, known)
   return { board, moves: idleLadder({ ...input, fits, limit }).moves }
 }
 
@@ -586,11 +609,15 @@ function lentNotes(plan, assigned) {
     ])
 }
 
-/** One lending pass: returns seats whose loan ended, then lends the idle seats the plan finds. */
-export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
+/**
+ * One lending pass: returns seats whose loan ended, then lends the idle seats
+ * the plan finds; a seat in `stay` only to its home.
+ */
+export function lendIdle(board, options) {
+  const { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE, stay } = options
   const after = settleLoans(board, at)
   const goals = Object.keys(after.board.goals)
-  const { moves } = idleMoves(after.board, { goals, known, limit, at })
+  const { moves } = idleMoves(after.board, { goals, known, limit, at, stay })
   const plan = moves.filter(move => move.task !== null)
     .map(move => planEntry(after.board, move.seat, move.task, known))
   const done = applyDuty(after.board, plan, { at, mint, known })

@@ -5,6 +5,9 @@ import { resolveScope } from './devops-catalog.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { isAgentId } from './devops-ids.mjs'
 import { goalsOfRole } from './devops-duty.mjs'
+import { lendMove } from './devops-lend.mjs'
+import { liveLends } from './devops-loans.mjs'
+import { progressOf } from './devops-progress.mjs'
 import {
   agentNameOf, leadBriefLine, registryError, roleEntry, standardRoles,
 } from './devops-roles.mjs'
@@ -643,12 +646,13 @@ function checked(envelope, bound) {
 
 function seatProfile(entry, team, lead, tick) {
   const role = jobOf(entry)
+  const primary = entry.primary ?? role
   return checked({
     v: 1, kind: 'seat.profile', id: `seat-${entry.agent.slice(-6)}`,
     from: { agent: lead, role: 'manager', team }, sent_tick: tick,
     body: {
-      agent: entry.agent, team, role: profileRole(role), initial_job: role, primary_job: role,
-      temp_job: null, status: 'active', capacity_points: OPEN_WORK_LIMIT,
+      agent: entry.agent, team, role: profileRole(role), initial_job: role, primary_job: primary,
+      temp_job: primary === role ? null : role, status: 'active', capacity_points: OPEN_WORK_LIMIT,
       key_id: `key-${entry.agent.slice(-6)}`, active_tasks: [],
     },
   }, { lead, seats: [lead, entry.agent] })
@@ -665,7 +669,41 @@ function seatStart(board, entry, { team, lead, sprint, row }) {
   }
 }
 
-function teamPrompt(team, lead, sprint, seats) {
+/**
+ * The seats that work under `team` now: its members, less those lent away,
+ * and the seats other teams lent it, each in the job of its loan (S-69).
+ */
+function workingSeats(team, { known, lends }) {
+  const joined = lends.filter(lend => lend.to === team).map(({ seat, role, job }) => ({
+    agent: seat, team, teams: [team], roles: [job], primary: role, lead: false,
+  }))
+  const moved = new Set(lends.filter(lend => [lend.from, lend.to].includes(team))
+    .map(lend => lend.seat))
+  return [...onTeam(known, team).filter(entry => !moved.has(entry.agent)), ...joined]
+}
+
+const LOAN_RULE = 'Seat loans: read `moves` in your entry of loop_status (team.teammates) after '
+  + 'each turn. A move whose end names your team: end that seat\'s subagent. A move whose start '
+  + 'names your team: start one subagent for that seat in its job, then acknowledge the lend '
+  + '(handoff_ack with its handoff id). When a seat leaves your seat list, end its subagent; when '
+  + 'it comes back, start it again in its own role. Do each once: a seat already as listed '
+  + 'needs nothing.'
+
+const FINISH_RULE = 'Progress p_t is signed over allocated goals; only the client\'s signature '
+  + 'signs one. Read it from `progress` in your entry of loop_status, never count it yourself, '
+  + 'and put it in every work.checkin. When loop_status lists your team under team.finished '
+  + '(p_t = 1), end your subagents, report p_t = 1 to the main session and end your run. With '
+  + 'nothing allocated p is null: you are not finished, you wait for work.'
+
+/** One loan as a line of the teammate's brief, told from its team's side. */
+const loanLine = team => ({ seat, job, goal, work, handoff, from, to }) => (to === team
+  ? `Start seat ${seat}, lent by ${from}, as ${job} on ${goal} (${work}); acknowledge ${handoff}.`
+  : `End seat ${seat}: lent to ${to} as ${job} on ${goal} (${handoff}).`)
+
+const progressLine = ({ signed, allocated, p }) =>
+  `Progress now: ${signed} of ${allocated} allocated goals signed, p = ${p ?? 'none yet'}.`
+
+function teamPrompt(team, { lead, sprint, seats, progress, moves }) {
   const names = seats.map(seat => `${seat.role} ${seat.agent}`).join(', ')
   return [
     `You are team ${team} on sprint ${sprint}, lead seat ${lead}.`,
@@ -674,14 +712,20 @@ function teamPrompt(team, lead, sprint, seats) {
     briefSliceFor('manager'),
     'Pass the coder its item\'s budget, TE and sigma; the reviewer the z per closed item; '
       + 'QA and the BA the chance to finish.',
+    progressLine(progress), FINISH_RULE, LOAN_RULE, ...moves.map(loanLine(team)),
     leadBriefLine(team),
   ].join('\n')
 }
 
-/** One team teammate: lead binding, seat subagents, and setup/profile envelopes. */
-function teamTeammate(board, row, { known, sprint }) {
+/**
+ * One team teammate: lead binding, seat subagents, setup/profile envelopes,
+ * the team's progress and the subagents it ends or starts for seat loans.
+ */
+function teamTeammate(board, row, { known, sprint, lends }) {
   const lead = row.lead
-  const members = onTeam(known, row.team)
+  const members = workingSeats(row.team, { known, lends })
+  const progress = progressOf(board, row.team)
+  const moves = lends.filter(lend => [lend.from, lend.to].includes(row.team)).map(lendMove)
   const seats = members.map(entry => seatStart(board, entry, {
     team: row.team, lead, sprint, row,
   }))
@@ -690,15 +734,17 @@ function teamTeammate(board, row, { known, sprint }) {
   return {
     name: teamTeammateName(row.team), team: row.team, seat: lead, role: 'manager',
     type: subagentTypeOf('ticket-lead'),
-    prompt: teamPrompt(row.team, lead, sprint, seats),
-    env: seatEnv(lead, row.team), seats, setup, profiles,
+    prompt: teamPrompt(row.team, { lead, sprint, seats, progress, moves }),
+    env: seatEnv(lead, row.team), seats, setup, profiles, progress, moves,
   }
 }
 
 /**
  * Who to start for the loop's latest sprint. With teams enabled (`enabled`,
  * read by the caller), one teammate per team up to `cap`; teams past the cap
- * wait in `deferred`. Otherwise the subagent launch list (`launch`).
+ * wait in `deferred`. A team at p_t = 1 is in `finished`: its teammate ends
+ * its run and gives its place to a deferred one. Otherwise the subagent
+ * launch list (`launch`).
  */
 export function teamPlan(board, loop, options = {}) {
   const { known = [], cap = MAX_TEAMMATES, teams, enabled = false, launch } = options
@@ -706,12 +752,14 @@ export function teamPlan(board, loop, options = {}) {
   need(registryError() === undefined, `roles/roles.json: ${registryError()}`)
   need(Number.isInteger(cap) && cap >= 1, `cap is a whole number from 1 to ${MAX_TEAMMATES}`)
   const limit = teammateCount(cap)
-  const rows = sprintRows(board, loop, teams)
+  const progress = sprintRows(board, loop, teams).map(row => [row, progressOf(board, row.team)])
+  const rows = progress.filter(([, now]) => !now.finished).map(([row]) => row)
   const sprint = loop?.sprints?.at(-1) ?? null
-  const context = { known, sprint }
+  const context = { known, sprint, lends: liveLends(board) }
   return {
     mode: 'team', sprint, cap: limit, ba: loop?.ba ?? null,
     teammates: rows.slice(0, limit).map(row => teamTeammate(board, row, context)),
     deferred: rows.slice(limit).map(row => ({ team: row.team })),
+    finished: progress.map(([, now]) => now).filter(now => now.finished),
   }
 }

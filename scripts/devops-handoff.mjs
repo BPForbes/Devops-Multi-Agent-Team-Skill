@@ -1,6 +1,9 @@
 // Pure functions, no file access.
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 
+/** The kind that lends a seat to another team (S-69): it moves a seat, never an item. */
+export const LEND_KIND = 'seat-lend'
+
 export const HANDOFF_KINDS = Object.freeze({
   'triage': {
     from: 'qa', to: 'coder', mustDiffer: true, needsReason: true, sendBack: true,
@@ -41,14 +44,22 @@ export const HANDOFF_KINDS = Object.freeze({
   'human-send-back': {
     from: 'human', to: 'coder', mustDiffer: false, needsReason: true, sendBack: true,
   },
+  [LEND_KIND]: {
+    from: 'orchestrator', to: 'ticket-lead', mustDiffer: true, needsReason: true,
+    sendBack: false, movesSeat: true,
+  },
 })
+
+/** True for a stored hand-off that lends a seat; no item check may read it as a step. */
+export const isLend = row => row?.payload?.kind === LEND_KIND
 
 /** Jobs that send or receive a hand-off and are not seats on the role registry. */
 export const HANDOFF_JOBS = Object.freeze(['ba', 'human', 'orchestrator'])
 
 /** Pass kinds: each carries artifacts so the next stage works on the same tree. */
 export const PASS_KINDS = Object.freeze(
-  Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack === false),
+  Object.keys(HANDOFF_KINDS)
+    .filter(kind => !HANDOFF_KINDS[kind].sendBack && !HANDOFF_KINDS[kind].movesSeat),
 )
 
 const SIGN_OFFS = Object.freeze(['clear', 'blocked'])
@@ -113,6 +124,7 @@ export function makeHandoff(kind, fields) {
   if (fields.criterion !== undefined) payload.criterion = fields.criterion
   if (fields.review !== undefined) payload.review = fields.review
   if (fields.securityReview !== undefined) payload.security_review = fields.securityReview
+  if (fields.lend !== undefined) payload.lend = fields.lend
   return payload
 }
 
@@ -148,9 +160,10 @@ export function isHandoffJob(value) {
   return isJob(value) || HANDOFF_JOBS.includes(value)
 }
 
-/** A human hand-off is signed by `client`. Any other sender is a seat hash. */
+/** `client` signs a human hand-off and `orchestration` a lend; any other sender is a seat hash. */
 export function isHandoffAgent(value, job) {
   if (job === 'human') return value === 'client'
+  if (job === 'orchestrator') return value === 'orchestration'
   return isAgentId(value)
 }
 
@@ -241,6 +254,16 @@ function securityReviewErrors(payload, reviewCommand) {
   return errors
 }
 
+const WORK_ID = /^work-[0-9a-f]{6}$/
+
+/** A lend names the seat, its own role, the job it takes and its work row; no other kind does. */
+function lendErrors({ kind, lend }) {
+  if (kind !== LEND_KIND) return lend === undefined ? [] : ['only a seat-lend carries lend']
+  const ok = isAgentId(lend?.seat) && isJob(lend.role) && isJob(lend.job)
+    && WORK_ID.test(lend.work ?? '')
+  return ok ? [] : ['a seat-lend carries lend: {seat, role, job, work}']
+}
+
 function extraErrors(payload, rule) {
   const present = payload.blame !== null && payload.blame !== undefined
   if (rule.sendBack && !isBlame(payload.blame)) {
@@ -295,6 +318,7 @@ export function validateHandoff(payload, { allowSameTeam = false, reviewCommand 
   errors.push(...judgeTeamErrors(payload, rule, allowSameTeam))
   errors.push(...timestampErrors(payload))
   errors.push(...extraErrors(payload, rule))
+  errors.push(...lendErrors(payload))
   if (payload.kind === 'coder-to-review') errors.push(...reviewErrors(payload.review))
   if (payload.kind === 'security-signoff') {
     errors.push(...securityReviewErrors(payload, reviewCommand))
@@ -310,6 +334,7 @@ const ACK_ROLES = new Set([
 /** Role stamped on a hand-off ack: the given role, else the receiving job. */
 function ackRole(role, job) {
   if (ACK_ROLES.has(role)) return role
+  if (job === 'ticket-lead') return 'manager'
   return ACK_ROLES.has(job) ? job : 'coder'
 }
 

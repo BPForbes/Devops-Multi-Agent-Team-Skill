@@ -144,12 +144,12 @@ function stalled(loop) {
 }
 
 /**
- * The step once the client signed: none only when loopDone holds, else wait
- * for what is left. `teamsOpen` (teams below p_t = 1) is reported but never
- * blocks: a signed client outranks open goals.
+ * The step once the client is satisfied: none only when loopDone holds, else
+ * wait for what is left. `teamsOpen` names the teams below p_t = 1; each holds
+ * the loop until the client has signed every goal allocated to it.
  */
 function endStep({ missingHeads = [], workOpen = [], teamsOpen = [], main }, wait) {
-  const { done, blockers } = loopDone({ workOpen, missingHeads, signed: true })
+  const { done, blockers } = loopDone({ workOpen, missingHeads, teamsOpen, signed: true })
   if (done) return { action: 'none', reason: 'the client is satisfied' }
   return { ...wait(blockers[0]), workOpen, missingHeads, teamsOpen, main }
 }

@@ -125,7 +125,10 @@ test('loopDone is false until main holds every head and the client signed', () =
 test('the loop stays alive after sign-off until main holds the pushed heads', () => {
   const loop = { ...startLoop({ ba: hex(101), at: AT }), state: 'satisfied' }
   const board = { goals: { 'goal-000001': { state: 'in_progress' } }, sprints: {}, reports: {} }
-  assert.equal(nextStep(loop, board, {}).action, 'none', 'open goals do not block a signed client')
+  assert.equal(nextStep(loop, board, {}).action, 'none', 'a goal no team was given holds nothing')
+  const open = nextStep(loop, board, { teamsOpen: ['team-0000a1'] })
+  assert.deepEqual([open.action, open.reason, open.teamsOpen],
+    ['wait', 'team-open', ['team-0000a1']], 'an allocated goal holds it until it is signed')
   const main = { tip: 'abc', at: AT, stale: true }
   const waiting = nextStep(loop, board, { missingHeads: ['report-1'], main })
   assert.deepEqual([waiting.action, waiting.reason], ['wait', 'main-missing-head'])

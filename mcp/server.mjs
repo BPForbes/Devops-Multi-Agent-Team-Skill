@@ -40,6 +40,7 @@ import {
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
   mintId, teamLead, teamRowOf,
 } from '../scripts/devops-board.mjs'
+import { lentSeats } from '../scripts/devops-loans.mjs'
 import {
   CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS, MEETING_TICKS,
 } from '../scripts/devops-clock.mjs'
@@ -3200,16 +3201,20 @@ export const TOOLS = [
   defineTool({
     name: 'loop_status',
     output: {
-      ba: 'scalar', client: 'any', deferred: 'array', limit: 'any', next: 'object', pause: 'any',
-      reports: 'object', reworkLimit: 'scalar', sprints: 'array', started: 'scalar',
-      state: 'scalar', team: 'object', waivers: 'object',
+      ba: 'scalar', client: 'any', deferred: 'array', limit: 'any', moves: 'array',
+      next: 'object', pause: 'any', progress: 'object', reports: 'object', reworkLimit: 'scalar',
+      sprints: 'array', started: 'scalar', state: 'scalar', team: 'object',
+      waivers: 'object',
     },
     description: [
       'The sprint loop: running, paused (why) or satisfied; its sprints, the sprint limit,',
       'each sprint\'s report with the BA\'s signature and the client\'s sign-off, and what the',
       'loop does next, and `team`: the teammates to spawn for the latest sprint when agent',
       'teams are enabled (each with its agent type and prompt, at most 5, the rest',
-      'deferred), else the subagent launch list.',
+      'deferred, a finished team in `finished`), else the subagent launch list. `progress`',
+      'is each team\'s p, signed over allocated goals, and `open` the teams still below 1;',
+      '`moves` are the seats lent between teams now: end the seat\'s subagent on one team,',
+      'start it on the other.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -3276,11 +3281,16 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'loop_advance',
-    output: { action: 'scalar', busy: 'array', idle: 'array', reason: 'scalar' },
+    output: {
+      action: 'scalar', busy: 'array', idle: 'array', main: 'object', missingHeads: 'array',
+      moves: 'array', reason: 'scalar', teamsOpen: 'array', workOpen: 'array',
+    },
     description: [
       'Orchestration only: move the loop on after the client answers (/devops continue), or',
       'after the BA steers a draft that had questions. Pauses, drafts or allocates the next',
-      'sprint the same way the BA\'s signature does.',
+      'sprint the same way the BA\'s signature does. Once the client is satisfied it waits',
+      '(`team-open`, with `teamsOpen`) until every team\'s goals are signed. `moves` are the',
+      'subagents to end on one team and start on another for the seats lent or returned.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -3486,7 +3496,7 @@ export const TOOLS = [
     name: 'clock_advance',
     output: {
       carry: 'array', clock: 'scalar', delayed: 'array', due: 'array', moved: 'scalar',
-      notes: 'array', stop: 'object', waiting_on: 'array',
+      moves: 'array', notes: 'array', stop: 'object', waiting_on: 'array',
     },
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
@@ -3981,14 +3991,16 @@ export const TOOLS = [
   defineTool({
     name: 'duty_run',
     output: {
-      assigned: 'array', idle: 'array', lent: 'object', line: 'scalar', plan: 'array',
-      registry: 'array', roles: 'array', temporary: 'array',
+      assigned: 'array', idle: 'array', lent: 'object', line: 'scalar', moves: 'array',
+      plan: 'array', registry: 'array', returned: 'array', roles: 'array', skipped: 'array',
+      temporary: 'array',
     },
     description: [
       'Orchestration only: list the idle seats, and with assign true give each temporary',
       'work in another role. With signer GOAL, lend one idle seat that did not write the',
       'goal (lend, else the first such idle seat) to its building team, to take the lead',
-      'decision or a done step no author may take.',
+      'decision or a done step no author may take. `moves` are the subagents to end on one',
+      'team and start on another.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -4434,13 +4446,16 @@ function onlyOrch(tool) {
   return who?.length === 1 && who[0] === 'orch'
 }
 
-/** Refuses a bound seat that names a team the board's allocation does not put it on, or. */
+/** The seats that act on `team`: its own, and those other teams lent it now (S-69). */
+const actingSeats = (board, team) => new Set([...teamSeats(board, team), ...lentSeats(board, team)])
+
+/** Refuses a bound seat that names a team the board neither puts it on nor lends it to. */
 function refuseOutOfScope(tool, args, board, ctx) {
   if (!boundToSeat() || onlyOrch(tool)) return
-  if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
+  if (args.team !== undefined && !actingSeats(board, args.team).has(BOUND_SEAT)) {
     throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${args.team} by the board's allocation`)
   }
-  const boundMembers = BOUND_TEAM ? teamSeats(board, BOUND_TEAM) : undefined
+  const boundMembers = BOUND_TEAM ? actingSeats(board, BOUND_TEAM) : undefined
   if (boundMembers !== undefined && boundMembers.size > 0 && !boundMembers.has(BOUND_SEAT)) {
     throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${BOUND_TEAM} by the board's allocation`)
   }

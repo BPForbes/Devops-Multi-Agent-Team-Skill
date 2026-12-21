@@ -14,6 +14,7 @@ import {
 } from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
+import { isLend } from './devops-handoff.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
@@ -1465,7 +1466,8 @@ function bugFixNeeded(next, goal, { by, team, bugs, reason, at }) {
   const draft = { title: `Bug fix needed: ${target.title}`, body }
   target.bug_fix = { by, at, reason, bugs, issue_draft: draft }
   target.history.push({ at, event: 'bug_fix_needed', by, bugs })
-  const item = Object.values(next.handoffs).findLast(h => h.payload.goal === goal)?.payload.item
+  const item = Object.values(next.handoffs)
+    .findLast(h => h.payload.goal === goal && !isLend(h))?.payload.item
   if (item === undefined || !isTeamId(team)) return next
   const topic = 'bug fix needed'
   return openThread(next, { goal, item, topic, agent: by, team, body: reason, at }).board

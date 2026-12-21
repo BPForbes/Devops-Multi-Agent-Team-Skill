@@ -1,6 +1,7 @@
 // The presence job (S-59): every planned seat is present, every idle seat has
-// work, and the loop ends only when main holds the pushed work and the client
-// signs. Pure rules over the board; the only git it touches is a read.
+// work, and the loop ends only when every team's goals are signed, main holds
+// the pushed work and the client is satisfied. Pure rules over the board; the
+// only git it touches is a read.
 import { INTEGRATION_BASE, readGit, treesOn } from './devops-closure.mjs'
 import { applyDuty, claimMoves, idleInput } from './devops-duty.mjs'
 import { emptyBlockers, openBlockerOn } from './devops-blockers.mjs'
@@ -119,7 +120,8 @@ const isParked = (blockers, id, row) =>
  * The open work (OPEN_WORK_STATES) of goals still being worked that holds a
  * signed loop open, by id. Work on a done goal, work paused by a seat move
  * (`held`) and work that or whose goal has an open blocker are parked: the
- * loop moves on. Open goals with no work started never hold it.
+ * loop moves on. A goal with no work started is not listed here; its team
+ * holds the loop through its progress until the client signs the goal.
  */
 export function openUnblockedWork(board, blockers = emptyBlockers()) {
   const live = row => board.goals?.[row.goal]?.state !== 'done'
@@ -130,9 +132,10 @@ export function openUnblockedWork(board, blockers = emptyBlockers()) {
 }
 
 /**
- * Whether the loop may end: no unblocked work is open, main holds every
- * pushed head and the client signed. Open goals do not block a signed client:
- * the person's word outranks them. `blockers` names what is left.
+ * Whether the loop may end: no unblocked work is open, every team is at
+ * p_t = 1 (`teamsOpen` lists the others), main holds every pushed head and
+ * the client signed. A satisfied client waives no goal's signature.
+ * `blockers` names what is left.
  */
 export function loopDone({ workOpen = [], missingHeads, signed, teamsOpen = [] }) {
   const blockers = [

@@ -41,7 +41,7 @@ test('every kind has a sender and a receiver job', () => {
   assert.deepEqual(Object.keys(HANDOFF_KINDS), [
     'triage', 'review-send-back', 'security-send-back', 'research-send-back',
     'research-to-coder', 'coder-to-review', 'review-to-qa', 'qa-to-security', 'security-signoff',
-    'ba-signoff', 'ba-send-back', 'human-signoff', 'human-send-back',
+    'ba-signoff', 'ba-send-back', 'human-signoff', 'human-send-back', 'seat-lend',
   ])
 })
 
@@ -275,4 +275,17 @@ test('BA and human kinds keep the send-back rules, and security signs off to the
   })
   assert.equal(validateHandoff(human).ok, true)
   assert.equal(HANDOFF_KINDS['security-signoff'].to, 'ba')
+})
+
+test('a seat lend names two teams and the seat; only Orchestration signs it', () => {
+  const lend = { seat: QA, role: 'qa', job: 'qa', work: 'work-0000f1' }
+  const fields = { ...BASE, signedBy: 'orchestration', fromAgent: 'orchestration',
+    fromTeam: T_QA, toAgent: CODER, toTeam: T_CODER, reason: 'T is finished', lend }
+  const payload = makeHandoff('seat-lend', fields)
+  assert.deepEqual(validateHandoff(payload), { ok: true, errors: [] })
+  const errorsOf = edit => validateHandoff({ ...payload, ...edit }).errors.join(' ')
+  assert.match(errorsOf({ lend: { seat: QA } }), /carries lend/)
+  assert.match(errorsOf({ to: { ...payload.to, team: T_QA } }), /must differ/)
+  assert.match(errorsOf({ signed_by: QA, from: { ...payload.from, agent: QA } }), /signed_by/)
+  assert.match(validateHandoff({ ...triage(), lend }).errors.join(' '), /only a seat-lend carries lend/)
 })
