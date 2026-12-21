@@ -94,14 +94,14 @@ const seatsOf = lead => [{ agent: lead, role: 'lead' }, { agent: DEV, role: 'cod
 function hold(state, kind, options = {}) {
   const {
     minutes, attendees = [LEAD, DEV, BA], record, by = LEAD, team = TEAM, lead = LEAD, at = AT,
-    waivers, loopBa, seats = seatsOf(lead),
+    waivers, loopBa, seats = seatsOf(lead), day,
   } = options
   const made = scheduleMeeting(state.board, {
     sprint: state.sprint, team, kind, lead, at, mint: nextHex,
   })
   const board = holdMeeting(made.board, {
     id: made.id, by, minutes: minutes ?? timebox(kind, 1), attendees, record, at, waivers,
-    loopBa, mint: nextHex, seats,
+    loopBa, mint: nextHex, seats, day,
   })
   return { ...state, board, id: made.id }
 }
@@ -1802,6 +1802,32 @@ test('planning stores commit: Pr(fits) against the capacity record, flagged belo
   assert.equal(heavy.board.meetings[heavy.id].record.commit.below_confidence, true)
   const stray = { ...PLAN, estimates: [{ goal: NEXT, likely: 1 }] }
   assert.throws(() => meet(sprintBoard(), 'planning', { record: stray }), /chosen goals/)
+})
+
+test('S-10: a team holds one daily a virtual day, never two on day 1', () => {
+  const planned = meet(sprintBoard(), 'planning', { record: PLAN })
+  const daily = day => ({ record: { updates: [UPDATE] }, day })
+  const first = meet(planned, 'daily', daily(0))
+  assert.equal(first.board.meetings[first.id].virtual_day, 0)
+  assert.throws(() => meet(first, 'daily', daily(0)), /already held its Daily Scrum/)
+  const next = meet(first, 'daily', daily(1))
+  assert.equal(next.board.meetings[next.id].state, 'held')
+})
+
+test('S-12: planning records the chosen confidence and measures the commitment at it', () => {
+  const estimates = [{ goal: GOAL, low: 2, likely: 4, high: 9 }]
+  const commitAt = chosen => {
+    const record = { ...PLAN, estimates, ...chosen }
+    const planned = meet(sprintBoard(), 'planning', { record })
+    return planned.board.meetings[planned.id].record.commit
+  }
+  const [usual, sure] = [commitAt({}), commitAt({ confidence: 0.99 })]
+  assert.equal(usual.confidence, 0.85)
+  assert.equal(sure.confidence, 0.99)
+  assert.ok(sure.max_te < usual.max_te, 'more confidence commits to less')
+  for (const confidence of [0.4, 1, '0.9', null]) {
+    assert.throws(() => commitAt({ confidence }), /record.confidence is a number from 0.5/)
+  }
 })
 
 test('a sprint opened before capacity (no calendar) plans without one', () => {

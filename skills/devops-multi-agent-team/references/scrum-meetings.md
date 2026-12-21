@@ -80,6 +80,8 @@ refused until the team holds its capacity meeting (or the client waives the
 team's `meetings` gate), and stores `commit`: Pr(fits) of the chosen goals
 against `plan_points`, the most TE that fits at 85%, and
 `below_confidence` when Pr(fits) is under 85% (stored, not refused).
+`record.confidence` (0.5 to 0.99) chooses another confidence for that most-TE
+figure (`max_te`) and the flag; the per-goal budgets below stay at 85%.
 Ranges come from `record.estimates`, else the cold-start range around each
 goal's refined points. `commit.budgets` gives each goal its 85% budget
 (`capacityFor` over its range, in points and ticks), the corner floor, the
@@ -97,6 +99,14 @@ lists each due meeting's items of concern: blockers and work done since the
 last daily, unsized and split-or-spike goals for refinement (an item whose
 range has sigma/TE above 0.35 is flagged), done goals for the review and
 retro. The clock stores who attended each meeting, by hash.
+
+**Holding early.** `meeting_hold` may hold a meeting before it is due only
+when each attendee with open work has logged every tick up to its start (ticks
+inside a meeting already held for them count). So on day 1 the lead holds
+capacity, then planning; a coder with open work reports ticks 1 to 4 first. A
+daily is marked for today only and a refinement for this virtual week only, so
+an extra refinement is recorded on the board without spending next week's. A
+team's second Daily Scrum on the same virtual day is refused.
 
 Orchestration moves the clock with `clock_advance`. A tick passes only when
 every seat with open work has reported it (`clock_report`, lockstep); idle

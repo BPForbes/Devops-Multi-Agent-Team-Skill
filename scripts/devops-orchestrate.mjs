@@ -9,7 +9,7 @@ import {
 } from './devops-board.mjs'
 import {
   CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, join, leave,
-  markHeld,
+  earlyHoldRefusal, markHeld,
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { capacitySeats } from './devops-capacity.mjs'
@@ -286,6 +286,40 @@ export function clockMeetingRefusal(dest, seat) {
 }
 
 /**
+ * The stored clock, or undefined when there is none or it cannot be read: the
+ * clock step after a hold then fails on it and marks nothing.
+ */
+function readableClock(dest) {
+  try {
+    return storedClock(dest)
+  } catch {
+    return undefined
+  }
+}
+
+/** The virtual day (from 0) the clock is in; undefined without a clock. */
+export function virtualDayOf(dest) {
+  const clock = readableClock(dest)
+  return clock === undefined ? undefined : Math.floor(clock.now / CLOCK_CONFIG.ticksPerDay)
+}
+
+/**
+ * S-09: why meeting_hold may not hold this board meeting yet (earlyHoldRefusal);
+ * undefined when it may. A retry is judged by the attendees already on record.
+ */
+export function clockHoldRefusal(dest, meetingId, attendees) {
+  const clock = readableClock(dest)
+  if (clock === undefined) return undefined
+  const { board, teams, working, leads } = clockScope(dest)
+  const meeting = board.meetings?.[meetingId]
+  if (meeting === undefined) return undefined
+  return earlyHoldRefusal(clock, {
+    teams, working, leads: leads(), board: meetingId, kind: meeting.kind, team: meeting.team,
+    on: meeting.virtual_day, attendees: meeting.state === 'held' ? meeting.attendees : attendees,
+  })
+}
+
+/**
  * Marks the clock's meeting for a board meeting the lead just held; undefined
  * when none matched or the project has no clock file (none is created here).
  * A sprint its final retro just closed still counts (clockTeams), and marking
@@ -306,6 +340,7 @@ export function clockMeetingHeld(dest, meetingId) {
     const out = markHeld(current, {
       teams, kind: meeting.kind, team: meeting.team, by: meeting.lead, at: now(),
       board: meetingId, attended: meeting.attendees === undefined ? undefined : attended,
+      on: meeting.virtual_day,
     })
     return { value: out.state, meeting: out.meeting }
   }).meeting

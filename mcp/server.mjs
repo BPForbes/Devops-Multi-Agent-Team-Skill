@@ -1470,7 +1470,10 @@ const TOOLS = [
       'The team lead (`caller`) holds a scheduled meeting: attendees, minutes (within its',
       'timebox) and its record. Capacity (leads and the BA, before planning) stores a record',
       'the server computes from the team file seats: R, f, C, sigma_C, velocity; planning is',
-      'refused without it and stores commit (Pr(fits)); record.estimates optional.',
+      'refused without it and stores commit (Pr(fits)); record.estimates optional,',
+      'record.confidence (0.5 to 0.99, default 0.85) sets commit max_te and below_confidence.',
+      'With a running clock, a hold before the meeting is due is refused until each attendee',
+      'with open work has logged up to its start; one daily a team a virtual day.',
       '(scrum-meetings.md, client-and-agile.md).',
       'Daily: stress/strain + reallocations (no repro by default). Review: one joint',
       'review, refused until every goal of the sprint (every team\'s) is done; demos of',
@@ -1502,11 +1505,14 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
+      const early = orch.clockHoldRefusal(dirOf(args), args.id, args.attendees)
+      if (early !== undefined) throw new Error(early)
       const held = clockRetry(args) ?? boardChange(args, board => ({
         board: holdMeeting(board, {
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
           loopBa: orch.analystOf(dirOf(args)), seats: orch.capacitySeatsFor(dirOf(args), args.id),
+          day: orch.virtualDayOf(dirOf(args)),
         }),
       }))
       const clock = orch.clockMeetingHeld(dirOf(args), args.id)

@@ -11,7 +11,8 @@ import {
   CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, indexOf, meetingId, meetingsOf,
 } from './devops-clock.mjs'
 import {
-  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock, wordInput,
+  boardChange, clockHoldRefusal, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock,
+  virtualDayOf, wordInput,
 } from './devops-orchestrate.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
@@ -417,4 +418,45 @@ test('S-06: the typed form of schedule-book reads kind, team, day, tick, subject
     kind: 'refinement', team: TEAM, day: 7, tick: 3, goal: 'goal-3c9e41',
     users: [SEAT.lead, SEAT.coder], ticks: 2, with: [OTHER_TEAM],
   })
+})
+
+/** Puts a board meeting of TEAM on the board, or updates it. */
+function boardMeeting(dest, id, more) {
+  boardChange(dest, board => {
+    board.meetings = { ...board.meetings, [id]: {
+      kind: 'planning', team: TEAM, lead: SEAT.lead, state: 'scheduled', ...more,
+    } }
+    return { board }
+  })
+}
+
+test('S-09: planning is held early only once each working attendee logged up to it', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  boardMeeting(dest, 'meeting-e09001', { kind: 'capacity' })
+  boardMeeting(dest, 'meeting-e09002')
+  const attendees = [SEAT.lead, SEAT.coder]
+  assert.equal(clockHoldRefusal(dest, 'meeting-e09001', attendees), undefined, 'it is due')
+  boardMeeting(dest, 'meeting-e09001', { kind: 'capacity', state: 'held' })
+  clockMeetingHeld(dest, 'meeting-e09001')
+  const early = clockHoldRefusal(dest, 'meeting-e09002', attendees)
+  assert.match(early, new RegExp(`${SEAT.coder} log work up to it first`))
+  assert.ok(!early.includes(SEAT.lead), 'capacity covers the lead for ticks 1-4')
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 4 })
+  assert.equal(clockHoldRefusal(dest, 'meeting-e09002', attendees), undefined, 'no deadlock')
+})
+
+test('S-13: a second refinement in week 1 does not spend week 2, even on a late retry', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const refine = { kind: 'refinement', state: 'held', virtual_day: virtualDayOf(dest) }
+  const week = day => meetingId(1, { day, tick: 2, kind: 'refinement', team: TEAM })
+  boardMeeting(dest, 'meeting-e13001', refine)
+  boardMeeting(dest, 'meeting-e13002', refine)
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13001'), week(3))
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13002'), undefined)
+  clockAt(dest, { sprint: 1, day: 8, tick: 1 })
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13002'), undefined, 'held in week 1')
+  boardMeeting(dest, 'meeting-e13003', { ...refine, virtual_day: virtualDayOf(dest) })
+  assert.equal(clockMeetingHeld(dest, 'meeting-e13003'), week(8))
 })

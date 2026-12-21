@@ -518,26 +518,66 @@ export function itemView(work, item, config = CLOCK_CONFIG) {
   }
 }
 
+const weekOf = (day, config) => Math.ceil(day / config.daysPerWeek)
+
+/**
+ * True when row `m` may be marked on virtual day `day`: a daily is never taken
+ * from a later day, nor a refinement from a later week.
+ */
+function inTime(m, day, config) {
+  if (m.kind === 'daily') return m.day <= day
+  return m.kind !== 'refinement' || weekOf(m.day, config) <= weekOf(day, config)
+}
+
+/**
+ * The standing row a hold would mark, or undefined. `on` is the virtual day
+ * (from 0) the board meeting was held, so a late retry spends nothing newer.
+ */
+function openRow(state, { teams, kind, team, on, config }) {
+  const who = kind === 'review' ? JOINT : team
+  const today = positionOf(state.now, config)
+  const held = on === undefined ? today : positionOf(on * config.ticksPerDay, config)
+  if (held.sprint !== today.sprint) return undefined
+  return meetingsOf(state, teams, config).find(m => !m.booked && m.kind === kind
+    && m.team === who && (m.status === 'due' || m.status === 'upcoming')
+    && inTime(m, held.day, config))
+}
+
+/** The clock meeting already marked for board meeting `board`, or undefined. */
+const markedFor = (state, board) => Object.entries(state.held)
+  .find(([, row]) => board !== undefined && row.board === board)?.[0]
+
+/**
+ * S-09, log then attend: why a meeting may not be held before it is due, or
+ * undefined. Each attendee with open work has first logged every tick up to its
+ * start; ticks inside a held meeting of theirs need no log.
+ */
+export function earlyHoldRefusal(state, {
+  attendees, working, leads, board, config = CLOCK_CONFIG, ...which
+}) {
+  if (markedFor(state, board) !== undefined) return undefined
+  const row = openRow(state, { ...which, config })
+  if (row?.status !== 'upcoming') return undefined
+  const from = seat => Math.max((state.agents[seat]?.through ?? -1) + 1, state.now)
+  const behind = attendees.filter(seat => working.includes(seat)
+    && workStart(state, which.teams, from(seat), { config, seat, leads }) < row.start)
+  if (behind.length === 0) return undefined
+  return `${row.id} is not due until day ${row.day}, tick ${row.tick}: ${behind.join(', ')} `
+    + 'log work up to it first (clock_report), or hold it once it is due'
+}
+
 /**
  * Marks the calendar's meeting of `kind` for `team` held. A daily counts for
- * today or an overdue day only; other kinds may be held early. `board` is the
- * board meeting's id: a second call for it marks nothing new. `attended` are
- * the seats that sat in it, stored as agent hashes only. Returns
+ * today or an overdue day only, a refinement for this virtual week or an
+ * overdue one; other kinds may be held early (see earlyHoldRefusal). `board` is
+ * the board meeting's id: a second call for it marks nothing new. `attended`
+ * are the seats that sat in it, stored as agent hashes only. Returns
  * { state, meeting } where meeting is undefined when none matched.
  */
-export function markHeld(state, {
-  teams, kind, team, by, at, board, attended, config = CLOCK_CONFIG,
-}) {
-  const already = Object.entries(state.held)
-    .find(([, row]) => board !== undefined && row.board === board)
-  if (already !== undefined) return { state, meeting: already[0] }
-  const who = kind === 'review' ? JOINT : team
-  const today = positionOf(state.now, config).day
-  const open = meetingsOf(state, teams, config).filter(m => !m.booked && m.kind === kind
-    && m.team === who
-    && (m.status === 'due' || m.status === 'upcoming')
-    && (kind !== 'daily' || m.day <= today))
-  const meeting = open[0]
+export function markHeld(state, { by, at, board, attended, config = CLOCK_CONFIG, ...which }) {
+  const already = markedFor(state, board)
+  if (already !== undefined) return { state, meeting: already }
+  const meeting = openRow(state, { ...which, config })
   if (meeting === undefined) return { state, meeting: undefined }
   const next = structuredClone(state)
   next.held[meeting.id] = {
