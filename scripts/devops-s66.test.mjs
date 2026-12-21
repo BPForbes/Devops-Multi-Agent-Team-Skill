@@ -37,14 +37,16 @@ const allocationRow = team => ({
   judged_goals: team === OTHER_TEAM ? [GOAL] : [],
 })
 
-/** Two teams that build a goal each and share one QA; no work given out yet. */
+/** The board with a goal for each team and no work given out yet. */
+function split(board) {
+  board.allocations[board.goals[GOAL].sprint].teams = TEAMS.map(allocationRow)
+  return { board: { ...board, assignments: {}, handoffs: {}, seatRoles: {} } }
+}
+
+/** Two teams that build a goal each and share one QA. */
 function twoTeams() {
   const { dest } = makeProject()
-  boardChange(dest, board => {
-    const sprint = board.goals[GOAL].sprint
-    board.allocations[sprint].teams = TEAMS.map(allocationRow)
-    return { board: { ...board, assignments: {}, handoffs: {}, seatRoles: {} } }
-  })
+  boardChange(dest, split)
   const dir = path.join(dest, '.devops', 'teams')
   fs.mkdirSync(dir, { recursive: true })
   for (const team of TEAMS) {
