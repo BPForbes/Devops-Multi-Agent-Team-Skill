@@ -2222,8 +2222,8 @@ export const TOOLS = [
     description: [
       'Give a seat a piece of work on a goal, with what it has to do. Orchestration or the',
       'team lead may call it. Without `agent` it goes by role: to the team\'s seat in `job`',
-      'with the least open work (the lead last), and the reply names it. `brief` states the objective, the output wanted, the tools to',
-      'use and the boundaries, so the seat need not guess. Past the seat\'s open-work limit',
+      'with the least open work (the lead last), and the reply names it. `brief` states the',
+      'objective, the output wanted, the tools to use and the boundaries, so the seat need not guess. Past the seat\'s open-work limit',
       '(3) the work is held for the BA (work_decide).',
     ].join(' '),
     inputSchema: {

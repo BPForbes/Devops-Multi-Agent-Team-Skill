@@ -32,15 +32,17 @@ const membersOf = team => [
   { agent: SEAT.qa, roles: ['qa'] },
 ]
 
+const allocationRow = team => ({
+  team, lead: LEAD[team], goals: [BUILDS[team]],
+  judged_goals: team === OTHER_TEAM ? [GOAL] : [],
+})
+
 /** Two teams that build a goal each and share one QA; no work given out yet. */
 function twoTeams() {
   const { dest } = makeProject()
   boardChange(dest, board => {
     const sprint = board.goals[GOAL].sprint
-    board.allocations[sprint].teams = TEAMS.map(team => ({
-      team, lead: LEAD[team], goals: [BUILDS[team]],
-      judged_goals: team === OTHER_TEAM ? [GOAL] : [],
-    }))
+    board.allocations[sprint].teams = TEAMS.map(allocationRow)
     return { board: { ...board, assignments: {}, handoffs: {}, seatRoles: {} } }
   })
   const dir = path.join(dest, '.devops', 'teams')
@@ -99,7 +101,8 @@ const RECORD = {
 /** The team's lead books and holds the due meeting `m`; returns the board meeting's id. */
 async function holdDue(dest, lead, m) {
   const team = m.team === JOINT ? TEAM : m.team
-  if (m.kind === 'review') for (const goal of [GOAL, GOAL_B]) patchGoal(dest, goal, { state: 'done' })
+  const finished = m.kind === 'review' ? [GOAL, GOAL_B] : []
+  for (const goal of finished) patchGoal(dest, goal, { state: 'done' })
   const caller = LEAD[team]
   const sprint = Object.keys(readBoard(dest).allocations)[0]
   const { id } = await ok(lead[team], 'meeting_schedule', { caller, sprint, team, kind: m.kind })

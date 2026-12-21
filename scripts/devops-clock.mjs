@@ -299,7 +299,7 @@ export function takesSeat(m, seat, leads, members) {
 
 const inside = (m, index) => m.start <= index && index < m.start + m.ticks
 
-/** A test on a seat: does a meeting held at `index` take it? */
+/** Tests whether a meeting held at `index` takes a seat. */
 function heldAt(state, teams, index, { config, leads, members }) {
   const held = meetingsOf(state, teams, config).filter(m => m.status === 'held' && inside(m, index))
   return seat => held.some(m => takesSeat(m, seat, leads, members))
