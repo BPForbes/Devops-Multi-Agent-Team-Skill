@@ -188,11 +188,21 @@ at the next daily with `blocker_raise`; a raised blocker that clears is kept
 as cleared, with how.
 
 **Advisor.** There is no advisor seat: the advisor is a higher model that a
-seat consults through Claude Code's advisor. The client sets it with
-`/advisor MODEL` (or the `advisorModel` setting), matching `config_set
-advisor.model`; subagents inherit it, and the server cannot run the command.
-Claude Code marks `/advisor` deprecated: it turns off from 2027-01-05 unless
-`CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` is set.
+seat consults. `.devops/advisor.json` says which model and how (`config_get`
+path `advisor`; only the person changes it, with `config_set`):
+
+| Key | Default | Meaning |
+| - | - | - |
+| `model` | `opus` | the higher model to consult |
+| `method` | `subagent` | `subagent`: the seat spawns a one-off, read-only consult on that model (no role or agent file). `advisor`: the seat uses Claude Code's advisor |
+
+With `advisor`, the client runs `/advisor MODEL` (or sets `advisorModel`);
+subagents inherit it, and the server can neither run nor detect it. Claude Code
+marks `/advisor` deprecated: it turns off from 2027-01-05 unless
+`CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` is set, which is why `subagent` is the
+default. An `advisor.model` that an earlier version stored in
+`.devops/standards.json` is still read when `advisor.json` sets none; it is not
+moved.
 
 On a blocker, `blocker_consult` is the one consult, after the research found
 nothing that worked. A paired seat asks, or the reviewer of a stalled review.

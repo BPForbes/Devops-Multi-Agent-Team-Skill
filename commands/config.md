@@ -32,5 +32,6 @@ Examples:
 /config unset defaults.lineLength.code
 ```
 
-After `advisor.model` changes, tell the person to run `/advisor MODEL` (or set
-`advisorModel` in their settings): the server cannot run slash commands.
+`advisor.model` and `advisor.method` (`subagent` or `advisor`) are kept in
+`.devops/advisor.json`. With method `advisor`, also tell the person to run
+`/advisor MODEL`: the server cannot run slash commands.

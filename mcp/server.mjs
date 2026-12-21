@@ -1131,7 +1131,8 @@ export const TOOLS = [
       'Read the project standards in effect (.devops/standards.json over the package defaults):',
       'line lengths, function limits, magic-number settings, comment density, lint rules and',
       'excludes, linter commands. Give `path` (dotted, e.g. defaults.lineLength.code) for one',
-      'setting and where it comes from; give `language` to see that language\'s values. Read-only.',
+      'setting and where it comes from; give `language` to see that language\'s values. Path',
+      '`advisor` shows the model seats consult and how (.devops/advisor.json). Read-only.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -1153,7 +1154,9 @@ export const TOOLS = [
       'Change one project standard in .devops/standards.json: op `set` (path, value), `unset`',
       '(back to the default), `add` or `remove` (an item of a list such as lint.exclude or',
       'defaults.magicLiterals.allowed). With apply=false (default) it shows the change; apply=true',
-      'writes it. A value the validator rejects is never written. Use it only when the person',
+      'writes it. A value the validator rejects is never written. `advisor.model` and',
+      '`advisor.method` (subagent or advisor) are written to .devops/advisor.json.',
+      'Use it only when the person',
       'asked for this change in their own words; never to loosen a rule so a gate passes.',
     ].join(' '),
     inputSchema: {
@@ -2860,14 +2863,15 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'blocker_consult',
-    output: { blocker: 'scalar', brief: 'any', model: 'any', next: 'scalar' },
+    output: {
+      blocker: 'scalar', brief: 'any', method: 'scalar', model: 'any', next: 'scalar',
+    },
     description: [
       'The one consult with the advisor model for the blocker of work item `work`, a last',
       'resort: a seat paired on the blocker, or a reviewer on a stalled review, after the',
-      'research found nothing that worked. Returns the stored model, a brief of ids and',
-      'results and `next`: the asking seat consults the advisor itself (Claude Code',
-      '`/advisor`, which the server cannot run) for options only. A second consult is',
-      'refused.',
+      'research found nothing that worked. Returns the model and method of',
+      '.devops/advisor.json, a brief of ids and results and `next`: the asking seat',
+      'consults the advisor itself, for options only. A second consult is refused.',
     ].join(' '),
     inputSchema: {
       type: 'object',

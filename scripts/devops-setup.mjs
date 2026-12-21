@@ -998,6 +998,7 @@ function writeProjectData(dest, choice, { opts, report }) {
   const devops = rel => path.join(dest, '.devops', rel)
   writeText(devops('languages.local.json'), '{\n  "languages": []\n}\n', keep, report)
   writeText(devops('standards.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
+  writeText(devops('advisor.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
   const profile = renderProfile(config, selected, dest, { servicesConfig, services, sandbox })
   writeText(devops('project.md'), profile, opts, report)
   if (sandbox) {

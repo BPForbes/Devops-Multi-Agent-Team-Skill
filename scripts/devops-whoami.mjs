@@ -29,6 +29,7 @@ const GROUP_OTHER_ANY = 0o077
 export const SEALED_FILES = Object.freeze([
   BOARD_FILE, TOKEN_FILE, LOOP_FILE, AUTOPILOT_FILE, CATALOG_FILE, MESSAGES_FILE, LOG_FILE,
   SEEN_FILE, path.join(TEAM_DIR, 'team-000000.json'), '.devops/standards.json',
+  '.devops/advisor.json',
   '.claude/settings.json', '.claude/settings.local.json',
 ])
 const SEALED_DIRS = Object.freeze([

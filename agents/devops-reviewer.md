@@ -167,7 +167,8 @@ Never review, secure or QA a change you wrote, amended, merged or fixed, even if
 On a stalled review, or when paired on a blocker, after the research found
 nothing that worked, call `blocker_consult`, then consult the advisor yourself
 before you continue: options Y1 to Yn only, once per blocker
-([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
 
 ## The clock
 

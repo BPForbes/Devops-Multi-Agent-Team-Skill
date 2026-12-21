@@ -184,7 +184,7 @@ export function validateStandards(standards, { languageIds = [], partial = false
     ...lintersProblems(standards.linters, { languageIds, partial }),
     ...lintProblems(standards.lint),
     ...checkShape(standards.memory ?? {}, MEMORY_SHAPE, 'memory', mode),
-    ...checkShape(standards.advisor ?? {}, ADVISOR_SHAPE, 'advisor', mode),
+    ...checkShape(standards.advisor ?? {}, ADVISOR_SHAPE, 'advisor', 'partial'),
     ...checkShape(standards.retry ?? {}, RETRY_SHAPE, 'retry', mode),
   ]
   return partial ? problems : [...problems, ...orderProblems(standards)]

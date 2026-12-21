@@ -53,7 +53,8 @@ import { researchReaders } from './devops-blocker-readers.mjs'
 import {
   baAdvice, leadAdvice, recordAdvice, requestConsult,
 } from './devops-advice.mjs'
-import { advisorModel, retryLimit } from './devops-config.mjs'
+import { consultStep, loadAdvisor } from './devops-advisor-config.mjs'
+import { retryLimit } from './devops-config.mjs'
 import { PASSING_FILE, emptyPassing, retryPass, sendPass } from './devops-passing.mjs'
 import { RETRIES_FILE, clearRetries, countRetry, emptyRetries } from './devops-retries.mjs'
 import {
@@ -1733,13 +1734,13 @@ const WORDS = {
     const reviewer = Object.values(board.assignments ?? {}).some(row => row.goal === goal
       && row.agent === input.caller && row.job === 'reviewer')
     const stalled = stalledGoals(board).some(row => row.goal === goal)
+    const { model, method } = loadAdvisor(dest)
     const out = blockersChange(dest, state => requestConsult(state, {
-      id: open.id, by: input.caller, reviewer, stalled, model: advisorModel(dest), at: now() }))
-    const model = advisorModel(dest)
-    const next = 'consult the advisor yourself before you continue (the client sets it with '
-      + `\`/advisor ${model}\`). Give it this brief and ask for options Y1 to Yn, never a `
-      + 'replacement solution; send them to Orchestration to store with blocker_advice'
-    return { blocker: open.id, model, brief: out.brief, next }
+      id: open.id, by: input.caller, reviewer, stalled, model, at: now() }))
+    const next = `consult the advisor yourself before you continue: ${consultStep(method, model)}. `
+      + 'Give it this brief and ask for options Y1 to Yn, never a replacement solution; send '
+      + 'them to Orchestration to store with blocker_advice'
+    return { blocker: open.id, model, method, brief: out.brief, next }
   },
   // The lead signs or declines the options; unsigned advice changes nothing.
   'advice-sign'({ dest, input }) {

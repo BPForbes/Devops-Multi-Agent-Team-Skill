@@ -109,7 +109,8 @@ Never review, secure or QA a change you wrote, amended, merged or fixed, even if
 Consult the advisor before you continue when you are unsure of a Publish gate
 verdict. When paired on a blocker, call `blocker_consult` first; it allows one
 consult per blocker, as options only
-([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
 
 ## The clock
 

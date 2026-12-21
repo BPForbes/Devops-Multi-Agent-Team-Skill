@@ -125,7 +125,8 @@ Reviewers **must** use your brief + `docs/` + fetched URLs.
 When you are paired on a blocker and the research found nothing that worked,
 call `blocker_consult`, then consult the advisor yourself before you continue:
 options Y1 to Yn only, never a replacement solution, once per blocker
-([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
 
 ## The clock
 

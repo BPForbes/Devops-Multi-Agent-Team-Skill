@@ -89,7 +89,8 @@ The lead also:
 Consult the advisor before you continue when you replan a seat that keeps
 repeating or settle a deadlock. Sign or decline a blocker's options with
 `advice_sign` on your own judgement: a blocker gets one consult only
-([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
 
 ## Limits
 

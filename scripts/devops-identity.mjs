@@ -68,7 +68,9 @@ export function checkRoute({ boundRole, route }) {
   return { ok: true }
 }
 
-const PROTECTED = Object.freeze(['.devops/standards.json', 'scripts/devops-lint-rules.mjs'])
+const PROTECTED = Object.freeze([
+  '.devops/standards.json', '.devops/advisor.json', 'scripts/devops-lint-rules.mjs',
+])
 
 /**
  * Artifact paths must stay inside the repo root and may not name a protected

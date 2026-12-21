@@ -165,7 +165,8 @@ and carry the client's feedback back as goals.
 Consult the advisor before you continue when you are about to put a question to
 the client. Check a signed option with `advice_check` on your own judgement: a
 blocker gets one consult only
-([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
 
 ## The clock
 

@@ -53,7 +53,7 @@ test('S-55: a consult tells the asking seat to consult the stored model itself',
     research: { solutions: [{ id: 's1', source: 'documents', text: 'x', result: 'failed' }] },
   } } })
   const asked = runWord(dest, 'blocker-consult', { caller: CODER, work: 'work-000001' })
-  assert.match(asked.next, /consult the advisor yourself .*`\/advisor opus`/)
+  assert.match(asked.next, /consult the advisor yourself .*model `opus`/)
   assert.match(asked.next, /Y1 to Yn, never a replacement solution/)
 })
 
