@@ -748,6 +748,7 @@ function saveAllocation(dest, loopFile, { draft, loop, out, roots, repo, first }
 
 /** True when this session may start a team of teammates (16.33). */
 export const teamsEnabled = () => process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS === '1'
+  || process.env.DEVOPS_AGENT_TEAMS === '1'
 
 /** Who to start for the loop's latest sprint: a team plan, or the subagent launch list. */
 function teamPlanNow(dest) {

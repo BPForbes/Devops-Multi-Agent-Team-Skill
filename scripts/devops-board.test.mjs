@@ -931,7 +931,8 @@ test('Security signs an item off only after QA handed it to Security', () => {
   const onHost = host => () => sendHandoff(qaPassed(), {
     payload, caller: SECURITY_SEAT, at: AT, host,
   })
-  assert.throws(onHost('cursor'), /method on this host is exactly no host command/)
+  assert.throws(onHost('cursor'), /method on this host is exactly \/review-security/)
+  assert.throws(onHost('codex'), /method on this host is exactly no host command/)
   const rowOf = sent => Object.values(sent.board.handoffs).at(-1)
   assert.equal(rowOf(onHost('claude')()).host, 'claude')
   assert.equal(rowOf(onHost(undefined)()).host, UNKNOWN_HOST)

@@ -94,6 +94,9 @@ function dutyRefusal(state, name, seat) {
 const HANDLERS = Object.freeze({
   TaskCompleted: onTaskCompleted, TaskCreated: onTaskCreated, TeammateIdle: onTeammateIdle,
 })
+const EVENT_ALIAS = Object.freeze({
+  subagentStart: 'TaskCreated', SubagentStart: 'TaskCreated',
+})
 
 /** The board, the loop and the known seats of the project at `dest`. */
 export function projectState(dest) {
@@ -108,9 +111,11 @@ export function projectState(dest) {
 export function decide(event, text, stateOf = projectState) {
   try {
     const input = parseInput(text)
-    const handler = HANDLERS[event ?? input?.hook_event_name]
+    const named = event ?? input?.hook_event_name
+    const handler = HANDLERS[EVENT_ALIAS[named] ?? named]
     if (input === undefined || handler === undefined) return undefined
-    const dest = input.cwd ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()
+    const dest = input.cwd ?? input.workspace_roots?.[0]
+      ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()
     const state = stateOf(dest)
     return state.loop === undefined ? undefined : handler(state, input)
   } catch {

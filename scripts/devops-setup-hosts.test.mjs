@@ -62,6 +62,21 @@ test('cursor writes Cursor agents and no Claude settings', () => {
   assert.equal(has(dir, SETTINGS), false)
 })
 
+test('cursor writes hooks that call the existing gate, effort and push-gate scripts', () => {
+  const dir = project()
+  install({ dest: dir, target: 'cursor', kit: false })
+  const hooks = JSON.parse(read(dir, '.cursor/hooks.json'))
+  assert.equal(hooks.version, 1)
+  assert.match(hooks.hooks.stop[0].command, /devops-effort\.mjs hook$/)
+  assert.match(hooks.hooks.subagentStop[0].command, /devops-effort\.mjs hook$/)
+  assert.match(hooks.hooks.subagentStart[0].command, /devops-team-gate\.mjs TaskCreated$/)
+  assert.match(hooks.hooks.beforeShellExecution[0].command, /devops-push-gate\.mjs hook$/)
+  assert.match(read(dir, '.cursor/hooks/pre-push'), /devops-push-gate\.mjs pre-push/)
+  assert.equal(has(dir, '.cursor/skills/devops-multi-agent-team/SKILL.md'), true)
+  assert.equal(has(dir, '.cursor/commands/goal.md'), true)
+  assert.equal(has(dir, '.cursor/rules/comments.mdc'), true)
+})
+
 test('codex writes TOML agents and one team block in AGENTS.md, kept on a rerun', () => {
   const dir = project({ 'AGENTS.md': '# Project\n\nOwn notes.\n' })
   install({ dest: dir, target: 'codex', kit: false })

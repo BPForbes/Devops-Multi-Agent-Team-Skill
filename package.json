@@ -133,6 +133,7 @@
     "scripts/devops-allocation.mjs",
     "scripts/devops-scrum.mjs",
     "scripts/devops-team-gate.mjs",
+    "scripts/devops-push-gate.mjs",
     "scripts/devops-chain.mjs",
     "standards.json",
     "packages.json",

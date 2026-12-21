@@ -653,6 +653,10 @@ function isOwnCopy(target, expected) {
 }
 
 const scriptPaths = text => text.replace(/\bnode scripts\//g, `node ${KIT_DIR}/scripts/`)
+const packagePaths = text => text.replaceAll(`node ${KIT_DIR}/scripts/`, 'node scripts/')
+const hostPaths = dest => (fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
+  ? packagePaths
+  : text => text)
 /** Codex gets no skills folder, so its prompts link to the skill in the kit. */
 const kitLinks = text => scriptPaths(text).replace(/\.\.\/skills\//g, `${KIT_DIR}/skills/`)
 
@@ -774,6 +778,9 @@ function ownedPaths(dest, { shareConfig }) {
     if (HOSTS[host].shared) owned.push(...OWN_SKILLS.map(skill => `${host}/skills/${skill}/`))
     const own = hostFiles(host).filter(f => isOwnCopy(path.join(dest, f.rel), f.text))
     owned.push(...own.map(f => f.rel))
+    if (host === '.cursor') {
+      owned.push('.cursor/hooks.json', '.cursor/hooks/pre-push')
+    }
   }
   owned.push(...ownedLocalFiles(dest))
   for (const rel of [...Object.values(MCP_FILES), CODEX_CONFIG]) {
@@ -783,7 +790,8 @@ function ownedPaths(dest, { shareConfig }) {
     if (text.includes(KIT_SERVER) || text.includes(NPX_PACKAGE)) owned.push(rel)
   }
   owned.push(...memoryExcludes(dest, shareConfig))
-  return owned
+  const tracked = new Set(trackedPaths(dest, owned.map(rel => rel.replace(/\/$/, ''))))
+  return owned.filter(rel => !tracked.has(rel.replace(/\/$/, '')))
 }
 
 /** The untracked local settings file, and an AGENTS.md that holds only the team block. */
@@ -965,15 +973,16 @@ const kitSummary = kitReport => ({
 
 function copyToHosts(dest, hosts, { opts, report, skipRules }) {
   const skipped = file => skipRules.some(rule => file.rel.includes(`/rules/${rule}.`))
+  const paths = hostPaths(dest)
   for (const host of hosts) {
     const skills = HOSTS[host].shared ? fs.readdirSync(path.join(PACKAGE_ROOT, 'skills')) : []
     for (const skill of skills) {
       const to = path.join(dest, host, 'skills', skill)
-      const withKitPaths = { ...opts, transform: scriptPaths }
-      copyTree(path.join(PACKAGE_ROOT, 'skills', skill), to, withKitPaths, report)
+      const transform = paths === packagePaths ? packagePaths : scriptPaths
+      copyTree(path.join(PACKAGE_ROOT, 'skills', skill), to, { ...opts, transform }, report)
     }
     for (const file of hostFiles(host).filter(f => !skipped(f))) {
-      writeText(path.join(dest, file.rel), file.text, opts, report)
+      writeText(path.join(dest, file.rel), paths(file.text), opts, report)
     }
   }
 }
@@ -1032,6 +1041,59 @@ function chooseLanguages(dest, config, { lang, found, report }) {
   return []
 }
 
+const PRE_PUSH_MARK = '# devops-multi-agent-team pre-push'
+
+/** Script path the Cursor hooks call: this package, or the installed kit. */
+function hookScript(dest, name) {
+  const here = fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
+  return here ? `scripts/${name}` : `${KIT_DIR}/scripts/${name}`
+}
+
+/** Cursor / Grok Build hooks that call the existing team-gate, effort and push-gate scripts. */
+function cursorHooksText(dest) {
+  const gate = hookScript(dest, 'devops-team-gate.mjs')
+  const effort = hookScript(dest, 'devops-effort.mjs')
+  const push = hookScript(dest, 'devops-push-gate.mjs')
+  return `${JSON.stringify({
+    version: 1,
+    hooks: {
+      stop: [{ command: `node ${effort} hook` }],
+      subagentStop: [{ command: `node ${effort} hook` }],
+      subagentStart: [{ command: `node ${gate} TaskCreated` }],
+      beforeShellExecution: [{ command: `node ${push} hook`, matcher: 'git|push' }],
+    },
+  }, null, 2)}\n`
+}
+
+function prePushText(dest) {
+  return `#!/bin/sh\n${PRE_PUSH_MARK}\nexec node ${hookScript(dest, 'devops-push-gate.mjs')} pre-push "$@"\n`
+}
+
+/** Writes .cursor/hooks.json and the git pre-push fallback when the hook slot is free. */
+function writeCursorHooks(dest, io) {
+  writeText(path.join(dest, '.cursor/hooks.json'), cursorHooksText(dest), io.opts, io.report)
+  const hook = path.join(dest, '.cursor/hooks/pre-push')
+  writeText(hook, prePushText(dest), io.opts, io.report)
+  if (!io.opts.dryRun && lexists(hook)) fs.chmodSync(hook, 0o755)
+  installGitPrePush(dest, io)
+}
+
+function installGitPrePush(dest, { opts, report }) {
+  const gitDir = gitIn(dest, ['rev-parse', '--git-path', 'hooks'])
+  if (!gitDir) return
+  const target = path.resolve(dest, gitDir.trim(), 'pre-push')
+  const root = fs.realpathSync(dest)
+  if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
+    return report.warnings.push('git hooks live outside the project; use .cursor/hooks/pre-push')
+  }
+  const current = lexists(target) ? fs.readFileSync(target, 'utf8') : ''
+  if (current !== '' && !current.includes(PRE_PUSH_MARK)) {
+    return report.warnings.push(`${target}: a pre-push hook is already there; left alone`)
+  }
+  writeText(target, prePushText(dest), opts, report)
+  if (!opts.dryRun && lexists(target)) fs.chmodSync(target, 0o755)
+}
+
 /** Writes each host folder, the Codex team block and the teams flag. */
 function writeHosts(dest, { target, plugin, skipRules }, io) {
   const hosts = hostFolders(dest, target)
@@ -1039,6 +1101,7 @@ function writeHosts(dest, { target, plugin, skipRules }, io) {
   const refused = registryError()
   if (refused !== undefined) io.report.warnings.push(`no agents written: ${refused}`)
   copyToHosts(dest, hosts, { ...io, skipRules })
+  if (hosts.includes('.cursor')) writeCursorHooks(dest, io)
   if (hosts.includes('.codex')) writeAgentsBlock(dest, { ...io, skipRules })
   if (hosts.includes('.claude') || plugin) enableAgentTeams(dest, io)
 }
@@ -1093,7 +1156,10 @@ function serverFor(client, { npx, dest }) {
   if (npx) return { command: 'npx', args: NPX_SPEC, env: { DEVOPS_MCP_ROOTS: dest } }
   if (client === 'claude') return { command: 'node', args: [`${CLAUDE_ROOT}/${KIT_SERVER}`] }
   const env = { DEVOPS_MCP_ROOTS: WORKSPACE }
-  return { command: 'node', args: [`${WORKSPACE}/${KIT_SERVER}`], env }
+  if (client === 'cursor') env.DEVOPS_AGENT_TEAMS = '1'
+  const own = dest !== undefined && fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
+  const server = own ? `${WORKSPACE}/mcp/server.mjs` : `${WORKSPACE}/${KIT_SERVER}`
+  return { command: 'node', args: [server], env }
 }
 
 /** How to connect without touching a config file that git tracks: a user-level or local-scope entry. */

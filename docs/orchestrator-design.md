@@ -1477,7 +1477,8 @@ allowance (`allowSameTeam`) never covers a seat with work on the goal.
 `security_review`: `method` (the host command, or `no host command`), `date` (UTC),
 `item` (the reviewed item hash) and `summary` (up to 1000 characters). The host
 command comes from the registry (`hostReview` on the `security` role: `claude`
-is `/security-review`; `cursor` and `codex` are empty until verified).
+is `/security-review`; `cursor` and `grok` are `/review-security`; `codex` is
+empty until verified).
 
 **Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
 before QA passes it to Security) and `closed-pending-on-human-check` (QA and
@@ -1692,7 +1693,7 @@ seat that names a host it is not on can still sign with that host's method,
 but the claim is recorded and can be checked. `sendHandoff` passes
 `hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host
 with a command the `security_review.method` must be exactly that command (`/security-review` on
-Claude). On a host with none it must be exactly `no host command`
+Claude, `/review-security` on Cursor and Grok Build). On a host with none it must be exactly `no host command`
 (`NO_HOST_COMMAND`); a host the registry does not name has none. Only with no
 host at all (an unbound server, or a client with no name and no `DEVOPS_HOST`)
 does the method stay free text.

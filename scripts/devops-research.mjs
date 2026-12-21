@@ -160,6 +160,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-strictness.test.mjs': 'permissions-handoff',
   'devops-publication-words.test.mjs': 'release',
   'devops-publication.mjs': 'release',
+  'devops-push-gate.mjs': 'permissions-handoff',
+  'devops-push-gate.test.mjs': 'permissions-handoff',
   'devops-publication.test.mjs': 'release',
   'devops-research.mjs': 'mindmap-research',
   'devops-review-fixes.test.mjs': 'permissions-handoff',
