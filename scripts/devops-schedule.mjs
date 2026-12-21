@@ -151,15 +151,38 @@ const rowNamed = (rows, meeting) => {
   return row
 }
 
+/** The longest note a lead forwards. */
+export const MAX_NOTE_CHARS = 2000
+
+/** The note to store: the one given now, else the one already sent. */
+function noteOf(note, sent) {
+  if (note === undefined) return sent?.note
+  need(typeof note === 'string', 'a forwarded note is text')
+  need(note.length <= MAX_NOTE_CHARS, `a forwarded note is at most ${MAX_NOTE_CHARS} characters`)
+  return note.trim() === '' ? sent?.note : note.trim()
+}
+
+/** The notes of this sprint's meetings that were forwarded to `seat`. */
+export const notesFor = (state, rows, seat) => rows.flatMap(row => {
+  const sent = factFor(state.forwarded, row)
+  if (sent?.note === undefined || !sent.to.includes(seat)) return []
+  const { id, kind, teams, day } = row
+  return [{ id, kind, teams, day, by: sent.by, note: sent.note }]
+})
+
 /** Records that a lead forwarded the notes a meeting owed: stored under the meeting's id. */
-export function recordForward(state, { rows, meeting, by, at, config = CLOCK_CONFIG }) {
+export function recordForward(state, { rows, meeting, by, note, at, config = CLOCK_CONFIG }) {
   const row = rowNamed(rows, meeting)
   need(row.forward !== undefined, `${row.id} owes no forwarded note`)
   need(row.forward.by === by, `only ${row.forward.by}, the lead, forwards the notes of ${row.id}`)
   need(row.status !== 'upcoming', `${row.id} has not taken place yet: no notes to forward`)
   const { day, tick } = positionOf(state.now, config)
+  const text = noteOf(note, factFor(state.forwarded, row))
+  const sent = {
+    by, to: row.forward.to, day, tick, at, ...(text === undefined ? {} : { note: text }),
+  }
   const next = structuredClone(state)
-  next.forwarded = { ...next.forwarded, [row.id]: { by, to: row.forward.to, day, tick, at } }
+  next.forwarded = { ...next.forwarded, [row.id]: sent }
   return { state: next, meeting: row.id }
 }
 

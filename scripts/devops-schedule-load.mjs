@@ -37,6 +37,7 @@ export function dueFor(rows, seat, now) {
 export const showRow = row => ({
   id: row.id, slot: row.slot, kind: row.kind, teams: row.teams, users: row.users, day: row.day,
   tick: row.tick, ticks: row.ticks, status: row.status,
+  ...(row.subject === undefined ? {} : { subject: row.subject }),
   ...(row.forward === undefined ? {} : { forward: row.forward }),
   ...(row.skipped === undefined ? {} : { skipped: row.skipped }),
 })
