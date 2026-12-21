@@ -107,10 +107,12 @@ required with the others) and a `confidence` between 0 and 1, stored beside
 `amount`, which stays the figure over-budget checks use. Get an `amount` with
 `budget_suggest` (read-only, PERT: mean + z * spread; with only `likely` it
 uses the cold-start multipliers at 85%, marked `cold`: 0.7 and 1.75 until 8
-closed items measure them), then store it with
-`work_budget`. It is an estimate until measured. When the caller gives no
-`likely`, a budget in points takes the goal's points as M, so the range is
-stored beside every budget of a sized goal.
+closed items measure them), then store it with `work_budget`. It is an
+estimate until measured. When the caller gives no `likely`, a budget in
+points takes the goal's points as M, so the range is stored beside every
+budget of a sized goal. A flat range (low = likely = high) is certain: the
+amount is that value and `percent` is 100, while `confidence` stays the one
+asked for, so `work_budget` can store it.
 
 A log entry is hours (above 0, at most 24) or points (above 0, at most
 1000), with a note of at most 500 characters. The log is append-only, holds

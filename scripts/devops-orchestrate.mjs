@@ -8,12 +8,14 @@ import {
   BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import {
-  CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, itemView, join,
-  leave, markHeld, meetingsOf, touch,
+  CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, closeItem, dueMeetings,
+  earlyHoldRefusal, initialClock, itemView, join, leave, markHeld, meetingsOf, touch,
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief } from './devops-brief.mjs'
-import { closedItems, rangeMultipliers, stampActual } from './devops-calibration.mjs'
+import {
+  closedItems, isFinal, rangeMultipliers, stampActual,
+} from './devops-calibration.mjs'
 import { capacitySeats } from './devops-capacity.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { suggest } from './devops-confidence.mjs'
@@ -78,7 +80,9 @@ import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
 } from './devops-schedule-load.mjs'
-import { bookMeeting, holdBooked, recordForward, recordSkip } from './devops-schedule.mjs'
+import {
+  bookMeeting, holdBooked, notesFor, recordForward, recordSkip,
+} from './devops-schedule.mjs'
 import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, escalateGoal, forwardDeadlock, openDeadlocks, raiseDeadlock,
@@ -215,6 +219,17 @@ export function workingSeats(board) {
   return [...new Set(seats)].sort()
 }
 
+/** The board's work at a rollover: the rows still open, and the ids closed. */
+function boardWork(board) {
+  const rows = Object.entries(board.assignments ?? {})
+  return {
+    open: rows.filter(([, row]) => OPEN_WORK_STATES.has(row.state))
+      .map(([work, row]) => ({ work, seat: row.agent })),
+    closed: rows.filter(([, row]) => row.state === 'done' || row.state === 'released')
+      .map(([work]) => work),
+  }
+}
+
 /**
  * The board, the clock's teams now and the working seats; `teamsOf` gives the
  * teams of any virtual sprint, for an advance that crosses a rollover.
@@ -313,14 +328,14 @@ function markActive(dest, caller) {
 /**
  * Copies a closed clock item's actual ticks onto its work row (S-20). The
  * clock is read first and the board written after, so the two locks are
- * never held together. Safe to repeat: the first close wins. Nothing happens
- * with no clock file or while the item is open.
+ * never held together. Safe to repeat: the first final close wins. Nothing
+ * happens with no clock file or while the item is open.
  */
 export function stampClosedWork(dest, work) {
   const clock = storedClock(dest)
   const item = clock?.items?.[work]
   if (item?.end === undefined) return
-  if (readBoard(dest).assignments?.[work]?.actual !== undefined) return
+  if (isFinal(readBoard(dest).assignments?.[work]?.actual)) return
   boardChange(dest, board => {
     const goal = board.assignments?.[work]?.goal
     const goalSpans = Object.entries(clock.items)
@@ -328,6 +343,17 @@ export function stampClosedWork(dest, work) {
       .flatMap(([, other]) => other.spans ?? [])
     return { board: stampActual(board, { work, item: itemView(work, item), goalSpans }) }
   })
+}
+
+/**
+ * S-20: completing work closes its clock item too, when it has recorded ticks,
+ * then stamps the row. No clock file or no ticks: nothing is recorded.
+ */
+export function closeCompletedWork(dest, work) {
+  if (storedClock(dest)?.items?.[work] !== undefined) {
+    clockChange(dest, current => ({ value: closeItem(current, work) }))
+  }
+  stampClosedWork(dest, work)
 }
 
 /**
@@ -345,6 +371,40 @@ export function clockMeetingRefusal(dest, seat) {
   if (due.length === 0) return undefined
   return `a meeting is due (${due.map(m => m.id).join(', ')}): the team lead holds it with `
     + 'meeting_hold, or the person waives it with /devops clock-waive due REASON'
+}
+
+/**
+ * The stored clock, or undefined when there is none or it cannot be read: the
+ * clock step after a hold then fails on it and marks nothing.
+ */
+function readableClock(dest) {
+  try {
+    return storedClock(dest)
+  } catch {
+    return undefined
+  }
+}
+
+/** The virtual day (from 0) the clock is in; undefined without a clock. */
+export function virtualDayOf(dest) {
+  const clock = readableClock(dest)
+  return clock === undefined ? undefined : Math.floor(clock.now / CLOCK_CONFIG.ticksPerDay)
+}
+
+/**
+ * S-09: why meeting_hold may not hold this board meeting yet (earlyHoldRefusal);
+ * undefined when it may. A retry is judged by the attendees already on record.
+ */
+export function clockHoldRefusal(dest, meetingId, attendees) {
+  const clock = readableClock(dest)
+  if (clock === undefined) return undefined
+  const { board, teams, working, leads } = clockScope(dest)
+  const meeting = board.meetings?.[meetingId]
+  if (meeting === undefined) return undefined
+  return earlyHoldRefusal(clock, {
+    teams, working, leads: leads(), board: meetingId, kind: meeting.kind, team: meeting.team,
+    on: meeting.virtual_day, attendees: meeting.state === 'held' ? meeting.attendees : attendees,
+  })
 }
 
 /**
@@ -368,6 +428,7 @@ export function clockMeetingHeld(dest, meetingId) {
     const out = markHeld(current, {
       teams, kind: meeting.kind, team: meeting.team, by: meeting.lead, at: now(),
       board: meetingId, attended: meeting.attendees === undefined ? undefined : attended,
+      on: meeting.virtual_day,
     })
     return { value: out.state, meeting: out.meeting }
   }).meeting
@@ -895,12 +956,14 @@ const WORDS = {
   // Orchestration moves the clock as far as lockstep, meetings and the
   // person allow.
   'clock-advance'({ dest, input }) {
-    const { teamsOf, working, leads } = clockScope(dest)
+    const { board, teamsOf, working, leads } = clockScope(dest)
     const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
     const pause = personPause(dest)
     const seats = leads()
     const out = clockChange(dest, current => {
-      const moved = advance(current, { teams: teamsOf, working, ticks, pause, leads: seats })
+      const moved = advance(current, {
+        teams: teamsOf, working, ticks, pause, leads: seats, board: boardWork(board),
+      })
       const { state, ...rest } = moved
       return { value: state, ...rest }
     })
@@ -965,11 +1028,16 @@ const WORDS = {
   schedule({ dest }) {
     return { schedule: scheduleRows(dest, readClock(dest)).map(showRow) }
   },
-  // What the calling seat attends now and the notes it still owes.
+  // What the seat attends now, the notes it still owes and those sent to it.
   'schedule-due'({ dest, input }) {
     const clock = readClock(dest)
-    const due = dueFor(scheduleRows(dest, clock), input.caller, clock.now)
-    return { attend: due.attend.map(showRow), forward: due.forward.map(showRow) }
+    const rows = scheduleRows(dest, clock)
+    const due = dueFor(rows, input.caller, clock.now)
+    const notes = notesFor(clock, rows, input.caller)
+    return {
+      attend: due.attend.map(showRow), forward: due.forward.map(showRow),
+      ...(notes.length === 0 ? {} : { notes }),
+    }
   },
   // An attendee skips a meeting: stores the `skipped` fact.
   'schedule-skip'({ dest, input }) {
@@ -1015,9 +1083,8 @@ const WORDS = {
     need(storedClock(dest) !== undefined, 'no clock is running here')
     const out = clockChange(dest, current => {
       const rows = scheduleRows(dest, current)
-      const made = recordForward(current, {
-        rows, meeting: input.meeting, by: input.caller, at: now(),
-      })
+      const { meeting, note } = input
+      const made = recordForward(current, { rows, meeting, note, by: input.caller, at: now() })
       return { value: made.state, meeting: made.meeting }
     })
     return { forwarded: out.meeting }
@@ -1763,7 +1830,8 @@ function clockInput(word, words) {
     case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
     case 'clock-join': return { meeting: first }
     case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
-    case 'schedule-forward': return { meeting: first }
+    case 'schedule-forward':
+      return { meeting: first, ...(rest.length > 0 ? { note: rest.join(' ') } : {}) }
     case 'meeting-brief': return briefInput(words)
     case 'schedule-book': return bookInput(words)
     case 'schedule-hold':
