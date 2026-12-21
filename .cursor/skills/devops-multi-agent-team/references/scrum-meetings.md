@@ -135,6 +135,17 @@ z per closed item; QA and the BA the chance to finish. A seat that reports
 an estimate sends a validated `work.estimate` envelope (`work_estimate`);
 the brief reads the stored points.
 
+The refinement brief's `refine_first` lists each sized goal, widest first,
+with the Z gained by narrowing its high or its likely value halfway, and
+which to narrow first. The planning brief's `buffer` shares the 85% buffer
+by variance, and `simulated` checks the commit by simulation, with the
+chance the longest chain of dependent goals ends in the sprint. The daily
+brief's `handoffs` give pA × pB for each hand-off another team gates (an
+upper bound when the teams share a seat), and `next_point` the percent
+points one more point of capacity adds. The retro's `check` gives the bias
+(average z), the share within one sigma against its 95% band, and the
+commitment's Brier score; the retro record keeps it.
+
 The daily brief gives `finish`, `{ percent, z }`: the chance in percent
 (one decimal) that the team's open work fits the capacity left, phi(Z), with
 Z (two decimals) = (K - R) / sqrt(sum sigma^2 + sigma_C^2). `chance_to_finish`

@@ -234,11 +234,14 @@ export const seatSprintPoints = (config = CLOCK_CONFIG) =>
 /**
  * S-16, capacity meeting: the sized goals whose budget at the commit
  * confidence is more than one seat can do in the sprint, to split or spike.
+ * `ranges` are the ones refinement gave (refinedRanges).
  */
-export function oversizedGoals(board, goals, multipliers) {
+export function oversizedGoals(board, goals, multipliers, ranges = []) {
   const limit = seatSprintPoints()
+  const given = new Map(ranges.map(row => [row.goal, row]))
   return goals.filter(goal => board.goals[goal]?.points !== undefined).map(goal => ({
-    goal, ...goalBudget(rangeOf({ likely: board.goals[goal].points }, multipliers)),
+    goal,
+    ...goalBudget(rangeOf(given.get(goal) ?? { likely: board.goals[goal].points }, multipliers)),
   })).filter(row => row.budget > limit).map(row => ({ goal: row.goal, budget: row.budget,
     limit, flag: 'split-or-spike' }))
 }

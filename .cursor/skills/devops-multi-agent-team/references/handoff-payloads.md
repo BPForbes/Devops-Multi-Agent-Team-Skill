@@ -61,7 +61,7 @@ goal board ([board.md](board.md)):
 | `handoff_lead_decide` | the sending team's lead (a member when the lead wrote the goal) | approves an unrouted `coder-to-review`, or sends it back to the coder with a reason |
 | `handoff_route` | Orchestration | picks the receiving seat and its team for an unrouted hand-off; a review request needs its lead's approval first |
 | `devops://inbox/<agent>` (resource) | the receiving seat | reads its hand-offs, work and unread threads |
-| `handoff_ack` | the addressee | acknowledges a handoff it has read; returns a `handoff.ack` envelope whose `in_reply_to` is the hand-off id |
+| `handoff_ack` | the addressee | acknowledges a handoff it has read; returns a `handoff.ack` envelope whose `in_reply_to` is the hand-off id; work from another team needs `estimate` |
 | `handoff_close` | the addressee | marks the handoff done once its work is finished |
 
 The payload is the request body (the DTO). Its tool `inputSchema` is the
@@ -69,6 +69,12 @@ same shape the validator checks, so a malformed payload is refused before it
 is recorded. A handoff's state moves `unrouted` (triage, no seat yet) or
 `sent`, then `acked`, then `done`. Only the sending seat can send, and only
 the addressee can acknowledge or close.
+
+Work from another team (a pass, not a send-back, a sign-off or a loan) is
+accepted only with the receiving team's estimate: `handoff_ack` takes
+`estimate` (`{ likely, low, high }` in points), or reads the budget or
+estimate already on that team's work on the item or its goal. The sender's
+chance to finish counts it as one more item.
 
 ## Kinds
 

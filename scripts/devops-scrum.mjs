@@ -10,7 +10,8 @@ import {
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
   calibrationFor, capacityRecord, closedItems, focusFactor, measuredRho, planningCommit,
-  rangeMultipliers, sharedGoals, splitCutoff, spreadOf, sprintScoresOf, velocityOf,
+  rangeMultipliers, refinedRanges, sharedGoals, splitCutoff, spreadOf, sprintCheck,
+  sprintScoresOf, velocityOf,
 } from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
@@ -307,7 +308,10 @@ function commitOf(board, meeting, goals, estimates) {
   const multipliers = rangeMultipliers(closed)
   // The correlation replaces the default (none) once enough sprints measure it.
   const rho = measuredRho(closed)
-  const plan = { capacity: held.record, goals, estimates, multipliers, rho }
+  const plan = {
+    capacity: held.record, goals, multipliers, rho,
+    estimates: refinedRanges(board, goals, estimates),
+  }
   return { commit: planningCommit(board, plan) }
 }
 
@@ -828,7 +832,8 @@ function returnToBacklog(next, goal, { at, from }) {
 /**
  * Sprint Retrospective: what went well, the bottlenecks, and the agreed
  * improvements. The record also carries what the retro measured from closed
- * work (S-21) and the team's per-item z-scores. They are read before the
+ * work (S-21), the team's per-item z-scores and how honest the estimates and
+ * the commitment were. They are read before the
  * sprint closes, since closing sends unfinished goals back to the backlog.
  */
 function retro(next, meeting, record) {
@@ -839,7 +844,7 @@ function retro(next, meeting, record) {
     wentWell: texts(record.wentWell ?? [], 'wentWell'),
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
-    measured: calibrationFor(next, where),
+    measured: calibrationFor(next, where), check: sprintCheck(next, where),
     ...sprintScoresOf(next, where),
   }
   const row = next.sprints[meeting.sprint]

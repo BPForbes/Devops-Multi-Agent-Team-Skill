@@ -16,10 +16,11 @@ import {
 } from './devops-clock.mjs'
 import { meetingBrief, weighBlockers } from './devops-brief.mjs'
 import {
-  capacitySeats, closedItems, rangeMultipliers, stampActual, suggest,
+  budgetAdvice, capacitySeats, closedItems, rangeMultipliers, stampActual,
 } from './math-engine/index.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { budgetOf, reassignWork, setBudget, storeEstimate } from './devops-budget.mjs'
+import { EFFORT_FILE } from './devops-effort.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
 } from './devops-catalog.mjs'
@@ -619,13 +620,27 @@ function briefTarget(dest, board, { id, kind, team, sprint }) {
 }
 
 /** What a brief works with: the meeting it is for, its seats and the clock. */
+/** The seat time the stop hook recorded; a damaged line is skipped. */
+function effortRecords(dest) {
+  const file = fileOf(dest, EFFORT_FILE)
+  if (!fs.existsSync(file)) return []
+  return fs.readFileSync(file, 'utf8').split('\n').flatMap(line => {
+    try {
+      return [JSON.parse(line)]
+    } catch {
+      return []
+    }
+  }).filter(record => record !== null && typeof record === 'object')
+}
+
 function briefContext(dest, board, input) {
   const where = briefTarget(dest, board, input)
   const lead = SEATED_BRIEFS.has(where.kind) && leadOf(board, where.team) !== undefined
   const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
   const clock = storedClock(dest)
   const position = clock === undefined ? undefined : positionOf(clock.now)
-  return { ...where, seats, position }
+  const effort = where.kind === 'retro' ? effortRecords(dest) : undefined
+  return { ...where, seats, position, effort }
 }
 
 /** The chance to finish a daily records as it is held; undefined for others. */
@@ -1403,7 +1418,7 @@ const WORDS = {
   },
   // Read-only: a suggested budget from a likely value and an optional range.
   'budget-suggest'({ dest, input }) {
-    return suggest(input, rangeMultipliers(closedItems(readBoard(dest))))
+    return budgetAdvice(input, rangeMultipliers(closedItems(readBoard(dest))))
   },
   // The stalled goals come from the board the change holds, inside the lock.
   reassign({ dest, input }) {

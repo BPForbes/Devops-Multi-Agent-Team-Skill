@@ -1,32 +1,27 @@
 // Read-only meeting briefs (S-19): the numbers a lead walks in with, one
 // shape per meeting kind. Pure: the board is passed in and nothing is written.
-import { OPEN_WORK_STATES, need, normalizeBoard, teamRowOf } from './devops-board.mjs'
+import {
+  OPEN_WORK_STATES, activeGoals, need, normalizeBoard, teamRowOf,
+} from './devops-board.mjs'
 import { openSideWork } from './devops-idle.mjs'
+import {
+  bufferPlan, effortByJob, hundredths, percentOf, refineFirst, simulatedCommit, spreadFigures,
+} from './devops-forecast.mjs'
 import { isCrossTeam, isLend } from './devops-handoff.mjs'
+import { gates, handoffRange, receivingEstimate } from './devops-receive.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
-  EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
-  capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
+  EFFICIENCY_FLOOR, bandOf, boxConfidence, boxOf, calibrationFor, capacityFor,
+  capacityLeft, capacityRecord, closedItems, commitChance, deliveredPoints,
+  efficiency as efficiencyAt, estimateOf,
   farFromPeers, focusFactor, gateCost, goalBudget, itemEstimate, measuredRho, mvtPoint,
   oversizedGoals, planningCommit, COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers,
-  rangeOf, sharedGoals, sharedSeatBound, splitCutoff, sprintScoresOf, suggest, velocityOf,
+  rangeOf, refinedRanges, sharedGoals, sharedSeatBound, splitCutoff, sprintCheck,
+  sprintScoresOf, suggest, velocityOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
 const PERCENT = 100
-
-const TENTHS = 10
-const HUNDREDTHS = 100
-
-/** `value` to one decimal place, and to two. */
-const tenths = value => Math.round(value * TENTHS) / TENTHS
-const hundredths = value => Math.round(value * HUNDREDTHS) / HUNDREDTHS
-
-/** TE and sigma of a range, to two decimals. */
-function spreadFigures({ low, likely, high }) {
-  const { te, sigma } = pert(low, likely, high)
-  return { te: hundredths(te), sigma: hundredths(sigma) }
-}
 
 /** The record of the team's first held meeting of `kind` in the sprint, if any. */
 const heldRecord = (board, { sprint, team }, kind) =>
@@ -65,10 +60,11 @@ export function stopOf(box, { low, high, buffer_limit: limit, efficiency }) {
 const storedBudget = (board, where, goal) =>
   heldRecord(board, where, 'planning')?.commit?.budgets?.find(row => row.goal === goal)
 
-/** The goal's range: the planning meeting's estimate for it, else its points. */
+/** The goal's range: the planning's estimate, else refinement's, else its points. */
 function rangeFor(board, where, goal, multipliers) {
   const given = heldRecord(board, where, 'planning')?.estimates?.find(e => e.goal === goal)
-  return rangeOf(given ?? { likely: board.goals[goal].points }, multipliers)
+  const [refined] = refinedRanges(board, [goal])
+  return rangeOf(given ?? refined ?? { likely: board.goals[goal].points }, multipliers)
 }
 
 /** Points of the budgets on the open work rows of `goal`; 0 when none is set. */
@@ -135,16 +131,6 @@ const openGoals = (board, { sprint, team }) =>
   ((board.allocations[sprint]?.teams ?? []).find(t => t.team === team)?.goals ?? [])
     .filter(goal => board.goals[goal]?.state !== 'done')
 
-/** z above this needs attention; below its negative the item is going well. */
-const BAND_Z = 1
-
-/** The band of a closed item's z; 'no spread' when it has none (no sigma or no estimate). */
-function bandOf(z) {
-  if (z === null) return 'no spread'
-  if (z > BAND_Z) return 'needs-attention'
-  return z < -BAND_Z ? 'going-well' : 'on estimate'
-}
-
 /**
  * S-61: every item closed in the sprint, all teams (the review is one joint
  * meeting), with the retro's scores and band.
@@ -185,42 +171,22 @@ function capacityLeftOf(board, where, record, position) {
   return Number.isFinite(left) ? left : fallback
 }
 
+/** Open cross-team hand-offs this team sent, as one more commitChance item each. */
+function handoffItems(board, team) {
+  return Object.values(board.handoffs ?? {})
+    .filter(row => row.state !== 'done' && !isLend(row) && isCrossTeam(row.payload)
+      && row.payload.from.team === team)
+    .map(row => handoffRange(board, row))
+    .filter(range => range !== null)
+}
+
 /**
  * S-60: the chance in percent, with its Z, that the team's open sized work
  * fits the capacity left (capacityLeftOf). R is the sum of TE over the open
  * work rows with a budget; sigma_C and rho are the record's and the measured
  * ones. Null with no capacity or no sized open work.
  */
-/** A stored work.estimate for `item`: the assignment row `storeEstimate` wrote. */
-function storedEstimate(board, item) {
-  const row = Object.values(board.assignments ?? {}).find(entry =>
-    entry.item === item && (entry.estimate !== undefined || entry.budget !== undefined))
-  if (row === undefined) return null
-  if (row.budget !== undefined) return estimateOf(row)
-  const points = row.estimate?.points
-  return points === undefined ? null : rangeOf({ likely: points })
-}
-
-/** The receiving team's TE/sigma range for a handed-off item, or null. */
-function receiverRange(board, payload) {
-  const stored = storedEstimate(board, payload.item)
-  if (stored !== null) return stored
-  const row = Object.values(board.assignments).find(a =>
-    a.team === payload.to.team && (a.item === payload.item || a.goal === payload.goal)
-    && a.budget !== undefined)
-  return row === undefined ? null : estimateOf(row)
-}
-
-/** Open cross-team hand-offs this team sent, as one more commitChance item each. */
-function handoffItems(board, team) {
-  return Object.values(board.handoffs ?? {})
-    .filter(row => row.state !== 'done' && !isLend(row) && isCrossTeam(row.payload)
-      && row.payload.from.team === team)
-    .map(row => receiverRange(board, row.payload))
-    .filter(range => range !== null)
-}
-
-function chanceToFinish(board, where, { seats, position }) {
+function chanceToFinish(board, where, { seats, position, extra = 0 }) {
   const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
   const own = Object.values(board.assignments)
     .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
@@ -229,10 +195,10 @@ function chanceToFinish(board, where, { seats, position }) {
   if (record === null || items.length === 0) return null
   const rho = measuredRho(closedItems(board)) ?? 0
   const { pr_fits: fits, z } = commitChance({
-    capacity: capacityLeftOf(board, where, record, position), sigmaC: record.sigma_c ?? 0,
+    capacity: capacityLeftOf(board, where, record, position) + extra, sigmaC: record.sigma_c ?? 0,
     items, rho,
   })
-  return { percent: tenths(fits * PERCENT), z: Number.isFinite(z) ? hundredths(z) : null }
+  return { percent: percentOf(fits), z: Number.isFinite(z) ? hundredths(z) : null }
 }
 
 /** Agents with a work row on `team`. */
@@ -242,32 +208,37 @@ function agentsOf(board, team) {
     .map(row => row.agent))
 }
 
-/** The receiving team of an open cross-team hand-off that shares a seat with `team`. */
-function sharedReceiver(board, team) {
+/** Whether `team` and `other` share a seat. */
+function sharesSeat(board, team, other) {
   const mine = agentsOf(board, team)
-  if (mine.size === 0) return null
-  for (const row of Object.values(board.handoffs ?? {})) {
-    if (row.state === 'done' || isLend(row) || !isCrossTeam(row.payload)
-      || row.payload.from.team !== team) continue
-    const other = row.payload.to.team
-    if ([...agentsOf(board, other)].some(agent => mine.has(agent))) return other
-  }
-  return null
+  return [...agentsOf(board, other)].some(agent => mine.has(agent))
 }
 
 /**
- * When the sender and receiver share a seat, pA × pB is the upper bound on
- * both finishing. Null when the teams do not share a seat or either chance
- * is missing.
+ * The team's open hand-offs that gate it, each with the receiving team's
+ * estimate, its chance to finish and `both`: pA × pB, the chance both teams
+ * finish. When the teams share a seat their delays move together, and `both`
+ * is an upper bound (`shared_seat`).
  */
-function sharedBoundOf(board, where, options, finish) {
-  if (finish === null) return null
-  const other = sharedReceiver(board, where.team)
-  if (other === null) return null
-  const theirs = chanceToFinish(board, { ...where, team: other }, options)
-  if (theirs === null) return null
-  return tenths(sharedSeatBound(finish.percent / PERCENT, theirs.percent / PERCENT) * PERCENT)
+function gatingHandoffs(board, where, options, finish) {
+  return Object.entries(board.handoffs ?? {})
+    .filter(([, row]) => row.state !== 'done' && gates(row)
+      && row.payload.from.team === where.team)
+    .map(([id, row]) => {
+      const { item, goal, to } = row.payload
+      const range = receivingEstimate(board, row)
+      const theirs = chanceToFinish(board, { ...where, team: to.team }, options)?.percent ?? null
+      const both = finish === null || theirs === null ? null
+        : percentOf(sharedSeatBound(finish.percent / PERCENT, theirs / PERCENT))
+      return {
+        handoff: id, to: to.team, item, goal, estimate: range && spreadFigures(range),
+        their_chance: theirs, both, shared_seat: sharesSeat(board, where.team, to.team),
+      }
+    })
 }
+
+/** pA × pB with the first receiving team that shares a seat; null with none. */
+const sharedBoundOf = rows => rows.find(row => row.shared_seat && row.both !== null)?.both ?? null
 
 /** The team's open work that is over its budget. */
 const overBudgetOf = (board, team) => Object.entries(board.assignments)
@@ -277,7 +248,7 @@ const overBudgetOf = (board, team) => Object.entries(board.assignments)
 
 /**
  * The commit block planning would store for the team's open goals now, with
- * their cold-start ranges; null once planning is held, or with no capacity.
+ * their refined or cold-start ranges; null once planning is held, or with no capacity.
  */
 function commitPreview(board, where, multipliers) {
   const capacity = heldRecord(board, where, 'capacity')
@@ -285,7 +256,10 @@ function commitPreview(board, where, multipliers) {
   if (capacity === null || goals.length === 0) return null
   if (heldRecord(board, where, 'planning') !== null) return null
   const rho = measuredRho(closedItems(board))
-  const { budgets, ...commit } = planningCommit(board, { capacity, goals, multipliers, rho })
+  const estimates = refinedRanges(board, goals)
+  const { budgets, ...commit } = planningCommit(board, {
+    capacity, goals, estimates, multipliers, rho,
+  })
   return commit
 }
 
@@ -307,40 +281,84 @@ const openItems = (board, team) => sizedOpenWork(board, team)
     return { work, goal, agent, budget: points, ...spreadFigures(estimate) }
   })
 
+/** The team's open sized goals of the sprint, each with the range it is planned with. */
+function sizedRanges(board, where, multipliers) {
+  return openGoals(board, where).filter(goal => board.goals[goal]?.points !== undefined)
+    .map(goal => ({ goal, range: rangeFor(board, where, goal, multipliers) }))
+}
+
+/**
+ * Each active sized goal with its spread, the budget in force (the one set on
+ * its open work, else the 85% budget) and what that budget buys, for the
+ * dashboard.
+ */
+export function goalConfidence(given) {
+  const board = normalizeBoard(given)
+  const multipliers = rangeMultipliers(closedItems(board))
+  return activeGoals(board).filter(([, goal]) => goal.points !== undefined).map(([id, goal]) => {
+    const where = { sprint: goal.sprint, team: teamRowOf(board, id)?.team }
+    const range = rangeFor(board, where, id, multipliers)
+    const box = boxOf(range)
+    const set = workBudgetOf(board, id)
+    const budget = set > 0 ? set : goalBudget(range).budget
+    const { center, low, high } = boxConfidence(budget, box)
+    return {
+      goal: id, ...spreadFigures(range), budget: hundredths(budget), set: set > 0,
+      percent: percentOf(center), floor: percentOf(low), ceiling: percentOf(high),
+      efficiency: hundredths(efficiencyAt(budget, box)),
+    }
+  })
+}
+
+/** The percent points one more point of capacity adds to the chance to finish. */
+function nextPointOf(board, where, options, finish) {
+  if (finish === null) return null
+  const more = chanceToFinish(board, where, { ...options, extra: 1 })
+  return percentOf((more.percent - finish.percent) / PERCENT)
+}
+
 const BRIEFS = {
   capacity: (board, where, { seats }) => ({
     f: focusFactor(board, where), velocity: velocityOf(board, where.team),
     record: capacityPreview(board, where, seats),
-    oversized: oversizedGoals(board, openGoals(board, where), rangeMultipliers(closedItems(board))),
+    oversized: oversizedGoals(board, openGoals(board, where),
+      rangeMultipliers(closedItems(board)), refinedRanges(board, openGoals(board, where))),
   }),
   planning(board, where) {
     const multipliers = rangeMultipliers(closedItems(board))
+    const capacity = heldRecord(board, where, 'capacity')
+    const sized = sizedRanges(board, where, multipliers)
     return {
-      capacity: heldRecord(board, where, 'capacity'), multipliers,
+      capacity, multipliers,
       goals: candidates(board, where, multipliers),
       commit: heldRecord(board, where, 'planning')?.commit ?? null,
       commit_preview: commitPreview(board, where, multipliers),
+      buffer: bufferPlan(sized), simulated: simulatedCommit(board, capacity, sized),
     }
   },
   daily(board, where, options) {
     const finish = chanceToFinish(board, where, options)
-    const bound = sharedBoundOf(board, where, options, finish)
+    const handoffs = gatingHandoffs(board, where, options, finish)
+    const bound = sharedBoundOf(handoffs)
     return {
       over_budget: overBudgetOf(board, where.team),
       chance_to_finish: finish?.percent ?? null,
       finish: finish === null || bound === null ? finish : { ...finish, shared_seat_bound: bound },
       ...replanFigures(board, where, finish?.percent ?? null),
-      open_items: openItems(board, where.team),
+      open_items: openItems(board, where.team), handoffs,
+      next_point: nextPointOf(board, where, options, finish),
     }
   },
   refinement: (board, where) => ({
     split_cutoff: splitCutoff(closedItems(board)),
     far_from_estimate: sprintScoresOf(board, where).far_from_estimate,
     far_from_peers: teamFlags(board, where), widest_first: openSideWork(board),
+    refine_first: refineFirst(sizedRanges(board, where, rangeMultipliers(closedItems(board)))),
   }),
   review: (board, where) => ({ closed: closedScores(board, where) }),
-  retro: (board, where) => ({
+  retro: (board, where, { effort }) => ({
     measured: calibrationFor(board, where), far_from_peers: teamFlags(board, where),
+    check: sprintCheck(board, where), effort_by_job: effortByJob(board, effort ?? []),
   }),
 }
 
@@ -348,16 +366,17 @@ const BRIEFS = {
  * The brief for a meeting of `kind` held by `team` in `sprint`: the items of
  * concern (agendaOf) and the figures that kind works with. `seats` are the
  * team's capacity seats, for the capacity preview; `position` is the clock's
- * { day, tick }, for the daily brief's capacity left.
+ * { day, tick }, for the daily brief's capacity left; `effort` the recorded
+ * seat time, for the retro.
  */
-export function meetingBrief(given, { kind, sprint, team, seats, position }) {
+export function meetingBrief(given, { kind, sprint, team, seats, position, effort }) {
   need(MEETING_KINDS.includes(kind), `a meeting is one of: ${MEETING_KINDS.join(', ')}`)
   const board = normalizeBoard(given)
   need(board.sprints?.[sprint] !== undefined, `unknown sprint: ${sprint}`)
   const where = { sprint, team }
   return {
     kind, sprint, team, ...agendaOf(board, { kind, ...where }),
-    ...BRIEFS[kind](board, where, { seats, position }),
+    ...BRIEFS[kind](board, where, { seats, position, effort }),
   }
 }
 

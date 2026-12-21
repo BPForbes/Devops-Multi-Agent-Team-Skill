@@ -2,6 +2,7 @@
 // lead, then the BA, then the client through the BA. Pure rules.
 import { mintId, need } from './devops-board.mjs'
 import { isGoalId } from './devops-ids.mjs'
+import { checkRange } from './math-engine/index.mjs'
 import { addVisionNote, latestVision } from './devops-vision.mjs'
 
 const LEAD_DECISIONS = Object.freeze(['forward', 'decline'])
@@ -16,15 +17,16 @@ const ideasOf = board => board.ideas ?? {}
  * A seat raises a better idea on a goal. Nothing on the goal changes: the
  * approved objective goes on while the idea is weighed.
  */
-export function raiseIdea(board, { goal, by, text, at, mint }) {
+export function raiseIdea(board, { goal, by, text, estimate, at, mint }) {
   need(isGoalId(goal) && board.goals?.[goal] !== undefined, `goal is not on the board: ${goal}`)
   need(filled(text), 'an idea says what would change and why')
+  if (estimate !== undefined) checkRange(estimate)
   const next = structuredClone(board)
   next.ideas = { ...ideasOf(next) }
   const id = mintId('idea', next.ideas, mint)
   next.ideas[id] = {
     id, goal, by, text: text.trim(), state: 'with_lead', raised: at,
-    history: [{ at, event: 'raised', by }],
+    history: [{ at, event: 'raised', by }], ...(estimate === undefined ? {} : { estimate }),
   }
   return { id, board: next }
 }

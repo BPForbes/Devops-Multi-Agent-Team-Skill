@@ -572,6 +572,7 @@ const listOf = items => (items.length === 0 ? 'none' : items.join(', '))
 export function briefSliceFor(role) {
   if (role === 'coder' || role === 'researcher') {
     return 'From meeting_brief (meetingBrief), read this item\'s budget, TE and sigma. '
+      + 'Accept work from another team with handoff_ack and your estimate of it. '
       + 'Do not recompute a formula; the brief calls the math engine.'
   }
   if (role === 'reviewer') {
@@ -587,9 +588,12 @@ export function briefSliceFor(role) {
     + 'the refinement brief\'s widest_first, re-plan the item the daily brief names in replan '
     + '(the chance to finish fell), take open_blockers costliest first and ask the waiting '
     + 'teams early, read z-score outliers first at review, and feed measured ratios back '
-    + 'at retro. Pass each subagent the slice of the brief for its role. Report an estimate '
-    + 'as a validated work.estimate envelope. When teams share seats, the hand-off upper '
-    + 'bound is sharedSeatBound (pA × pB) from the math engine.'
+    + 'at retro. Narrow the end that refine_first names, share out the planning buffer as '
+    + 'the brief does, ask for help when the chance both teams finish (handoffs) is low, '
+    + 'and answer the retro check (bias, coverage, commitment). Pass each subagent the '
+    + 'slice of the brief for its role. Report an estimate as a validated work.estimate '
+    + 'envelope. When teams share seats, the hand-off upper bound is sharedSeatBound '
+    + '(pA × pB) from the math engine.'
 }
 
 /** The teammate's spawn brief, read from the role registry and the sprint's allocation. */

@@ -2,7 +2,9 @@
 import crypto from 'node:crypto'
 
 import { mintId, need } from './devops-board.mjs'
-import { checkRange, pert, phi, rangeOf } from './math-engine/index.mjs'
+import {
+  checkRange, closedItems, pert, phi, rangeMultipliers, rangeOf,
+} from './math-engine/index.mjs'
 import { isGoalId, isItemId } from './devops-ids.mjs'
 
 /** The levels estimates roll up through, lowest first. */
@@ -52,11 +54,11 @@ function criteriaOf(list) {
   return list.map(text => ({ text: text.trim(), check: null }))
 }
 
-/** The stored estimate: the range given, the cold-start range, or null when unsized. */
-function estimateOf(estimate) {
+/** The stored estimate: the range given, one from the board's multipliers, or null. */
+function estimateOf(board, estimate) {
   if (estimate === undefined || estimate === null) return null
   checkRange(estimate)
-  const { low, likely, high, cold } = rangeOf(estimate)
+  const { low, likely, high, cold } = rangeOf(estimate, rangeMultipliers(closedItems(board)))
   return { low, likely, high, cold }
 }
 
@@ -95,7 +97,7 @@ export function enterStory(board, entry) {
   const id = mintId('item', next.stories, mint)
   next.stories[id] = {
     id, title: title.trim(), level, parent, goal, kind, issue: storedIssue(issue, at),
-    counterpart: rule, criteria: criteriaOf(criteria), estimate: estimateOf(estimate),
+    counterpart: rule, criteria: criteriaOf(criteria), estimate: estimateOf(board, estimate),
     resources: [], notices: [], entered: { by, at },
   }
   return { id, board: next }

@@ -26,13 +26,14 @@ import {
   entryFor, finalize, goalTrail, grant, moduleByHash, pendingRequests, pull, release,
   requestModule, sliceFor,
 } from '../scripts/devops-catalog.mjs'
+import { acceptHandoff } from '../scripts/devops-receive.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
 import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
 import { findSymbol, projectDigest, projectMap } from '../scripts/devops-project-map.mjs'
 import { gitdiagram } from '../scripts/devops-gitdiagram.mjs'
 import {
-  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
+  acceptWork, allowSameTeam, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
   completeWork, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
@@ -199,7 +200,7 @@ const runAsSeat = (args, word) => orch.runWord(
 function clockFor(args) {
   if (args.dest === undefined) return undefined
   try {
-    return orch.runWord(projectDir(args), 'clock', {}).now
+    return orch.runWord(projectDir(args), 'clock', {}).clock
   } catch {
     return undefined
   }
@@ -650,6 +651,21 @@ const RANGE_PROPERTIES = {
   high: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
   confidence: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1 },
 }
+
+/** An estimate in points: likely, with low and high together or neither. */
+const POINTS_RANGE = {
+  type: 'object',
+  properties: {
+    low: RANGE_PROPERTIES.low, likely: RANGE_PROPERTIES.likely, high: RANGE_PROPERTIES.high,
+  },
+  required: ['likely'],
+  additionalProperties: false,
+}
+
+/** One end of a range: a number, or its [least, most] when it is not certain itself. */
+const rangeEnd = number => ({
+  anyOf: [number, { type: 'array', items: number, minItems: 2, maxItems: 2 }],
+})
 
 /** The tool registry; exported so a test can add a tool that fails in an unusual way. */
 export const TOOLS = [
@@ -1624,18 +1640,24 @@ export const TOOLS = [
   defineTool({
     name: 'handoff_ack',
     output: { envelope: 'object' },
-    description: 'The addressee acknowledges a handoff it has read.',
+    description: [
+      'The addressee acknowledges a handoff it has read. Work from another team is accepted',
+      'only with your team\'s `estimate` ({ likely, low, high } in points), unless your',
+      'team\'s work on it already has a budget or an estimate.',
+    ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, id: { type: 'string' }, agent: { type: 'string' } },
+      properties: {
+        dest, id: { type: 'string' }, agent: { type: 'string' }, estimate: POINTS_RANGE,
+      },
       required: ['id', 'agent'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: (args, { role }) => {
       boardChange(args, board => ({
-        board: ackHandoff(board, {
-          id: args.id, agent: args.agent, at: now(), role,
+        board: acceptHandoff(board, {
+          id: args.id, agent: args.agent, at: now(), role, estimate: args.estimate,
         }),
       }))
       return { envelope: readBoard(args).handoffs[args.id].ack }
@@ -3486,14 +3508,18 @@ export const TOOLS = [
   defineTool({
     name: 'meeting_brief',
     output: {
-      backlog: 'array', blockers: 'array', capacity: 'any', chance_to_finish: 'any', closed: 'any',
-      commit: 'any', commit_preview: 'any', done: 'array', done_since: 'array', f: 'object',
+      backlog: 'array', blockers: 'array', buffer: 'any', capacity: 'any',
+      chance_to_finish: 'any', check: 'object', closed: 'any',
+      commit: 'any', commit_preview: 'any', done: 'array', done_since: 'array',
+      effort_by_job: 'object', f: 'object',
       far_from_estimate: 'array', far_from_peers: 'array', finish: 'any', flagged: 'array',
-      goals: 'array', items: 'array', kind: 'scalar', measured: 'object', multipliers: 'any',
+      goals: 'array', handoffs: 'array', items: 'array', kind: 'scalar', measured: 'object',
+      multipliers: 'any', next_point: 'any',
       open_blockers: 'any', open_items: 'array', over_budget: 'array', oversized: 'array',
-      plan_points: 'any', previous_chance: 'any', record: 'object', replan: 'any',
-      shared: 'array', split_cutoff: 'any', sprint: 'scalar', team: 'scalar', unsized: 'array',
-      velocity: 'any', widest_first: 'array',
+      plan_points: 'any', previous_chance: 'any', record: 'object', refine_first: 'array',
+      replan: 'any', shared: 'array', simulated: 'any', split_cutoff: 'any',
+      sprint: 'scalar', team: 'scalar', unsized: 'array', velocity: 'any',
+      widest_first: 'array',
     },
     description: [
       'Read-only: the brief a lead walks into a meeting with. Give `id` (a board meeting id or',
@@ -3505,8 +3531,11 @@ export const TOOLS = [
       '`replan` (the widest open item, when the chance fell since the last daily, or is under',
       '85% with no last one) and the open blockers, the costliest to other teams first;',
       'refinement adds the split cutoff, items far from their estimate and the open refinement',
-      'and spike items, widest first; retro adds the measured figures, each labelled',
-      'placeholder or measured. It changes nothing and no tool waits on it.',
+      'and spike items, widest first, and `refine_first` (which end of each range to narrow);',
+      'retro adds the measured figures, each labelled placeholder or measured, and `check`',
+      '(bias, coverage and the commitment\'s Brier score). Planning also adds `buffer` (who',
+      'holds it) and `simulated`; daily adds `handoffs` (their estimate and the chance both',
+      'teams finish) and `next_point`. It changes nothing and no tool waits on it.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -3734,22 +3763,30 @@ export const TOOLS = [
   defineTool({
     name: 'budget_suggest',
     output: {
-      amount: 'scalar', cold: 'scalar', confidence: 'scalar', high: 'scalar', likely: 'scalar',
-      low: 'scalar', percent: 'scalar', points: 'scalar', ticks: 'scalar', unit: 'scalar',
+      amount: 'scalar', best: 'object', bound: 'scalar', buffer_limit: 'scalar',
+      ceiling: 'scalar', cold: 'scalar', confidence: 'scalar', efficiency: 'scalar',
+      floor: 'scalar', high: 'any', likely: 'any', low: 'any', next_point: 'scalar',
+      percent: 'scalar', points: 'scalar', ticks: 'scalar', unit: 'scalar',
     },
     description: [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
       'times likely until 8 closed items measure the multipliers). Returns amount, points,',
       'ticks (rounded up), percent, low, likely, high,',
-      'confidence and cold. An estimate until measured; store it with work_budget.',
+      'confidence and cold, and what the budget buys: floor, ceiling and bound of the',
+      'confidence, efficiency, buffer_limit and next_point (the gain of one more). Each of',
+      'low, likely and high may be [least, most] when that end is not certain. With `value`',
+      '(of the finished work) and `cost` (of a point) it adds `best`, the budget worth most.',
+      'An estimate until measured; store it with work_budget.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
-        dest, likely: RANGE_PROPERTIES.likely, low: RANGE_PROPERTIES.low,
-        high: RANGE_PROPERTIES.high, confidence: RANGE_PROPERTIES.confidence,
+        dest, likely: rangeEnd(RANGE_PROPERTIES.likely), low: rangeEnd(RANGE_PROPERTIES.low),
+        high: rangeEnd(RANGE_PROPERTIES.high), confidence: RANGE_PROPERTIES.confidence,
         unit: { enum: ['points', 'hours'] },
+        value: { type: 'number', exclusiveMinimum: 0 },
+        cost: { type: 'number', exclusiveMinimum: 0 },
       },
       required: ['likely'],
       additionalProperties: false,
@@ -4843,29 +4880,32 @@ const CHANGE_TOOLS = [
   defineTool({
     name: 'idea_raise',
     output: {
-      by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', raised: 'scalar',
-      state: 'scalar', text: 'scalar',
+      by: 'scalar', estimate: 'any', goal: 'scalar', history: 'array', id: 'scalar',
+      raised: 'scalar', state: 'scalar', text: 'scalar',
     },
     description: [
       'Raise a better idea on a goal before changing course (S-26). It goes to the team lead,',
       'then the BA, then the client through the BA if needed. Nothing on the goal changes: the',
-      'approved objective goes on while the idea is weighed.',
+      'approved objective goes on while the idea is weighed. `estimate` (points) sizes its',
+      'spike: idle seats take the widest first.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, goal: { type: 'string' }, text: longText },
+      properties: { dest, goal: { type: 'string' }, text: longText, estimate: POINTS_RANGE },
       required: ['goal', 'text'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => changedBoard(args,
-      board => raiseIdea(board, { goal: args.goal, text: args.text, by: seatCaller(), at: now() }),
+      board => raiseIdea(board, {
+        goal: args.goal, text: args.text, estimate: args.estimate, by: seatCaller(), at: now(),
+      }),
       (board, made) => board.ideas[made.id]),
   }),
   defineTool({
     name: 'idea_lead_decide',
     output: {
-      by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
+      by: 'scalar', estimate: 'any', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
       raised: 'scalar', state: 'scalar', text: 'scalar',
     },
     description: [
@@ -4892,8 +4932,8 @@ const CHANGE_TOOLS = [
   defineTool({
     name: 'idea_ba_decide',
     output: {
-      ba: 'object', by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
-      raised: 'scalar', state: 'scalar', text: 'scalar',
+      ba: 'object', by: 'scalar', estimate: 'any', goal: 'scalar', history: 'array',
+      id: 'scalar', lead: 'object', raised: 'scalar', state: 'scalar', text: 'scalar',
     },
     description: [
       'The BA decides an idea after checking its records and the product vision (read them with',
