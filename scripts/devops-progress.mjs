@@ -1,5 +1,5 @@
-// Each team's progress from first task to sign-off (S-69):
-// p_t = signed / allocated, read from the client's signatures. Pure reads.
+// Each team's progress from first task to sign-off (S-69): the share of its
+// allocated goals that carry the client's signature. Pure reads.
 const CLIENT_STEP = 'client'
 const SIGNATURE = 'chain.signature'
 
@@ -12,7 +12,10 @@ export function allocatedGoals(board, team) {
   return [...new Set(goals)].sort()
 }
 
-/** True only when the goal's client sign-off points at a client `chain.signature` for it. */
+/**
+ * True only when the goal's client sign-off points at a client
+ * `chain.signature` for it.
+ */
 export function isSigned(board, goal) {
   const step = (board.goals?.[goal]?.signoffs ?? []).find(s => s.step === CLIENT_STEP)
   const record = step === undefined ? undefined : board.signatures?.[step.sig]
@@ -39,7 +42,10 @@ export function progressOf(board, team) {
 export const teamsOf = board => [...new Set(Object.values(board.allocations ?? {})
   .flatMap(alloc => (alloc.teams ?? []).map(row => row.team)))].sort()
 
-/** Progress for every team, and the teams with allocated goals still unsigned. */
+/**
+ * Progress for every team, and the teams with allocated goals still
+ * unsigned.
+ */
 export function loopProgress(board) {
   const teams = teamsOf(board).map(team => progressOf(board, team))
   const open = teams.filter(row => row.allocated > 0 && !row.finished).map(row => row.team)

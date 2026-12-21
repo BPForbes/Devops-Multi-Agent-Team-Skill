@@ -226,7 +226,10 @@ test('duty assign and the advance share one lending path; seats come back in the
   assert.ok(readLog(dest).some(entry => entry.word === 'duty' && /lent/.test(entry.note ?? '')))
 })
 
-/** Finishes every open work row, so only unsigned goals hold a satisfied loop. */
+/**
+ * Finishes every open work row, so only unsigned goals hold a satisfied
+ * loop.
+ */
 function settleWork(dest) {
   boardChange(dest, board => {
     for (const row of Object.values(board.assignments)) row.state = 'done'

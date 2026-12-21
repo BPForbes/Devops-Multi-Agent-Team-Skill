@@ -1,7 +1,10 @@
 // Pure functions, no file access.
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 
-/** The kind that lends a seat to another team (S-69): it moves a seat, never an item. */
+/**
+ * The kind that lends a seat to another team (S-69): it moves a seat, never
+ * an item.
+ */
 export const LEND_KIND = 'seat-lend'
 
 export const HANDOFF_KINDS = Object.freeze({
@@ -50,7 +53,10 @@ export const HANDOFF_KINDS = Object.freeze({
   },
 })
 
-/** True for a stored hand-off that lends a seat; no item check may read it as a step. */
+/**
+ * True for a stored hand-off that lends a seat; no item check may read it as
+ * a step.
+ */
 export const isLend = row => row?.payload?.kind === LEND_KIND
 
 /** Jobs that send or receive a hand-off and are not seats on the role registry. */
@@ -160,7 +166,10 @@ export function isHandoffJob(value) {
   return isJob(value) || HANDOFF_JOBS.includes(value)
 }
 
-/** `client` signs a human hand-off and `orchestration` a lend; any other sender is a seat hash. */
+/**
+ * `client` signs a human hand-off and `orchestration` a lend; any other
+ * sender is a seat hash.
+ */
 export function isHandoffAgent(value, job) {
   if (job === 'human') return value === 'client'
   if (job === 'orchestrator') return value === 'orchestration'
@@ -256,7 +265,10 @@ function securityReviewErrors(payload, reviewCommand) {
 
 const WORK_ID = /^work-[0-9a-f]{6}$/
 
-/** A lend names the seat, its own role, the job it takes and its work row; no other kind does. */
+/**
+ * A lend names the seat, its own role, the job it takes and its work row; no
+ * other kind does.
+ */
 function lendErrors({ kind, lend }) {
   if (kind !== LEND_KIND) return lend === undefined ? [] : ['only a seat-lend carries lend']
   const ok = isAgentId(lend?.seat) && isJob(lend.role) && isJob(lend.job)

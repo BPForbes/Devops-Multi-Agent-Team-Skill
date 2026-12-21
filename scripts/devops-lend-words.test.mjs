@@ -42,7 +42,7 @@ const word = (dest, name, input = {}) => call(dest, name, ORCHESTRATION, input)
 const lendsOf = dest => Object.entries(readBoard(dest).handoffs)
   .filter(([, row]) => row.payload.kind === 'seat-lend')
 
-/** Runs `body` with agent teams on, as the main session sets them. */
+/** `body` with the environment variable that enables agent teams set. */
 function withTeams(body) {
   const before = process.env.DEVOPS_AGENT_TEAMS
   process.env.DEVOPS_AGENT_TEAMS = '1'
@@ -186,7 +186,10 @@ test('the team plan moves a lent seat to the receiving teammate, bound to its le
   })
 })
 
-/** The hook as Claude Code runs it for a teammate about to go idle. */
+/**
+ * The TeammateIdle hook command for the teammate `name`: its exit status and
+ * output.
+ */
 const idleHook = (dest, name) => spawnSync(process.execPath, [GATE, 'TeammateIdle'], {
   input: JSON.stringify({ hook_event_name: 'TeammateIdle', teammate_name: name, cwd: dest }),
   encoding: 'utf8',

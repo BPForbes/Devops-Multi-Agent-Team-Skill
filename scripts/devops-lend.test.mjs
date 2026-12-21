@@ -1,5 +1,4 @@
-// S-69: a seat lent to another team is a hand-off, keeps its role, and comes
-// back when its team has new work. The pure rules first, then the words.
+// The pure lending rules (S-69): the hand-off, the headcount and the recall.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -61,7 +60,10 @@ function lendBoard() {
   return sign(board, G3)
 }
 
-/** The lending pass the words run (lendSeats): recall, lend, then the hand-offs. */
+/**
+ * The lending pass the words run (lendSeats): recall, lend, then the
+ * hand-offs.
+ */
 function lendPass(board, options = {}) {
   const recall = recallLent(board, { at: AT })
   const { board: lent, ...done } = lendIdle(recall.board, {

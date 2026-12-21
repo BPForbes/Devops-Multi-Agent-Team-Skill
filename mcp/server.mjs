@@ -4446,10 +4446,16 @@ function onlyOrch(tool) {
   return who?.length === 1 && who[0] === 'orch'
 }
 
-/** The seats that act on `team`: its own, and those other teams lent it now (S-69). */
+/**
+ * The seats that act on `team`: its own, and those other teams lent it now
+ * (S-69).
+ */
 const actingSeats = (board, team) => new Set([...teamSeats(board, team), ...lentSeats(board, team)])
 
-/** Refuses a bound seat that names a team the board neither puts it on nor lends it to. */
+/**
+ * Refuses a bound seat that names a team the board neither puts it on nor
+ * lends it to.
+ */
 function refuseOutOfScope(tool, args, board, ctx) {
   if (!boundToSeat() || onlyOrch(tool)) return
   if (args.team !== undefined && !actingSeats(board, args.team).has(BOUND_SEAT)) {

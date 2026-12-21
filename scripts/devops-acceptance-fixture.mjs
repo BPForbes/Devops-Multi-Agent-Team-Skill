@@ -369,21 +369,26 @@ export function closableGoal(dest, goal, { kind, files, security = true }) {
   return { found, fixed, check: handoffIds(goal)[1] }
 }
 
-/** The goal's research hand-off, the first stage, when the board has none for it. */
+/**
+ * The goal's research hand-off, the first stage, when the board has none for
+ * it.
+ */
 function researched(dest, goal) {
+  const kind = 'research-to-coder'
+  const has = Object.values(readBoard(dest).handoffs)
+    .some(({ payload }) => payload.goal === goal && payload.kind === kind)
+  if (has) return
+  const row = { state: 'done', payload: { kind, goal, from: {}, to: {} } }
   boardChange(dest, board => {
-    const has = Object.values(board.handoffs)
-      .some(({ payload }) => payload.goal === goal && payload.kind === 'research-to-coder')
-    if (!has) {
-      board.handoffs[`handoff-${goal.slice(-HEX_WIDTH)}`] = {
-        state: 'done', payload: { kind: 'research-to-coder', goal, from: {}, to: {} },
-      }
-    }
+    board.handoffs[`handoff-${goal.slice(-HEX_WIDTH)}`] = row
     return { board }
   })
 }
 
-/** Takes each goal through every gate to the client's real `chain.signature` on it. */
+/**
+ * Takes each goal through every gate to the client's real `chain.signature`
+ * on it.
+ */
 export function signGoals(dest, goals) {
   for (const goal of goals) {
     researched(dest, goal)

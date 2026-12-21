@@ -86,10 +86,13 @@ export function signReport(loop, { sprint, by, notes, askClient, at }) {
   return { ...next, pause: { reason: 'ask-client', sprint, question: ba.askClient } }
 }
 
-/** The client signs off on the latest report: `satisfied` ends the loop; `continue` lifts a pause. */
+/**
+ * The client signs off on the latest report: `satisfied` starts no further
+ * sprint and lets the loop end (endStep); `continue` lifts a pause.
+ */
 export function clientDecision(loop, { decision, note, more, at }) {
   need(decision === 'satisfied' || decision === 'continue', 'the client is satisfied or continues')
-  need(loop.state !== 'satisfied', 'the client is already satisfied; the loop has ended')
+  need(loop.state !== 'satisfied', 'the client is already satisfied; no further sprint starts')
   const report = latestReport(loop)
   const client = { decision, at, ...(filled(note) ? { note: note.trim() } : {}) }
   const signed = report ? { [report.sprint]: { ...report, client } } : {}

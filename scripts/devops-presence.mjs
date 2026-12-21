@@ -132,9 +132,9 @@ export function openUnblockedWork(board, blockers = emptyBlockers()) {
 }
 
 /**
- * Whether the loop may end: no unblocked work is open, every team is at
- * p_t = 1 (`teamsOpen` lists the others), main holds every pushed head and
- * the client signed. A satisfied client waives no goal's signature.
+ * Whether the loop may end: no unblocked work is open, every team's goals are
+ * signed (`teamsOpen` lists the teams with one unsigned), main holds every
+ * pushed head and the client is satisfied, which waives no goal's signature.
  * `blockers` names what is left.
  */
 export function loopDone({ workOpen = [], missingHeads, signed, teamsOpen = [] }) {

@@ -8,7 +8,10 @@ import { jobOfSeat } from './devops-seats.mjs'
 
 const LIVE_ROW = new Set([...OPEN_WORK_STATES, 'held'])
 
-/** The seat's loan marker while the loan's work row is still open, else undefined. */
+/**
+ * The seat's loan marker while the loan's work row is still open, else
+ * undefined.
+ */
 export function openLoan(board, seat) {
   const mark = board.seatRoles?.[seat]?.temporary
   const row = mark === undefined ? undefined : board.assignments?.[mark.work]
@@ -19,7 +22,10 @@ export function openLoan(board, seat) {
 export const openLends = board => Object.entries(board.handoffs ?? {})
   .filter(([, row]) => isLend(row) && row.returned_at === undefined)
 
-/** The lends whose loan still runs: the seat, its role and job, and both teams. */
+/**
+ * The lends whose loan still runs: the seat, its role and job, and both
+ * teams.
+ */
 export function liveLends(board) {
   return openLends(board)
     .filter(([, { payload }]) => openLoan(board, payload.lend.seat)?.work === payload.lend.work)
@@ -29,11 +35,17 @@ export function liveLends(board) {
     }))
 }
 
-/** The seats other teams lent to `team` now. They work there and stay on their own team. */
+/**
+ * The seats other teams lent to `team` now. They work there and stay on
+ * their own team.
+ */
 export const lentSeats = (board, team) =>
   new Set(liveLends(board).filter(lend => lend.to === team).map(lend => lend.seat))
 
-/** The lead of each team by its newest allocation; a lead a seat-move took off is not one. */
+/**
+ * The lead of each team by its newest allocation; a lead a seat-move took
+ * off is not one.
+ */
 export function boardLeads(board) {
   const newest = new Map(Object.values(board.allocations ?? {})
     .flatMap(allocation => allocation.teams ?? []).map(row => [row.team, row.lead]))
@@ -47,7 +59,10 @@ const planSeats = plan => [
   ...(plan?.teams ?? []).flatMap(row => row.seats), ...(plan?.shared ?? []),
 ]
 
-/** Each seat's own role: from the plan, the team files, then the board, the last one winning. */
+/**
+ * Each seat's own role: from the plan, the team files, then the board, the
+ * last one winning.
+ */
 function ownRoles(board, known) {
   const recorded = Object.entries(normalizeBoard(board).seatRoles)
     .map(([seat, role]) => [seat, role.primary ?? role.current])

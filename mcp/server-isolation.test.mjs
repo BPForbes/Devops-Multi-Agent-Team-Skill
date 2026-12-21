@@ -73,7 +73,7 @@ async function toolCall(c, name, args = {}) {
   return { refused: result.isError === true, text: result.content[0].text }
 }
 
-test('a seat lent to a team may be bound to it while the lend runs, and the lead acks', async () => {
+test('a seat lent to a team may be bound to it while lent, and the lead acks', async () => {
   const { dest } = makeProject()
   const sprint = Object.keys(readBoard(dest).sprints)[0]
   const loop = recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),

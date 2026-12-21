@@ -105,7 +105,8 @@ sprint the same way, carrying each module's team over
 
 With agent teams on (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or
 `DEVOPS_AGENT_TEAMS=1`), the reply and `loop_status` carry `team`: one
-teammate per team, up to 5, and teams past the cap as `deferred`. The
+teammate per team, up to 5, teams past the cap as `deferred`, and teams whose
+goals the client signed as `finished`. The
 Orchestrator:
 
 1. creates the team and spawns each teammate with the Agent tool, its `name`,
@@ -118,7 +119,15 @@ Orchestrator:
    (read `team` again from `loop_status`). Each teammate then starts one
    subagent per seat on its team. The teammate reads meeting figures from
    `meeting_brief` (`meetingBrief`) and does not recompute a formula; it
-   passes each subagent the slice of the brief for its role.
+   passes each subagent the slice of the brief for its role;
+4. when a team is in `finished`, lets its teammate end its run and starts a
+   deferred team in its place.
+
+A teammate reads its team's `progress` (signed over allocated goals) and
+`moves` from its entry, puts the progress in every `work.checkin`, and ends
+its run when its team is finished. For a seat lent away it ends that subagent;
+for a seat lent to it, it starts one and acknowledges the `seat-lend`
+hand-off ([sprint-loop.md](sprint-loop.md) section 4).
 
 The team hooks hold the tasks to the board: a task the board would not
 close stays open, a task for a team past the cap or a role with no seat

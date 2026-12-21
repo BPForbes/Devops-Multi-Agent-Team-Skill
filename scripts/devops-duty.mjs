@@ -166,7 +166,10 @@ function checkKnown(known) {
   need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
 }
 
-/** Seats with no open work, no held work and no live loan; a team's lead is never one. */
+/**
+ * Seats with no open work, no held work and no live loan; a team's lead is
+ * never one.
+ */
 export function idleSeats(board, known = []) {
   checkKnown(known)
   const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
@@ -178,11 +181,17 @@ export function idleSeats(board, known = []) {
       && liveMarker(board, seat) === undefined && !isLead(known, seat))
 }
 
-/** The team a loan helps: the one the need falls to, else the one building the goal. */
+/**
+ * The team a loan helps: the one the need falls to, else the one building
+ * the goal.
+ */
 export const receivingTeam = (board, { goal, job }) =>
   needTeam(board, { goal, job }) ?? buildingTeam(board, goal)
 
-/** The staffing floor for a loan to another team; a named `team` is a signer's, not a job swap. */
+/**
+ * The staffing floor for a loan to another team; a named `team` is a
+ * signer's, not a job swap.
+ */
 function floorReason(board, { seat, job, goal, team }, known) {
   const to = receivingTeam(board, { goal, job })
   const stays = to === undefined || to === seatTeam(board, seat, known)
@@ -541,7 +550,7 @@ export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known
 
 /**
  * The idle algorithm's moves for the idle seats of `goals`: tasks and side
- * work. `stay` maps a seat just recalled to its home, the only team it may help.
+ * work. `stay` maps a seat just recalled to its home, the only team it helps.
  */
 function idleMoves(given, { goals, known, limit, at, stay = new Map() }) {
   const board = settleLoans(given).board

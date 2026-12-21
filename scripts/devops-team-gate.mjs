@@ -59,7 +59,10 @@ function onTaskCompleted(state, input) {
   return doneRefusal(state.board, goal, { waivers: state.loop?.waivers })
 }
 
-/** The team that does the row's work: the one the seat is lent to, else the row's own. */
+/**
+ * The team that does the row's work: the one the seat is lent to, else the
+ * row's own.
+ */
 const workingTeam = (board, work, row) =>
   liveLends(board).find(lend => lend.work === work)?.to ?? row.team
 
@@ -71,6 +74,9 @@ function onTaskCreated(state, input) {
   const plan = teamPlan(state.board, state.loop, { known: state.known, enabled: true })
   const name = workingTeam(state.board, work, row)
   const team = plan.teammates.find(each => each.team === name)
+  if (plan.finished?.some(each => each.team === name)) {
+    return `team ${name} is finished: leave ${work} on the board`
+  }
   if (team === undefined) {
     return `team ${name} waits past the teammate cap: leave ${work} on the board`
   }
@@ -80,7 +86,10 @@ function onTaskCreated(state, input) {
     + `leave ${work} on the board until that seat is started`
 }
 
-/** The accepted work `team` holds: its members' rows and the rows of seats lent to it. */
+/**
+ * The accepted work `team` holds: its members' rows and the rows of seats
+ * lent to it.
+ */
 function heldWork(state, team) {
   const members = new Set((state.known ?? [])
     .filter(entry => (entry.teams ?? [entry.team]).includes(team))
@@ -157,7 +166,10 @@ export function decide(event, text, stateOf = projectState) {
   return answer(HANDLERS, { event, text, stateOf })
 }
 
-/** Why a finished team's teammate stops: nothing it holds is open and p_t is 1. */
+/**
+ * The stop reason of a finished team that holds no accepted work, else
+ * undefined.
+ */
 function finishedStop(state, input) {
   const team = String(input.teammate_name ?? '').match(TEAM_TEAMMATE_RE)?.[0]
   if (team === undefined || heldWork(state, team).length > 0) return undefined
@@ -175,7 +187,10 @@ export function stopAnswer(event, text, stateOf = projectState) {
   return reason === undefined ? undefined : { continue: false, stopReason: reason }
 }
 
-/** What the event's handler says for the hook input; any failure is no answer. */
+/**
+ * What the event's handler says for the hook input; any failure is no
+ * answer.
+ */
 function answer(handlers, { event, text, stateOf }) {
   try {
     const input = parseInput(text)

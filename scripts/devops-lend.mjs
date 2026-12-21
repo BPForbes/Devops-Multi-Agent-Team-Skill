@@ -14,10 +14,16 @@ import { isLead } from './devops-teams.mjs'
 const ORCHESTRATION = 'orchestration'
 const SUFFIX_CHARS = 6
 
-/** The open work rows a recall can release; held work waits for its Business Analyst. */
+/**
+ * The open work rows a recall can release; held work waits for its Business
+ * Analyst.
+ */
 const RELEASABLE = new Set(['assigned', 'accepted'])
 
-/** The seat's team without its loan: its other work, a seat-move, else its team file. */
+/**
+ * The seat's team without its loan: its other work, a seat-move, else its
+ * team file.
+ */
 function homeTeam(board, seat, { work, known }) {
   const assignments = Object.fromEntries(Object.entries(board.assignments)
     .filter(([id]) => id !== work))
@@ -27,7 +33,10 @@ function homeTeam(board, seat, { work, known }) {
 const ownRole = (board, seat, known) => board.seatRoles[seat]?.primary
   ?? board.seatRoles[seat]?.temporary?.from ?? roleOf(board, seat, known)
 
-/** Every open loan that helps another team than the seat's own, sorted by seat. */
+/**
+ * Every open loan that helps another team than the seat's own, sorted by
+ * seat.
+ */
 export function crossLoans(board, known = []) {
   return Object.keys(board.seatRoles ?? {}).sort()
     .map(seat => ({ seat, mark: openLoan(board, seat) }))
@@ -41,13 +50,19 @@ export function crossLoans(board, known = []) {
     .filter(({ from, to }) => from !== undefined && to !== undefined && from !== to)
 }
 
-/** What a lend asks of the two teams: end the seat's subagent on one, start it on the other. */
+/**
+ * What a lend asks of the two teams: end the seat's subagent on one, start
+ * it on the other.
+ */
 export function lendMove(lend) {
   const { seat, role, job, from, to } = lend
   return { ...lend, end: { team: from, seat }, start: { team: to, seat, role, job } }
 }
 
-/** What a return asks: end the seat's subagent where it was lent, start its own role at home. */
+/**
+ * What a return asks: end the seat's subagent where it was lent, start its
+ * own role at home.
+ */
 function returnMove(lend) {
   const { seat, role, from, to } = lend
   return {
@@ -59,7 +74,10 @@ function returnMove(lend) {
 /** The end and start moves of every loan running between teams now. */
 export const liveMoves = board => liveLends(board).map(lendMove)
 
-/** The validated hand-off payload of one lend, signed by Orchestration, which lends seats. */
+/**
+ * The validated hand-off payload of one lend, signed by Orchestration, which
+ * lends seats.
+ */
 function lendPayload(board, loan, at) {
   const { seat, role, job, work, goal, from, to } = loan
   const { finished } = progressOf(board, from)
@@ -93,7 +111,10 @@ function fileLends(board, { at, mint, known }) {
   return { board: next, moves }
 }
 
-/** Closes the hand-off of each loan that ended; the seat's subagent goes back home. */
+/**
+ * Closes the hand-off of each loan that ended; the seat's subagent goes back
+ * home.
+ */
 function closeLends(given, at) {
   const board = structuredClone(given)
   const live = new Set(liveLends(board).map(lend => lend.handoff))
@@ -119,7 +140,10 @@ export function headcount(board, known = []) {
   return counts
 }
 
-/** Refuses a lending pass that lent a lead or left a role with fewer seats than before. */
+/**
+ * Refuses a lending pass that lent a lead or left a role with fewer seats
+ * than before.
+ */
 export function checkHeadcount(before, after, known = []) {
   const leads = boardLeads(before)
   for (const { seat, work } of crossLoans(after, known)) {
@@ -146,12 +170,18 @@ export function settleLends(before, after, { at, mint, known = [] }) {
   return { board: filed.board, moves: [...closed.moves, ...filed.moves] }
 }
 
-/** The home team's waiting work of the seat's own role that the seat may take. */
+/**
+ * The home team's waiting work of the seat's own role that the seat may
+ * take.
+ */
 const waitingAtHome = (board, { seat, role, from }, { needs, known }) => needs
   .find(entry => entry.job === role && needTeam(board, entry) === from
     && canTake(board, seat, entry, known))
 
-/** Why the lending team needs its seat back: a goal it was not working then, or waiting work. */
+/**
+ * The goal the seat is needed for at home: one new since the lend, or
+ * waiting work.
+ */
 function newWorkOf(board, lend, context) {
   const before = new Set(board.handoffs[lend.handoff].home_open ?? [])
   const goal = unsignedGoals(board, lend.from).find(each => !before.has(each))
