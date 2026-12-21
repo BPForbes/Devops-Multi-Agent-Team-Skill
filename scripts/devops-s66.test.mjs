@@ -179,6 +179,26 @@ async function holdBoard(server, { dest, team, kind }) {
   })
 }
 
+test('S-66: an action item owned by a seat of another team is refused', async () => {
+  const dest = twoTeams()
+  await withServers(dest, async ({ lead }) => {
+    const server = lead[TEAM]
+    for (const kind of ['capacity', 'planning']) await holdBoard(server, { dest, team: TEAM, kind })
+    const caller = SEAT.lead
+    const sprint = Object.keys(readBoard(dest).allocations)[0]
+    const booking = { caller, sprint, team: TEAM, kind: 'daily' }
+    const { id } = await ok(server, 'meeting_schedule', booking)
+    const record = {
+      ...RECORD.daily(TEAM), action_items: [{ owner: SEAT.coder3, text: 'not ours' }],
+    }
+    const out = await server.call('meeting_hold', {
+      caller, id, minutes: 15, attendees: [caller], record,
+    })
+    assert.match(out.text, /agent-100004 is not a seat of this team/)
+    assert.equal(readBoard(dest).meetings[id].state, 'scheduled', 'nothing was held')
+  })
+})
+
 /** The clock at the first daily, with every earlier meeting waived. */
 function atFirstDaily(dest) {
   call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
