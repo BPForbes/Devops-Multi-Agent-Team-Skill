@@ -134,9 +134,10 @@ export function openUnblockedWork(board, blockers = emptyBlockers()) {
  * pushed head and the client signed. Open goals do not block a signed client:
  * the person's word outranks them. `blockers` names what is left.
  */
-export function loopDone({ workOpen = [], missingHeads, signed }) {
+export function loopDone({ workOpen = [], missingHeads, signed, teamsOpen = [] }) {
   const blockers = [
     ...(workOpen.length === 0 ? [] : ['tasks-open']),
+    ...(teamsOpen.length === 0 ? [] : ['team-open']),
     ...(missingHeads.length === 0 ? [] : ['main-missing-head']),
     ...(signed ? [] : ['client-sign-off']),
   ]
