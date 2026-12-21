@@ -29,17 +29,21 @@ const countingMint = () => {
   return () => hex((n += 1))
 }
 
-/** Teams A and B with three coders each, one researcher, and a shared BA and QA. */
+/**
+ * The 24-seat example: four teams of five different roles (the first coder also
+ * leads), plus two shared BAs and two shared QAs.
+ */
 function plan24() {
-  const team = (name, first) => {
-    const seats = [0, 1, 2].map(i => ({ agent: hex(first + i), primary: 'coder' }))
+  const roles = ['coder', 'reviewer', 'security', 'researcher', 'verifier']
+  const team = (id, first) => {
+    const seats = roles.map((primary, i) => ({ agent: hex(first + i), primary }))
     seats[0].also = ['lead']
-    seats.push({ agent: hex(first + 3), primary: 'researcher' })
-    return { team: name, lead: seats[0].agent, seats }
+    return { team: `team-00000${id}`, lead: seats[0].agent, seats }
   }
+  const shared = ['business-analyst', 'qa', 'business-analyst', 'qa']
   return {
-    teams: [team('team-00000a', 1), team('team-00000b', 11)],
-    shared: [{ agent: hex(101), primary: 'business-analyst' }, { agent: hex(102), primary: 'qa' }],
+    teams: ['a', 'b', 'c', 'd'].map((id, i) => team(id, 1 + i * 10)),
+    shared: shared.map((primary, i) => ({ agent: hex(101 + i), primary })),
   }
 }
 
@@ -575,4 +579,17 @@ test('a seat takes at most one side-work item: a claimant takes none, others one
   assert.deepEqual(one.moves.map(move => move.item.id), ['goal-0000a1'])
   const two = idleLadder({ seats: [seat, { ...seat, id: hex(2) }], tasks: [], side })
   assert.deepEqual(two.moves.map(move => move.item.id), ['goal-0000a1', 'goal-0000a2'])
+})
+
+test('the 24-seat example: a missing QA and reviewer come back, all 24 present', () => {
+  const plan = plan24()
+  const planned = plan.teams.flatMap(row => row.seats).concat(plan.shared)
+  assert.equal(planned.length, 24)
+  const gone = [plan.teams[2].seats[1].agent, hex(104)]
+  const fired = Object.fromEntries(gone.map(seat => [seat, { at: AT, reason: 'lost' }]))
+  const out = presenceStep(emptyBoard({ fired }), {
+    plan, at: AT, mint: countingMint(), loopBa: hex(101),
+  })
+  assert.deepEqual(out.reissued.map(row => row.role).sort(), ['qa', 'reviewer'])
+  assert.deepEqual(vacancies(out.board, plan), [])
 })

@@ -218,6 +218,16 @@ export function pullResource(board, { id, hash, found, why, by, at }) {
   })
 }
 
+/** S-39: under `before-work`, no work on a goal starts while its story is held. */
+export function needCounterpart(board, work) {
+  const goal = board.assignments?.[work]?.goal
+  const held = Object.values(storiesOf(board)).filter(story => goal !== undefined
+    && story.goal === goal && story.counterpart === 'before-work' && lacksCounterpart(story))
+  const ids = held.map(story => story.id).join(', ')
+  need(held.length === 0, `work ${work} cannot start: ${ids} on ${goal} is held until `
+    + 'board_story_issue links its real issue')
+}
+
 /** Whether `by` is a seat acting as QA now. */
 const isQa = (board, by) => board.seatRoles?.[by]?.current === 'qa'
 
@@ -238,6 +248,23 @@ export function checkCriterion(board, { id, criterion, ok, note = '', by, at }) 
   const state = storyState(next.stories[id])
   const sentBack = ok ? {} : { sent_back: { criterion, text: held.text, note: note.trim() } }
   return { board: next, state, ...sentBack }
+}
+
+/**
+ * S-36: records the Business Analyst's check of one criterion. State depends
+ * on QA's checks alone.
+ */
+export function baCheckCriterion(board, { id, criterion, ok, note = '', by, ba, at }) {
+  need(by !== undefined && by === ba, 'only the Business Analyst records the BA check')
+  need(typeof ok === 'boolean', 'a criterion check says ok: true or false')
+  need(ok || note.trim() !== '', 'a failed criterion needs a note')
+  const story = storiesOf(board)[id]
+  const held = story?.criteria[criterion - 1]
+  need(story === undefined || held !== undefined, `story ${id} has no criterion ${criterion}`)
+  const next = changed(board, id, target => {
+    target.criteria[criterion - 1].ba = { ok, note: note.trim(), by, at }
+  })
+  return { board: next, state: storyState(next.stories[id]) }
 }
 
 /** A story's own expected points and variance, with its counterpart's when one is asked for. */

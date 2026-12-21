@@ -745,6 +745,45 @@ test('meeting_hold again by its lead after a failed clock write marks the clock 
   } finally { c.close() }
 })
 
+test('S-09, S-10: meeting_hold refuses an unlogged early hold and a second daily',
+  async () => {
+    const root = tmp()
+    const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+    try {
+      const up = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
+      const { id } = up.meetings[0]
+      const [lead, coder] = ['agent-a1a1a1', 'agent-0a0a0a']
+      fs.mkdirSync(path.join(root, path.dirname(CLOCK_FILE)), { recursive: true })
+      fs.writeFileSync(path.join(root, CLOCK_FILE), JSON.stringify(initialClock()))
+      await holdCapacity(c, root, up.meetings[0])
+      await c.call('work_assign', {
+        dest: root, goal: 'goal-111111', job: 'coder', agent: coder, team: 'team-a1a1a1',
+        description: 'Fix it',
+      })
+      const record = { sprintGoal: 'Empty config parses', goals: ['goal-111111'],
+        tasks: [{ goal: 'goal-111111', job: 'coder', title: 'Fix it' }] }
+      const hold = (meeting, attendees, more) => c.call('meeting_hold', {
+        dest: root, caller: lead, id: meeting, minutes: 10, attendees, record: more,
+      })
+      const early = await hold(id, [lead, coder], record)
+      assert.equal(early.isError, true)
+      assert.match(early.text, /agent-0a0a0a log work up to it first/)
+      const planned = await hold(id, [lead], record)
+      assert.notEqual(planned.isError, true, planned.text)
+      const board = JSON.parse(fs.readFileSync(path.join(root, BOARD), 'utf8'))
+      const { sprint } = board.meetings[id]
+      const daily = async () => (await c.call('meeting_schedule', {
+        dest: root, caller: lead, sprint, team: 'team-a1a1a1', kind: 'daily',
+      })).json().id
+      const updates = { updates: [{ agent: lead, done: 'planned', today: 'build' }] }
+      const first = await hold(await daily(), [lead], updates)
+      assert.notEqual(first.isError, true, first.text)
+      const second = await hold(await daily(), [lead], updates)
+      assert.equal(second.isError, true)
+      assert.match(second.text, /already held its Daily Scrum this virtual day/)
+    } finally { c.close() }
+  })
+
 test('research plans the teams, Orchestration spins up the board, the lead plans', async () => {
   const root = tmp()
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })

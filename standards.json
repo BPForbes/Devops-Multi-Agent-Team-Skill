@@ -211,9 +211,6 @@
   "retry": {
     "limit": 3
   },
-  "advisor": {
-    "model": "opus"
-  },
   "memory": {
     "share": false,
     "maxBytes": 262144,

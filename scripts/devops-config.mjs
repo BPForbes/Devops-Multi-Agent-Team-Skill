@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
 import path from 'node:path'
+import {
+  changeAdvisorSetting, getAdvisorSetting, loadAdvisor,
+} from './devops-advisor-config.mjs'
 import { assertInside, loadLanguages, resolveDest } from './devops-setup.mjs'
 import {
   deepMerge, loadStandards, packageStandards, standardsFor, validateStandards,
@@ -24,6 +27,7 @@ const USAGE = [
   '  add PATH VALUE [--dry-run]    add to a list (lint.exclude, magicLiterals.allowed)',
   '  remove PATH VALUE [--dry-run] remove from a list',
   '  rule RULE error|off           turn a lint rule on or off',
+  'advisor.model and advisor.method are kept in .devops/advisor.json.',
   'PATH is dotted (defaults.lineLength.code); write \\. for a dot inside a key.',
   'VALUE is JSON when it parses (120, true, [0,1,2]), else text.',
 ].join('\n')
@@ -81,10 +85,15 @@ function sourceOf(project, keys, language) {
 /** The settings in effect, or one of them; with `language`, `defaults` shows that language's values. */
 export function getSetting(destInput, { path: dotted, language, roots } = {}) {
   const dest = resolveDest(destInput, roots)
+  const keys = dotted ? parsePath(dotted) : []
+  if (keys[0] === 'advisor') {
+    const found = getAdvisorSetting(dest, keys)
+    return { dest, path: dotted, language: null, ...found }
+  }
   const standards = loadStandards(dest)
   const view = language ? { ...standards, defaults: standardsFor(standards, language) } : standards
-  const keys = dotted ? parsePath(dotted) : []
-  const value = valueAt(view, keys)
+  const merged = keys.length > 0 ? view : { ...view, advisor: loadAdvisor(dest) }
+  const value = valueAt(merged, keys)
   if (value === undefined) throw new Error(`no setting at ${dotted}`)
   const source = keys.length > 0 ? sourceOf(readProject(dest), keys, language) : 'merged'
   return { dest, path: dotted ?? '', language: language ?? null, value, source }
@@ -165,6 +174,9 @@ export function changeSetting(destInput, { op, path: dotted, value, apply = fals
   if (NEEDS_VALUE.includes(op) && value === undefined) {
     throw new Error(`${op} ${dotted} needs a value`)
   }
+  if (keys[0] === 'advisor') {
+    return changeAdvisorSetting(dest, { op, keys, value: parseValue(value), apply })
+  }
   const effective = loadStandards(dest)
   const before = readProject(dest)
   const after = structuredClone(before)
@@ -231,7 +243,7 @@ if (isMain(import.meta.url)) {
 
 /** The model the one advisor consult uses: the project's setting, Opus by default. */
 export function advisorModel(destInput, { roots } = {}) {
-  return loadStandards(resolveDest(destInput, roots)).advisor.model
+  return loadAdvisor(resolveDest(destInput, roots)).model
 }
 
 /** How many times a step is retried before the loop stops and reports. */

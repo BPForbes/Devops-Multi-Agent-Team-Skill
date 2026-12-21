@@ -31,3 +31,7 @@ Examples:
 /config set linters.python.command "ruff check ."
 /config unset defaults.lineLength.code
 ```
+
+`advisor.model` and `advisor.method` (`subagent` or `advisor`) are kept in
+`.devops/advisor.json`. With method `advisor`, also tell the person to run
+`/advisor MODEL`: the server cannot run slash commands.

@@ -1,7 +1,7 @@
 import { Estimator } from './estimator.mjs'
 import { CLOCK_CONFIG } from '../devops-clock.mjs'
 import { need } from '../devops-board.mjs'
-import { boxConfidence, boxOf, capacityFor, efficiency } from './box.mjs'
+import { boxConfidence, boxOf, capacityFor, efficiency, isFlat } from './box.mjs'
 import { bufferLimit } from './mvt.mjs'
 import {
   DEFAULT_CONFIDENCE, ROUND_UP_TOLERANCE, checkRange, pointsOf, suggest, ticksOf,
@@ -17,7 +17,8 @@ export function boxBudget(box, confidence = DEFAULT_CONFIDENCE) {
   const at = boxConfidence(budget, box)
   return {
     budget, ticks: Math.ceil(budget * CLOCK_CONFIG.ticksPerPoint - ROUND_UP_TOLERANCE),
-    confidence, floor: at.low, ceiling: at.high, kind: at.kind,
+    confidence: isFlat(box) ? 1 : confidence,
+    floor: at.low, ceiling: at.high, kind: at.kind,
     efficiency: efficiency(budget, box), buffer_limit: bufferLimit(box),
   }
 }

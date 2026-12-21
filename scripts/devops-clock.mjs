@@ -368,12 +368,25 @@ function blockerOf(next, { teams, working, config, pause, leads, members }) {
   return { kind: WAITING, detail: `waiting on ${behind.join(', ')}`, seats: behind }
 }
 
+/**
+ * The unfinished items: work open on the board, reported or not, and reported
+ * items with no end that the board has not closed.
+ */
+function unfinished(items, { open: onBoard = [], closed = [] }) {
+  const open = new Map(Object.entries(items)
+    .filter(([work, item]) => item.end === undefined && !closed.includes(work))
+    .map(([work, item]) => [work, { work, seat: item.seat, ticks: item.ticks }]))
+  for (const { work, seat } of onBoard) {
+    open.set(work, { work, seat, ticks: items[work]?.ticks ?? 0 })
+  }
+  return [...open.values()]
+}
+
 /** Records the unfinished items carried over each sprint boundary the clock crossed. */
-function carryOver(next, fromSprint, config) {
+function carryOver(next, fromSprint, board, config) {
   const carry = []
   for (let sprint = fromSprint; sprint < positionOf(next.now, config).sprint; sprint += 1) {
-    const open = Object.entries(next.items).filter(([, item]) => item.end === undefined)
-      .map(([work, item]) => ({ work, seat: item.seat, ticks: item.ticks }))
+    const open = unfinished(next.items, board)
     next.carried.push({ from: sprint, to: sprint + 1, items: open })
     carry.push(...open)
   }
@@ -461,11 +474,13 @@ export function timeNotes(from, to, config = CLOCK_CONFIG) {
  * `teams` is a list, or a function of the virtual sprint so a rollover inside
  * one call uses the new sprint's teams. `leads` and `members` say which seats a
  * meeting takes (takesSeat); the other working seats keep lockstep through it.
+ * `board` names the work still open and the work closed, for the carry-over.
  * Returns { state, moved, stop, delayed, carry, notes }; stop.kind is moved,
- * person, meeting, waiting or paused, and notes name the weeks and sprints that ended.
+ * person, meeting, waiting or paused, and notes name the weeks and sprints
+ * that ended.
  */
 export function advance(state, {
-  teams, working, ticks = 1, pause, leads, members, config = CLOCK_CONFIG,
+  teams, working, ticks = 1, pause, leads, members, board = {}, config = CLOCK_CONFIG,
 }) {
   need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
     `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
@@ -484,7 +499,7 @@ export function advance(state, {
     attendTick(next, working, heldAt(next, now, next.now, { config, leads, members }))
     next.now += 1
   }
-  const carry = carryOver(next, startSprint, config)
+  const carry = carryOver(next, startSprint, board, config)
   const delayed = stop.kind === WAITING ? stalledSeats(next, stop.seats, working, config) : []
   if (moved > 0) next.log = logged(next, { event: 'advance', moved, stop: stop.kind })
   return { state: next, moved, stop, delayed, carry, notes: timeNotes(start, next.now, config) }
@@ -534,11 +549,36 @@ export function report(state, {
   item.ticks += recorded
   item.seat = seat
   const finished = done && recorded === ticks
-  if (finished) item.end = Math.max(through, item.start)
+  settleEnd(item, { finished, recorded, through })
   next.items[work] = item
   next.agents[seat] = { ...row, through, held: 0, active: Math.max(row.active ?? -1, through) }
   next.log = logged(next, { event: 'report', seat, work, ticks: recorded, done: finished })
   return { state: next, recorded, deferred: ticks - recorded, item: itemView(work, item, config) }
+}
+
+/**
+ * Moves an item's end after a report. An item closed by completion (see
+ * closeItem) takes later ticks, and its own `done` makes the close final.
+ */
+function settleEnd(item, { finished, recorded, through }) {
+  const moves = item.provisional ? recorded > 0 : finished
+  if (moves) item.end = Math.max(through, item.start)
+  if (finished) delete item.provisional
+}
+
+/**
+ * S-20: ends an item whose work was completed with no `done` report, at its
+ * last recorded tick. No tick is added, so an item that never started stays
+ * open. The close is provisional: ticks reported later (deferred ones) count.
+ */
+export function closeItem(state, work) {
+  const item = state.items[work]
+  if (!(item?.ticks > 0) || item.end !== undefined) return state
+  const next = structuredClone(state)
+  const end = item.spans?.at(-1)?.[1] ?? item.start + item.ticks - 1
+  next.items[work] = { ...item, end, provisional: true }
+  next.log = logged(next, { event: 'close', seat: item.seat, work })
+  return next
 }
 
 /**
@@ -564,29 +604,70 @@ export function itemView(work, item, config = CLOCK_CONFIG) {
   return {
     work, seat: item.seat, start: at(item.start), end: at(item.end), ticks: item.ticks,
     points: pointsForTicks(item.ticks, config),
+    ...(item.provisional ? { provisional: true } : {}),
   }
+}
+
+const weekOf = (day, config) => Math.ceil(day / config.daysPerWeek)
+
+/**
+ * True when row `m` may be marked on virtual day `day`: a daily is never taken
+ * from a later day, nor a refinement from a later week.
+ */
+function inTime(m, day, config) {
+  if (m.kind === 'daily') return m.day <= day
+  return m.kind !== 'refinement' || weekOf(m.day, config) <= weekOf(day, config)
+}
+
+/**
+ * The standing row a hold would mark, or undefined. `on` is the virtual day
+ * (from 0) the board meeting was held, so a late retry spends nothing newer.
+ */
+function openRow(state, { teams, kind, team, on, config }) {
+  const who = kind === 'review' ? JOINT : team
+  const today = positionOf(state.now, config)
+  const held = on === undefined ? today : positionOf(on * config.ticksPerDay, config)
+  if (held.sprint !== today.sprint) return undefined
+  return meetingsOf(state, teams, config).find(m => !m.booked && m.kind === kind
+    && m.team === who && (m.status === 'due' || m.status === 'upcoming')
+    && inTime(m, held.day, config))
+}
+
+/** The clock meeting already marked for board meeting `board`, or undefined. */
+const markedFor = (state, board) => Object.entries(state.held)
+  .find(([, row]) => board !== undefined && row.board === board)?.[0]
+
+/**
+ * S-09, log then attend: why a meeting may not be held before it is due, or
+ * undefined. Each attendee with open work has first logged every tick up to its
+ * start; ticks inside a held meeting of theirs need no log.
+ */
+export function earlyHoldRefusal(state, {
+  attendees, working, leads, members, board, config = CLOCK_CONFIG, ...which
+}) {
+  if (markedFor(state, board) !== undefined) return undefined
+  const row = openRow(state, { ...which, config })
+  if (row?.status !== 'upcoming') return undefined
+  const from = seat => Math.max((state.agents[seat]?.through ?? -1) + 1, state.now)
+  const behind = attendees.filter(seat => working.includes(seat)
+    && workStart(state, which.teams, from(seat), { config, seat, leads, members }) < row.start)
+  if (behind.length === 0) return undefined
+  return `${row.id} is not due until day ${row.day}, tick ${row.tick}: ${behind.join(', ')} `
+    + 'log work up to it first (clock_report), or hold it once it is due'
 }
 
 /**
  * Marks the calendar's meeting of `kind` for `team` held. A daily counts for
- * today or an overdue day only; other kinds may be held early. `board` is the
- * board meeting's id: a second call for it marks nothing new. `attended` are
- * the seats that sat in it, stored as agent hashes only. Returns
+ * today or an overdue day only, a refinement for this virtual week or an
+ * overdue one; other kinds may be held early (see earlyHoldRefusal). `board` is
+ * the board meeting's id: a second call for it marks nothing new. `attended`
+ * are the seats that sat in it, stored as agent hashes only. Returns
  * { state, meeting } where meeting is undefined when none matched.
  */
-export function markHeld(state, {
-  teams, kind, team, by, at, board, attended, config = CLOCK_CONFIG,
-}) {
-  const already = Object.entries(state.held)
-    .find(([, row]) => board !== undefined && row.board === board)
-  if (already !== undefined) return { state, meeting: already[0] }
-  const who = kind === 'review' ? JOINT : team
-  const today = positionOf(state.now, config).day
-  const open = meetingsOf(state, teams, config).filter(m => !m.booked && m.kind === kind
-    && m.team === who
-    && (m.status === 'due' || m.status === 'upcoming')
-    && (kind !== 'daily' || m.day <= today))
-  const meeting = open[0]
+export function markHeld(state, { by, at, board, attended, config = CLOCK_CONFIG, ...which }) {
+  const already = markedFor(state, board)
+  if (already !== undefined) return { state, meeting: already }
+  const meeting = openRow(state, { ...which, config })
   if (meeting === undefined) return { state, meeting: undefined }
   const next = structuredClone(state)
   next.held[meeting.id] = {

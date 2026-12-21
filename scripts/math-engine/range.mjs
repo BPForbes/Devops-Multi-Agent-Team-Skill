@@ -20,7 +20,8 @@ const ceilTo = value => Math.ceil(value * SCALE - ROUND_UP_TOLERANCE) / SCALE
 
 /** Expected time and spread of an item: low (O), likely (M), high (P). */
 export const pert = (low, likely, high) => ({
-  te: (low + PERT_WEIGHT * likely + high) / PERT_DIVISOR,
+  te: low === likely && likely === high
+    ? likely : (low + PERT_WEIGHT * likely + high) / PERT_DIVISOR,
   sigma: (high - low) / PERT_DIVISOR,
 })
 
@@ -83,9 +84,11 @@ export function suggest(args, multipliers) {
   need(CONFIDENCE_UNITS.includes(unit), `a budget is counted in ${CONFIDENCE_UNITS.join(' or ')}`)
   const range = rangeOf({ low, likely, high }, multipliers)
   const amount = ceilTo(budgetAt(range, confidence))
+  // `confidence` stays the one asked for, which work_budget can store.
+  const reached = range.low === range.high ? 1 : confidence
   return {
     unit, amount, points: pointsOf(amount, unit), ticks: ticksOf(amount, unit),
-    percent: roundTo(confidence * PERCENT), ...range, confidence,
+    percent: roundTo(reached * PERCENT), ...range, confidence,
   }
 }
 

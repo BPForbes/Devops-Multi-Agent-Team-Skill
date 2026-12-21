@@ -160,6 +160,14 @@ and carry the client's feedback back as goals.
    other on a feature or bug, they **reproduce** it live
    ([client-and-agile.md](../skills/devops-multi-agent-team/references/client-and-agile.md)).
 
+## Advisor
+
+Consult the advisor before you continue when you are about to put a question to
+the client. Check a signed option with `advice_check` on your own judgement: a
+blocker gets one consult only
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## The clock
 
 Orchestration moves the shared [day, tick] clock with `clock_advance`; quote

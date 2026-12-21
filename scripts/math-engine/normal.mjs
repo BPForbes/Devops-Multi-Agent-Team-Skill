@@ -9,7 +9,7 @@ const ERF_A2 = -0.284496736
 const ERF_A1 = 0.254829592
 const ERF_COEFFICIENTS = Object.freeze([ERF_A5, ERF_A4, ERF_A3, ERF_A2, ERF_A1])
 const HALF = 0.5
-const Z_LIMIT = 8
+export const Z_LIMIT = 8
 const BISECTION_STEPS = 60
 export const TWO_PI = 2 * Math.PI
 

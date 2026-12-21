@@ -14,11 +14,12 @@ import {
   EFFICIENCY_FLOOR, bandOf, boxConfidence, boxOf, calibrationFor, capacityFor,
   capacityLeft, capacityRecord, closedItems, commitChance, deliveredPoints,
   efficiency as efficiencyAt, estimateOf,
-  farFromPeers, focusFactor, gateCost, goalBudget, itemEstimate, measuredRho, mvtPoint,
-  oversizedGoals, planningCommit, COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers,
-  rangeOf, refinedRanges, sharedGoals, sharedSeatBound, splitCutoff, sprintCheck,
-  sprintScoresOf, suggest, velocityOf,
+  farFromPeers, focusFactor, gateCost, goalBudget, isFlat, itemEstimate, measuredRho,
+  mvtPoint, oversizedGoals, planningCommit, COMMIT_CONFIDENCE, pert, pointsOf,
+  rangeMultipliers, rangeOf, refinedRanges, sharedGoals, sharedSeatBound, splitCutoff,
+  sprintCheck, sprintScoresOf, suggest, velocityOf,
 } from './math-engine/index.mjs'
+import { pointsForTicks } from './devops-clock.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
 const PERCENT = 100
@@ -51,7 +52,8 @@ const WINDOW_LOW_CONFIDENCE = 0.5
  * does. A goal is past_stop when its next point buys under EFFICIENCY_FLOOR.
  */
 export function stopOf(box, { low, high, buffer_limit: limit, efficiency }) {
-  const windows = [[low, high], [0, limit]].filter(([lo, hi]) => hi > lo)
+  // A certain size is a step: no window has a point where buffer stops paying.
+  const windows = isFlat(box) ? [] : [[low, high], [0, limit]].filter(([lo, hi]) => hi > lo)
   const found = windows.map(([lo, hi]) => mvtPoint(lo, hi, box).c).find(c => c !== undefined)
   return { mvt_point: found ?? null, past_stop: efficiency < EFFICIENCY_FLOOR }
 }
@@ -156,11 +158,22 @@ function clockFits(board, sprint, position) {
 }
 
 /**
+ * The points already logged on the open items, each capped at its TE, so an
+ * item's expected points left never go below zero.
+ */
+const loggedPoints = (open, onClock) => open.reduce((sum, [work, { low, likely, high }]) => {
+  const done = pointsForTicks(onClock?.[work]?.ticks ?? 0)
+  return sum + Math.min(done, pert(low, likely, high).te)
+}, 0)
+
+/**
  * K, the capacity left, in points: f times the seats' working ticks left over
  * 8 when the clock `position` and the record's seats are known; else the
  * record's plan_points (or capacity_points) less the points already done.
+ * K from the clock has lost the ticks logged on open items, so `logged` is
+ * added back: the same as taking it off R.
  */
-function capacityLeftOf(board, where, record, position) {
+function capacityLeftOf(board, where, record, { position, logged }) {
   const fallback = (record.plan_points ?? record.capacity_points)
     - deliveredPoints(board, where.sprint, where.team)
   const seats = record.seats ?? []
@@ -168,7 +181,7 @@ function capacityLeftOf(board, where, record, position) {
     && Number.isFinite(record.f)
   if (!usable) return fallback
   const left = capacityLeft({ seats, f: record.f }, position)
-  return Number.isFinite(left) ? left : fallback
+  return Number.isFinite(left) ? left + logged : fallback
 }
 
 /** Open cross-team hand-offs this team sent, as one more commitChance item each. */
@@ -182,21 +195,23 @@ function handoffItems(board, team) {
 
 /**
  * S-60: the chance in percent, with its Z, that the team's open sized work
- * fits the capacity left (capacityLeftOf). R is the sum of TE over the open
- * work rows with a budget; sigma_C and rho are the record's and the measured
+ * fits the capacity left (capacityLeftOf). R is the expected points left: the
+ * TE of the open work rows with a budget less the ticks logged; sigma_C and rho are the record's and the measured
  * ones. Null with no capacity or no sized open work.
  */
-function chanceToFinish(board, where, { seats, position, extra = 0 }) {
+function chanceToFinish(board, where, { seats, position, onClock, extra = 0 }) {
   const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
-  const own = Object.values(board.assignments)
-    .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
-    .map(estimateOf).filter(estimate => estimate !== null)
+  const open = Object.entries(board.assignments)
+    .filter(([, row]) => row.team === where.team && OPEN_WORK_STATES.has(row.state))
+    .map(([work, row]) => [work, estimateOf(row)]).filter(([, estimate]) => estimate !== null)
+  const own = open.map(([, estimate]) => estimate)
   const items = [...own, ...handoffItems(board, where.team)]
   if (record === null || items.length === 0) return null
   const rho = measuredRho(closedItems(board)) ?? 0
+  const logged = loggedPoints(open, onClock)
+  const capacity = capacityLeftOf(board, where, record, { position, logged })
   const { pr_fits: fits, z } = commitChance({
-    capacity: capacityLeftOf(board, where, record, position) + extra, sigmaC: record.sigma_c ?? 0,
-    items, rho,
+    capacity: capacity + extra, sigmaC: record.sigma_c ?? 0, items, rho,
   })
   return { percent: percentOf(fits), z: Number.isFinite(z) ? hundredths(z) : null }
 }
@@ -369,14 +384,15 @@ const BRIEFS = {
  * { day, tick }, for the daily brief's capacity left; `effort` the recorded
  * seat time, for the retro.
  */
-export function meetingBrief(given, { kind, sprint, team, seats, position, effort }) {
+export function meetingBrief(given, what) {
+  const { kind, sprint, team, seats, position, onClock, effort } = what
   need(MEETING_KINDS.includes(kind), `a meeting is one of: ${MEETING_KINDS.join(', ')}`)
   const board = normalizeBoard(given)
   need(board.sprints?.[sprint] !== undefined, `unknown sprint: ${sprint}`)
   const where = { sprint, team }
   return {
     kind, sprint, team, ...agendaOf(board, { kind, ...where }),
-    ...BRIEFS[kind](board, where, { seats, position, effort }),
+    ...BRIEFS[kind](board, where, { seats, position, onClock, effort }),
   }
 }
 
@@ -411,10 +427,10 @@ export const widestOpenItem = (given, { team }) =>
  * from the last daily; with none, a chance below the commit confidence counts
  * as fallen.
  */
-export function replanWidest(board, { sprint, team, previous, seats, position, brief } = {}) {
+export function replanWidest(board, { previous, brief, ...where } = {}) {
   const daily = brief?.kind === 'daily'
     ? brief
-    : meetingBrief(board, { kind: 'daily', sprint, team, seats, position })
+    : meetingBrief(board, { ...where, kind: 'daily' })
   const now = daily.chance_to_finish
   const target = COMMIT_CONFIDENCE * PERCENT
   const fell = Number.isFinite(now) && (Number.isFinite(previous) ? now < previous : now < target)
@@ -444,9 +460,9 @@ function waitingTeams(board, { sprint, team }, goal) {
  * the teams `waiting` on its goal, its TE and the engine's `gateCost`. One
  * with no estimate has no cost; those keep their order after the rest.
  */
-export function weighBlockers(given, { sprint, team, seats, position }, blockers) {
+export function weighBlockers(given, { sprint, team, ...options }, blockers) {
   const board = normalizeBoard(given)
-  const percent = chanceToFinish(board, { sprint, team }, { seats, position })?.percent
+  const percent = chanceToFinish(board, { sprint, team }, options)?.percent
   const finish = percent === undefined ? null : percent / PERCENT
   return blockers.map(blocker => {
     const goal = board.assignments[blocker.item]?.goal ?? blocker.item

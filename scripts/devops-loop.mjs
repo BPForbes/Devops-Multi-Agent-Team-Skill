@@ -73,12 +73,19 @@ export function addReport(loop, report) {
 
 const latestReport = loop => loop.reports[loop.sprints.findLast(s => loop.reports[s])]
 
+/** S-44: a failing check cannot be signed off. */
+function needGreen(checks, what) {
+  const names = checks.map(row => `"${row.check}"`).join(', ')
+  need(checks.length === 0, `${what} while a check is failing: ${names}`)
+}
+
 /** The Business Analyst signs the sprint report: its view of how the vision was carried out. */
-export function signReport(loop, { sprint, by, notes, askClient, at }) {
+export function signReport(loop, { sprint, by, notes, askClient, at, checks = [] }) {
   need(by === loop.ba, `only the Business Analyst (${loop.ba}) signs the sprint report`)
   const report = loop.reports[sprint]
   need(report !== undefined, `sprint ${sprint} has no report yet`)
   need(report.ba === null, `the report on ${sprint} is already signed`)
+  needGreen(checks, `the report on ${sprint} is not signed`)
   const ba = { by, at, notes: filled(notes) ? notes.trim() : '' }
   const next = { ...loop, reports: { ...loop.reports, [sprint]: { ...report, ba } } }
   if (!filled(askClient)) return next
@@ -90,9 +97,10 @@ export function signReport(loop, { sprint, by, notes, askClient, at }) {
  * The client signs off on the latest report: `satisfied` starts no further
  * sprint and lets the loop end (endStep); `continue` lifts a pause.
  */
-export function clientDecision(loop, { decision, note, more, at }) {
+export function clientDecision(loop, { decision, note, more, at, checks = [] }) {
   need(decision === 'satisfied' || decision === 'continue', 'the client is satisfied or continues')
   need(loop.state !== 'satisfied', 'the client is already satisfied; no further sprint starts')
+  if (decision === 'satisfied') needGreen(checks, 'the loop does not end')
   const report = latestReport(loop)
   const client = { decision, at, ...(filled(note) ? { note: note.trim() } : {}) }
   const signed = report ? { [report.sprint]: { ...report, client } } : {}
@@ -158,7 +166,8 @@ function endStep({ missingHeads = [], workOpen = [], teamsOpen = [], main }, wai
 }
 
 /**
- * What the loop does next: nothing once the client is satisfied. It runs on
+ * What the loop does next: nothing once the client is satisfied and no check
+ * is failing. It runs on
  * its own until the requested work is done, and pauses whenever it needs the
  * person: a question, a limit they set, a stall, or, when `continueEachSprint`
  * (high `sprints` strictness), the end of every sprint. It waits with
@@ -169,7 +178,10 @@ function endStep({ missingHeads = [], workOpen = [], teamsOpen = [], main }, wai
 export function nextStep(loop, board, context = {}) {
   const { idle = [], seats = [], continueEachSprint = false, tools = [], checks = [] } = context
   const wait = reason => ({ action: 'wait', reason, idle })
-  if (loop.state === 'satisfied') return endStep(context, wait)
+  const red = () => ({ ...wait('checks-red'), checks })
+  if (loop.state === 'satisfied') {
+    return checks.length > 0 ? red() : endStep(context, wait)
+  }
   if (loop.pause) return wait(loop.pause.reason)
   if (tools.length > 0) return { ...wait('tools-missing'), tools }
   const open = loop.sprints.at(-1)
@@ -179,7 +191,7 @@ export function nextStep(loop, board, context = {}) {
     const missing = openSeatGaps(loop, board, open, seats)
     return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
   }
-  if (checks.length > 0) return { ...wait('checks-red'), checks }
+  if (checks.length > 0) return red()
   if (report.ba === null) return wait('ba-signature')
   const pause = (reason, detail) => ({ action: 'pause', reason, ...(detail ? { detail } : {}) })
   if (loop.limit != null && loop.sprints.length >= loop.limit) return pause('limit')

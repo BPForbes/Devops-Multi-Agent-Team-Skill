@@ -1,13 +1,25 @@
 import { Estimator } from './estimator.mjs'
-import { phi, zOf } from './normal.mjs'
+import { Z_LIMIT, phi, zOf } from './normal.mjs'
 import { PERT_WEIGHT } from './range.mjs'
 
 // S-16: confidence over a box of ranges (the PERT confidence tab). A box is
 // { o: [low, high], m: [low, high], p: [low, high] }, in points.
 const PERT_SPAN = 6
 
-/** Z at a budget `x` for one fixed (o, m, p). */
-export const zScore = (x, o, m, p) => (PERT_SPAN * x - o - PERT_WEIGHT * m - p) / (p - o)
+/**
+ * A flat box (O = M = P) is a certain size: it has no spread to divide by, so
+ * each figure below answers it directly.
+ */
+export const isFlat = box => box.o[0] === box.p[1]
+
+/**
+ * Z at a budget `x` for one fixed (o, m, p). With p = o the time is certain,
+ * so Z is Z_LIMIT from that value on and -Z_LIMIT below it.
+ */
+export const zScore = (x, o, m, p) => {
+  if (p === o) return x >= o ? Z_LIMIT : -Z_LIMIT
+  return (PERT_SPAN * x - o - PERT_WEIGHT * m - p) / (p - o)
+}
 
 // Five-point Gauss-Legendre nodes and weights on [-1, 1].
 const GL_OUTER = 0.9061798459
@@ -71,26 +83,44 @@ const kindOf = zs => {
   return zs.at(-1) <= 0 ? 'lower bound' : 'approximation'
 }
 
+/** A certain size fits a budget of at least that size, and no smaller one. */
+function flatConfidence(x, box) {
+  const fits = x >= box.m[0]
+  const sure = fits ? 1 : 0
+  return { zbar: fits ? Z_LIMIT : -Z_LIMIT, center: sure, low: sure, high: sure, kind: 'exact' }
+}
+
 /** Confidence at budget `x`: the percent, the corner floor and ceiling, and its kind. */
 export function boxConfidence(x, box) {
+  if (isFlat(box)) return flatConfidence(x, box)
   const zbar = averageZ(x, box)
   const zs = cornerZs(x, box)
   return { zbar, center: phi(zbar), low: phi(zs[0]), high: phi(zs.at(-1)), kind: kindOf(zs) }
 }
 
 /** The gain of the next point as a share of the most any point can buy (0 to 1). */
-export const efficiency = (x, box) => Math.exp(-(averageZ(x, box) ** 2) / 2)
+export function efficiency(x, box) {
+  // A certain size: no next point buys anything.
+  if (isFlat(box)) return 0
+  return Math.exp(-(averageZ(x, box) ** 2) / 2)
+}
 
-/** Z-bar is exactly linear in x: a + s * x. Two evaluations fix the line. */
+/**
+ * Z-bar is exactly linear in x: a + s * x. Two evaluations fix the line. A
+ * certain time has no line (Z-bar is a step), so its slope is 0.
+ */
 export function zLine(box) {
   const a = averageZ(0, box)
+  if (isFlat(box)) return { a, s: 0 }
   return { a, s: averageZ(1, box) - a }
 }
 
 /** The budget that reaches confidence `p` over the box: a + s * x = zOf(p). */
 export function capacityFor(p, box) {
+  const z = zOf(p)
+  if (isFlat(box)) return box.m[0]
   const { a, s } = zLine(box)
-  return (zOf(p) - a) / s
+  return (z - a) / s
 }
 
 /** A single low, likely, high range as a box with no width. */
