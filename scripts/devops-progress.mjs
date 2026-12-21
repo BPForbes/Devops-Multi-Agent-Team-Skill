@@ -85,7 +85,8 @@ export function recallLent(board, { at }) {
     if (home === undefined || !open.has(home)) continue
     if (receiverOf(board, work, home) === undefined) continue
     if (!OPEN_STATES.has(work?.state)) continue
-    next = releaseTemporary(structuredClone(next), { seat, work: mark.work, by: 'orchestration', at })
+    const release = { seat, work: mark.work, by: 'orchestration', at }
+    next = releaseTemporary(structuredClone(next), release)
     recalled.push({ seat, home, from: receiverOf(board, work, home) })
   }
   return { board: next, recalled }
