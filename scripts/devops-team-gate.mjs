@@ -80,24 +80,25 @@ function idleSeats(state, team) {
     .map(([id]) => id)
 }
 
+function teamIdleRefusal(state, name, team) {
+  const open = idleSeats(state, team)
+  if (open.length > 0) {
+    return `${name} still holds accepted work: ${open.join(', ')}; `
+      + 'finish it, or hand it back on the board'
+  }
+  const members = (state.known ?? [])
+    .filter(entry => (entry.teams ?? [entry.team]).includes(team))
+  for (const entry of members) {
+    const refused = dutyRefusal(state, name, entry.agent)
+    if (refused !== undefined) return refused
+  }
+  return undefined
+}
+
 function onTeammateIdle(state, input) {
   const name = String(input.teammate_name ?? '')
   const teamMatch = name.match(TEAM_TEAMMATE_RE)
-  if (teamMatch !== null) {
-    const team = `team-${teamMatch[1]}`
-    const open = idleSeats(state, team)
-    if (open.length > 0) {
-      return `${name} still holds accepted work: ${open.join(', ')}; `
-        + 'finish it, or hand it back on the board'
-    }
-    const members = (state.known ?? [])
-      .filter(entry => (entry.teams ?? [entry.team]).includes(team))
-    for (const entry of members) {
-      const refused = dutyRefusal(state, name, entry.agent)
-      if (refused !== undefined) return refused
-    }
-    return undefined
-  }
+  if (teamMatch !== null) return teamIdleRefusal(state, name, `team-${teamMatch[1]}`)
   const parts = name.match(TEAMMATE_RE)
   if (parts === null) return undefined
   const [, role, short] = parts

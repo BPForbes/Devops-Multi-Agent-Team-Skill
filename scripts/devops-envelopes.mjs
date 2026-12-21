@@ -46,7 +46,8 @@ function bindingErrors(envelope, bound) {
 export function validateEnvelope(envelope, bound) {
   const check = validator()
   const schemaOk = check(envelope) === true
-  const errors = schemaOk ? [] : (check.errors ?? []).map(e => `${e.instancePath || '/'} ${e.message}`)
+  const errors = schemaOk ? [] : (check.errors ?? [])
+    .map(e => `${e.instancePath || '/'} ${e.message}`)
   if (errors.length > 0) return { ok: false, errors }
   const extra = bindingErrors(envelope, bound)
   return { ok: extra.length === 0, errors: extra }

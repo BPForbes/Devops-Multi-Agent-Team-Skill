@@ -91,7 +91,9 @@ test('seat.setup and seat.profile envelopes pass validateEnvelope', () => {
   assert.equal(team.setup.kind, 'seat.setup')
   assert.ok(team.profiles.length === team.seats.length)
   for (const profile of team.profiles) {
-    const checked = validateEnvelope(profile, { lead: team.seat, seats: team.seats.map(s => s.agent) })
+    const checked = validateEnvelope(profile, {
+      lead: team.seat, seats: team.seats.map(s => s.agent),
+    })
     assert.equal(checked.ok, true, checked.errors.join('; '))
   }
 })
@@ -204,7 +206,9 @@ test('the team gate rolls back a task for a team past the cap', (t) => {
   const teams = fixture.board.allocations[fixture.sprint].teams
   const extra = { team: 'team-ffffff', lead: 'agent-ffffff', goals: [] }
   const padded = [...teams]
-  while (padded.length < MAX_TEAMMATES) padded.push({ ...extra, team: `team-ffff0${padded.length}` })
+  while (padded.length < MAX_TEAMMATES) {
+    padded.push({ ...extra, team: `team-ffff0${padded.length}` })
+  }
   padded.push(extra)
   const seat = fixture.known[0]
   const goal = Object.keys(fixture.board.goals)[0]
@@ -241,13 +245,12 @@ test('the team gate keeps a teammate working while a seat holds accepted work', 
 
 test('autopilot.md keeps no team inside a team and lets a teammate start subagents', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-  const skill = fs.readFileSync(path.join(root, 'skills/devops-multi-agent-team/references/autopilot.md'), 'utf8')
-  const note = fs.readFileSync(path.join(root, 'docs/epic12-nesting.md'), 'utf8')
+  const skill = fs.readFileSync(
+    path.join(root, 'skills/devops-multi-agent-team/references/autopilot.md'), 'utf8')
   assert.match(skill, /no team inside a team/)
   assert.match(skill, /starts one subagent per role or seat/)
   assert.doesNotMatch(skill, /no nested teams/)
-  assert.match(note, /A teammate can start subagents/)
-  assert.match(note, /Bailey confirmed this on 2026-12-16/)
+  assert.match(skill, /A teammate can start subagents/)
 })
 
 test('the team gate keeps an idle teammate working while the duty plan has work for it', () => {

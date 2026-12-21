@@ -1049,24 +1049,26 @@ function hookScript(dest, name) {
   return here ? `scripts/${name}` : `${KIT_DIR}/scripts/${name}`
 }
 
-/** Cursor / Grok Build hooks that call the existing team-gate, effort and push-gate scripts. */
-function cursorHooksText(dest) {
+function cursorHookMap(dest) {
   const gate = hookScript(dest, 'devops-team-gate.mjs')
   const effort = hookScript(dest, 'devops-effort.mjs')
   const push = hookScript(dest, 'devops-push-gate.mjs')
-  return `${JSON.stringify({
-    version: 1,
-    hooks: {
-      stop: [{ command: `node ${effort} hook` }],
-      subagentStop: [{ command: `node ${effort} hook` }],
-      subagentStart: [{ command: `node ${gate} TaskCreated` }],
-      beforeShellExecution: [{ command: `node ${push} hook`, matcher: 'git|push' }],
-    },
-  }, null, 2)}\n`
+  return {
+    stop: [{ command: `node ${effort} hook` }],
+    subagentStop: [{ command: `node ${effort} hook` }],
+    subagentStart: [{ command: `node ${gate} TaskCreated` }],
+    beforeShellExecution: [{ command: `node ${push} hook`, matcher: 'git|push' }],
+  }
+}
+
+/** Cursor / Grok Build hooks that call the existing team-gate, effort and push-gate scripts. */
+function cursorHooksText(dest) {
+  return `${JSON.stringify({ version: 1, hooks: cursorHookMap(dest) }, null, 2)}\n`
 }
 
 function prePushText(dest) {
-  return `#!/bin/sh\n${PRE_PUSH_MARK}\nexec node ${hookScript(dest, 'devops-push-gate.mjs')} pre-push "$@"\n`
+  const script = hookScript(dest, 'devops-push-gate.mjs')
+  return `#!/bin/sh\n${PRE_PUSH_MARK}\nexec node ${script} pre-push "$@"\n`
 }
 
 /** Writes .cursor/hooks.json and the git pre-push fallback when the hook slot is free. */

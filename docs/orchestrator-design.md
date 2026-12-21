@@ -1386,9 +1386,9 @@ loop's latest sprint. `loop_status` returns it as `team`, and
 `autopilot_allocate` too when teams are on. With teams off, `team` is the
 subagent launch list (`mode: 'subagents'`).
 
-A teammate can start subagents (`docs/epic12-nesting.md`). "No nested
-teams" means no team inside a team. It does not stop a teammate from
-starting one subagent per role or seat on its own team.
+A teammate can start subagents. "No nested teams" means no team inside a
+team. It does not stop a teammate from starting one subagent per role or
+seat on its own team.
 
 **Choice.** One teammate per allocation row of the latest sprint, in row
 order. At most `MAX_TEAMMATES` (5) start; teams past the cap wait in
@@ -1399,7 +1399,7 @@ team, the lead seat, a `prompt` that tells it to start one subagent per
 seat, the lead binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`), the seat list,
 and `seat.setup` plus one `seat.profile` per seat, each checked by
 `validateEnvelope`. Route A binds the teammate to the lead seat; its
-subagents act through that binding (`docs/epic12-seat-binding.md`).
+subagents act through that binding.
 
 **Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
 `hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;

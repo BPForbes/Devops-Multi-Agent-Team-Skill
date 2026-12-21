@@ -182,6 +182,13 @@ test('a source comment repeating its interface is flagged, even if the header is
   assert.ok(rules(commentAudit(later, { staged: true })).includes('repeats-interface'))
 })
 
+test('a generated host adapter copy is not a new doc file', () => {
+  const dir = repo({
+    '.cursor/skills/devops-multi-agent-team/SKILL.md': lines('# Skill', '', 'The team runs here.'),
+  })
+  assert.ok(!rules(commentAudit(dir, { staged: true })).includes('new-doc'))
+})
+
 test('a new doc file blocks unless the docs row names the new system', () => {
   const dir = repo({ 'docs/queue.md': lines('# Queue', '', 'Workers pull from one queue.') })
   assert.ok(rules(commentAudit(dir, { staged: true })).includes('new-doc'))

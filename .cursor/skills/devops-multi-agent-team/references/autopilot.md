@@ -127,8 +127,8 @@ launch list and the subagent launch above applies. Limits:
 - teammates need an interactive session; a headless (`-p`) run starts them
   as ordinary subagents;
 - one team per session, and no team inside a team; a teammate is the
-  whole team and starts one subagent per role or seat on that team
-  (`docs/epic12-nesting.md`);
+  whole team and starts one subagent per role or seat on that team.
+  A teammate can start subagents;
 - every teammate shares the lead's working directory, so coders still
   work in their own worktrees;
 - each teammate costs about a full session.

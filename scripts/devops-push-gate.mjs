@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Git pre-push and Cursor beforeShellExecution fallback: reuse publicationReady.
+// Git pre-push and Cursor beforeShellExecution fallback:
+// reuse publicationReady.
 import fs from 'node:fs'
 
 import { isMain } from './devops-main.mjs'
@@ -26,7 +27,7 @@ function destOf(input) {
     ?? process.cwd()
 }
 
-/** Why a publication push is refused, or undefined when it may go. */
+/** The publication-push refusal, or undefined when the push may go. */
 export function pushRefusal(dest) {
   const loop = readLoop(dest)
   if (loop === undefined) return undefined

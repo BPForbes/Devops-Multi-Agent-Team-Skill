@@ -90,6 +90,13 @@ plugin, MCP server, envelope schema) and the setup steps. The seat that
 receives it checks the versions and does the setup itself, with the same
 steps as below.
 
+Route A binds the teammate to the lead: `DEVOPS_SEAT` is the lead hash
+and `DEVOPS_TEAM` is the team hash. The launch list carries that `env`.
+Every envelope the teammate sends uses `from.agent` equal to the lead
+hash. `validateEnvelope` refuses an envelope whose `from.agent` is not
+the lead. A bound server refuses a call when the board lists the team
+and the bound seat is not on it.
+
 #### Reproduce a seat binding
 
 To reproduce a seat's binding (for example to replay its typed
