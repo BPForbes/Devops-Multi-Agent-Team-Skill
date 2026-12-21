@@ -46,6 +46,19 @@ const AT = '2026-11-25T10:00:00Z'
 const GOAL = 'goal-111111'
 const OTHER = 'goal-222222'
 
+/** Research through a clear Security sign-off, the pipeline the human step waits for. */
+function seedPipeline(board, goal, n) {
+  const done = (kind, extra = {}) => ({
+    state: 'done', payload: { kind, goal, ...extra },
+  })
+  const base = n * 4
+  const id = k => `handoff-${(base + k).toString(16).padStart(6, '0')}`
+  board.handoffs[id(1)] = done('research-to-coder')
+  board.handoffs[id(2)] = done('review-to-qa')
+  board.handoffs[id(3)] = done('qa-to-security')
+  board.handoffs[id(4)] = done('security-signoff', { result: 'clear' })
+}
+
 /** A board whose goals wait for the client, the BA having signed twice. */
 function waiting(goals = [GOAL]) {
   const board = emptyBoard()
@@ -53,10 +66,12 @@ function waiting(goals = [GOAL]) {
     board.goals[goal] = {
       state: 'done', sprint: 'sprint-aaaaaa', history: [],
       signoffs: ['peer', 'lead', 'ba', 'ba_final'].map(step => ({ step })),
+      sprint_review: { held_at: AT, meeting: 'meeting-aaaaaa' },
     }
     board.reports[`report-aaaaa${i}`] = {
       goal, sprint: 'sprint-aaaaaa', team: 'team-a1a1a1', state: 'to_person',
     }
+    seedPipeline(board, goal, i)
   })
   return board
 }

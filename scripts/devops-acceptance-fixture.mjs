@@ -226,7 +226,10 @@ const FIX_BRANCH = 'side/fix'
 /** The goal as the Done chain leaves it at the BA's final signature (devops-closure reads it). */
 export function reachBaFinal(dest, goal, kind = 'feature') {
   const signoffs = SIGNOFFS.map(step => ({ step }))
-  patchGoal(dest, goal, { state: 'done', kind, signoffs })
+  patchGoal(dest, goal, {
+    state: 'done', kind, signoffs,
+    sprint_review: { held_at: AT, meeting: 'meeting-a0a0a0' },
+  })
 }
 
 /** The client's push-ok on the goal's merge report, through `devops-chain approve`. */

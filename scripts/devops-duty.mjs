@@ -381,7 +381,7 @@ export function openNeeds(board, goals) {
   const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
   for (const row of Object.values(normalizeBoard(board).handoffs ?? {})) {
-    if (row.state === 'done') continue
+    if (row.state === 'done' || row.payload?.to?.job === undefined) continue
     taken.add(`${row.payload.goal}/${row.payload.to.job}`)
   }
   return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))

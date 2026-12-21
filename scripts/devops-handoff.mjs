@@ -148,7 +148,7 @@ export function isHandoffJob(value) {
   return isJob(value) || HANDOFF_JOBS.includes(value)
 }
 
-/** A human hand-off is signed by `client`. Any other sender is an agent hash. */
+/** A human hand-off is signed by `client`. Any other sender is a seat hash. */
 export function isHandoffAgent(value, job) {
   if (job === 'human') return value === 'client'
   return isAgentId(value)
