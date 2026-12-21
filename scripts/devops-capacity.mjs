@@ -16,8 +16,17 @@ export const VELOCITY_SPRINTS = 3
  * above this. Placeholder until stage 4 measures the cutoff (plan default).
  */
 export const SPLIT_CUTOFF = 0.35
-/** Confidence the plan has to reach (Pr(fits) target). */
+/** Confidence the plan has to reach (Pr(fits) target) unless planning chooses one. */
 export const COMMIT_CONFIDENCE = 0.85
+/** The range planning may choose from: a commitment is at least an even bet. */
+export const CONFIDENCE_RANGE = Object.freeze([1 / 2, 1 - 1 / 100])
+
+function checkConfidence(confidence) {
+  const [low, high] = CONFIDENCE_RANGE
+  if (typeof confidence !== 'number' || !(confidence >= low && confidence <= high)) {
+    throw new Error(`record.confidence is a number from ${low} to ${high}`)
+  }
+}
 
 /**
  * Working ticks of one role in a sprint: the sprint's ticks less the meetings
@@ -111,7 +120,7 @@ const zScore = (slack, sigma) => {
  * Each item is { low, likely, high } in points. Below the target it is
  * stored with `below_confidence`, not refused (stage 3 default).
  */
-export function commitChance({ capacity, sigmaC, items }) {
+export function commitChance({ capacity, sigmaC, items, confidence = COMMIT_CONFIDENCE }) {
   const parts = items.map(({ low, likely, high }) => pert(low, likely, high))
   const sumTe = parts.reduce((sum, part) => sum + part.te, 0)
   const variance = parts.reduce((sum, part) => sum + part.sigma ** 2, 0)
@@ -120,8 +129,8 @@ export function commitChance({ capacity, sigmaC, items }) {
   const prFits = z === Infinity ? 1 : z === -Infinity ? 0 : phi(z)
   return {
     sum_te: sumTe, sigma_i: Math.sqrt(variance), sigma_c: sigmaC, z, pr_fits: prFits,
-    max_te: capacity - zOf(COMMIT_CONFIDENCE) * sigma,
-    confidence: COMMIT_CONFIDENCE, below_confidence: prFits < COMMIT_CONFIDENCE,
+    max_te: capacity - zOf(confidence) * sigma,
+    confidence, below_confidence: prFits < confidence,
   }
 }
 
@@ -162,7 +171,10 @@ export function sharedGoals(board, sprint, team) {
  * its refined points (with the measured `multipliers` once they exist); a
  * goal with neither is listed as `unsized`.
  */
-export function planningCommit(board, { capacity, goals, estimates = [], multipliers }) {
+export function planningCommit(board, {
+  capacity, goals, estimates = [], multipliers, confidence = COMMIT_CONFIDENCE,
+}) {
+  checkConfidence(confidence)
   const given = new Map(estimates.map(e => [e.goal, e]))
   const items = []
   const unsized = []
@@ -175,18 +187,18 @@ export function planningCommit(board, { capacity, goals, estimates = [], multipl
     // A goal with no estimate has no spread: any chance stated would be false.
     return {
       capacity: capacity.plan_points, sum_te: null, pr_fits: null, below_confidence: true,
-      confidence: COMMIT_CONFIDENCE, unsized,
+      confidence, unsized,
     }
   }
   const chance = commitChance({
-    capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items,
+    capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items, confidence,
   })
   const budgets = goals.map((goal, i) => ({ goal, ...goalBudget(items[i]) }))
   return { capacity: capacity.plan_points, ...chance, budgets, unsized }
 }
 
 /**
- * S-16: one goal's budget at the commit confidence (capacityFor over its
+ * S-16: one goal's budget at 85% (capacityFor over its
  * range), with the corner floor, the efficiency of the next point and the
  * buffer limit past which a point buys under half the best gain.
  */

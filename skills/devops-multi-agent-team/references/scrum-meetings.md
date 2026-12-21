@@ -81,6 +81,8 @@ refused until the team holds its capacity meeting (or the client waives the
 team's `meetings` gate), and stores `commit`: Pr(fits) of the chosen goals
 against `plan_points`, the most TE that fits at 85%, and
 `below_confidence` when Pr(fits) is under 85% (stored, not refused).
+`record.confidence` (0.5 to 0.99) chooses another confidence for that most-TE
+figure (`max_te`) and the flag; the per-goal budgets below stay at 85%.
 Ranges come from `record.estimates`, else the cold-start range around each
 goal's refined points. `commit.budgets` gives each goal its 85% budget
 (`capacityFor` over its range, in points and ticks), the corner floor, the
@@ -150,6 +152,14 @@ The clock only lists the seat, with the payload (`seat`, `kind`,
 logs the fired seat, its team, its replacement (same role) and the work
 handed off.
 
+**Holding early.** `meeting_hold` may hold a meeting before it is due only
+when each attendee with open work has logged every tick up to its start (ticks
+inside a meeting already held for them count). So on day 1 the lead holds
+capacity, then planning; a coder with open work reports ticks 1 to 4 first. A
+daily is marked for today only and a refinement for this virtual week only, so
+an extra refinement is recorded on the board without spending next week's. A
+team's second Daily Scrum on the same virtual day is refused.
+
 Orchestration moves the clock with `clock_advance`. A tick passes only when
 every seat with open work has reported it (`clock_report`, lockstep); idle
 seats never hold it. The clock stops at every due meeting: the team lead
@@ -185,7 +195,11 @@ waived. The schedule (`schedule_status`, `schedule_due`, and the `due` and
 rosters and the clock; only `held`, `waived`, `skipped`, `forwarded` and
 `booked` are stored. The BA and QA attend one team at a time at the dailies (rotating by
 day) and both attend the joint review; the other leads forward their notes by
-tick 32 of the day (`schedule_forward`). A note not sent by then shows as
+tick 32 of the day (`schedule_forward`; typed: `/devops schedule-forward
+MEETING [NOTE]`). The note text (at most 2000 characters) is stored with the
+`forwarded` fact, and `schedule_due` shows it under `notes`, fenced as
+untrusted, to the seats it was owed to, for the rest of the sprint; sending
+again without text keeps the earlier note. A note not sent by then shows as
 `overdue` and does not stop the clock. Planning, refinement and retro are
 unchanged.
 
@@ -194,7 +208,8 @@ with `schedule_book` (typed: `/devops schedule-book KIND TEAM DAY TICK SUBJECT
 USERS [TICKS] [with TEAMS]`): the teams, the attendees (agent hashes on those
 teams' rosters, from the team files and the board's allocation), the goal or
 work item it is about, the day and tick, and its length (the kind's, unless
-given). A booking in the past, across the end of a day, with a seat off the
+given). The schedule tools show that goal or work item as the row's `subject`.
+A booking in the past, across the end of a day, with a seat off the
 rosters, or over a meeting an attendee already has is refused. When it is due
 it stops the clock like the calendar's meetings and only its attendees sit
 in it; the booker or an attendee holds it with `schedule_hold`, or the person
