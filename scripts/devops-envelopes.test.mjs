@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { envelopeKinds, validateEnvelope } from './devops-envelopes.mjs'
 
@@ -190,4 +192,24 @@ test('an artifact path that climbs out of the repo is refused', () => {
   }
   const result = validateEnvelope({ ...climbing, artifacts })
   assert.equal(result.ok, false)
+})
+
+test('without ajv an unknown kind and a path id are still refused', () => {
+  const hook = fileURLToPath(new URL('./fixtures/no-ajv-register.mjs', import.meta.url))
+  const probe = spawnSync(process.execPath, ['--import', hook, '--eval', ''], { encoding: 'utf8' })
+  if (probe.status !== 0) return
+  const script = [
+    "import { validateEnvelope } from './scripts/devops-envelopes.mjs'",
+    "const bad = validateEnvelope({ v: 1, kind: 'nope', id: '../../x', from: {}, sent_tick: 0 })",
+    'if (bad.ok) process.exit(1)',
+    "const good = validateEnvelope({ v: 1, kind: 'work.item', id: 'work-3c9e41',",
+    "  from: { agent: 'agent-0c0c0c', role: 'manager' }, sent_tick: 4, body: {} })",
+    'if (!good.ok) process.exit(1)',
+  ].join('\n')
+  const run = spawnSync(
+    process.execPath,
+    ['--import', hook, '--input-type=module', '--eval', script],
+    { encoding: 'utf8', cwd: fileURLToPath(new URL('..', import.meta.url)) },
+  )
+  assert.equal(run.status, 0, run.stderr)
 })

@@ -1268,7 +1268,8 @@ Who may run a word is set by the permission table (`VERBS` in
   from the board. `devops-permissions` and `devops-scrum` use this one answer.
 - `devops-scrum.mjs`: scrum meetings on the goal board (`references/scrum-meetings.md`).
 - `devops-schema-lite.mjs`: checks a tool's input schema limits without ajv. The
-  plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`).
+  plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`
+  and `scripts/devops-envelopes.mjs`).
 - `devops-seats.mjs`: the seats registered on the team boards
   (`.devops/teams/<team>.json`), with their roles.
 

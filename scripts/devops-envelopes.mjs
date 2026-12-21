@@ -1,22 +1,44 @@
 import fs from 'node:fs'
-import Ajv2020 from 'ajv/dist/2020.js'
-import addFormats from 'ajv-formats'
 
 import { teamSeats } from './devops-board.mjs'
 
 const SCHEMA_PATH = new URL('../docs/schemas/envelopes.schema.json', import.meta.url)
 
 const KIND_SHAPE = /^[a-z]+\.[a-z.-]+$/
+const ID_SHAPE = /^[a-z]+-[0-9a-f]{6}$/
+const ENVELOPE_VERSION = 1
+
+const Ajv2020 = await import('ajv/dist/2020.js').then(mod => mod.default, () => null)
+const addFormats = await import('ajv-formats').then(mod => mod.default, () => null)
 
 let compiled
 
+function schema() {
+  return JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8'))
+}
+
 function validator() {
-  if (compiled === undefined) {
-    const ajv = new Ajv2020({ allErrors: true, strict: true })
-    addFormats(ajv)
-    compiled = ajv.compile(JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8')))
-  }
+  if (compiled !== undefined) return compiled
+  if (Ajv2020 === null || addFormats === null) return null
+  const ajv = new Ajv2020({ allErrors: true, strict: true })
+  addFormats(ajv)
+  compiled = ajv.compile(schema())
   return compiled
+}
+
+function headerErrors(envelope) {
+  const errors = []
+  if (envelope?.v !== ENVELOPE_VERSION) errors.push('/v must be 1')
+  if (!envelopeKinds().includes(envelope?.kind)) errors.push('/kind is not an envelope kind')
+  if (!ID_SHAPE.test(envelope?.id ?? '')) errors.push('/id is not an envelope id')
+  return errors
+}
+
+function schemaErrors(envelope) {
+  const check = validator()
+  if (check === null) return headerErrors(envelope)
+  if (check(envelope) === true) return []
+  return (check.errors ?? []).map(e => `${e.instancePath || '/'} ${e.message}`)
 }
 
 function seatSet(bound, team) {
@@ -44,10 +66,7 @@ function bindingErrors(envelope, bound) {
 
 /** Returns { ok, errors }. Unknown kinds, unknown versions and bad ids are refused. */
 export function validateEnvelope(envelope, bound) {
-  const check = validator()
-  const schemaOk = check(envelope) === true
-  const errors = schemaOk ? [] : (check.errors ?? [])
-    .map(e => `${e.instancePath || '/'} ${e.message}`)
+  const errors = schemaErrors(envelope)
   if (errors.length > 0) return { ok: false, errors }
   const extra = bindingErrors(envelope, bound)
   return { ok: extra.length === 0, errors: extra }
@@ -64,6 +83,6 @@ export function envelopeKinds() {
       Object.values(node).forEach(walk)
     }
   }
-  walk(JSON.parse(fs.readFileSync(SCHEMA_PATH, 'utf8')).$defs)
+  walk(schema().$defs)
   return [...kinds].sort()
 }
