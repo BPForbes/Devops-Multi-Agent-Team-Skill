@@ -1386,6 +1386,10 @@ chooses who to start for the loop's latest sprint. `loop_status` returns it
 as `team`, and `autopilot_allocate` too when teams are on. With teams off,
 `team` is the subagent launch list (`mode: 'subagents'`).
 
+A teammate can start subagents (`docs/epic12-nesting.md`). "No nested
+teams" means no team inside a team. It does not stop a teammate from
+starting one subagent per role or seat on its own team.
+
 **Choice.** The candidates are the (team, role) pairs of the sprint's
 allocation rows, in this order: every role whose stage a goal is in now
 (`stageRoles` in `devops-duty.mjs`), then open demand by the largest

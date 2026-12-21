@@ -245,6 +245,17 @@ test('the team gate keeps a teammate working while it holds accepted work', () =
   assert.match(kept, new RegExp(`still holds accepted work: ${row[0]}`))
 })
 
+test('autopilot.md keeps no team inside a team and lets a teammate start subagents', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const skill = fs.readFileSync(path.join(root, 'skills/devops-multi-agent-team/references/autopilot.md'), 'utf8')
+  const note = fs.readFileSync(path.join(root, 'docs/epic12-nesting.md'), 'utf8')
+  assert.match(skill, /no team inside a team/)
+  assert.match(skill, /starts one subagent per role or seat/)
+  assert.doesNotMatch(skill, /no nested teams/)
+  assert.match(note, /A teammate can start subagents/)
+  assert.match(note, /Bailey confirmed this on 2026-12-16/)
+})
+
 test('the team gate keeps an idle teammate working while the duty plan has work for it', () => {
   const fixture = planned()
   const [duty] = dutyPlan(fixture.board, undefined, { known: fixture.known })
