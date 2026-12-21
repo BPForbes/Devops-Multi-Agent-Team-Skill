@@ -1,5 +1,6 @@
 // The loop's shared budget: one ceiling over every seat, taken from the 85%
 // goal budgets planning already stores, not from a number set by hand.
+import { chargedTicks } from './devops-clock.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 
 /** The ticks planning budgeted for the goals of `sprint`, one budget per goal. */
@@ -12,11 +13,22 @@ export function plannedTicks(board, sprint) {
   return { goals: [...byGoal.keys()], ticks: [...byGoal.values()].reduce((a, b) => a + b, 0) }
 }
 
-/** The ticks the closed work of those goals took, over every seat. */
+/**
+ * One goal's closed rows: the union of their clock spans, so seats working at
+ * the same time are charged once (S-31). A row stored before spans were kept
+ * adds its own ticks.
+ */
+function goalTicks(rows) {
+  const actuals = rows.map(row => row.actual).filter(Boolean)
+  const spans = actuals.flatMap(actual => actual.spans ?? [])
+  const unspanned = actuals.filter(actual => actual.spans === undefined)
+  return unspanned.reduce((sum, actual) => sum + (actual.ticks ?? 0), chargedTicks(spans))
+}
+
+/** The ticks the closed work of those goals took, each elapsed tick of a goal once. */
 export function spentTicks(board, goals) {
-  return Object.values(board.assignments ?? {})
-    .filter(row => goals.includes(row.goal))
-    .reduce((sum, row) => sum + (row.actual?.ticks ?? 0), 0)
+  const rows = Object.values(board.assignments ?? {})
+  return goals.reduce((sum, goal) => sum + goalTicks(rows.filter(row => row.goal === goal)), 0)
 }
 
 /**

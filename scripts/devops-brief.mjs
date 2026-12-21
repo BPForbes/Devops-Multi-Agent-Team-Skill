@@ -6,9 +6,10 @@ import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
   capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
   farFromPeers, focusFactor, goalBudget, measuredRho, mvtPoint, oversizedGoals,
-  pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf,
+  pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf,
   suggest, velocityOf,
 } from './math-engine/index.mjs'
+import { pointsForTicks } from './devops-clock.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
 /** The record of the team's first held meeting of `kind` in the sprint, if any. */
@@ -161,11 +162,22 @@ function clockFits(board, sprint, position) {
 }
 
 /**
+ * The points already logged on the open items, each capped at its TE, so an
+ * item's expected points left never go below zero.
+ */
+const loggedPoints = (open, onClock) => open.reduce((sum, [work, { low, likely, high }]) => {
+  const done = pointsForTicks(onClock?.[work]?.ticks ?? 0)
+  return sum + Math.min(done, pert(low, likely, high).te)
+}, 0)
+
+/**
  * K, the capacity left, in points: f times the seats' working ticks left over
  * 8 when the clock `position` and the record's seats are known; else the
  * record's plan_points (or capacity_points) less the points already done.
+ * K from the clock has lost the ticks logged on open items, so `logged` is
+ * added back: the same as taking it off R.
  */
-function capacityLeftOf(board, where, record, position) {
+function capacityLeftOf(board, where, record, { position, logged }) {
   const fallback = (record.plan_points ?? record.capacity_points)
     - deliveredPoints(board, where.sprint, where.team)
   const seats = record.seats ?? []
@@ -173,25 +185,27 @@ function capacityLeftOf(board, where, record, position) {
     && Number.isFinite(record.f)
   if (!usable) return fallback
   const left = capacityLeft({ seats, f: record.f }, position)
-  return Number.isFinite(left) ? left : fallback
+  return Number.isFinite(left) ? left + logged : fallback
 }
 
 /**
  * S-60: the chance in percent, with its Z, that the team's open sized work
- * fits the capacity left (capacityLeftOf). R is the sum of TE over the open
- * work rows with a budget; sigma_C and rho are the record's and the measured
+ * fits the capacity left (capacityLeftOf). R is the expected points left: the
+ * TE of the open work rows with a budget less the ticks logged; sigma_C and rho are the record's and the measured
  * ones. Null with no capacity or no sized open work.
  */
-function chanceToFinish(board, where, { seats, position }) {
+function chanceToFinish(board, where, { seats, position, onClock }) {
   const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
-  const items = Object.values(board.assignments)
-    .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
-    .map(estimateOf).filter(estimate => estimate !== null)
+  const open = Object.entries(board.assignments)
+    .filter(([, row]) => row.team === where.team && OPEN_WORK_STATES.has(row.state))
+    .map(([work, row]) => [work, estimateOf(row)]).filter(([, estimate]) => estimate !== null)
+  const items = open.map(([, estimate]) => estimate)
   if (record === null || items.length === 0) return null
   const rho = measuredRho(closedItems(board)) ?? 0
+  const logged = loggedPoints(open, onClock)
+  const capacity = capacityLeftOf(board, where, record, { position, logged })
   const { pr_fits: fits, z } = commitChance({
-    capacity: capacityLeftOf(board, where, record, position), sigmaC: record.sigma_c ?? 0,
-    items, rho,
+    capacity, sigmaC: record.sigma_c ?? 0, items, rho,
   })
   return { percent: tenths(fits * PERCENT), z: Number.isFinite(z) ? hundredths(z) : null }
 }
@@ -238,13 +252,13 @@ const BRIEFS = {
  * team's capacity seats, for the capacity preview; `position` is the clock's
  * { day, tick }, for the daily brief's capacity left.
  */
-export function meetingBrief(given, { kind, sprint, team, seats, position }) {
+export function meetingBrief(given, { kind, sprint, team, seats, position, onClock }) {
   need(MEETING_KINDS.includes(kind), `a meeting is one of: ${MEETING_KINDS.join(', ')}`)
   const board = normalizeBoard(given)
   need(board.sprints?.[sprint] !== undefined, `unknown sprint: ${sprint}`)
   const where = { sprint, team }
   return {
     kind, sprint, team, ...agendaOf(board, { kind, ...where }),
-    ...BRIEFS[kind](board, where, { seats, position }),
+    ...BRIEFS[kind](board, where, { seats, position, onClock }),
   }
 }

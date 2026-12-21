@@ -77,7 +77,7 @@ function workSection(board, ledger) {
   return `## Work items and files\n\n${blocks.length > 0 ? blocks.join('\n\n') : '_no work_'}\n\n`
 }
 
-function deadlockSection(board) {
+function deadlockSection(board, parked) {
   const open = openDeadlocks(board)
   const rows = open.map(d => [d.id, d.goal, d.team ?? '-', d.state, d.reason])
   const forwarded = Object.values(board.deadlocks ?? {}).filter(d => d.state === 'forwarded')
@@ -87,7 +87,8 @@ function deadlockSection(board) {
       && !(t.messages ?? []).some(m => m.role === 'client'))
     .map(([id, t]) => `- ${cell(`${id} (${t.goal}): ${t.topic}`)}; answer on the thread`)
   const questions = [...open.filter(d => d.state === 'with_client')
-    .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked]
+    .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked,
+  ...parked.map(b => `- ${cell(`${b.id} (${b.item}): ${b.asked.question}`)}`)]
   const stalled = stalledGoals(board).map(s => `- ${cell(`${s.goal}: ${s.reasons.join('; ')}`)}`)
   return [
     '## Deadlocks and questions\n',
@@ -191,14 +192,14 @@ function blockerSection(raised) {
 }
 
 export function renderDashboard({
-  board, ledger, loop, project = 'project', known = [], skipped = [], blockers = [],
+  board, ledger, loop, project = 'project', known = [], skipped = [], blockers = [], parked = [],
 }) {
   const note = registryNote(skipped)
   return [
     `# Dashboard: ${cell(project)}\n`,
     'Generated from the board on each change. Do not edit: the board and the client\'s',
     'notes are the source of truth.\n',
-    deadlockSection(board),
+    deadlockSection(board, parked),
     '',
     blockerSection(blockers),
     '',
@@ -224,8 +225,9 @@ export function writeDashboard(dest) {
   const { seats: known, skipped } = knownSeats(dest, board)
   const held = readJson(projectPath(dest, BLOCKERS_FILE), emptyBlockers())
   const blockers = Object.values(held.blockers).filter(b => b.state === 'raised')
+  const parked = Object.values(held.blockers).filter(b => b.state === 'parked')
   const text = renderDashboard({
-    board, ledger, loop, project: path.basename(dest), known, skipped, blockers,
+    board, ledger, loop, project: path.basename(dest), known, skipped, blockers, parked,
   })
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })

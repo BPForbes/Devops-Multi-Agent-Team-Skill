@@ -343,7 +343,8 @@ export function stampClosedWork(dest, work) {
     const goalSpans = Object.entries(clock.items)
       .filter(([id]) => board.assignments?.[id]?.goal === goal)
       .flatMap(([, other]) => other.spans ?? [])
-    return { board: stampActual(board, { work, item: itemView(work, item), goalSpans }) }
+    const view = { ...itemView(work, item), spans: item.spans }
+    return { board: stampActual(board, { work, item: view, goalSpans }) }
   })
 }
 
@@ -1097,7 +1098,7 @@ const WORDS = {
     const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
     const clock = storedClock(dest)
     const position = clock === undefined ? undefined : positionOf(clock.now)
-    const brief = meetingBrief(board, { ...where, seats, position })
+    const brief = meetingBrief(board, { ...where, seats, position, onClock: clock?.items })
     if (where.kind !== 'daily') return brief
     const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
     return { ...brief, open_blockers: teamBlockers(held, board, where.team) }
@@ -1668,7 +1669,10 @@ const WORDS = {
     const stalled = stalledGoals(board).some(row => row.goal === goal)
     const out = blockersChange(dest, state => requestConsult(state, {
       id: open.id, by: input.caller, reviewer, stalled, model: advisorModel(dest), at: now() }))
-    return { blocker: open.id, model: advisorModel(dest), brief: out.brief }
+    const model = advisorModel(dest)
+    const next = `spawn devops-advisor (read-only) with model ${model} and this brief; `
+      + 'Orchestration stores its options with blocker_advice'
+    return { blocker: open.id, model, brief: out.brief, next }
   },
   // The lead signs or declines the options; unsigned advice changes nothing.
   'advice-sign'({ dest, input }) {
@@ -1719,6 +1723,7 @@ const WORDS = {
     const allowed = asksAllowed(bandOf(strictnessOf(dest, 'sprints', 'ba')))
     blockersChange(dest, state => ({ state: parkBlocker(state, {
       id: open.id, sprint, question: input.question, allowed, at: now() }) }))
+    writeDashboard(dest)
     return { blocker: open.id, state: 'parked', sprint }
   },
   // The client answers a parked blocker; it returns to the raised ones.
@@ -1727,6 +1732,7 @@ const WORDS = {
     need(open !== undefined, `${input.work} has no open blocker`)
     blockersChange(dest, state => ({ state: answerParked(state, {
       id: open.id, answer: input.answer, at: now() }) }))
+    writeDashboard(dest)
     return { blocker: open.id, state: 'raised' }
   },
   // A severe blocker reaches the lead the same day, outside a daily.

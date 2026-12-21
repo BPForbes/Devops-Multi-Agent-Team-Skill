@@ -67,6 +67,7 @@ export function stampActual(board, { work, item, goalSpans = [] }) {
     ticks: item.ticks, points: item.points, start: item.start.clock, end: item.end.clock,
     clock_sprint: item.end.sprint, sprint: board.goals?.[row.goal]?.sprint ?? '',
     estimate: estimateOf(row), goal_charged_ticks: chargedTicks(goalSpans),
+    ...(item.spans === undefined ? {} : { spans: item.spans }),
   }
   return next
 }

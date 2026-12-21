@@ -54,6 +54,7 @@ Spawn specialized roles. They run **asynchronously in pods**, not a linear queue
 | Cleaner | `devops-cleaner.md` |
 | Ticket Lead | `devops-ticket-lead.md` |
 | Business Analyst | `devops-business-analyst.md` |
+| Advisor | `devops-advisor.md` |
 <!-- roles:end -->
 
 Catalog: `../skills/devops-multi-agent-team/references/agent-commands.md`.

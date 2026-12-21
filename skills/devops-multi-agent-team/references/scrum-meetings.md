@@ -144,18 +144,25 @@ The planning brief adds `mvt_point`, `efficiency`, `past_stop` and
 `set_budget` to each sized goal. The goal's range is the estimate given at
 Sprint Planning (kept in the planning record as `estimates`), else the cold
 start around its points. `set_budget` is the sum of the budgets set on the
-goal's work rows, in points; `efficiency` is read there, so `past_stop` is
-true when the buffer set is past the stop (efficiency under 0.5). With no
+goal's work rows, in points; `efficiency` is read there, and `past_stop` is
+true when the set budget is above `buffer_limit`: a set budget far below the
+estimate has a low efficiency too, but it is not past the stop. With no
 budget set, `efficiency` and `buffer_limit` come from the budget the
 planning meeting stored, else from the range at the 85% budget, about 0.585
 for any single range, so `past_stop` is false. `mvt_point` is searched
 between the 50% budget and the 85% budget, then in [0, buffer_limit] when
-that window holds none, and is null when neither does.
+that window holds none, and is null when neither does. A flat range
+(low, likely and high equal) is a certain size: its budget and buffer limit
+are that value and `mvt_point` is null.
 
 A daily brief also lists `open_blockers`: every open blocker on the team's
 work or goals, noted, raised or parked, with its item, goal, the seat that
 noted it and the reason. The lead raises the noted ones at the daily
 (`blocker_raise`).
+
+The daily's `finish` counts each open item's expected points left: its TE less
+the ticks already logged on it, never below zero. That applies while the
+capacity left comes from the clock.
 
 **Actual against estimate.** When a seat reports a work item done on the
 clock, the item's actual ticks are stored on its work row beside the

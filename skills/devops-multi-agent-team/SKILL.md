@@ -463,6 +463,7 @@ it.
 | `devops-verifier.md` | UI smoke | browser |
 | `devops-integrator.md` | Externals | Composio |
 | `devops-communicator.md` | Recap | video MCP |
+| `devops-advisor.md` | One consult on a stuck blocker | read-only, `advisor.model` |
 
 **A. Pre-merge (default)** — Ticket Lead → Research brief → Coder →
 Reviewers → Security → QA. The **client** may skip any of these; only
@@ -574,6 +575,8 @@ the BA's merge-ok or merge-deny, and the client's push-ok.
   Advisory; the client's push-ok decides.
 - `ticket-lead`: triages the board and the bug flow. Advisory; the BA reports bugs to
   the person.
+- `advisor`: one read-only consult on a stuck blocker. After `blocker_consult`,
+  spawn `devops-advisor` with the model it returns. Advisory; lead and BA sign.
 - `business-analyst`: keeps the objectives and signs Done. Blocking through merge-ok
   and merge-deny.
 

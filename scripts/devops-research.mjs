@@ -201,6 +201,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-standards.test.mjs': 'setup-config',
   'devops-status.mjs': 'board-state',
   'devops-status.test.mjs': 'board-state',
+  'devops-story-gaps.test.mjs': 'words-comms',
   'devops-store.mjs': 'board-state',
   'devops-store.test.mjs': 'board-state',
   'devops-atomic-writes.test.mjs': 'board-state',

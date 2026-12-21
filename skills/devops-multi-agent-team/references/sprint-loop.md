@@ -85,7 +85,7 @@ as `repeating` for the client.
 | `sprint-end` | `sprints` strictness is above 66, so the person starts each sprint | `/devops continue` |
 | `repeating` | one seat was refused the same way three times in a row, and its lead already replanned twice; the report names the seat, the word and the error | change what the seat is doing, then `/devops continue` (earlier refusals no longer count and the replans start again) |
 | `limit` | the loop reached the sprint limit the client set (`sprintLimit` on `autopilot_draft`; none by default) | `/devops continue` (10 more), or `--more N` |
-| `budget` | the closed work of a sprint took more ticks, over every seat, than the 85% goal budgets planning stored; the pause carries the budget and what was spent | `/devops continue` accepts that sprint's overrun once |
+| `budget` | the closed work of a sprint took more ticks, over every seat (seats working one goal at the same time are charged once), than the 85% goal budgets planning stored; the pause carries the budget and what was spent | `/devops continue` accepts that sprint's overrun once |
 | `retry-limit` | a step was retried past `retry.limit` (3 by default, `config_set retry.limit`); the report names the step | fix the cause, clear the step with `retry_step` and `done`, then `/devops continue` |
 
 `--more N` on a `continue` also caps a loop with no limit at N more sprints.
@@ -134,7 +134,9 @@ Most of the loop runs without the person. Two things bring them in:
 - **The team needs feedback.** A paused loop (section 5) or a deadlock the
   BA put to the client (`with_client`) holds the shared clock:
   `clock_advance` stops with `paused` and says why, so no virtual time passes
-  while the team waits. The clock moves again once the person answers.
+  while the team waits. The clock moves again once the person answers. A
+  blocker the BA parked (`blocker_park`) holds nothing and is listed under
+  "Waiting for the client" on the dashboard.
 - **Strictness.** `sprints` strictness (`/devops strictness sprints LEVEL`)
   sets how far sprints run alone. At 66 or below (50 by default), sprints
   follow one another until the work is done. Above 66, the loop pauses after
@@ -176,6 +178,13 @@ yet. If the work is unblocked first, `blocker_clear` removes the blocker and
 it is never mentioned. Otherwise the lead raises the team's noted blockers
 at the next daily with `blocker_raise`; a raised blocker that clears is kept
 as cleared, with how.
+
+**Advisor.** `blocker_consult` is the one consult, after the research found
+nothing that worked. The seat that asks then spawns `devops-advisor` with the
+model the result names (`config_set advisor.model`) and gives it the brief.
+The advisor is read-only: it answers with options, Orchestration stores them
+with `blocker_advice`, and they change nothing until the lead (`advice_sign`)
+and the BA (`advice_check`) sign.
 
 ## 11. Packages
 

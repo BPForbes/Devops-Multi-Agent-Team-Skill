@@ -27,7 +27,7 @@ const ROLE_RE = /^[a-z][a-z-]*$/
 /** The roles used when roles/roles.json cannot be read; a test keeps them equal. */
 export const BUILT_IN_ROLES = Object.freeze([
   'researcher', 'coder', 'reviewer', 'security', 'qa', 'ci', 'verifier',
-  'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst',
+  'integrator', 'communicator', 'cleaner', 'ticket-lead', 'business-analyst', 'advisor',
 ])
 const BUILT_IN_STEMS = new Map([
   ['quality-engineer', 'qa'], ['security-engineer', 'security'], ['ci-engineer', 'ci'],
