@@ -760,7 +760,7 @@ function stateSince(dest, repo, since) {
 const CHECK_LEDGER = path.join('devops-skill', 'thoughts', 'non-final', 'check-ledger.md')
 
 /** The checks failing now, from the monitor's ledger; none when there is no ledger. */
-function checksNow(repo) {
+export function checksNow(repo) {
   const file = fileOf(repo, CHECK_LEDGER)
   return fs.existsSync(file) ? redChecks(fs.readFileSync(file, 'utf8')) : []
 }

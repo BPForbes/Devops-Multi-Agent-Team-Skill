@@ -5,7 +5,7 @@ import fs from 'node:fs'
 
 import { isMain } from './devops-main.mjs'
 import { publicationReady } from './devops-loop.mjs'
-import { readBoard, readLoop } from './devops-orchestrate.mjs'
+import { checksNow, readBoard, readLoop } from './devops-orchestrate.mjs'
 import { publicationOf } from './devops-publication.mjs'
 
 const BLOCK = 2
@@ -33,7 +33,7 @@ export function pushRefusal(dest) {
   if (loop === undefined) return undefined
   const branch = publicationOf(dest)
   if (branch === undefined) return undefined
-  const ready = publicationReady(loop, readBoard(dest))
+  const ready = publicationReady(loop, readBoard(dest), { checks: checksNow(dest) })
   return ready.ready ? undefined : ready.blockers.join('; ')
 }
 
