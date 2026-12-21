@@ -48,7 +48,7 @@ const PERSON_WORDS = new Set([
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
-  'comment', 'hours', 'budget', 'budget-suggest', 'reassign', 'status', 'concern', 'close', 'duty',
+  'comment', 'hours', 'budget', 'estimate', 'budget-suggest', 'reassign', 'status', 'concern', 'close', 'duty',
   'roles', 'open',
   'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report', 'outcome',
   'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'schedule-book',

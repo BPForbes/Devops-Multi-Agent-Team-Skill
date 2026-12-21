@@ -95,7 +95,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 174)
+    assert.equal(tools.length, 175)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -1453,4 +1453,25 @@ test('a notification is never answered, and tool calls are rate limited', async 
   assert.match(third.text, /rate limit: 2 tool calls a minute/)
   assert.equal(c.notes.filter(note => note.stray).length, 0)
   c.close()
+})
+
+test('S-70: a later board_create_sprint appears in loop_status.team', async () => {
+  const root = tmp(CATALOG_PROJECT)
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_AGENT_TEAMS: '1' } })
+  try {
+    await c.call('mindmap_build', { save: true })
+    await c.call('autopilot_draft', {
+      ba: AUTOPILOT_BA, tasks: [{ title: 'Make slugify safe' }, { title: 'Use pageTitle' }],
+    })
+    const first = (await c.call('autopilot_allocate', { caller: AUTOPILOT_BA })).json()
+    const before = (await c.call('loop_status')).json()
+    assert.equal(before.team.sprint, first.sprint)
+    const opened = (await c.call('board_create_sprint', { name: 'S2' })).json()
+    const after = (await c.call('loop_status')).json()
+    assert.ok(after.sprints.includes(opened.id))
+    assert.equal(after.sprints.at(-1), opened.id)
+    assert.equal(after.team.sprint, opened.id)
+  } finally {
+    c.close()
+  }
 })

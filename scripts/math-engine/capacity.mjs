@@ -256,6 +256,20 @@ export function spreadOf({ low, points, high }, cutoff = SPLIT_CUTOFF) {
   return { low, high, spread, ...(spread > cutoff ? { flag: 'split-or-spike' } : {}) }
 }
 
+/**
+ * Upper bound on both teams finishing when they share seats: the product of
+ * the two chances. Each chance is a number in [0, 1].
+ */
+export function sharedSeatBound(pA, pB) {
+  const chance = (value, name) => {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error(`${name} is a chance from 0 to 1`)
+    }
+    return value
+  }
+  return chance(pA, 'pA') * chance(pB, 'pB')
+}
+
 /** A team's capacity record, and the chance a set of items fits it. */
 export class Capacity extends Estimator {
   constructor(args) {

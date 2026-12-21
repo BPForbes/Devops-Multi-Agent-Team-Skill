@@ -6,7 +6,8 @@ import {
   steerAutopilot, teamPlan,
 } from './devops-autopilot.mjs'
 import {
-  BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
+  BOARD_FILE, OPEN_WORK_STATES, createSprint, emptyBoard, isFired, mintId, normalizeBoard,
+  successorOf,
 } from './devops-board.mjs'
 import {
   CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, itemView, join,
@@ -18,7 +19,7 @@ import {
   capacitySeats, closedItems, rangeMultipliers, stampActual, suggest,
 } from './math-engine/index.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
-import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
+import { budgetOf, reassignWork, setBudget, storeEstimate } from './devops-budget.mjs'
 import {
   CATALOG_FILE, catalogEnvelope, emptyLedger, entryFor, grant, sliceFor,
 } from './devops-catalog.mjs'
@@ -176,6 +177,35 @@ export const boardChange = (dest, change) => stateChange(
     return { value: board, ...rest }
   },
 )
+
+/**
+ * Opens a sprint on the board. After the loop has started, the new sprint is
+ * recorded on the loop so `loop_status.team` describes it (`teamPlan` reads
+ * `loop.sprints.at(-1)`). Reuses `recordAllocation`; the loop file format stays.
+ */
+export function openSprint(dest, { name, weeks }) {
+  const loop = readLoop(dest)
+  const previous = loop?.sprints?.at(-1)
+  const made = boardChange(dest, board => {
+    const opened = createSprint(board, { name, weeks, at: now() })
+    if (previous !== undefined && opened.board.allocations?.[previous] !== undefined
+        && opened.board.allocations[opened.id] === undefined) {
+      opened.board.allocations[opened.id] = structuredClone(opened.board.allocations[previous])
+    }
+    return opened
+  })
+  if (loop !== undefined && loop.state !== 'satisfied') {
+    loopChange(dest, current => ({
+      loop: recordAllocation(current, {
+        sprint: made.id,
+        carry: current.carry ?? {},
+        scopes: {},
+        deferred: current.deferred ?? [],
+      }),
+    }))
+  }
+  return { id: made.id }
+}
 export const readClock = dest => normalizeClock(readState(dest, CLOCK_FILE, initialClock()))
 const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(),
   current => change(normalizeClock(current)))
@@ -1310,6 +1340,15 @@ const WORDS = {
     })
     return { work: input.work, budget: out.budget }
   },
+  // A seat reports a work.estimate envelope; the engine reads the stored points.
+  estimate({ dest, input }) {
+    const envelope = input.envelope ?? input
+    const out = boardChange(dest, board => {
+      const next = storeEstimate(board, envelope, { by: input.caller, at: now() })
+      return { board: next, item: envelope.body?.item, points: envelope.body?.points }
+    })
+    return { item: out.item, points: out.points }
+  },
   // Read-only: a suggested budget from a likely value and an optional range.
   'budget-suggest'({ dest, input }) {
     return suggest(input, rangeMultipliers(closedItems(readBoard(dest))))
@@ -1966,6 +2005,13 @@ function hoursInput(words) {
   }
 }
 
+/** `estimate` with a JSON `work.estimate` envelope, or `--input` already parsed by the caller. */
+function estimateInput(words) {
+  const text = words.join(' ').trim()
+  if (text === '') return {}
+  return { envelope: JSON.parse(text) }
+}
+
 /** `budget WORK AMOUNT [--unit points|hours] [--low N --likely N --high N --confidence P]`. */
 function budgetInput(words) {
   const { rest, flag } = splitFlags(words, WORD_FLAGS.budget)
@@ -2039,6 +2085,7 @@ function workItemInput(word, words) {
     case 'comment': return commentInput(words)
     case 'hours': return hoursInput(words)
     case 'budget': return budgetInput(words)
+    case 'estimate': return estimateInput(words)
     case 'budget-suggest': return budgetSuggestInput(words)
     case 'reassign': return reassignInput(words)
     case 'concern': return concernInput(words)

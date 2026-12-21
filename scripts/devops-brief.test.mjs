@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { SEAT, TEAM, makeProject } from './devops-acceptance-fixture.mjs'
-import { meetingBrief, stopOf } from './devops-brief.mjs'
-import { commitChance, goalBudget } from './devops-capacity.mjs'
+import { meetingBrief, replanWidest, stopOf, widestOpenItem } from './devops-brief.mjs'
+import { commitChance, goalBudget, pert } from './devops-capacity.mjs'
 import { boxOf, capacityFor, mvtPoint, rangeOf } from './devops-confidence.mjs'
 import { MEETING_KINDS } from './devops-scrum.mjs'
 import { readBoard } from './devops-orchestrate.mjs'
@@ -430,4 +430,54 @@ test('S-60: a record with no f falls back to points, never NaN', () => {
   delete board.meetings.m1.record.f
   const got = dailyAt(board, sprint, { day: 1, tick: 1 })
   assert.ok(Number.isFinite(got.percent))
+})
+
+test('S-70: the daily brief gives the same chance as the engine', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 16, ITEMS)
+  const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
+  const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
+  assert.ok(Math.abs(brief.chance_to_finish - want.pr_fits * 100) < 0.05)
+  assert.ok(Math.abs(brief.finish.z - want.z) < 0.005)
+})
+
+test('S-70: a daily whose chance fell names the widest open item', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 16, ITEMS)
+  const widest = ITEMS.map((item, i) => ({ i, sigma: pert(item.low, item.likely, item.high).sigma }))
+    .sort((a, b) => b.sigma - a.sigma)[0]
+  const named = widestOpenItem(board, { team: TEAM })
+  assert.equal(named.work, `w${widest.i}`)
+  const held = replanWidest(board, { sprint, team: TEAM, previous: 99 })
+  assert.equal(held.fell, true)
+  assert.equal(held.item.work, named.work)
+  assert.equal(held.brief.chance_to_finish,
+    meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish)
+})
+
+test('S-70: a daily whose chance did not fall names no item', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 16, ITEMS)
+  const chance = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
+  const held = replanWidest(board, { sprint, team: TEAM, previous: chance - 1 })
+  assert.equal(held.fell, false)
+  assert.equal(held.item, null)
+})
+
+test('S-70: with no previous chance, below the commit confidence still re-plans', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 8, ITEMS)
+  const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
+  assert.ok(brief.chance_to_finish < 85)
+  const held = replanWidest(board, { sprint, team: TEAM, brief })
+  assert.equal(held.fell, true)
+  assert.ok(held.item !== null)
+})
+
+test('S-70: no sized open work names nothing to re-plan', () => {
+  const { board, sprint } = seeded()
+  withOpenWork(board, sprint, 16, [])
+  assert.equal(widestOpenItem(board, { team: TEAM }), null)
+  const held = replanWidest(board, { sprint, team: TEAM, previous: 90 })
+  assert.equal(held.item, null)
 })

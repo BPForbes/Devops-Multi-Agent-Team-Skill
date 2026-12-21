@@ -6,8 +6,8 @@ import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
   capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
   farFromPeers, focusFactor, goalBudget, measuredRho, mvtPoint, oversizedGoals,
-  pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf,
-  suggest, velocityOf,
+  COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff,
+  sprintScoresOf, suggest, velocityOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
@@ -247,4 +247,46 @@ export function meetingBrief(given, { kind, sprint, team, seats, position }) {
     kind, sprint, team, ...agendaOf(board, { kind, ...where }),
     ...BRIEFS[kind](board, where, { seats, position }),
   }
+}
+
+/** Width of an open item: sigma of the stored estimate, from the engine's `pert`. */
+function widthOf(estimate) {
+  if (estimate === null) return null
+  return pert(estimate.low, estimate.likely, estimate.high).sigma
+}
+
+/**
+ * The team's open sized work, widest first. Width is sigma of the stored
+ * range from `estimateOf`; TE comes from the engine's `pert`.
+ */
+export function widestOpenItem(given, { team }) {
+  const board = normalizeBoard(given)
+  const rows = Object.entries(board.assignments)
+    .filter(([, row]) => row.team === team && OPEN_WORK_STATES.has(row.state))
+    .map(([work, row]) => {
+      const estimate = estimateOf(row)
+      const width = widthOf(estimate)
+      return width === null ? null : { work, goal: row.goal, width, estimate }
+    })
+    .filter(row => row !== null)
+    .sort((a, b) => b.width - a.width || a.work.localeCompare(b.work))
+  return rows[0] ?? null
+}
+
+/**
+ * S-70: a daily whose chance to finish fell names the widest open item to
+ * re-plan. Calls `meetingBrief` (or reads a daily brief it already returned)
+ * and `estimateOf`; does not recompute phi. `previous` is the chance percent
+ * from the last daily; with none, a chance below the commit confidence counts
+ * as fallen.
+ */
+export function replanWidest(board, { sprint, team, previous, seats, position, brief } = {}) {
+  const daily = brief?.kind === 'daily'
+    ? brief
+    : meetingBrief(board, { kind: 'daily', sprint, team, seats, position })
+  const now = daily.chance_to_finish
+  const target = COMMIT_CONFIDENCE * PERCENT
+  const fell = Number.isFinite(now) && (Number.isFinite(previous) ? now < previous : now < target)
+  if (!fell) return { fell: false, brief: daily, item: null }
+  return { fell: true, brief: daily, item: widestOpenItem(board, { team: daily.team }) }
 }

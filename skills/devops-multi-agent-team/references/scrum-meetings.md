@@ -125,6 +125,13 @@ meeting: its items of concern and, by kind, the capacity preview, the
 candidate goals with a suggested budget each, work over budget, the split
 cutoff, or the measured figures. It takes a meeting id (board or clock), or
 a kind and a team. It changes nothing, adds no gate and no tool waits on it.
+A teammate reads these figures and does not recompute them: split or spike a
+wide item, re-plan the widest open item when the daily chance to finish
+falls, read z-score outliers first at review, and feed measured ratios back
+at retro. The coder reads its item's budget, TE and sigma; the reviewer the
+z per closed item; QA and the BA the chance to finish. A seat that reports
+an estimate sends a validated `work.estimate` envelope (`work_estimate`);
+the brief reads the stored points.
 
 The daily brief gives `finish`, `{ percent, z }`: the chance in percent
 (one decimal) that the team's open work fits the capacity left, phi(Z), with

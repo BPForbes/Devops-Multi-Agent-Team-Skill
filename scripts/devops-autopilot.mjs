@@ -565,6 +565,28 @@ const goalLines = (board, row, role) => goalsOfRole(row, role)
 
 const listOf = items => (items.length === 0 ? 'none' : items.join(', '))
 
+/** The slice of `meetingBrief` a seat reads; the teammate does not recompute a formula. */
+export function briefSliceFor(role) {
+  if (role === 'coder' || role === 'researcher') {
+    return 'From meeting_brief (meetingBrief), read this item\'s budget, TE and sigma. '
+      + 'Do not recompute a formula; the brief calls the math engine.'
+  }
+  if (role === 'reviewer') {
+    return 'From meeting_brief (meetingBrief), read the z per closed item, outliers first. '
+      + 'Do not recompute a formula; the brief calls the math engine.'
+  }
+  if (role === 'qa' || role === 'business-analyst') {
+    return 'From meeting_brief (meetingBrief), read the chance to finish. '
+      + 'Do not recompute a formula; the brief calls the math engine.'
+  }
+  return 'Read meeting figures from meeting_brief (meetingBrief). Do not recompute a formula; '
+    + 'the brief calls the math engine. Split or spike a wide item, re-plan when the chance '
+    + 'to finish falls, read z-score outliers first at review, and feed measured ratios back '
+    + 'at retro. Pass each subagent the slice of the brief for its role. Report an estimate '
+    + 'as a validated work.estimate envelope. When teams share seats, the hand-off upper '
+    + 'bound is sharedSeatBound (pA × pB) from the math engine.'
+}
+
 /** The teammate's spawn brief, read from the role registry and the sprint's allocation. */
 function teammateBrief(board, { role, team, seat, sprint, row, lead }) {
   const entry = roleEntry(role)
@@ -581,6 +603,7 @@ function teammateBrief(board, { role, team, seat, sprint, row, lead }) {
       + 'would refuse it: an open send-back, or a missing Review, QA or Security verdict, '
       + 'unless the client waived that gate.',
     `Pass caller ${seat ?? 'your seat hash'} on every devops tool call.`,
+    briefSliceFor(role),
     ...(lead ? [leadBriefLine(team)] : []),
   ].join('\n')
 }
@@ -648,6 +671,9 @@ function teamPrompt(team, lead, sprint, seats) {
     `You are team ${team} on sprint ${sprint}, lead seat ${lead}.`,
     `Start one subagent per seat: ${names || 'none'}.`,
     `Pass caller ${lead} on every devops tool call.`,
+    briefSliceFor('manager'),
+    'Pass the coder its item\'s budget, TE and sigma; the reviewer the z per closed item; '
+      + 'QA and the BA the chance to finish.',
     leadBriefLine(team),
   ].join('\n')
 }

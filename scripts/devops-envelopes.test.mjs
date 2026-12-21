@@ -112,6 +112,12 @@ test('every envelope kind the schema defines has a valid example here', () => {
   assert.ok(envelopeKinds().includes('server.tick'))
 })
 
+test('a work.estimate with points outside 1 to 13 is refused', () => {
+  const bad = { ...VALID['work.estimate'], body: { ...VALID['work.estimate'].body, points: 21 } }
+  assert.equal(validateEnvelope(bad).ok, false)
+  assert.equal(validateEnvelope(VALID['work.estimate']).ok, true)
+})
+
 test('each valid example is accepted', () => {
   for (const [name, example] of Object.entries(VALID)) {
     const result = validateEnvelope(example)

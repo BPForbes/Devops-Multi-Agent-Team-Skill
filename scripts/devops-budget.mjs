@@ -3,6 +3,7 @@ import {
   normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
 import { checkItem, closedItems, rangeMultipliers, rangeOf } from './math-engine/index.mjs'
+import { validateEnvelope } from './devops-envelopes.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
 export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
@@ -73,6 +74,40 @@ export function setBudget(board, args) {
   need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
   const next = normalizeBoard(structuredClone(board))
   next.assignments[work].budget = { unit, amount, ...range, set_by: by, set_at: at }
+  return next
+}
+
+/** The work row a `work.estimate` item names: `item-xxxxxx` maps to `work-xxxxxx`. */
+function workOfItem(board, item) {
+  const rows = normalizeBoard(board).assignments
+  if (Object.hasOwn(rows, item)) return item
+  if (typeof item === 'string' && item.startsWith('item-')) {
+    const work = `work-${item.slice('item-'.length)}`
+    if (Object.hasOwn(rows, work)) return work
+  }
+  return Object.entries(rows).find(([, row]) => row.item === item)?.[0]
+}
+
+/**
+ * Stores a validated `work.estimate` on the matching assignment through
+ * `setBudget`, so `estimateOf` and `meetingBrief` read the stored points.
+ * An invalid envelope, a missing row, or an owner who is not the assignee
+ * is refused. A later estimate replaces the row's budget.
+ */
+export function storeEstimate(board, envelope, { by, at, bound } = {}) {
+  const checked = validateEnvelope(envelope, bound)
+  need(checked.ok, checked.errors.join('; '))
+  need(envelope.kind === 'work.estimate', 'an estimate is a work.estimate envelope')
+  const { item, owner, points, value, urgency, meeting } = envelope.body
+  const work = workOfItem(board, item)
+  need(work !== undefined, `no assignment for ${item}`)
+  const row = normalizeBoard(board).assignments[work]
+  need(row.agent === owner, `estimate owner ${owner} is not the assignee ${row.agent}`)
+  const next = setBudget(board, {
+    work, amount: points, unit: 'points', likely: points, by: by ?? owner, at,
+  })
+  next.assignments[work].item = item
+  next.assignments[work].estimate = { item, owner, points, value, urgency, meeting }
   return next
 }
 

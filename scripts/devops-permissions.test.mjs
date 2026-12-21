@@ -111,7 +111,7 @@ const CONTRACT = {
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request',
     'clock-report', 'package-request', 'schedule-skip', 'schedule-forward', 'schedule-hold',
-    'board_story_criterion'],
+    'board_story_criterion', 'estimate'],
 }
 const expected = {}
 for (const [roles, verbs] of Object.entries(CONTRACT)) {

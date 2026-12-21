@@ -126,6 +126,15 @@ test('capacityLeft is f times the ticks left over 8, 0 with no seats or f of 0',
   assert.ok(Number.isNaN(engine.capacityLeft({ seats }, start)), 'the caller guards a missing f')
 })
 
+test('sharedSeatBound is the product of two chances in [0, 1]', () => {
+  assert.equal(engine.sharedSeatBound(0.5, 0.4), 0.2)
+  assert.equal(engine.sharedSeatBound(1, 0), 0)
+  assert.equal(engine.sharedSeatBound(1, 1), 1)
+  assert.throws(() => engine.sharedSeatBound(1.2, 0.5), /chance from 0 to 1/)
+  assert.throws(() => engine.sharedSeatBound(0.5, -1), /chance from 0 to 1/)
+  assert.throws(() => engine.sharedSeatBound(Number.NaN, 0.5), /chance from 0 to 1/)
+})
+
 test('farFromPeers judges a goal only against 8 or more peers', () => {
   const peers = count => Array.from({ length: count }, (_, i) => ({ goal: `g${i}`, points: 2 }))
   const big = { goal: 'big', points: 200 }

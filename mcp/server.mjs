@@ -34,7 +34,7 @@ import { gitdiagram } from '../scripts/devops-gitdiagram.mjs'
 import {
   acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
-  completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
+  completeWork, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
   normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
@@ -202,7 +202,7 @@ function clockFor(args) {
 }
 
 const NEW_TOOLS = new Set([
-  'work_assign', 'work_comment', 'work_hours', 'work_budget', 'budget_suggest', 'work_reassign',
+  'work_assign', 'work_comment', 'work_hours', 'work_budget', 'work_estimate', 'budget_suggest', 'work_reassign',
   'goal_status',
   'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
@@ -1423,9 +1423,7 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => createSprint(board, {
-      name: args.name, weeks: args.weeks, at: now(),
-    })),
+    run: args => orch.openSprint(dirOf(args), { name: args.name, weeks: args.weeks }),
   }),
   defineTool({
     name: 'board_add_goal',
@@ -3625,6 +3623,23 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => runAsSeat(args, 'budget'),
+  }),
+  defineTool({
+    name: 'work_estimate',
+    output: { item: 'scalar', points: 'scalar' },
+    description: [
+      'Store a validated work.estimate envelope on the board. The math engine and',
+      'meetingBrief read the stored points. The envelope is checked by validateEnvelope;',
+      'unknown kinds, versions and ids are refused.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, envelope: { type: 'object' } },
+      required: ['envelope'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'estimate'),
   }),
   defineTool({
     name: 'budget_suggest',

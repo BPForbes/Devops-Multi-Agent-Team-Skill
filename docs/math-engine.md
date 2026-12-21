@@ -12,7 +12,7 @@ from `estimate()`.
 | `box.mjs` | confidence over a box of ranges | `ConfidenceBox` |
 | `mvt.mjs` | buffer limit, MVT point, efficiency floor | `StopRule` |
 | `budget.mjs` | budget at a confidence over a box | `Budget` |
-| `capacity.mjs` | capacity record, commit chance | `Capacity` |
+| `capacity.mjs` | capacity record, commit chance, shared-seat bound | `Capacity` |
 | `calibration.mjs` | figures measured from closed work | `Calibration` |
 
 The classes call the same functions the old modules exported, so the numbers
@@ -20,6 +20,10 @@ are identical; `scripts/math-engine.test.mjs` pins that. `devops-confidence`,
 `devops-capacity` and `devops-calibration` re-export the engine and are
 removed once nothing imports them. `devops-budget` keeps the work-row
 bookkeeping (budgets set, hours logged); its maths is in the engine.
+
+`sharedSeatBound(pA, pB)` is `pA * pB`, the upper bound on both teams
+finishing when they share seats. Each chance is a number in [0, 1]; any
+other value is refused.
 
 ## Add an estimator
 

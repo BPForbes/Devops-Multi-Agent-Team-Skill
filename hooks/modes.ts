@@ -396,6 +396,7 @@ const COMMAND_HELP: string[] = [
   '/devops comment GOAL TEXT [--kind discussion|checkin|bug|repro|review]   comment on a goal',
   '/devops hours WORK HOURS [--points N] [--note TEXT]   log your own hours on assigned work',
   '/devops budget WORK AMOUNT [--unit points|hours]   set a row budget (lead or orchestration)',
+  '/devops estimate   store a validated work.estimate envelope on the assignment',
   '/devops reassign WORK AGENT... [--reason TEXT]   lead only; row over budget or goal stalled',
   '/devops status GOAL   derived status (bare /devops status is the skill card)',
   '/devops concern GOAL found|fixed BRANCH COMMIT [--tree T]   orchestration only',
