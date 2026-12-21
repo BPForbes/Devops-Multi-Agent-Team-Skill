@@ -270,12 +270,25 @@ function blockerOf(next, { teams, working, config, pause }) {
   return { kind: WAITING, detail: `waiting on ${behind.join(', ')}`, seats: behind }
 }
 
+/**
+ * The unfinished items: work open on the board, reported or not, and reported
+ * items with no end that the board has not closed.
+ */
+function unfinished(items, { open: onBoard = [], closed = [] }) {
+  const open = new Map(Object.entries(items)
+    .filter(([work, item]) => item.end === undefined && !closed.includes(work))
+    .map(([work, item]) => [work, { work, seat: item.seat, ticks: item.ticks }]))
+  for (const { work, seat } of onBoard) {
+    open.set(work, { work, seat, ticks: items[work]?.ticks ?? 0 })
+  }
+  return [...open.values()]
+}
+
 /** Records the unfinished items carried over each sprint boundary the clock crossed. */
-function carryOver(next, fromSprint, config) {
+function carryOver(next, fromSprint, board, config) {
   const carry = []
   for (let sprint = fromSprint; sprint < positionOf(next.now, config).sprint; sprint += 1) {
-    const open = Object.entries(next.items).filter(([, item]) => item.end === undefined)
-      .map(([work, item]) => ({ work, seat: item.seat, ticks: item.ticks }))
+    const open = unfinished(next.items, board)
     next.carried.push({ from: sprint, to: sprint + 1, items: open })
     carry.push(...open)
   }
@@ -336,11 +349,15 @@ export function timeNotes(from, to, config = CLOCK_CONFIG) {
  * the person is not in a meeting, and every seat with work has finished it,
  * or when it lies in a held meeting (its seats are brought to the present).
  * `teams` is a list, or a function of the virtual sprint so a rollover inside
- * one call uses the new sprint's teams.
+ * one call uses the new sprint's teams. `board` names the work still open and
+ * the work closed, for the rollover's carry-over.
  * Returns { state, moved, stop, delayed, carry, notes }; stop.kind is moved,
- * person, meeting, waiting or paused, and notes name the weeks and sprints that ended.
+ * person, meeting, waiting or paused, and notes name the weeks and sprints
+ * that ended.
  */
-export function advance(state, { teams, working, ticks = 1, pause, config = CLOCK_CONFIG }) {
+export function advance(state, {
+  teams, working, ticks = 1, pause, board = {}, config = CLOCK_CONFIG,
+}) {
   need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
     `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
   const next = structuredClone(state)
@@ -358,7 +375,7 @@ export function advance(state, { teams, working, ticks = 1, pause, config = CLOC
     if (inHeldMeeting(next, now, next.now, config)) attendTick(next, working)
     next.now += 1
   }
-  const carry = carryOver(next, startSprint, config)
+  const carry = carryOver(next, startSprint, board, config)
   const delayed = stop.kind === WAITING ? stalledSeats(next, stop.seats, working, config) : []
   if (moved > 0) next.log = logged(next, { event: 'advance', moved, stop: stop.kind })
   return { state: next, moved, stop, delayed, carry, notes: timeNotes(start, next.now, config) }

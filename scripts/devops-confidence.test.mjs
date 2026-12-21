@@ -173,3 +173,41 @@ test('S-16: a single range is a box with no width; its 85% budget is TE + 1.036 
   assert.equal(out.ticks, 41)
   assert.equal(out.kind, 'upper bound')
 })
+
+// S-16/S-62: low = likely = high is certain, so nothing may divide by zero.
+const FLAT = Object.freeze({ low: 0.7, likely: 0.7, high: 0.7 })
+
+test('a flat range is certain in every box function', () => {
+  const box = boxOf(FLAT)
+  const out = boxBudget(box, PHI_AT_Z_85)
+  assert.deepEqual(
+    [out.budget, out.ticks, out.confidence, out.floor, out.ceiling, out.efficiency,
+      out.buffer_limit],
+    [0.7, 6, 1, 1, 1, 0, 0.7])
+  assert.equal(capacityFor(0.5, box), 0.7)
+  assert.equal(bufferLimit(box), 0.7)
+  assert.throws(() => capacityFor(1, box), /between 0 and 1/)
+  for (const [x, chance] of [[0.5, 0], [0.7, 1], [2, 1]]) {
+    const at = boxConfidence(x, box)
+    assert.deepEqual([at.center, at.low, at.high], [chance, chance, chance])
+    assert.equal(efficiency(x, box), 0)
+    const zs = [at.zbar, averageZ(x, box), averageZGrid(x, box), zScore(x, 0.7, 0.7, 0.7)]
+    assert.ok(zs.every(z => Number.isFinite(z) && Math.sign(z) === (chance === 1 ? 1 : -1)))
+  }
+  const { a, s } = zLine(box)
+  assert.ok(Number.isFinite(a) && s === 0)
+})
+
+test('the MVT point of a flat range is where the chance jumps, else the nearer end', () => {
+  const box = boxOf(FLAT)
+  assert.deepEqual(mvtPoint(0.2, 1.2, box), { c: 0.7, roots: [0.7], average: 1 })
+  assert.deepEqual(mvtPoint(1, 2, box), { c: 1, roots: [1], average: 0 })
+  assert.deepEqual(mvtPoint(0.1, 0.5, box), { c: 0.5, roots: [0.5], average: 0 })
+})
+
+test('a flat range gets its own value as the budget, at 100%', () => {
+  assert.deepEqual(pert(0.7, 0.7, 0.7), { te: 0.7, sigma: 0 })
+  assert.equal(budgetAt(FLAT, PHI_AT_Z_85), 0.7)
+  const out = suggest(FLAT)
+  assert.deepEqual([out.amount, out.percent, out.confidence], [0.7, 100, DEFAULT_CONFIDENCE])
+})

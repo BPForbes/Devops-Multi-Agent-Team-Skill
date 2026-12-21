@@ -361,3 +361,24 @@ test('S-06: the typed form of schedule-book reads kind, team, day, tick, subject
     users: [SEAT.lead, SEAT.coder], ticks: 2, with: [OTHER_TEAM],
   })
 })
+
+// S-04: the rollover notes every open item on the board, reported or not.
+test('the rollover carries open work never reported, and none closed with no done report', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  clockAt(dest, { sprint: 1, day: 10, tick: 32 })
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 1 })
+  boardChange(dest, board => {
+    Object.assign(board.assignments[work.main], { state: 'done' })
+    return { board }
+  })
+  const open = Object.entries(readBoard(dest).assignments)
+    .filter(([, row]) => row.state === 'assigned' || row.state === 'accepted')
+  for (const seat of WORKING) call(dest, 'clock-report', seat, { idle: true, ticks: 1 })
+  const out = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+  assert.equal(out.moved, 1)
+  assert.ok(open.length > 0)
+  assert.deepEqual(out.carry.map(i => i.work).sort(), open.map(([id]) => id).sort())
+  assert.ok(out.carry.every(i => i.ticks === 0 && i.seat !== undefined))
+  assert.deepEqual(readClock(dest).carried[0].items, out.carry)
+})
