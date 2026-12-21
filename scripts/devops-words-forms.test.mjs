@@ -11,7 +11,8 @@ import { assignWork } from './devops-board.mjs'
 import { DASHBOARD_FILE } from './devops-dashboard.mjs'
 import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import {
-  GOAL, ORCHESTRATION, SEAT, call, makeProject, readBoard, readLog, refuses,
+  GOAL, GOAL_B, ORCHESTRATION, SEAT, TEAM, call, makeProject, readBoard, readLog, refuses,
+  signGoals,
 } from './devops-acceptance-fixture.mjs'
 import {
   boardChange, draftChange, inputFor, readDraft, runWord, wordInput,
@@ -225,7 +226,10 @@ test('duty assign and the advance share one lending path; seats come back in the
   assert.ok(readLog(dest).some(entry => entry.word === 'duty' && /lent/.test(entry.note ?? '')))
 })
 
-/** Finishes every open work row: only open work holds a satisfied loop. */
+/**
+ * Finishes every open work row, so only unsigned goals hold a satisfied
+ * loop.
+ */
 function settleWork(dest) {
   boardChange(dest, board => {
     for (const row of Object.values(board.assignments)) row.state = 'done'
@@ -248,6 +252,13 @@ test('advance does not lend once the client is satisfied, and says no idle seat 
   const held = call(done.dest, 'advance', ORCHESTRATION, {})
   assert.deepEqual([held.action, held.reason], ['wait', 'tasks-open'])
   settleWork(done.dest)
+  const open = call(done.dest, 'advance', ORCHESTRATION, {})
+  assert.deepEqual([open.action, open.reason, open.teamsOpen], ['wait', 'team-open', [TEAM]],
+    'a satisfied client waives no goal: the loop waits and names the open team')
+  assert.deepEqual(open.busy, [])
+  signGoals(done.dest, [GOAL])
+  assert.deepEqual(call(done.dest, 'advance', ORCHESTRATION, {}).teamsOpen, [TEAM])
+  signGoals(done.dest, [GOAL_B])
   const none = call(done.dest, 'advance', ORCHESTRATION, {})
   assert.deepEqual([none.action, none.busy], ['none', []])
   assert.equal(readBoard(done.dest).seatRoles[SEAT.idle].temporary, undefined)
@@ -303,6 +314,7 @@ test('a satisfied loop does not allocate a waiting steering draft on advance', (
     state: 'satisfied' }))
   draftChange(dest, () => ({ draft: { state: 'steering', questions: [], ba: SEAT.ba, tasks: [] } }))
   settleWork(dest)
+  signGoals(dest, [GOAL, GOAL_B])
   const sprints = Object.keys(readBoard(dest).sprints).length
   const out = call(dest, 'advance', ORCHESTRATION, {})
   assert.equal(out.action, 'none')

@@ -120,6 +120,8 @@
     "scripts/devops-ideas.mjs",
     "scripts/devops-client-route.mjs",
     "scripts/devops-presence.mjs",
+    "scripts/devops-lend.mjs",
+    "scripts/devops-loans.mjs",
     "scripts/devops-progress.mjs",
     "scripts/devops-staffing.mjs",
     "scripts/devops-tags.mjs",

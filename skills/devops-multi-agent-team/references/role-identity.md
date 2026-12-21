@@ -257,7 +257,8 @@ when any of these hold (Orchestrator checks before routing):
 1. its **agent hash** is in `Authors:` (own work); or
 2. its **handle** matches an author's handle; or
 3. its **team hash** matches any authoring **team hash** (own pod's
-   work — even if this agent did not touch the files).
+   work — even if this agent did not touch the files), unless the server
+   recorded it as the same-team fallback ([board.md](board.md)).
 
 A rotated agent keeps its hashes; see
 [department-pods.md](department-pods.md), Multiple teams. Every

@@ -941,8 +941,10 @@ test('a seat that coded the goal cannot be routed its review, even once its work
   const route = judge => () => routeHandoff(ready, {
     id: sent.id, agent: REVIEWER_SEAT, team: T_REVIEW, at: AT, mayJudge: judge,
   })
-  assert.throws(route((b, seat, goal) => mayJudge(b, seat, goal)), /may not judge goal-3c9e41/)
-  assert.equal(route(() => true)().handoffs[sent.id].state, 'sent')
+  assert.equal(mayJudge(ready, REVIEWER_SEAT, GOAL), false)
+  for (const judge of [(b, seat, goal) => mayJudge(b, seat, goal), () => true]) {
+    assert.throws(route(judge), /was assigned work on goal-3c9e41/)
+  }
 })
 
 test('Security signs an item off only after QA handed it to Security', () => {

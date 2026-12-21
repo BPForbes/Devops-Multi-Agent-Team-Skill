@@ -5,6 +5,7 @@ import {
 import { seatEnv, subagentTypeOf, teammateName } from './devops-autopilot.mjs'
 import { joinRefusal, roleOf, seatTeam, settleLoans } from './devops-duty.mjs'
 import { isAgentId, isTeamId } from './devops-ids.mjs'
+import { helpRefusal } from './devops-loans.mjs'
 import { SIDE_PREFIX, commitOf, hasCommit, isBranchName } from './devops-publication.mjs'
 import { RingBuffer } from './devops-ring.mjs'
 import { roleEntry } from './devops-roles.mjs'
@@ -184,7 +185,8 @@ function moveBrief(board, move) {
 
 /**
  * Moves `seat` to team `to` as one board change: checks the checkpoint and
- * the mover, refuses a judge whose independence the new team would break
+ * the mover, refuses Orchestration a seat whose own team has work left (the
+ * person may move it), refuses a judge whose independence the new team would break
  * (joinRefusal), holds the seat's open work with reason `seat-move`, stores
  * the checkpoint and a history step, and returns the respawn brief.
  */
@@ -196,6 +198,9 @@ export function seatMove(given, args) {
   const board = normalizeBoard(structuredClone(settleLoans(given).board))
   const place = placeOf(board, { seat, to, known, loopBa })
   checkMover({ by, analyst: place.analyst })
+  const kept = by === 'client' ? undefined
+    : helpRefusal(board, { seat, home: place.from ?? undefined, to })
+  need(kept === undefined, kept)
   const refusal = joinRefusal(board, { seat, team: to, known })
   need(refusal === undefined, refusal)
   const move = { seat, role: place.role, from: place.from, to, reason }

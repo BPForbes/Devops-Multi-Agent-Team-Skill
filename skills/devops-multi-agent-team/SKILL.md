@@ -294,9 +294,10 @@ when the lead wrote the goal, another member decides. Only then does the
 Orchestrator route it to a seat (`handoff_route`); a request sent straight to a
 seat of another team waits the same way before that seat may read or act on it;
 a seat on the sending team may read and acknowledge it. A seat that may not judge the
-goal, or holds open work on it in another job, cannot be routed its review; a
-same-team review needs Orchestration's allowance, and only Orchestration may give
-the `busy` reason. Security signs off only after QA's `qa-to-security`. The
+goal, or was ever assigned work on it, cannot be routed its review. Another team
+reviews; a member of the same team only when the server finds no other team
+available, or by Orchestration's allowance, and only Orchestration may give the
+`busy` reason. Security signs off only after QA's `qa-to-security`. The
 sign-off carries `security_review` (method, date, item, summary) whether clear or
 blocked; the method is `/security-review` on Claude, `/review-security` on
 Cursor and Grok Build, and `no host command` on a host without one; the board

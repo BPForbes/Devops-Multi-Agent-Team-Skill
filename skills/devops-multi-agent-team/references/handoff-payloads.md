@@ -19,11 +19,15 @@ assign inside the receiving team.
 
 ## Same-team rule
 
-No item is judged by the team that authored it, and a judging hand-off must
+An item is judged by a team that did not author it, and a judging hand-off must
 name a different team from its sender. The board refuses a judge from an
-authoring team. The only exception is one Orchestration allowance for that
-goal and that team, recorded with a reason
-([board.md](board.md), Independence). Use it only when resources are low.
+authoring team, with two exceptions ([board.md](board.md), Independence):
+
+- the server's fallback: no other team has a seat for the job, and the named
+  member was never assigned the goal. Name that seat in `to`; the server checks
+  the board and records why. It takes no flag, and `reason` does not decide it;
+- one Orchestration allowance for that goal and that team, recorded with a
+  reason. Use it only when resources are low.
 
 ## Handoff policy: the receiving team answers
 
@@ -83,6 +87,7 @@ the addressee can acknowledge or close.
 | `ba-send-back` | BA | Coder | the pods differ; send-back |
 | `human-signoff` | Human | Orchestration | pass; the signature stays `chain.signature` |
 | `human-send-back` | Human | Coder | send-back |
+| `seat-lend` | Orchestration | the receiving team's lead | the teams differ; moves a seat, never an item |
 
 ## Fields
 
@@ -123,9 +128,20 @@ Every payload has these fields, in this order:
   ([virtual-git.md](virtual-git.md)).
 - `created`: UTC timestamp.
 - `result` (only `security-signoff`): `clear` or `blocked`.
+- `lend` (only `seat-lend`): `{ "seat", "role", "job", "work" }`: the seat, its
+  own role, the job it takes on the receiving team and the loan's work row.
 - `tree` (optional): the git tree the sender reviewed (`git rev-parse HEAD^{tree}` of the side
   branch), 40 or 64 hex digits. A closure by policy needs it on the review, QA and security hand-offs
   and equal to the tree the person's push covered; without it the person closes.
+
+## Lending a seat
+
+`loop_advance`, `duty_run` and `clock_advance` file a `seat-lend` for every
+loan to another team; no seat sends one. `signed_by` and `from.agent` are
+`orchestration`, `from.team` lends and `to.team` receives. The receiving lead
+acknowledges it with `handoff_ack`. No check on the item reads it: it is not a
+review, QA, research, BA or human step. When the loan ends or the seat is
+recalled, Orchestration closes it.
 
 ## Triage resend
 

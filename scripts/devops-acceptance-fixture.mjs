@@ -5,7 +5,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { tempDir } from './devops-test-tmp.mjs'
-import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
+import {
+  acceptWork, addGoal, allocatedSprintOf, assignWork, createSprint, moveGoal,
+} from './devops-board.mjs'
 import { main as chainMain } from './devops-chain.mjs'
 import { readLog } from './devops-log.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
@@ -280,7 +282,7 @@ export function handoffIds(goal) {
 
 function addJudgeTeam(teams, team, job, goal) {
   const row = teams.find(t => t.team === team)
-  if (row === undefined) teams.push({ team, goals: [], [`${job}_goals`]: [goal] })
+  if (row === undefined) teams.push({ team, lead: SEAT[job], goals: [], [`${job}_goals`]: [goal] })
   else row[`${job}_goals`] = [...(row[`${job}_goals`] ?? []), goal]
 }
 
@@ -293,7 +295,8 @@ function judgeRow(goal, job, agent, team) {
 function judged(dest, goal, { security, tree }) {
   const [review, qa, clear] = handoffIds(goal)
   boardChange(dest, board => {
-    const teams = board.allocations[board.goals[goal].sprint].teams
+    const sprint = board.goals[goal].sprint || allocatedSprintOf(board, goal)
+    const { teams } = board.allocations[sprint]
     addJudgeTeam(teams, QA_TEAM, 'qa', goal)
     addJudgeTeam(teams, SECURITY_TEAM, 'security', goal)
     const on = { tree }
@@ -365,6 +368,39 @@ export function closableGoal(dest, goal, { kind, files, security = true }) {
   call(dest, 'concern', ORCHESTRATION, { goal, kind: 'fixed', ...fixed })
   return { found, fixed, check: handoffIds(goal)[1] }
 }
+
+/**
+ * The goal's research hand-off, the first stage, when the board has none for
+ * it.
+ */
+function researched(dest, goal) {
+  const kind = 'research-to-coder'
+  const has = Object.values(readBoard(dest).handoffs)
+    .some(({ payload }) => payload.goal === goal && payload.kind === kind)
+  if (has) return
+  const row = { state: 'done', payload: { kind, goal, from: {}, to: {} } }
+  boardChange(dest, board => {
+    board.handoffs[`handoff-${goal.slice(-HEX_WIDTH)}`] = row
+    return { board }
+  })
+}
+
+/**
+ * Takes each goal through every gate to the client's real `chain.signature`
+ * on it.
+ */
+export function signGoals(dest, goals) {
+  for (const goal of goals) {
+    researched(dest, goal)
+    reachBaFinal(dest, goal)
+    judged(dest, goal, { security: true, tree: ARTIFACTS.tree })
+    clientSigns(dest, goal)
+  }
+}
+
+/** Every goal the board's allocations give a team to build. */
+export const allocatedTo = board => [...new Set(Object.values(board.allocations)
+  .flatMap(allocation => allocation.teams).flatMap(team => team.goals ?? []))]
 
 /** Moves the side branch on by a commit that changes its tree. */
 export function moveFixOn(dest, fixBranch) {

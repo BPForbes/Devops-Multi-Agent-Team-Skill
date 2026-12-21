@@ -1,13 +1,16 @@
 import { CEILING } from './devops-allocation.mjs'
 import { claimSideWork, claimants, idleLadder, sideNote, sideWorkItems } from './devops-idle.mjs'
 import { independenceOk, teamsOf } from './devops-ids.mjs'
+import { boardLeads, floorRefusal, helpRefusal } from './devops-loans.mjs'
+import { allWorkDone, allocationOf } from './devops-progress.mjs'
 import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
 import {
   JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
-  didAs, goalAuthors, holdsBuildWork, isExempt, judgedBefore, movedTeam, need,
-  isFired, normalizeBoard, releaseWork, roleView, stakesOn,
+  didAs, goalAuthors, isExempt, judgedBefore, movedTeam, need, recordFallback,
+  isFired, normalizeBoard, releaseWork, roleView, stakesOn, successorOf, teamSeats as seatsOn,
+  wasAssigned,
 } from './devops-board.mjs'
 
 /** Board states duty lending still walks; research is the first of them. */
@@ -40,10 +43,9 @@ function liveMarker(board, seat) {
 
 const knownOf = (known, seat) => known.find(entry => entry.agent === seat)
 
-/** The team the goal's open sprint allocation gave it to build. */
+/** The team the goal's allocation gave it to build. */
 function buildingTeam(board, goal) {
-  const sprint = allocatedSprintOf(board, goal)
-  return normalizeBoard(board).allocations[sprint]?.teams
+  return allocationOf(board, goal)?.teams
     .find(row => (row.goals ?? []).includes(goal))?.team
 }
 
@@ -62,7 +64,7 @@ function teamFor(board, seat, known, { goal, job }) {
   const authors = normalizeBoard(board).goals[goal]?.authors
   const builds = buildingTeam(board, goal)
   const free = teams.find(team => !(Array.isArray(authors) ? authors : []).includes(team))
-  const chosen = JUDGES.has(job) ? free : (teams.includes(builds) ? builds : teams[0])
+  const chosen = JUDGES.has(job) ? free ?? teams[0] : (teams.includes(builds) ? builds : teams[0])
   return chosen ?? (JUDGES.has(job) ? undefined : builds)
 }
 
@@ -76,9 +78,9 @@ function teamsSeen(board, seat, known = []) {
 }
 
 
-/** Judging is allowed only to a seat that never coded the goal, in any state or handoff. */
+/** Judging is only for a seat never assigned other work on the goal, nor its coder by handoff. */
 export function mayJudge(board, agent, goal, known = []) {
-  if (holdsBuildWork(board, agent, goal)) return false
+  if (wasAssigned(board, agent, goal)) return false
   const stakes = stakesOn(board, goal)
   const teams = teamsSeen(board, agent, known)
   const authors = [...new Set(stakes.filter(entry => entry.coded).map(entry => entry.agent))]
@@ -92,7 +94,7 @@ export function mayJudge(board, agent, goal, known = []) {
 
 /** Judging under an allowSameTeam allowance for `team`. */
 export function mayJudgeAllowed(board, agent, goal, { known = [], team } = {}) {
-  if (holdsBuildWork(board, agent, goal)) return false
+  if (wasAssigned(board, agent, goal)) return false
   const stakes = stakesOn(board, goal)
   const seen = teamsSeen(board, agent, known)
   if (didAs(stakes, agent, 'coded') || seen.length === 0) return false
@@ -165,24 +167,143 @@ function checkKnown(known) {
   need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
 }
 
-/** Seats with no open work, no held work and no live temporary assignment. */
+/**
+ * Seats with no open work, no held work and no live loan; a team's lead and
+ * a fired seat are never one.
+ */
 export function idleSeats(board, known = []) {
   checkKnown(known)
   const seats = new Set([...Object.keys(normalizeBoard(board).seatRoles),
     ...known.map(entry => entry.agent)])
   const busy = busySeats(board)
+  const leads = boardLeads(board)
   return [...seats].sort()
-    .filter(seat => !busy.has(seat)
+    .filter(seat => !busy.has(seat) && !leads.has(seat) && !isFired(board, seat)
       && liveMarker(board, seat) === undefined && !isLead(known, seat))
 }
 
+/**
+ * Whether the seat of the allocated judging team may take this judging job, or
+ * was given it already: the seat that did it once takes the goal back after a
+ * send-back.
+ */
+function mayStaff(board, seat, { goal, job, team }, known) {
+  if (rowsOf(board).some(([, row]) => row.goal === goal && row.agent === seat && row.job === job
+    && row.state !== 'released' && row.state !== 'declined')) return true
+  const role = roleOf(board, seat, known)
+  const leads = boardLeads(board).has(seat) || isLead(known, seat)
+  return (!leads || role === undefined || role === job) && !judgedBefore(board, seat, goal)
+    && mayJudge(board, seat, goal, joined(known, seat, team))
+}
+
+/** Whether `team` has a live seat for the judging job, busy or not. */
+function staffs(board, team, need, known) {
+  const listed = known.filter(entry => (entry.teams ?? [entry.team]).includes(team))
+  const members = new Set([...seatsOn(board, team), ...listed.map(entry => entry.agent)])
+  return [...members].map(seat => successorOf(board, seat))
+    .some(seat => seat !== undefined && mayStaff(board, seat, { ...need, team }, known))
+}
+
+/**
+ * The team a need is the work of: the one it falls to (needTeam), else, for
+ * judging no allocated team has a seat for, the one building the goal.
+ */
+export function receivingTeam(board, { goal, job }, known = []) {
+  const team = needTeam(board, { goal, job })
+  const staffed = team !== undefined
+    && (!JUDGES.has(job) || staffs(board, team, { goal, job }, known))
+  return staffed ? team : buildingTeam(board, goal) ?? team
+}
+
+/**
+ * The reason a loan to another team is refused: the seat's own team has work
+ * left, or its role would drop below the staffing plan. A named `team` is a
+ * signer's loan (lendSigner): no seat of that team may sign, so it may come
+ * from any team.
+ */
+function crossRefusal(board, { seat, job, goal, team }, known) {
+  if (team !== undefined) return undefined
+  const to = receivingTeam(board, { goal, job }, known)
+  const home = seatTeam(board, seat, known)
+  if (to === undefined || to === home) return undefined
+  return helpRefusal(board, { seat, home, to }) ?? floorRefusal(board, { seat, job, known })
+}
+
 /** The reason the seat may not take this job on the goal; undefined when it may. */
-function lendableReason(board, { seat, job, goal }, known = []) {
-  if (JUDGES.has(job)) {
-    if (judgedBefore(board, seat, goal)) return `${seat} already judged ${goal}`
-    return mayJudge(board, seat, goal, known) ? undefined : `${seat} cannot judge ${goal}`
+function lendableReason(board, request, known = []) {
+  const { seat, job, goal } = request
+  const kept = crossRefusal(board, request, known)
+  if (kept !== undefined) return kept
+  if (!JUDGES.has(job)) {
+    return judgedBefore(board, seat, goal) ? `${seat} judged ${goal}: no coding` : undefined
   }
-  return judgedBefore(board, seat, goal) ? `${seat} judged ${goal}: no coding` : undefined
+  const reason = judgeRefusal(board, request, known)
+  if (reason === undefined) return undefined
+  const team = seatTeam(board, seat, known)
+  return fallbackReason(board, { goal, job, agent: seat, team }, known) === undefined
+    ? reason : undefined
+}
+
+/** The judging job whose seat hands the goal on to each later one. */
+const HANDS_ON = Object.freeze({ qa: 'reviewer', security: 'qa' })
+
+/** The team whose judge hands `goal` on to `job`; a judging hand-off never stays inside a team. */
+const handingTeam = (board, { goal, job }) => rowsOf(board).map(([, row]) => row)
+  .findLast(row => row.goal === goal && row.job === HANDS_ON[job] && row.state !== 'released')?.team
+
+/** The reason the seat may not judge the goal for another team; undefined when it may. */
+function judgeRefusal(board, { seat, job, goal }, known) {
+  if (judgedBefore(board, seat, goal)) return `${seat} already judged ${goal}`
+  if (!mayJudge(board, seat, goal, known)) return `${seat} cannot judge ${goal}`
+  const team = seatTeam(board, seat, known)
+  return team !== undefined && team === handingTeam(board, { goal, job })
+    ? `${seat} cannot judge ${goal}: ${team} hands it on, and another team takes it` : undefined
+}
+
+/** An idle seat outside `team` that may take the judging job now, else undefined. */
+const otherTeamsSeat = (board, { goal, job, team }, known) => idleSeats(board, known)
+  .find(seat => !isFired(board, seat) && seatTeam(board, seat, known) !== team
+    && roleOf(board, seat, known) !== undefined
+    && crossRefusal(board, { seat, job, goal }, known) === undefined
+    && judgeRefusal(board, { seat, job, goal }, known) === undefined)
+
+/**
+ * Whether the seat itself may be the fallback: a live member of `team`, not
+ * its lead, that never worked on or judged the goal.
+ */
+function freeOf(board, { goal, agent, team }, known) {
+  const leads = boardLeads(board).has(agent) || isLead(known, agent)
+  return !leads && !isFired(board, agent) && seatTeam(board, agent, known) === team
+    && !goalAuthors(board, goal).has(agent) && !judgedBefore(board, agent, goal)
+    && mayJudgeAllowed(board, agent, goal, { known, team })
+}
+
+/**
+ * The reason a seat of the team that wrote `goal` may judge it, or undefined
+ * when it may not. A judge comes from another team; only when none has a seat for it now
+ * may a member that was never assigned the goal stand in. The allocated
+ * judging team counts while it has a live seat for the job, though it is busy.
+ */
+export function fallbackReason(board, { goal, job, agent, team }, known = []) {
+  if (!JUDGES.has(job) || team === undefined || board.goals[goal] === undefined) return undefined
+  const authors = board.goals[goal].authors
+  const wrote = Array.isArray(authors) && authors.includes(team)
+  if (!wrote && buildingTeam(board, goal) !== team) return undefined
+  if (!freeOf(board, { goal, agent, team }, known)) return undefined
+  const judging = needTeam(board, { goal, job })
+  if (judging !== undefined && staffs(board, judging, { goal, job }, known)) return undefined
+  if (otherTeamsSeat(board, { goal, job, team }, known) !== undefined) return undefined
+  const allocated = judging === undefined ? `no team is allocated its ${job} work`
+    : `${judging} has no live seat that may judge it as ${job}`
+  return `${allocated}, and no idle seat of a team with its work done may take it`
+}
+
+/** The board with the same-team fallback recorded when the seat judges by it, else unchanged. */
+export function withFallback(board, { goal, job, agent, team, at }, known = []) {
+  if (!JUDGES.has(job) || isExempt(board, goal, { team, agent, job })) return board
+  const reason = fallbackReason(board, { goal, job, agent, team }, known)
+  return reason === undefined ? board
+    : recordFallback(board, { goal, job, team, agent, reason, at })
 }
 
 /** The role a seat returns to: its current role, else the job it is registered for. */
@@ -196,6 +317,8 @@ export function roleOf(board, seat, known) {
 function assertLendable(board, request) {
   const { seat, by, known = [] } = request
   need(by === ORCHESTRATION, 'only orchestration lends a seat to temporary work')
+  need(!boardLeads(board).has(seat) && !isLead(known, seat),
+    `${seat} is not idle: it leads its team, and a lead is never lent`)
   need(idleSeats(board, known).includes(seat), `${seat} is not idle: it holds work or a loan`)
   need(roleOf(board, seat, known) !== undefined, `${seat} has no role to return to`)
   const reason = lendableReason(board, request, known)
@@ -216,11 +339,13 @@ export function temporaryWork(given, args) {
   const from = roleOf(board, seat, known)
   const fresh = board.seatRoles[seat] === undefined
   const team = args.team ?? teamFor(board, seat, known, args)
-  const made = assignWork(board, { ...args, agent: seat, team })
+  const ready = withFallback(board, { goal, job, agent: seat, team, at }, known)
+  const made = assignWork(ready, { ...args, agent: seat, team })
   need(!made.held, `${seat} was given held work, not a temporary assignment`)
   const role = made.board.seatRoles[seat]
   if (fresh) role.primary = from
-  role.temporary = { job, goal, work: made.id, from, at }
+  const signer = args.team === undefined ? {} : { signer: true }
+  role.temporary = { job, goal, work: made.id, from, at, ...signer }
   role.history = [...role.history, { from, to: job, goal, at, temporary: true }]
   recordAuthor(made.board, { seat, goal, job, team })
   return { id: made.id, board: made.board }
@@ -232,7 +357,9 @@ const SIGNER_JOB = 'researcher'
 /**
  * Lends an idle seat that did not write `goal` to the goal's building team, so
  * it can take the lead decision or a done step no author may take (16.37).
- * `seat` names the seat, else the first idle seat free of the goal is lent.
+ * `seat` names the seat, else an idle seat free of the goal is lent, one of a
+ * team with its work done before others. An unfinished team's seat may be lent
+ * too: the signature waits for a seat its own team does not have.
  */
 export function lendSigner(given, { goal, seat, at, mint, known = [] }) {
   const board = settleLoans(given).board
@@ -240,7 +367,9 @@ export function lendSigner(given, { goal, seat, at, mint, known = [] }) {
   need(team !== undefined, `${goal} has no building team in its sprint's allocation`)
   const authors = goalAuthors(board, goal)
   const free = idle => !authors.has(idle) && !judgedBefore(board, idle, goal)
-  const pick = seat ?? idleSeats(board, known).find(free)
+  const spare = idleSeats(board, known).filter(free)
+  const done = idle => allWorkDone(board, seatTeam(board, idle, known))
+  const pick = seat ?? spare.find(done) ?? spare[0]
   need(pick !== undefined, `no idle seat is free of ${goal} to lend to ${team}`)
   need(!authors.has(pick), `${pick} wrote ${goal}: an author cannot sign for its team`)
   need(!judgedBefore(board, pick, goal), `${pick} judged ${goal}: it cannot also sign for its team`)
@@ -406,8 +535,8 @@ function canTake(board, seat, { goal, job }, known) {
   try {
     if (lendableReason(board, { seat, job, goal }, known) !== undefined) return false
     const team = teamFor(board, seat, known, { goal, job })
-    const probe = { goal, job, agent: seat, team, by: ORCHESTRATION }
-    assignWork(board, { ...probe, description: 'probe', at: PROBE_TIME })
+    const probe = { goal, job, agent: seat, team, by: ORCHESTRATION, at: PROBE_TIME }
+    assignWork(withFallback(board, probe, known), { ...probe, description: 'probe' })
     return true
   } catch {
     return false
@@ -426,8 +555,7 @@ export const goalsOfRole = (row, role) => row?.[JUDGED_LIST[role] ?? 'goals'] ??
 export function needTeam(board, { goal, job }) {
   const list = JUDGED_LIST[job]
   if (list === undefined) return buildingTeam(board, goal)
-  const sprint = allocatedSprintOf(board, goal)
-  return normalizeBoard(board).allocations[sprint]?.teams
+  return allocationOf(board, goal)?.teams
     .find(row => (row[list] ?? []).includes(goal))?.team
 }
 
@@ -474,6 +602,16 @@ export function seatFor(board, { team, role, known = [] }) {
   const onTeam = known.filter(entry => (entry.teams ?? [entry.team]).includes(team)
     && roleOf(board, entry.agent, known) === role)
   return (onTeam.find(entry => !entry.lead) ?? onTeam[0])?.agent
+}
+
+/**
+ * The reason a seat that is no member of `team` may not be given its work: the
+ * seat's own team is unfinished (helpRefusal). Undefined for a member.
+ */
+export function outsideRefusal(board, { seat, team, known = [] }) {
+  const entry = known.find(each => each.agent === seat)
+  if ((entry?.teams ?? [entry?.team]).includes(team)) return undefined
+  return helpRefusal(board, { seat, home: seatTeam(board, seat, known), to: team })
 }
 
 /** The seat on `team` in `role` with the least open work; its lead only when no member is. */
@@ -525,10 +663,14 @@ export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known
   })).filter(seat => seat.role !== undefined)
   const tasks = openNeeds(board, goals).map(entry => ({
     id: `${entry.goal}/${entry.job}`, goal: entry.goal, job: entry.job,
-    role: entry.job, team: needTeam(board, entry),
+    role: entry.job, team: receivingTeam(board, entry, known),
   }))
   const claims = { ...claimSeats(board, known), at }
-  return { seats, tasks, side: sideWorkItems(board, claims), load: teamLoad(board, goals),
+  const teams = [...new Set(seats.map(seat => seat.team))]
+  const unfinished = teams.filter(team => !allWorkDone(board, team))
+  const fits = (seat, task) => canTake(board, seat.id, task, known)
+  return { seats, tasks, unfinished, fits, side: sideWorkItems(board, claims),
+    load: teamLoad(board, goals),
     working: teamSeats(board), claimed: claimants(board, claims) }
 }
 
@@ -536,8 +678,7 @@ export function idleInput(board, { goals = Object.keys(board.goals ?? {}), known
 function idleMoves(given, { goals, known, limit, at }) {
   const board = settleLoans(given).board
   const input = idleInput(board, { goals, known, at })
-  const fits = (seat, { goal, job }) => canTake(board, seat.id, { goal, job }, known)
-  return { board, moves: idleLadder({ ...input, fits, limit }).moves }
+  return { board, moves: idleLadder({ ...input, limit }).moves }
 }
 
 /** Proposes work for the idle seats from the goals (default: all on the board). */
@@ -598,7 +739,8 @@ function lentNotes(plan, assigned) {
 }
 
 /** One lending pass: returns seats whose loan ended, then lends the idle seats the plan finds. */
-export function lendIdle(board, { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE }) {
+export function lendIdle(board, options) {
+  const { at, mint, known = [], limit = MAX_LOANS_PER_ADVANCE } = options
   const after = settleLoans(board, at)
   const goals = Object.keys(after.board.goals)
   const { moves } = idleMoves(after.board, { goals, known, limit, at })

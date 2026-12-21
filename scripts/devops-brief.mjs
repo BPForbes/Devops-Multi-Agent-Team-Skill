@@ -2,7 +2,7 @@
 // shape per meeting kind. Pure: the board is passed in and nothing is written.
 import { OPEN_WORK_STATES, need, normalizeBoard, teamRowOf } from './devops-board.mjs'
 import { openSideWork } from './devops-idle.mjs'
-import { isCrossTeam } from './devops-handoff.mjs'
+import { isCrossTeam, isLend } from './devops-handoff.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
@@ -214,7 +214,7 @@ function receiverRange(board, payload) {
 /** Open cross-team hand-offs this team sent, as one more commitChance item each. */
 function handoffItems(board, team) {
   return Object.values(board.handoffs ?? {})
-    .filter(row => row.state !== 'done' && isCrossTeam(row.payload)
+    .filter(row => row.state !== 'done' && !isLend(row) && isCrossTeam(row.payload)
       && row.payload.from.team === team)
     .map(row => receiverRange(board, row.payload))
     .filter(range => range !== null)
@@ -247,7 +247,7 @@ function sharedReceiver(board, team) {
   const mine = agentsOf(board, team)
   if (mine.size === 0) return null
   for (const row of Object.values(board.handoffs ?? {})) {
-    if (row.state === 'done' || !isCrossTeam(row.payload)
+    if (row.state === 'done' || isLend(row) || !isCrossTeam(row.payload)
       || row.payload.from.team !== team) continue
     const other = row.payload.to.team
     if ([...agentsOf(board, other)].some(agent => mine.has(agent))) return other

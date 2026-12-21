@@ -215,13 +215,20 @@ const HOLDING = new Set(['accepted', 'done'])
 const worksOn = (board, id) => Object.values(board.assignments ?? {})
   .filter(w => w.agent === id && w.state !== 'released' && w.state !== 'declined')
 
-/** Whether `id` may judge `goal` in `role`: it acts in that role now and not on loan. */
-function judgesGoal(board, { id, role, team }, goal, mayJudge) {
+/** Whether the seat acts in `role`: not on loan, or lent to judge one of `goals` in that role. */
+const actsAs = (seat, role, goals) => seat?.current === role
+  && (!seat.temporary || (seat.temporary.job === role && goals?.includes(seat.temporary.goal)))
+
+/**
+ * Whether `id` may judge `goal` in `role`: it acts in that role now, and a
+ * loan counts for the goal it was made for, or one of `goals` when given.
+ */
+function judgesGoal(board, { id, role, team, goals }, goal, mayJudge) {
   const seat = board.seatRoles?.[id]
   const exempt = team !== undefined && isExempt(board, goal, { team, agent: id, job: role })
   const free = typeof mayJudge === 'function'
     && mayJudge(board, id, goal, { exempt, team }) === true
-  return free && seat?.current === role && !seat.temporary
+  return free && actsAs(seat, role, goals ?? [goal])
 }
 
 const jobRoles = (board, id, goal, mayJudge) => {
@@ -240,11 +247,12 @@ export function holdsRole(board, by, role, { ba, mayJudge, goals } = {}) {
   const given = worksOn(normal, by).filter(w => w.job === role && HOLDING.has(w.state))
   if (JOB_ROLES.includes(role)) {
     const seat = normal.seatRoles[by]
-    if (seat?.current !== role || seat.temporary || given.length === 0) return false
+    if (!actsAs(seat, role, goals) || given.length === 0) return false
     const inScope = w => goals === undefined || w.goal === undefined || goals.includes(w.goal)
     const checked = given.filter(inScope)
     if (checked.length === 0) return true
-    const judges = w => judgesGoal(normal, { id: by, role, team: w.team }, w.goal, mayJudge)
+    const judges = w => judgesGoal(
+      normal, { id: by, role, team: w.team, goals }, w.goal, mayJudge)
     return checked.every(judges)
   }
   const seat = normal.seatRoles[by]

@@ -301,17 +301,40 @@ test('S-66: a lead runs its own team board and not the other team\'s', async () 
   })
 })
 
-test('S-66: an idle seat takes its own team\'s goal first, then another team\'s', () => {
+const coderRows = dest => Object.values(readBoard(dest).assignments)
+  .filter(row => row.job === 'coder').map(row => [row.agent, row.goal])
+
+test('S-66: idle seats help another team only once their own team\'s work is done', () => {
   const dest = twoTeams()
   for (const goal of [GOAL, GOAL_B]) patchGoal(dest, goal, { state: 'in_progress' })
   boardChange(dest, board => ({
     board: { ...board, fired: { [SEAT.coder3]: { at: AT } } },
   }))
   call(dest, 'duty', ORCHESTRATION, { assign: true })
-  const rows = Object.values(readBoard(dest).assignments)
-    .filter(row => row.job === 'coder').map(row => [row.agent, row.goal])
-  assert.deepEqual(rows, [[SEAT.coder, GOAL], [SEAT.coder2, GOAL_B]],
-    'the first coder takes its own goal; the next, with none left, helps the other team')
+  assert.deepEqual(coderRows(dest), [[SEAT.coder, GOAL]],
+    'the second coder has nothing to take, and its team is not done: it stays')
+  boardChange(dest, board => ({ board: { ...board, assignments: {}, seatRoles: {} } }))
+  patchGoal(dest, GOAL, { state: 'done' })
+  call(dest, 'duty', ORCHESTRATION, { assign: true })
+  assert.deepEqual(coderRows(dest), [[SEAT.coder, GOAL_B]], 'the finished team helps')
+})
+
+test('work_assign and reassign refuse a seat whose own team has work left', async () => {
+  const dest = twoTeams()
+  for (const goal of [GOAL, GOAL_B]) patchGoal(dest, goal, { state: 'in_progress' })
+  const first = /does the work of team-000001 first/
+  await withServers(dest, async ({ orch, lead }) => {
+    const own = { goal: GOAL, job: 'coder', team: TEAM, description: 'build it' }
+    await ok(lead[TEAM], 'work_assign', { ...own, agent: SEAT.coder2 })
+    const other = { ...own, goal: GOAL_B, team: OTHER_TEAM }
+    const refused = await orch.call('work_assign', { ...other, agent: SEAT.coder2 })
+    assert.equal(refused.isError, true)
+    assert.match(refused.text, first)
+    const { id } = await ok(orch, 'work_assign', { ...other, agent: SEAT.coder3 })
+    const move = { work: id, agents: [SEAT.coder2], reason: 'help' }
+    assert.throws(() => call(dest, 'reassign', SEAT.otherLead, move), first)
+    assert.equal(readBoard(dest).assignments[id].agent, SEAT.coder3)
+  })
 })
 
 test('S-66: a stalled seat is replaced on its own team, in its own role', () => {
@@ -382,5 +405,5 @@ test('S-66: the teammate\'s spawn brief tells it to run all of this, with real t
     assert.ok(tools.has(name), `${name} is a tool`)
   }
   assert.match(prompt, /the Orchestrator does not hold them for you/)
-  assert.match(prompt, /your own team's open work first/)
+  assert.match(prompt, /only when your team's entire work is done/)
 })

@@ -236,7 +236,7 @@
         "meetings": ["capacity", "planning", "daily", "refinement"],
         "handoffs": {
           "sends": [],
-          "receives": []
+          "receives": ["seat-lend"]
         }
       },
       "model": "inherit",

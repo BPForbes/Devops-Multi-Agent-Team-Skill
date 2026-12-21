@@ -7,8 +7,10 @@ import fs from 'node:fs'
 import { teamPlan } from './devops-autopilot.mjs'
 import { normalizeBoard } from './devops-board.mjs'
 import { dutyPlan, seatFor } from './devops-duty.mjs'
+import { liveLends } from './devops-loans.mjs'
 import { isMain } from './devops-main.mjs'
 import { readBoard, readLoop, teamsEnabled } from './devops-orchestrate.mjs'
+import { progressOf } from './devops-progress.mjs'
 import { doneRefusal } from './devops-scrum.mjs'
 import { knownSeats } from './devops-seats.mjs'
 
@@ -57,37 +59,55 @@ function onTaskCompleted(state, input) {
   return doneRefusal(state.board, goal, { waivers: state.loop?.waivers })
 }
 
+/**
+ * The team that does the row's work: the one the seat is lent to, else the
+ * row's own.
+ */
+const workingTeam = (board, work, row) =>
+  liveLends(board).find(lend => lend.work === work)?.to ?? row.team
+
 function onTaskCreated(state, input) {
   if (!teamsEnabled()) return undefined
   const { work } = idsOf(input)
   const row = work === undefined ? undefined : normalizeBoard(state.board).assignments[work]
   if (row === undefined) return undefined
   const plan = teamPlan(state.board, state.loop, { known: state.known, enabled: true })
-  const team = plan.teammates.find(each => each.team === row.team)
+  const name = workingTeam(state.board, work, row)
+  const team = plan.teammates.find(each => each.team === name)
+  if (plan.finished?.some(each => each.team === name)) {
+    return `team ${name} is finished: leave ${work} on the board`
+  }
   if (team === undefined) {
-    return `team ${row.team} waits past the teammate cap: leave ${work} on the board`
+    return `team ${name} waits past the teammate cap: leave ${work} on the board`
   }
   const seated = (team.seats ?? []).some(seat => seat.role === row.job || seat.agent === row.agent)
   if (seated) return undefined
-  return `no seat on ${row.team} holds ${row.job}: `
+  return `no seat on ${name} holds ${row.job}: `
     + `leave ${work} on the board until that seat is started`
 }
 
-function idleSeats(state, team) {
+/**
+ * The accepted work `team` holds: its members' rows and the rows of seats
+ * lent to it.
+ */
+function heldWork(state, team) {
   const members = new Set((state.known ?? [])
     .filter(entry => (entry.teams ?? [entry.team]).includes(team))
     .map(entry => entry.agent))
+  const lentTo = new Map(liveLends(state.board).map(lend => [lend.work, lend.to]))
+  const mine = (id, row) => (lentTo.has(id) ? lentTo.get(id) === team : members.has(row.agent))
   return Object.entries(normalizeBoard(state.board).assignments)
-    .filter(([, row]) => members.has(row.agent) && row.state === 'accepted')
+    .filter(([id, row]) => row.state === 'accepted' && mine(id, row))
     .map(([id]) => id)
 }
 
 function teamIdleRefusal(state, name, team) {
-  const open = idleSeats(state, team)
+  const open = heldWork(state, team)
   if (open.length > 0) {
     return `${name} still holds accepted work: ${open.join(', ')}; `
       + 'finish it, or hand it back on the board'
   }
+  if (progressOf(state.board, team).finished) return undefined
   const members = (state.known ?? [])
     .filter(entry => (entry.teams ?? [entry.team]).includes(team))
   for (const entry of members) {
@@ -143,10 +163,39 @@ export function projectState(dest) {
  * allow it. `stateOf(dest)` reads the project; any failure allows.
  */
 export function decide(event, text, stateOf = projectState) {
+  return answer(HANDLERS, { event, text, stateOf })
+}
+
+/**
+ * The stop reason of a finished team that holds no accepted work, else
+ * undefined.
+ */
+function finishedStop(state, input) {
+  const team = String(input.teammate_name ?? '').match(TEAM_TEAMMATE_RE)?.[0]
+  if (team === undefined || heldWork(state, team).length > 0) return undefined
+  const { finished, signed, allocated } = progressOf(state.board, team)
+  return finished ? `${team} is finished: p_t = 1, the client signed ${signed} of ${allocated} `
+    + 'allocated goals' : undefined
+}
+
+/**
+ * The hook's answer that lets a finished team's teammate stop, or undefined.
+ * `continue: false` holds even when another TeammateIdle hook blocks.
+ */
+export function stopAnswer(event, text, stateOf = projectState) {
+  const reason = answer({ TeammateIdle: finishedStop }, { event, text, stateOf })
+  return reason === undefined ? undefined : { continue: false, stopReason: reason }
+}
+
+/**
+ * What the event's handler says for the hook input; any failure is no
+ * answer.
+ */
+function answer(handlers, { event, text, stateOf }) {
   try {
     const input = parseInput(text)
     const named = event ?? input?.hook_event_name
-    const handler = HANDLERS[EVENT_ALIAS[named] ?? named]
+    const handler = handlers[EVENT_ALIAS[named] ?? named]
     if (input === undefined || handler === undefined) return undefined
     const dest = input.cwd ?? input.workspace_roots?.[0]
       ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()
@@ -167,8 +216,13 @@ function readStdin() {
 }
 
 function main(argv) {
-  const reason = decide(argv[2], readStdin())
-  if (reason === undefined) return
+  const text = readStdin()
+  const reason = decide(argv[2], text)
+  if (reason === undefined) {
+    const stop = stopAnswer(argv[2], text)
+    if (stop !== undefined) process.stdout.write(`${JSON.stringify(stop)}\n`)
+    return
+  }
   process.stderr.write(`${reason}\n`)
   process.exitCode = BLOCK
 }

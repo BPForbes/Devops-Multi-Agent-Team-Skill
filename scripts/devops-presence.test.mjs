@@ -107,6 +107,40 @@ test('an idle seat takes the first rung that applies, in IDLE_ORDER', () => {
   assert.deepEqual(none, { moves: [], idle: [hex(1)] })
 })
 
+const coderOn = (id, team) => ({ id, team, role: 'coder' })
+const taskOf = (id, team, role = 'coder') => ({ id, team, role })
+const taken = out => out.moves.map(move => [move.seat, move.task.id])
+
+test('a team\'s second idle coder leaves another team\'s goal to that team\'s own coder', () => {
+  const seats = [coderOn(hex(1), 'A'), coderOn(hex(2), 'A'), coderOn(hex(3), 'B')]
+  const tasks = [taskOf('t1', 'A'), taskOf('t2', 'B')]
+  const out = idleLadder({ seats, tasks, unfinished: ['A', 'B'] })
+  assert.deepEqual(taken(out), [[hex(1), 't1'], [hex(3), 't2']])
+  assert.deepEqual(out.idle, [hex(2)])
+})
+
+test('a seat of an unfinished team takes no other team\'s task, in no role', () => {
+  const tasks = [taskOf('t1', 'B'), taskOf('t2', 'B', 'qa')]
+  const kept = idleLadder({ seats: [coderOn(hex(1), 'A')], tasks, unfinished: ['A'] })
+  assert.deepEqual(kept, { moves: [], idle: [hex(1)] })
+  const home = idleLadder({
+    seats: [coderOn(hex(1), 'A')], tasks: [...tasks, taskOf('t3', 'A', 'qa')], unfinished: ['A'],
+  })
+  assert.deepEqual(home.moves.map(m => [m.rung, m.task.id]), [['new-role', 't3']])
+})
+
+test('a team\'s own seats are offered its work before a finished team\'s seats', () => {
+  const seats = [coderOn(hex(1), 'A'), coderOn(hex(2), 'B')]
+  const own = idleLadder({ seats, tasks: [taskOf('t1', 'B')], unfinished: ['B'] })
+  assert.deepEqual(taken(own), [[hex(2), 't1']])
+  const swap = idleLadder({ seats, tasks: [taskOf('t2', 'B', 'qa')], unfinished: ['B'] })
+  assert.deepEqual(taken(swap), [[hex(2), 't2']], 'in a new role too')
+  const more = idleLadder({
+    seats, tasks: [taskOf('t1', 'B'), taskOf('t3', 'B')], unfinished: ['B'],
+  })
+  assert.deepEqual(taken(more), [[hex(1), 't3'], [hex(2), 't1']], 'the finished team helps')
+})
+
 test('the ladder never gives one task to two seats', () => {
   const seats = [{ id: hex(1), team: 'A', role: 'coder' }, { id: hex(2), team: 'A', role: 'coder' }]
   const out = idleLadder({ seats, tasks: [{ id: 't1', team: 'A', role: 'coder' }] })
@@ -125,7 +159,10 @@ test('loopDone is false until main holds every head and the client signed', () =
 test('the loop stays alive after sign-off until main holds the pushed heads', () => {
   const loop = { ...startLoop({ ba: hex(101), at: AT }), state: 'satisfied' }
   const board = { goals: { 'goal-000001': { state: 'in_progress' } }, sprints: {}, reports: {} }
-  assert.equal(nextStep(loop, board, {}).action, 'none', 'open goals do not block a signed client')
+  assert.equal(nextStep(loop, board, {}).action, 'none', 'a goal no team was given holds nothing')
+  const open = nextStep(loop, board, { teamsOpen: ['team-0000a1'] })
+  assert.deepEqual([open.action, open.reason, open.teamsOpen],
+    ['wait', 'team-open', ['team-0000a1']], 'an allocated goal holds it until it is signed')
   const main = { tip: 'abc', at: AT, stale: true }
   const waiting = nextStep(loop, board, { missingHeads: ['report-1'], main })
   assert.deepEqual([waiting.action, waiting.reason], ['wait', 'main-missing-head'])

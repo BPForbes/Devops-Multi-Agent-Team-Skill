@@ -2,7 +2,7 @@
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
   checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors,
-  handoffsSince, isFired,
+  handoffsSince, isFallbackJudge, isFired,
   isSendBack,
   mintId, need, normalizeBoard, openSendBacks, openThread, pipelinePassed, releaseWork,
   replyThread, resolveThread, returnToCoder, reviewGap, teamLead, teamRowOf, teamSeats,
@@ -14,6 +14,7 @@ import {
 } from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
+import { isLend } from './devops-handoff.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
@@ -936,15 +937,30 @@ function seatIndependent(next, sprint, goal) {
   return h => !authors.has(h.payload.from?.agent) && h.payload.from?.agent !== owner
 }
 
-function reviewAt(since, qa, independent) {
+/** The lends of a seat to judge `goal` in `job`, as Orchestration filed them. */
+const lentToJudge = (board, goal, { agent, team, job }) => Object.values(board.handoffs ?? {})
+  .some(h => isLend(h) && h.payload.goal === goal && h.payload.lend.job === job
+    && h.payload.lend.seat === agent && h.payload.from.team === team)
+
+/**
+ * Whether a side of a judging hand-off is `goal`'s judge in `job`: a seat of the
+ * allocated team `named`, or one the server recorded in its place, by a lend
+ * from another team or as the same-team fallback.
+ */
+const judgeOn = (board, goal, job, named) => side =>
+  (named !== undefined && side?.team === named)
+  || isFallbackJudge(board, goal, { ...side, job })
+  || lentToJudge(board, goal, { ...side, job })
+
+function reviewAt(since, atQa, independent) {
   return since.findIndex(h => h.payload.kind === 'review-to-qa'
-    && h.payload.to?.team === qa && independent(h))
+    && atQa(h.payload.to) && independent(h))
 }
 
-function securityClear(since, handed, security, independent) {
+function securityClear(since, handed, fromSecurity, independent) {
   const latest = since.slice(handed + 1)
     .filter(h => h.payload.kind === 'security-signoff').at(-1)
-  return latest?.payload.result === 'clear' && latest.payload.from?.team === security
+  return latest?.payload.result === 'clear' && fromSecurity(latest.payload.from)
     && independent(latest)
 }
 
@@ -956,21 +972,27 @@ const qaDetail = (goal, qa, security) =>
 const securityDetail = (goal, security) =>
   `${goal}'s latest Security sign-off after QA's hand-off must be clear, from ${security}`
 
-/** Review, QA and Security hand-offs still missing for a goal that has both teams. */
+/** Review, QA and Security hand-offs still missing for a goal that has both judges. */
 function handoffGaps(next, sprint, goal, teams) {
-  const { qa, security } = teams
+  const { qa = 'a recorded seat', security = 'a recorded seat' } = teams
+  const atQa = judgeOn(next, goal, 'qa', teams.qa)
+  const fromSecurity = judgeOn(next, goal, 'security', teams.security)
   const since = handoffsSince(next, goal)
   const independent = seatIndependent(next, sprint, goal)
-  const reviewed = reviewAt(since, qa, independent)
-  const handed = lastAt(since, 'qa-to-security', h => h.payload.from?.team === qa
-    && h.payload.to?.team === security && independent(h), reviewed)
+  const reviewed = reviewAt(since, atQa, independent)
+  const handed = lastAt(since, 'qa-to-security', h => atQa(h.payload.from)
+    && fromSecurity(h.payload.to) && independent(h), reviewed)
   const gaps = []
   if (reviewed === -1) gaps.push({ check: 'review', detail: reviewDetail(goal, qa) })
   if (handed === -1) gaps.push({ check: 'qa', detail: qaDetail(goal, qa, security) })
-  const clear = handed !== -1 && securityClear(since, handed, security, independent)
+  const clear = handed !== -1 && securityClear(since, handed, fromSecurity, independent)
   if (!clear) gaps.push({ check: 'security', detail: securityDetail(goal, security) })
   return gaps
 }
+
+/** Whether `goal` has a judge in `job`: an allocated team, or a recorded seat a hand-off names. */
+const hasJudge = (next, goal, job, team) => team !== undefined || handoffsSince(next, goal)
+  .flatMap(h => [h.payload.from, h.payload.to]).some(judgeOn(next, goal, job))
 
 /** Review, QA and Security checks still missing, in the order a refusal names them. */
 export function verdictGaps(next, sprint, goal) {
@@ -978,7 +1000,7 @@ export function verdictGaps(next, sprint, goal) {
   const named = job => teams.find(t => (t[`${job}_goals`] ?? []).includes(goal))?.team
   const qa = named('qa')
   const security = named('security')
-  if (qa === undefined || security === undefined) {
+  if (!hasJudge(next, goal, 'qa', qa) || !hasJudge(next, goal, 'security', security)) {
     return [{ check: 'allocation', detail: allocationDetail(goal) }]
   }
   const gap = reviewGap(next, goal)
@@ -1470,7 +1492,8 @@ function bugFixNeeded(next, goal, { by, team, bugs, reason, at }) {
   const draft = { title: `Bug fix needed: ${target.title}`, body }
   target.bug_fix = { by, at, reason, bugs, issue_draft: draft }
   target.history.push({ at, event: 'bug_fix_needed', by, bugs })
-  const item = Object.values(next.handoffs).findLast(h => h.payload.goal === goal)?.payload.item
+  const item = Object.values(next.handoffs)
+    .findLast(h => h.payload.goal === goal && !isLend(h))?.payload.item
   if (item === undefined || !isTeamId(team)) return next
   const topic = 'bug fix needed'
   return openThread(next, { goal, item, topic, agent: by, team, body: reason, at }).board

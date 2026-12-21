@@ -543,7 +543,8 @@
             "ba-signoff",
             "ba-send-back",
             "human-signoff",
-            "human-send-back"
+            "human-send-back",
+            "seat-lend"
           ],
           "description": "The handoff kind (devops-handoff.mjs). Unknown kinds are refused."
         },
@@ -563,6 +564,9 @@
             },
             {
               "const": "client"
+            },
+            {
+              "const": "orchestration"
             }
           ]
         },
@@ -585,6 +589,9 @@
                 },
                 {
                   "const": "client"
+                },
+                {
+                  "const": "orchestration"
                 }
               ]
             },
@@ -611,7 +618,8 @@
                 "security",
                 "ba",
                 "orchestrator",
-                "human"
+                "human",
+                "ticket-lead"
               ]
             },
             "agent": {
@@ -779,11 +787,104 @@
           "type": "object",
           "description": "The security review record on security-signoff."
         },
+        "lend": {
+          "type": "object",
+          "description": "The seat a seat-lend moves (S-69): its own role, the job it takes on the receiving team and the loan's work row.",
+          "required": [
+            "seat",
+            "role",
+            "job",
+            "work"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "seat": {
+              "$ref": "#/$defs/agentHash"
+            },
+            "role": {
+              "$ref": "#/$defs/job"
+            },
+            "job": {
+              "$ref": "#/$defs/job"
+            },
+            "work": {
+              "type": "string",
+              "pattern": "^work-[0-9a-f]{6}$"
+            }
+          }
+        },
         "stage": {
           "$ref": "#/$defs/pipelineStage"
         }
       },
       "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "seat-lend"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "lend"
+            ],
+            "properties": {
+              "lend": {
+                "type": "object"
+              },
+              "blame": {
+                "type": "null"
+              },
+              "signed_by": {
+                "const": "orchestration"
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "job": {
+                    "const": "orchestrator"
+                  },
+                  "agent": {
+                    "const": "orchestration"
+                  }
+                }
+              },
+              "to": {
+                "type": "object",
+                "properties": {
+                  "job": {
+                    "const": "ticket-lead"
+                  },
+                  "team": {
+                    "$ref": "#/$defs/teamHash"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "lend": false,
+              "signed_by": {
+                "not": {
+                  "const": "orchestration"
+                }
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "not": {
+                      "const": "orchestration"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         {
           "if": {
             "properties": {

@@ -8,7 +8,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, GOAL_B, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, makeProject, patchGoal, readBoard,
+  GOAL, GOAL_B, GOAL_C, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, makeProject, patchGoal,
+  readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { expectedOrder } from '../scripts/devops-clock-sprint-steps.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
@@ -17,9 +18,10 @@ import { CLOCK_FILE, JOINT, indexOf, meetingsOf } from '../scripts/devops-clock.
 import {
   ACTIVITY_TOOLS, GATE_ALLOW, GATE_REFUSE, waitsForMeeting,
 } from '../scripts/devops-meeting-gate.mjs'
-import { boardChange, clockTeams, readClock } from '../scripts/devops-orchestrate.mjs'
-import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
+import { boardChange, clockTeams, judgeFor, readClock } from '../scripts/devops-orchestrate.mjs'
+import { TOOL_VERB, VERBS, holdsRole } from '../scripts/devops-permissions.mjs'
 import { ARTIFACTS, REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
+import { verdictGaps } from '../scripts/devops-scrum.mjs'
 import { STATUSES } from '../scripts/devops-status.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
@@ -740,6 +742,143 @@ test('an author-lead is refused; Orchestration lends a seat that decides and sig
   assert.equal(lentStep.isError, false, lentStep.text)
   const steps = readBoard(dest).goals[GOAL].signoffs.map(s => [s.step, s.by])
   assert.deepEqual(steps, [['peer', SEAT.coder3], ['lead', SEAT.idle]])
+})
+
+/** The free members of GOAL's building team that judge it when no other team can. */
+const FALLBACK = Object.freeze({
+  reviewer: 'agent-20000a', qa: 'agent-20000b', security: 'agent-20000c',
+})
+
+/** A project where the building team has free members and no team is allocated to judge. */
+async function noJudgingTeam(edit = () => {}) {
+  const { dest } = makeProject()
+  const extra = Object.values(FALLBACK).map(agent => ({ agent, role: 'coder' }))
+  const members = [{ agent: SEAT.lead, role: 'manager' },
+    ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' })), ...extra]
+  const opened = await callAs(dest, SEAT.lead, 'team_board_open', {
+    team: TEAM, caller: SEAT.lead, members,
+  })
+  assert.equal(opened.isError, false, opened.text)
+  boardChange(dest, board => {
+    for (const [id, row] of Object.entries(board.assignments)) {
+      if (JUDGE_JOBS.includes(row.job)) delete board.assignments[id]
+    }
+    for (const job of JUDGE_JOBS) delete board.seatRoles[SEAT[job]]
+    Object.assign(board.goals[GOAL], { authors: [TEAM], author_agents: [SEAT.coder, SEAT.coder2] })
+    edit(board)
+    return { board }
+  })
+  return dest
+}
+
+const JUDGE_JOBS = ['reviewer', 'qa', 'security']
+const ITEM = 'item-3c9e41'
+const sendTo = (dest, kind, [from, fromTeam], [to, toTeam]) => callAs(dest, from, 'handoff_send', {
+  caller: from,
+  payload: makeHandoff(kind, {
+    item: ITEM, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
+    reason: 'no other team is available', created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
+    ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
+  }),
+})
+
+/** Orchestration gives the fallback judge its row for `job`, and the seat accepts it. */
+async function takesJob(dest, job) {
+  const agent = FALLBACK[job]
+  const given = await callAs(dest, ORCHESTRATION, 'work_assign', {
+    goal: GOAL, job, agent, team: TEAM, description: `${job} of ${GOAL}`,
+  })
+  assert.equal(given.isError, false, given.text)
+  const id = Object.entries(readBoard(dest).assignments)
+    .find(([, row]) => row.agent === agent && row.job === job)[0]
+  const taken = await callAs(dest, agent, 'work_accept', { id, agent })
+  assert.equal(taken.isError, false, taken.text)
+}
+
+test('with no other team a same-team judge works from handoff_send to goal_done', async () => {
+  const dest = await noJudgingTeam(board => { delete board.seatRoles[SEAT.idle] })
+  for (const job of JUDGE_JOBS) await takesJob(dest, job)
+  const own = agent => [agent, TEAM]
+  const request = await sendTo(dest, 'coder-to-review', own(SEAT.coder), own(FALLBACK.reviewer))
+  assert.equal(request.isError, false, request.text)
+  const toQa = await sendTo(dest, 'review-to-qa', own(FALLBACK.reviewer), own(FALLBACK.qa))
+  assert.equal(toQa.isError, false, toQa.text)
+  const toSecurity = await sendTo(dest, 'qa-to-security', own(FALLBACK.qa), own(FALLBACK.security))
+  assert.equal(toSecurity.isError, false, toSecurity.text)
+  const clear = await callAs(dest, FALLBACK.security, 'handoff_send', {
+    caller: FALLBACK.security,
+    payload: makeHandoff('security-signoff', {
+      item: ITEM, goal: GOAL, signedBy: FALLBACK.security, fromAgent: FALLBACK.security,
+      fromTeam: TEAM, created: '2026-11-23T10:00:00Z', result: 'clear',
+      securityReview: { ...securityReviewOf(ITEM), method: 'no host command' },
+      artifacts: ARTIFACTS,
+    }),
+  })
+  assert.equal(clear.isError, false, clear.text)
+  const rows = readBoard(dest).exceptions
+  assert.deepEqual(rows.map(row => [row.fallback, row.goal, row.judge, row.job]),
+    JUDGE_JOBS.map(job => [true, GOAL, FALLBACK[job], job]))
+  assert.ok(rows.every(row => /no team is allocated/.test(row.reason)))
+  patchGoal(dest, GOAL, { state: 'security', signoffs: [] })
+  assert.deepEqual(verdictGaps(readBoard(dest), readBoard(dest).goals[GOAL].sprint, GOAL), [])
+  for (const seat of [SEAT.coder3, SEAT.lead]) {
+    const args = { caller: seat, team: TEAM, goal: GOAL }
+    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    assert.equal(merged.isError, false, merged.text)
+    const signed = await callAs(dest, seat, 'goal_done', args)
+    assert.equal(signed.isError, false, signed.text)
+  }
+  assert.equal(readBoard(dest).goals[GOAL].state, 'done')
+})
+
+test('handoff_send decides the fallback from the board, not from a claim', async () => {
+  const dest = await noJudgingTeam(board => {
+    Object.values(board.assignments).find(row => row.agent === SEAT.idle).goal = GOAL_C
+  })
+  const ask = agent => sendTo(dest, 'coder-to-review', [SEAT.coder, TEAM], [agent, TEAM])
+  const claimed = await ask(FALLBACK.reviewer)
+  assert.equal(claimed.isError, true, 'the idle seat of another team is available')
+  assert.match(claimed.text, /another team|different team|authored/, claimed.text)
+  assert.deepEqual(readBoard(dest).exceptions, [])
+  boardChange(dest, board => {
+    delete board.seatRoles[SEAT.idle]
+    return { board }
+  })
+  const author = await ask(SEAT.coder2)
+  assert.equal(author.isError, true, author.text)
+  assert.deepEqual(readBoard(dest).exceptions, [])
+  const free = await ask(FALLBACK.reviewer)
+  assert.equal(free.isError, false, free.text)
+  const [row] = readBoard(dest).exceptions
+  assert.deepEqual([row.fallback, row.judge, row.job, row.used_by],
+    [true, FALLBACK.reviewer, 'reviewer', JSON.parse(free.text).id])
+})
+
+test('duty lends the same-team fallback, and the lent judge can act and sign', async () => {
+  const dest = await noJudgingTeam(board => {
+    delete board.seatRoles[SEAT.idle]
+    for (const goal of [GOAL_B, GOAL_C]) board.goals[goal].state = 'done'
+    board.goals[GOAL].state = 'review'
+  })
+  const duty = await callAs(dest, ORCHESTRATION, 'duty_run', { assign: true })
+  assert.equal(duty.isError, false, duty.text)
+  const [work, row] = Object.entries(readBoard(dest).assignments)
+    .find(([, each]) => each.job === 'reviewer')
+  const lent = row.agent
+  assert.ok(Object.values(FALLBACK).includes(lent), lent)
+  assert.equal(readBoard(dest).seatRoles[lent].temporary.goal, GOAL)
+  const request = await sendTo(dest, 'coder-to-review', [SEAT.coder, TEAM], [lent, TEAM])
+  assert.equal(request.isError, false, request.text)
+  const taken = await callAs(dest, lent, 'work_accept', { id: work, agent: lent })
+  assert.equal(taken.isError, false, taken.text)
+  const other = Object.values(FALLBACK).find(agent => agent !== lent)
+  const passed = await sendTo(dest, 'review-to-qa', [lent, TEAM], [other, TEAM])
+  assert.equal(passed.isError, false, passed.text)
+  const signs = (role, goals) => holdsRole(readBoard(dest), lent, role,
+    { goals, mayJudge: judgeFor(dest) })
+  assert.equal(signs('reviewer', [GOAL]), true)
+  assert.equal(signs('reviewer', [GOAL_B]), false, 'the loan is for GOAL only')
+  assert.equal(signs('qa', [GOAL]), false)
 })
 
 test('a seat lent for one goal cannot act on another; only Orchestration lends', async () => {
