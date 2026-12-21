@@ -103,7 +103,8 @@ const VALID = {
   'handoff.triage': {
     kind: 'triage', item: 'item-3c9e41', goal: 'goal-7f0a12', signed_by: 'agent-0c0c0c',
     from: { job: 'qa', agent: 'agent-0c0c0c', team: 'team-4d5e6f' },
-    to: { job: 'coder', agent: '', team: 'team-1a2b3c' }, reason: 'Lint still fails',
+    to: { job: 'coder', agent: '', team: 'team-1a2b3c' }, reason: 'Lint still fails: lint passes',
+    criterion: 'lint passes',
     blame: { agent: 'agent-0a0a0a', team: 'team-1a2b3c' }, created: '2026-11-20T10:00:00Z',
   },
 }
@@ -195,8 +196,9 @@ test('an artifact path that climbs out of the repo is refused', () => {
     ...VALID['handoff.triage'],
     kind: 'coder-to-review',
     to: { job: 'reviewer', agent: '', team: 'team-4d5e6f' },
+    blame: null,
   }
-  delete climbing.blame
+  delete climbing.criterion
   const artifacts = {
     branch: 'feature/x', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['../secrets'],
   }

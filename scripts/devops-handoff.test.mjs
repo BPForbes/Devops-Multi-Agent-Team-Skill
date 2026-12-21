@@ -18,6 +18,9 @@ const BASE = {
   goal: 'goal-7f0a12',
   created: '2026-11-20T10:00:00Z',
 }
+const ARTIFACTS = Object.freeze({
+  branch: 'side/parser', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['src/parse.js'],
+})
 
 function triage(overrides = {}) {
   return makeHandoff('triage', {
@@ -27,7 +30,8 @@ function triage(overrides = {}) {
     fromTeam: T_QA,
     toAgent: '',
     toTeam: T_CODER,
-    reason: 'The lint gate still fails on the new branch',
+    reason: 'The lint gate still fails on the new branch: lint passes',
+    criterion: 'lint passes',
     blame: { agent: CODER, team: T_CODER },
     ...overrides,
   })
@@ -37,6 +41,7 @@ test('every kind has a sender and a receiver job', () => {
   assert.deepEqual(Object.keys(HANDOFF_KINDS), [
     'triage', 'review-send-back', 'security-send-back', 'research-send-back',
     'research-to-coder', 'coder-to-review', 'review-to-qa', 'qa-to-security', 'security-signoff',
+    'ba-signoff', 'ba-send-back', 'human-signoff', 'human-send-back',
   ])
 })
 
@@ -62,13 +67,13 @@ test('the coder is empty until one is chosen, then must be an agent hash', () =>
 
 test('a judging handoff must go to another team', () => {
   const same = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_CODER,
   })
   assert.match(validateHandoff(same).errors.join(' '), /must differ/)
   const other = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_QA, reason: 'ready for review',
   })
@@ -77,6 +82,7 @@ test('a judging handoff must go to another team', () => {
 
 test('research to coder stays in the same pod and needs no reason', () => {
   const payload = makeHandoff('research-to-coder', {
+    artifacts: ARTIFACTS,
     ...BASE, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_CODER,
     toAgent: CODER, toTeam: T_CODER,
   })
@@ -95,10 +101,11 @@ test('a security sign-off records clear or blocked', () => {
     toAgent: '', toTeam: '',
   }
   const clear = makeHandoff('security-signoff', {
-    ...base, result: 'clear', securityReview: securityReviewOf(BASE.item),
+    ...base, result: 'clear', securityReview: securityReviewOf(BASE.item), artifacts: ARTIFACTS,
   })
   assert.equal(validateHandoff(clear).ok, true)
-  const maybe = makeHandoff('security-signoff', { ...base, result: 'maybe' })
+  assert.equal(clear.to.job, 'ba')
+  const maybe = makeHandoff('security-signoff', { ...base, result: 'maybe', artifacts: ARTIFACTS })
   assert.match(validateHandoff(maybe).errors.join(' '), /clear or blocked/)
 })
 
@@ -106,7 +113,7 @@ test('a security sign-off records clear or blocked', () => {
 function signoffOf(result, securityReview) {
   return makeHandoff('security-signoff', {
     ...BASE, signedBy: 'agent-0d0d0d', fromAgent: 'agent-0d0d0d', fromTeam: 'team-7a8b9c',
-    toAgent: '', toTeam: '', result, securityReview,
+    toAgent: '', toTeam: '', result, securityReview, artifacts: ARTIFACTS,
   })
 }
 
@@ -197,7 +204,7 @@ test('a send-back must carry a blame tag, and no other kind may', () => {
   const noBlame = triage({ blame: null })
   assert.match(validateHandoff(noBlame).errors.join(' '), /needs a blame tag/)
   const notSendBack = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_QA, reason: 'ready for review',
     blame: { agent: CODER, team: T_CODER },
@@ -222,13 +229,13 @@ test('a reviewer send-back goes to the coder and names the author', () => {
 
 test('a judging hand-off names the receiving team, and created is a UTC timestamp', () => {
   const unnamed = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: '',
   })
   assert.match(validateHandoff(unnamed).errors.join(' '), /must name the receiving team/)
   const local = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: T_QA, reason: 'ready for review',
   })
@@ -236,4 +243,36 @@ test('a judging hand-off names the receiving team, and created is a UTC timestam
   const noStamp = { ...local, created: 'yesterday' }
   assert.match(validateHandoff(noStamp).errors.join(' '), /UTC timestamp/)
   assert.match(validateHandoff({ ...local, created: undefined }).errors.join(' '), /UTC timestamp/)
+})
+
+test('a pass without artifacts is refused, and a send-back without reason or blame is refused', () => {
+  const pass = makeHandoff('research-to-coder', {
+    ...BASE, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_CODER,
+    toAgent: CODER, toTeam: T_CODER,
+  })
+  assert.match(validateHandoff(pass).errors.join(' '), /artifacts/)
+  assert.match(validateHandoff(triage({ reason: '   ' })).errors.join(' '), /reason is required/)
+  assert.match(validateHandoff(triage({ blame: null })).errors.join(' '), /blame tag/)
+  assert.match(validateHandoff(triage({ criterion: '' })).errors.join(' '), /failed criterion/)
+})
+
+test('BA and human kinds keep the send-back rules, and security signs off to the BA', () => {
+  const BA = 'agent-0e0e0e'
+  const pass = makeHandoff('ba-signoff', {
+    artifacts: ARTIFACTS, ...BASE, signedBy: BA, fromAgent: BA, fromTeam: T_CODER,
+    toAgent: '', toTeam: '',
+  })
+  assert.equal(validateHandoff(pass).ok, true)
+  const back = makeHandoff('ba-send-back', {
+    ...BASE, signedBy: BA, fromAgent: BA, fromTeam: T_QA, toAgent: '', toTeam: T_CODER,
+    reason: 'Demo missed the empty-config path', blame: { agent: CODER, team: T_CODER },
+  })
+  assert.equal(validateHandoff(back).ok, true)
+  const human = makeHandoff('human-send-back', {
+    ...BASE, signedBy: 'client', fromAgent: 'client', fromTeam: T_CODER,
+    toAgent: '', toTeam: T_CODER, reason: 'Ask for a warning, not a crash',
+    blame: { agent: CODER, team: T_CODER },
+  })
+  assert.equal(validateHandoff(human).ok, true)
+  assert.equal(HANDOFF_KINDS['security-signoff'].to, 'ba')
 })

@@ -78,7 +78,11 @@ the addressee can acknowledge or close.
 | `coder-to-review` | Coder | Reviewer | the reviewer's pod differs |
 | `review-to-qa` | Reviewer | QA | QA's pod differs |
 | `qa-to-security` | QA | Security | Security's pod differs |
-| `security-signoff` | Security | Orchestration | `result` is `clear` or `blocked` |
+| `security-signoff` | Security | BA | `result` is `clear` or `blocked` |
+| `ba-signoff` | BA | Orchestration | pass; carries artifacts |
+| `ba-send-back` | BA | Coder | the pods differ; send-back |
+| `human-signoff` | Human | Orchestration | pass; the signature stays `chain.signature` |
+| `human-send-back` | Human | Coder | send-back |
 
 ## Fields
 

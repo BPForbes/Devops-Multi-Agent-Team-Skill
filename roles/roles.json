@@ -38,7 +38,10 @@
         "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["research-send-back", "coder-to-review"],
-          "receives": ["triage", "review-send-back", "security-send-back", "research-to-coder"]
+          "receives": [
+            "triage", "review-send-back", "security-send-back", "research-to-coder",
+            "ba-send-back", "human-send-back"
+          ]
         }
       },
       "model": "inherit",
@@ -253,8 +256,8 @@
       "sprint": {
         "meetings": ["capacity", "planning", "daily", "refinement", "review"],
         "handoffs": {
-          "sends": [],
-          "receives": []
+          "sends": ["ba-signoff", "ba-send-back"],
+          "receives": ["security-signoff"]
         }
       },
       "model": "inherit",

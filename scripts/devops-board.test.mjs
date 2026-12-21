@@ -49,6 +49,9 @@ const CODER = 'agent-0a0a0a'
 const RESEARCHER = 'agent-0f0f0f'
 const T_CODER = 'team-1a2b3c'
 const T_QA = 'team-4d5e6f'
+const ARTIFACTS = Object.freeze({
+  branch: 'side/lint', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['src/lint.js'],
+})
 
 function triagePayload(overrides = {}) {
   return makeHandoff('triage', {
@@ -59,7 +62,8 @@ function triagePayload(overrides = {}) {
     fromTeam: T_QA,
     toAgent: '',
     toTeam: T_CODER,
-    reason: 'The lint gate still fails',
+    reason: 'The lint gate still fails: lint passes',
+    criterion: 'lint passes',
     blame: { agent: CODER, team: T_CODER },
     created: AT,
     ...overrides,
@@ -69,6 +73,13 @@ function triagePayload(overrides = {}) {
 function withGoal() {
   const sprint = createSprint(emptyBoard(), { name: 'Sprint 1', at: AT, mint: () => '111111' })
   const board = addGoal(sprint.board, { goal: GOAL, title: 'Lint gate', sprint: sprint.id, at: AT })
+  board.handoffs['handoff-000001'] = {
+    state: 'done',
+    payload: {
+      kind: 'research-to-coder', goal: GOAL, item: 'item-3c9e41',
+      from: { agent: RESEARCHER, team: T_CODER }, to: { agent: CODER, team: T_CODER },
+    },
+  }
   return { sprint: sprint.id, board }
 }
 
@@ -177,7 +188,7 @@ test('a non send-back records no blame', () => {
   const { board } = withGoal()
   const payload = makeHandoff('research-to-coder', {
     item: 'item-3c9e41', goal: GOAL, signedBy: RESEARCHER, fromAgent: RESEARCHER,
-    fromTeam: T_CODER, toAgent: CODER, toTeam: T_CODER, created: AT,
+    fromTeam: T_CODER, toAgent: CODER, toTeam: T_CODER, created: AT, artifacts: ARTIFACTS,
   })
   const sent = sendHandoff(board, { payload, caller: RESEARCHER, at: AT })
   assert.deepEqual(sent.board.blame, [])
@@ -269,7 +280,7 @@ function approved({ id, board }) {
 /** The coder's review request sent straight to the judging seat, not yet decided. */
 function directReview(board, { reviewerTeam = T_REVIEW } = {}) {
   const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER_SEAT, toTeam: reviewerTeam, reason: 'ready for review', created: AT,
   })
@@ -285,7 +296,7 @@ function coderToReview(board, options) {
 function reviewToQa(board, { qaTeam, reviewerTeam = T_REVIEW }) {
   const payload = makeHandoff('review-to-qa', {
     item: 'item-3c9e41', goal: GOAL, signedBy: REVIEWER_SEAT, fromAgent: REVIEWER_SEAT,
-    fromTeam: reviewerTeam, toAgent: QA, toTeam: qaTeam, reason: 'review passed', created: AT,
+    fromTeam: reviewerTeam, toAgent: QA, toTeam: qaTeam, reason: 'review passed', created: AT, artifacts: ARTIFACTS,
   })
   return sendHandoff(board, { payload, caller: REVIEWER_SEAT, at: AT, mint: () => '444444' })
 }
@@ -317,7 +328,7 @@ test('routing a judge from the authoring team is refused too', () => {
   const reviewed = coderToReview(board).board
   const payload = makeHandoff('review-to-qa', {
     item: 'item-3c9e41', goal: GOAL, signedBy: REVIEWER_SEAT, fromAgent: REVIEWER_SEAT,
-    fromTeam: T_REVIEW, toAgent: '', toTeam: T_QA, reason: 'review passed', created: AT,
+    fromTeam: T_REVIEW, toAgent: '', toTeam: T_QA, reason: 'review passed', created: AT, artifacts: ARTIFACTS,
   })
   const sent = sendHandoff(reviewed, {
     payload, caller: REVIEWER_SEAT, at: AT, mint: () => '555555',
@@ -346,7 +357,7 @@ test('Orchestration can allow one same-team review, with a reason, and it is kep
 function reviewToSeat(board, { qaTeam, qaSeat, mint }) {
   const payload = makeHandoff('review-to-qa', {
     item: 'item-3c9e41', goal: GOAL, signedBy: REVIEWER_SEAT, fromAgent: REVIEWER_SEAT,
-    fromTeam: T_REVIEW, toAgent: qaSeat, toTeam: qaTeam, reason: 'review passed', created: AT,
+    fromTeam: T_REVIEW, toAgent: qaSeat, toTeam: qaTeam, reason: 'review passed', created: AT, artifacts: ARTIFACTS,
   })
   return sendHandoff(board, { payload, caller: REVIEWER_SEAT, at: AT, mint: () => mint })
 }
@@ -381,7 +392,7 @@ test('one allowance covers one review: not a second job, not a second item', () 
   const received = reviewToSeat(allowedBoard(), seat).board
   const toSecurity = seat => makeHandoff('qa-to-security', {
     item: 'item-3c9e41', goal: GOAL, signedBy: QA, fromAgent: QA, fromTeam: T_CODER,
-    toAgent: seat, toTeam: T_CODER, created: AT,
+    toAgent: seat, toTeam: T_CODER, created: AT, artifacts: ARTIFACTS,
   })
   const send = payload => sendHandoff(received, {
     payload, caller: QA, at: AT, mint: () => 'eee222',
@@ -390,7 +401,7 @@ test('one allowance covers one review: not a second job, not a second item', () 
   assert.throws(() => send(toSecurity('agent-0e0e0e')), /authored this goal/)
   const otherItem = makeHandoff('review-to-qa', {
     item: 'item-4d4d4d', goal: GOAL, signedBy: REVIEWER_SEAT, fromAgent: REVIEWER_SEAT,
-    fromTeam: T_REVIEW, toAgent: QA, toTeam: T_CODER, reason: 'review passed', created: AT,
+    fromTeam: T_REVIEW, toAgent: QA, toTeam: T_CODER, reason: 'review passed', created: AT, artifacts: ARTIFACTS,
   })
   const second = () => sendHandoff(received, {
     payload: otherItem, caller: REVIEWER_SEAT, at: AT, mint: () => 'eee333',
@@ -413,7 +424,7 @@ test('routing a same-team judge through an exception uses it up', () => {
   const allowed = allowSameTeam(reviewed, allowance)
   const payload = makeHandoff('review-to-qa', {
     item: 'item-3c9e41', goal: GOAL, signedBy: REVIEWER_SEAT, fromAgent: REVIEWER_SEAT,
-    fromTeam: T_REVIEW, toAgent: '', toTeam: T_QA, reason: 'review passed', created: AT,
+    fromTeam: T_REVIEW, toAgent: '', toTeam: T_QA, reason: 'review passed', created: AT, artifacts: ARTIFACTS,
   })
   const sent = sendHandoff(allowed, {
     payload, caller: REVIEWER_SEAT, at: AT, mint: () => '555555',
@@ -483,7 +494,7 @@ test('a judging job may not go to a team that authored the goal', () => {
   const { board } = withGoal()
   const reviewed = sendHandoff(board, {
     payload: makeHandoff('coder-to-review', {
-      review: REVIEW_FIXTURE,
+      review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
       item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
       toAgent: '', toTeam: T_REVIEW, reason: 'ready for review', created: AT,
     }),
@@ -579,7 +590,7 @@ test('moving a goal to another sprint keeps its authors, so independence still h
   assert.ok(sprint)
   const judged = makeHandoff('review-to-qa', {
     item: 'item-3c9e41', goal: GOAL, signedBy: REVIEWER_SEAT, fromAgent: REVIEWER_SEAT,
-    fromTeam: T_REVIEW, toAgent: QA, toTeam: T_CODER, reason: 'review passed', created: AT,
+    fromTeam: T_REVIEW, toAgent: QA, toTeam: T_CODER, reason: 'review passed', created: AT, artifacts: ARTIFACTS,
   })
   const refused = () => sendHandoff(moved, {
     payload: judged, caller: REVIEWER_SEAT, at: AT, mint: () => '999999',
@@ -667,6 +678,7 @@ function fromSecurity(board, kind, extra, waivers) {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
     fromTeam: T_SECURITY, created: AT, reason: extra.reason ?? 'security pass', ...extra,
     securityReview: kind === 'security-signoff' ? securityReviewOf('item-3c9e41') : undefined,
+    artifacts: ARTIFACTS,
   })
   const mint = () => (kind === 'security-signoff' ? '666666' : '555555')
   return sendHandoff(board, { payload, caller: SECURITY_SEAT, at: AT, mint, waivers })
@@ -676,7 +688,7 @@ function fromSecurity(board, kind, extra, waivers) {
 function qaHandoff(board, to) {
   const payload = makeHandoff('qa-to-security', {
     item: 'item-3c9e41', goal: GOAL, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
-    ...to, reason: 'qa passed', created: AT,
+    ...to, reason: 'qa passed', created: AT, artifacts: ARTIFACTS,
   })
   const mint = () => `abc${String(Object.keys(board.handoffs).length).padStart(3, '0')}`
   return sendHandoff(board, { payload, caller: QA, at: AT, mint }).board
@@ -734,7 +746,7 @@ test('the client\'s send-back waiver admits a blocked verdict, for that team and
 /** An unrouted review request from the coder, its fields as the coder sent them. */
 function unroutedReview(board, { review = REVIEW_FIXTURE } = {}) {
   const payload = makeHandoff('coder-to-review', {
-    review, item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
+    review, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: T_REVIEW, reason: 'ready for review', created: AT,
   })
   return sendHandoff(board, { payload, caller: CODER, at: AT, mint: () => '444444' })
@@ -801,9 +813,8 @@ test('a lead send-back needs feedback, blames the author and opens a send-back',
 
 test('an author-lead cannot decide its own item; another member of the team may', () => {
   const byLead = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
-    fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW,
-    reason: 'ready for review', created: AT,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
+    fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, reason: 'ready for review', created: AT,
   })
   const sent = sendHandoff(led(withGoal().board), {
     payload: byLead, caller: LEAD_SEAT, at: AT, mint: () => '454545',
@@ -844,9 +855,8 @@ test('a lead holding a coder row on the goal hands the decision to another membe
 
 test('when every seat of the team wrote the goal, a lent seat decides, never the lead', () => {
   const byLead = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
-    fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW,
-    reason: 'ready for review', created: AT,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL, signedBy: LEAD_SEAT,
+    fromAgent: LEAD_SEAT, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, reason: 'ready for review', created: AT,
   })
   const sent = sendHandoff(led(withGoal().board), {
     payload: byLead, caller: LEAD_SEAT, at: AT, mint: () => '464646',
@@ -889,9 +899,8 @@ test('a review request a newer one replaced cannot be decided or routed', () => 
   const old = unroutedReview(led(withGoal().board))
   const oldOk = approved(old)
   const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, item: 'item-3c9e41', goal: GOAL, signedBy: CODER,
-    fromAgent: CODER, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW,
-    reason: 'ready for review', created: AT,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL, signedBy: CODER,
+    fromAgent: CODER, fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, reason: 'ready for review', created: AT,
   })
   const send = board => sendHandoff(board, { payload, caller: CODER, at: AT, mint: () => '474747' })
   const newer = send(old.board)
@@ -932,7 +941,7 @@ test('Security signs an item off only after QA handed it to Security', () => {
   const payload = makeHandoff('security-signoff', {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
     fromTeam: T_SECURITY, created: AT, result: 'clear',
-    securityReview: securityReviewOf('item-3c9e41'),
+    securityReview: securityReviewOf('item-3c9e41'), artifacts: ARTIFACTS,
   })
   const onHost = host => () => sendHandoff(qaPassed(), {
     payload, caller: SECURITY_SEAT, at: AT, host,
@@ -970,7 +979,7 @@ test('a review request without its fields, or past their bounds, is refused', ()
   assert.match(validateHandoff(bare).errors.join(), /review.files/)
   const long = { ...REVIEW_FIXTURE, files: Array.from({ length: 201 }, (_, i) => `f${i}.ts`) }
   assert.match(validateHandoff(makeHandoff('coder-to-review', {
-    review: long, item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER,
+    review: long, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL, signedBy: CODER, fromAgent: CODER,
     fromTeam: T_CODER, toAgent: '', toTeam: T_REVIEW, created: AT,
   })).errors.join(), /review.files lists 1 to 200/)
   const badSha = { ...REVIEW_FIXTURE, commits: [{ sha: 'nothex', subject: 'x' }] }
@@ -1028,7 +1037,7 @@ test('a security sign-off without its review record is refused by the board itse
   const { board } = withGoal()
   const bare = makeHandoff('security-signoff', {
     item: 'item-3c9e41', goal: GOAL, signedBy: SECURITY_SEAT, fromAgent: SECURITY_SEAT,
-    fromTeam: T_SECURITY, created: AT,
+    fromTeam: T_SECURITY, created: AT, artifacts: ARTIFACTS,
   })
   assert.throws(() => sendHandoff(board, { payload: bare, caller: SECURITY_SEAT, at: AT }),
     /security_review/)

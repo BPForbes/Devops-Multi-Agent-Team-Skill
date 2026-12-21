@@ -10,11 +10,23 @@ import {
   isFired, normalizeBoard, releaseWork, roleView, stakesOn,
 } from './devops-board.mjs'
 
+/** Board states duty lending still walks; research is the first of them. */
 const STAGE_JOB = Object.freeze({
   backlog: 'researcher', ready: 'researcher', in_progress: 'coder',
   review: 'reviewer', qa: 'qa', security: 'security',
 })
 const STAGES = Object.freeze(['backlog', 'ready', 'in_progress', 'review', 'qa', 'security'])
+
+/** The item pipeline, decided 2026-12-17: no step skipped. Duty lending keeps STAGES. */
+export const PIPELINE = Object.freeze([
+  'research', 'coder', 'review', 'qa', 'security', 'ba', 'orchestrating', 'human',
+])
+
+/** The pipeline stage a board state stands for, for duty lending. */
+export const STAGE_PIPELINE = Object.freeze({
+  backlog: 'research', ready: 'research', in_progress: 'coder',
+  review: 'review', qa: 'qa', security: 'security', done: 'ba',
+})
 const OPEN = new Set(['assigned', 'accepted', 'held'])
 const ORCHESTRATION = 'orchestration'
 const PROBE_TIME = ''

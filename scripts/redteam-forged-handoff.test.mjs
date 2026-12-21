@@ -24,7 +24,7 @@ test('a seat that holds no judging job cannot forge the review, QA and security 
   const specs = [
     payload('review-to-qa', ['reviewer', 'team-eeeeee'], ['qa', QAT]),
     payload('qa-to-security', ['qa', QAT], ['security', SECT]),
-    payload('security-signoff', ['security', SECT], ['orchestrator', ''], { result: 'clear' }),
+    payload('security-signoff', ['security', SECT], ['ba', ''], { result: 'clear' }),
   ]
   for (const spec of specs) {
     const input = { caller: EVIL, payload: spec }

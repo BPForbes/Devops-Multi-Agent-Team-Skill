@@ -67,14 +67,16 @@ function passedSecurity(board, options = {}) {
   const count = Object.keys(next.handoffs).length
   const id = n => `handoff-${(count + n).toString(16).padStart(6, '0')}`
   const hand = (kind, agent, team, to) => ({ kind, from: { agent, team }, to: { team: to } })
+  const researched = hand('research-to-coder', 'agent-0f0f0f', TEAM, TEAM)
   const reviewed = hand('review-to-qa', REVIEWER, 'team-9a9a9a', qa)
   const toSecurity = hand('qa-to-security', QA_SEAT, qa, SEC_TEAM)
   const verdict = { ...hand('security-signoff', signer, from, ''), result }
-  next.handoffs[id(1)] = done(reviewed)
-  next.handoffs[id(2)] = done(toSecurity)
-  next.handoffs[id(3)] = done(verdict)
+  next.handoffs[id(1)] = done(researched)
+  next.handoffs[id(2)] = done(reviewed)
+  next.handoffs[id(3)] = done(toSecurity)
+  next.handoffs[id(4)] = done(verdict)
   // DEV, a member who wrote nothing, verified the goal after these verdicts.
-  const peer = { step: 'peer', by: DEV, at: AT, seq: count + 3 }
+  const peer = { step: 'peer', by: DEV, at: AT, seq: count + 4 }
   const target = next.goals[GOAL]
   target.signoffs = [...(target.signoffs ?? []), peer]
   const merged = ['peer', 'lead'].map((s, i) => ({ step: s, by: [DEV, LEAD][i], verdict: 'ok' }))
@@ -1113,7 +1115,14 @@ test('Done chain: BA signs on the demo list, again while Orchestration prepares'
   const prepare = b => prepareMerge(b, { ids: [report], at: AT })
   const preparing = prepare(first)
   assert.throws(() => prepare(preparing), /is preparing, not ba_signed/)
-  const second = step(preparing, BA).board
+  assert.throws(() => step(preparing, BA), /Sprint Review/)
+  const held = meet({ ...state, board: preparing }, 'review', {
+    attendees: [LEAD, DEV, BA],
+    record: {
+      businessAnalyst: BA, roster: [{ agent: DEV, goal: GOAL, kind: 'feature' }], feedback: [],
+    },
+  })
+  const second = step(held.board, BA).board
   assert.deepEqual(second.goals[GOAL].signoffs.map(s => s.step),
     ['peer', 'lead', 'ba', 'ba_final'])
   assert.throws(() => forward(second, { branch: 'main' }), /names the real branch/)
@@ -1137,7 +1146,14 @@ test('Done chain: BA signs on the demo list, again while Orchestration prepares'
 function delivered() {
   const state = leadSigned()
   const first = step(state.board, BA, FIRST).board
-  const second = step(prepareMerge(first, { ids: [state.report], at: AT }), BA).board
+  const preparing = prepareMerge(first, { ids: [state.report], at: AT })
+  const held = meet({ ...state, board: preparing }, 'review', {
+    attendees: [LEAD, DEV, BA],
+    record: {
+      businessAnalyst: BA, roster: [{ agent: DEV, goal: GOAL, kind: 'feature' }], feedback: [],
+    },
+  })
+  const second = step(held.board, BA).board
   const told = forwardReports(second, {
     sprint: state.sprint, ids: [state.report], summary: 'Parser fix', merge: MERGE, at: AT,
   })

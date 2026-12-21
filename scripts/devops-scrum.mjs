@@ -1,10 +1,11 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isFired,
+  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors,
+  handoffsSince, isFired,
   isSendBack,
-  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
-  resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
+  mintId, need, normalizeBoard, openSendBacks, openThread, pipelinePassed, releaseWork,
+  replyThread, resolveThread, returnToCoder, reviewGap, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
@@ -709,6 +710,7 @@ function sendBackFeedback(board, meeting, rows) {
     next = reopenGoal(next, row.goal, {
       by: meeting.lead, step: 'review', reason: row.text, at: meeting.held_at,
     })
+    next.goals[row.goal].feedback_open = { text: row.text, at: meeting.held_at }
   }
   return next
 }
@@ -768,6 +770,12 @@ function review(next, meeting, record, options) {
   const addedBoard = addReviewGoals(next, added, meeting.held_at, { required: true })
   const fed = parseFeedback(record.feedback ?? [])
   const board = sendBackFeedback(addedBoard, meeting, fed)
+  const sentBack = new Set(fed.map(row => row.goal).filter(Boolean))
+  for (const row of roster) {
+    if (sentBack.has(row.goal) || board.goals[row.goal] === undefined) continue
+    board.goals[row.goal].sprint_review = { held_at: meeting.held_at, meeting: meeting.id }
+    delete board.goals[row.goal].feedback_open
+  }
   const goals = [...new Set([...roster.map(r => r.goal), ...added.map(g => g.goal)])]
   const out = {
     attendance: [...attendance],
@@ -1207,9 +1215,10 @@ function teamAnalyst(next, team) {
 function reopenGoal(next, goal, { by, step, reason, at }) {
   const target = next.goals[goal]
   const was = target.state
+  const stage = step === 'client' ? 'human' : (step === 'ba' || step === 'ba_final' ? 'ba' : 'review')
+  returnToCoder(next, goal, { by, stage, reason, at })
   Object.assign(target, {
-    state: 'in_progress', judged_from: Object.keys(next.handoffs).length, signoffs: [],
-    reviews: [], scans: [], pings: [],
+    state: 'in_progress', judged_from: Object.keys(next.handoffs).length,
   })
   delete target.blocked_from
   delete target.raised
@@ -1224,6 +1233,23 @@ function reopenGoal(next, goal, { by, step, reason, at }) {
     })
   }
   return next
+}
+
+/** True when this sprint's joint Sprint Review has been held. */
+function reviewHeld(next, sprint) {
+  return Object.values(next.meetings)
+    .some(m => m.sprint === sprint && m.kind === 'review' && m.state === 'held')
+}
+
+/** Feedback still open on `goal` after the Sprint Review. */
+function openFeedback(next, goal) {
+  if (next.goals[goal]?.feedback_open !== undefined) return next.goals[goal].feedback_open
+  const sprint = next.goals[goal]?.sprint
+  const held = Object.values(next.meetings).find(m =>
+    m.sprint === sprint && m.kind === 'review' && m.state === 'held')
+  const named = (held?.record?.feedback ?? []).some(row =>
+    typeof row === 'object' && row?.goal === goal)
+  return named ? { text: 'Sprint Review feedback is still open' } : undefined
 }
 
 /** The peer step's "done": a member verifies the goal before the lead signs. */
@@ -1336,6 +1362,15 @@ export function baSignOff(board, {
   need(BA_STEPS[report.state]?.step === step,
     step === 'ba' ? `${goal}'s report is ${report.state}`
       : `Orchestration prepares the merge presentation before the BA's second signature`)
+  if (step === 'ba_final') {
+    need(reviewHeld(next, report.sprint),
+      `${goal}'s BA second signature waits for the Sprint Review to be held`)
+    const open = openFeedback(next, goal)
+    need(open === undefined,
+      `${goal} has Sprint Review feedback still open: ${open?.text ?? 'open'}`)
+    need(next.goals[goal].sprint_review !== undefined,
+      `${goal} has not passed a Sprint Review`)
+  }
   const denied = bugDenial(next, goal, { step, by: ba, at, override, decision: 'ok' })
   if (denied !== undefined) return denied
   const first = step === 'ba'
@@ -1609,7 +1644,7 @@ function waiveVerdicts(next, goals, client) {
 }
 
 /** The client's last signature: push-ok approves the named merge reports. */
-export function clientSignOff(board, { ids = [], goals = [], at, risk }) {
+export function clientSignOff(board, { ids = [], goals = [], at, risk, by = 'client' }) {
   const next = normalizeBoard(structuredClone(board))
   if (risk !== undefined && !filled(risk)) need(false, 'a risk override needs a reason')
   const client = filled(risk) ? { who: 'client', at, reason: String(risk).trim() } : undefined
@@ -1618,7 +1653,26 @@ export function clientSignOff(board, { ids = [], goals = [], at, risk }) {
     need(goals.length > 0, 'push-ok names the merge reports it approves')
     return { board: next, approved: [], risks: fromGoals }
   }
+  need(by === 'client', 'agents never give the human push-ok')
+  for (const id of ids) {
+    const row = next.reports[id]
+    if (row === undefined) continue
+    refuseHumanStep(next, row.goal)
+  }
   return { board: next, approved: ids, risks: fromGoals + approveReports(next, ids, at, client) }
+}
+
+/** The human step is refused unless the item passed every earlier gate, including a Sprint Review. */
+function refuseHumanStep(next, goal) {
+  const target = next.goals[goal]
+  need(target !== undefined, `goal is not on the board: ${goal}`)
+  need(target.sprint_review !== undefined,
+    `${goal} has not passed a Sprint Review: the human step is refused`)
+  const signed = new Set((target.signoffs ?? []).map(s => s.step))
+  need(signed.has('ba') && signed.has('ba_final'),
+    `${goal} needs the BA's two signatures before the human step`)
+  need(pipelinePassed(next, goal) || (target.risks ?? []).some(r => r.who === 'client'),
+    `${goal} has not passed research through security`)
 }
 
 /** The first goal `goal` depends on that is denied or not signed off by the client yet, described. */

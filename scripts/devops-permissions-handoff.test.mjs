@@ -41,7 +41,7 @@ const payload = (agent, kind, from, to, more = {}) => ({
 })
 const REVIEW = ['review-to-qa', ['reviewer', 'team-eeeeee'], ['qa', QAT]]
 const HAND = ['qa-to-security', ['qa', QAT], ['security', SECT]]
-const CLEAR = ['security-signoff', ['security', SECT], ['orchestrator', '']]
+const CLEAR = ['security-signoff', ['security', SECT], ['ba', '']]
 
 const send = (b, caller, spec, more) => guard(b, 'handoff_send',
   { caller, payload: payload(caller, ...spec, more) }, TRUSTED)

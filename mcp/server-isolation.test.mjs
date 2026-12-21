@@ -11,7 +11,7 @@ import {
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { mcpClient } from '../scripts/mcp-stdio-client.mjs'
-import { REVIEW_FIXTURE } from '../scripts/devops-review-fixture.mjs'
+import { ARTIFACTS, REVIEW_FIXTURE } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const ITEM = 'item-3c9e41'
@@ -130,7 +130,7 @@ test('an extra payload key on a hand-off reaches the reviewer fenced', async () 
   const { dest } = makeProject()
   const payload = {
     ...makeHandoff('coder-to-review', {
-      review: REVIEW_FIXTURE,
+      review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
       item: ITEM, goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
       toAgent: SEAT.reviewer, toTeam: 'team-b9b9b9', reason: 'ready for review',
       created: '2026-11-23T10:00:00Z',

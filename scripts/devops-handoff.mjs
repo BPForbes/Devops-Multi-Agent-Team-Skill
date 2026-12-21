@@ -27,9 +27,29 @@ export const HANDOFF_KINDS = Object.freeze({
     from: 'qa', to: 'security', mustDiffer: true, needsReason: false, sendBack: false,
   },
   'security-signoff': {
-    from: 'security', to: 'orchestrator', mustDiffer: false, needsReason: false, sendBack: false,
+    from: 'security', to: 'ba', mustDiffer: false, needsReason: false, sendBack: false,
+  },
+  'ba-signoff': {
+    from: 'ba', to: 'orchestrator', mustDiffer: false, needsReason: false, sendBack: false,
+  },
+  'ba-send-back': {
+    from: 'ba', to: 'coder', mustDiffer: true, needsReason: true, sendBack: true,
+  },
+  'human-signoff': {
+    from: 'human', to: 'orchestrator', mustDiffer: false, needsReason: false, sendBack: false,
+  },
+  'human-send-back': {
+    from: 'human', to: 'coder', mustDiffer: false, needsReason: true, sendBack: true,
   },
 })
+
+/** Jobs that send or receive a hand-off and are not seats on the role registry. */
+export const HANDOFF_JOBS = Object.freeze(['ba', 'human', 'orchestrator'])
+
+/** Pass kinds: each carries artifacts so the next stage works on the same tree. */
+export const PASS_KINDS = Object.freeze(
+  Object.keys(HANDOFF_KINDS).filter(kind => HANDOFF_KINDS[kind].sendBack === false),
+)
 
 const SIGN_OFFS = Object.freeze(['clear', 'blocked'])
 
@@ -89,9 +109,49 @@ export function makeHandoff(kind, fields) {
   }
   if (kind === 'security-signoff') payload.result = fields.result
   if (fields.tree !== undefined) payload.tree = fields.tree
+  if (fields.artifacts !== undefined) payload.artifacts = fields.artifacts
+  if (fields.criterion !== undefined) payload.criterion = fields.criterion
   if (fields.review !== undefined) payload.review = fields.review
   if (fields.securityReview !== undefined) payload.security_review = fields.securityReview
   return payload
+}
+
+const ARTIFACT_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/
+const ARTIFACT_SHA = /^[0-9a-f]{40}$/
+
+/** A pass names the branch, commit and tree the next stage works on. */
+export function artifactsOf(value) {
+  return value !== null && typeof value === 'object'
+    && ARTIFACT_BRANCH.test(value.branch ?? '')
+    && ARTIFACT_SHA.test(value.commit ?? '')
+    && ARTIFACT_SHA.test(value.tree ?? '')
+    && Array.isArray(value.files)
+}
+
+function artifactsErrors(payload, rule) {
+  if (rule.sendBack) return []
+  if (artifactsOf(payload.artifacts)) return []
+  return ['a pass carries artifacts: {branch, commit, tree, files}']
+}
+
+function criterionErrors(payload) {
+  if (payload.kind !== 'triage') return []
+  const named = typeof payload.criterion === 'string' && payload.criterion.trim() !== ''
+  const inReason = typeof payload.reason === 'string' && payload.criterion
+    && payload.reason.includes(String(payload.criterion).trim())
+  if (named && inReason) return []
+  return ['a QA send-back names the failed criterion']
+}
+
+/** True for a job that may appear on a hand-off: a registry job, or ba / human / orchestrator. */
+export function isHandoffJob(value) {
+  return isJob(value) || HANDOFF_JOBS.includes(value)
+}
+
+/** The human signs as `client`; every other sender is an agent hash. */
+export function isHandoffAgent(value, job) {
+  if (job === 'human') return value === 'client'
+  return isAgentId(value)
 }
 
 const UTC_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
@@ -196,7 +256,9 @@ function extraErrors(payload, rule) {
   if (payload.kind === 'security-signoff' && !SIGN_OFFS.includes(payload.result)) {
     return ['result must be clear or blocked']
   }
-  return []
+  const artifacts = artifactsErrors(payload, rule)
+  if (artifacts.length > 0) return artifacts
+  return criterionErrors(payload)
 }
 
 /** Validates a payload; `reviewCommand` is the calling host's (hostReviewCommand). */
@@ -206,9 +268,15 @@ export function validateHandoff(payload, { allowSameTeam = false, reviewCommand 
   if (rule === undefined) return { ok: false, errors: ['kind is not a handoff kind'] }
   if (!isItemId(payload.item)) errors.push('item must be an item hash')
   if (!isGoalId(payload.goal)) errors.push('goal must be a goal hash')
-  if (!isAgentId(payload.signed_by)) errors.push('signed_by must be an agent hash')
+  if (!isHandoffAgent(payload.signed_by, payload.from?.job)) {
+    errors.push('signed_by must be an agent hash')
+  }
   if (payload.from?.job !== rule.from) errors.push(`from.job must be ${rule.from}`)
-  if (!isAgentId(payload.from?.agent)) errors.push('from.agent must be an agent hash')
+  if (!isHandoffAgent(payload.from?.agent, payload.from?.job)) {
+    errors.push(payload.from?.job === 'human'
+      ? 'from.agent must be client: agents never give the human push-ok'
+      : 'from.agent must be an agent hash')
+  }
   if (!isTeamId(payload.from?.team)) errors.push('from.team must be a team hash')
   if (payload.signed_by !== payload.from?.agent) {
     errors.push('signed_by must be the sending agent')
@@ -231,7 +299,7 @@ export function validateHandoff(payload, { allowSameTeam = false, reviewCommand 
   if (payload.kind === 'security-signoff') {
     errors.push(...securityReviewErrors(payload, reviewCommand))
   }
-  if (!isJob(payload.from?.job)) errors.push('from.job is not a known job')
+  if (!isHandoffJob(payload.from?.job)) errors.push('from.job is not a known job')
   return { ok: errors.length === 0, errors }
 }
 

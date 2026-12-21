@@ -151,7 +151,23 @@
         "cleaner",
         "ticket-lead",
         "business-analyst",
+        "ba",
+        "human",
+        "orchestrator",
         "idle"
+      ]
+    },
+    "pipelineStage": {
+      "description": "A stage of the item pipeline. Unknown stages are refused here.",
+      "enum": [
+        "research",
+        "coder",
+        "review",
+        "qa",
+        "security",
+        "ba",
+        "orchestrating",
+        "human"
       ]
     },
     "from": {
@@ -523,9 +539,13 @@
             "coder-to-review",
             "review-to-qa",
             "qa-to-security",
-            "security-signoff"
+            "security-signoff",
+            "ba-signoff",
+            "ba-send-back",
+            "human-signoff",
+            "human-send-back"
           ],
-          "description": "The existing handoff kind (devops-handoff.mjs), unchanged."
+          "description": "The handoff kind (devops-handoff.mjs). Unknown kinds are refused."
         },
         "id": {
           "$ref": "#/$defs/id"
@@ -537,7 +557,14 @@
           "$ref": "#/$defs/goalHash"
         },
         "signed_by": {
-          "$ref": "#/$defs/agentHash"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/agentHash"
+            },
+            {
+              "const": "client"
+            }
+          ]
         },
         "from": {
           "type": "object",
@@ -552,7 +579,14 @@
               "$ref": "#/$defs/job"
             },
             "agent": {
-              "$ref": "#/$defs/agentHash"
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/agentHash"
+                },
+                {
+                  "const": "client"
+                }
+              ]
             },
             "team": {
               "$ref": "#/$defs/teamHash"
@@ -575,7 +609,9 @@
                 "reviewer",
                 "qa",
                 "security",
-                "orchestrator"
+                "ba",
+                "orchestrator",
+                "human"
               ]
             },
             "agent": {
@@ -725,6 +761,26 @@
           "type": "integer",
           "minimum": 1,
           "description": "Research-to-security passes for this item."
+        },
+        "criterion": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "The failed acceptance criterion a QA send-back names (S-37)."
+        },
+        "tree": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "review": {
+          "type": "object",
+          "description": "The review request fields on coder-to-review."
+        },
+        "security_review": {
+          "type": "object",
+          "description": "The security review record on security-signoff."
+        },
+        "stage": {
+          "$ref": "#/$defs/pipelineStage"
         }
       },
       "allOf": [
@@ -736,7 +792,9 @@
                   "triage",
                   "review-send-back",
                   "security-send-back",
-                  "research-send-back"
+                  "research-send-back",
+                  "ba-send-back",
+                  "human-send-back"
                 ]
               }
             }
@@ -745,6 +803,52 @@
             "properties": {
               "blame": {
                 "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "research-to-coder",
+                  "coder-to-review",
+                  "review-to-qa",
+                  "qa-to-security",
+                  "security-signoff",
+                  "ba-signoff",
+                  "human-signoff"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "artifacts"
+            ],
+            "properties": {
+              "artifacts": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "triage"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "criterion"
+            ],
+            "properties": {
+              "criterion": {
+                "type": "string"
               }
             }
           }
@@ -767,6 +871,33 @@
                   "clear",
                   "blocked"
                 ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "human-signoff",
+                  "human-send-back"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "signed_by": {
+                "const": "client"
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "const": "client"
+                  }
+                }
               }
             }
           }

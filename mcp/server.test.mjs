@@ -13,7 +13,7 @@ import './server.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
-import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
+import { ARTIFACTS, REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
@@ -496,6 +496,22 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
   })
   assert.notEqual(coding.isError, true, coding.text)
   seedLead(root, 'team-7a8b9c', 'agent-0b0b0b')
+  const boardFile = path.join(root, 'devops-skill', 'thoughts', 'non-final', 'board.json')
+  const seeded = JSON.parse(fs.readFileSync(boardFile, 'utf8'))
+  seeded.handoffs = {
+    ...seeded.handoffs,
+    'handoff-0a0a01': {
+      state: 'done',
+      payload: {
+        kind: 'research-to-coder', item: 'item-3c9e41', goal: 'goal-3c9e41',
+        signed_by: 'agent-0f0f0f',
+        from: { job: 'researcher', agent: 'agent-0f0f0f', team: 'team-1a2b3c' },
+        to: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
+        reason: '', blame: null, created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
+      },
+    },
+  }
+  fs.writeFileSync(boardFile, JSON.stringify(seeded))
   const sentReview = await c.call('handoff_send', {
     caller: coder,
     payload: {
@@ -503,7 +519,7 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
       from: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: '', team: 'team-7a8b9c' },
       reason: 'ready for review', blame: null, created: '2026-11-23T10:00:00Z',
-      review: REVIEW_FIXTURE,
+      review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     },
   })
   assert.notEqual(sentReview.isError, true, sentReview.text)
@@ -770,15 +786,16 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   const rev = 'agent-0b0b0b'
   const reviewed = makeHandoff('review-to-qa', {
     ...base, signedBy: rev, fromAgent: rev, fromTeam: 'team-b2b2b2',
-    toAgent: qa, toTeam: 'team-c3c3c3',
+    toAgent: qa, toTeam: 'team-c3c3c3', artifacts: ARTIFACTS,
   })
   const toSecurity = makeHandoff('qa-to-security', {
     ...base, signedBy: qa, fromAgent: qa, fromTeam: 'team-c3c3c3',
-    toAgent: sec, toTeam: 'team-d4d4d4',
+    toAgent: sec, toTeam: 'team-d4d4d4', artifacts: ARTIFACTS,
   })
   const clear = makeHandoff('security-signoff', {
     ...base, signedBy: sec, fromAgent: sec, fromTeam: 'team-d4d4d4',
     toAgent: '', toTeam: '', result: 'clear', securityReview: securityReviewOf(base.item),
+    artifacts: ARTIFACTS,
   })
   const judges = [['reviewer', rev, 'team-b2b2b2'], ['qa', qa, 'team-c3c3c3'],
     ['security', sec, 'team-d4d4d4']]

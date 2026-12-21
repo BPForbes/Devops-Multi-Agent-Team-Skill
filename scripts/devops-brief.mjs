@@ -183,17 +183,14 @@ function capacityLeftOf(board, where, record, position) {
  * work rows with a budget; sigma_C and rho are the record's and the measured
  * ones. Null with no capacity or no sized open work.
  */
-/** A stored work.estimate for `item`, if the board already holds one. */
+/** A stored work.estimate for `item`: the assignment row `storeEstimate` wrote. */
 function storedEstimate(board, item) {
-  const rows = board.estimates ?? board.work_estimates
-  if (rows === undefined) return null
-  const list = Array.isArray(rows) ? rows : Object.values(rows)
-  const hit = list.find(row => (row.item ?? row.body?.item) === item)
-  if (hit === undefined) return null
-  const body = hit.body ?? hit
-  if (body.low !== undefined || body.likely !== undefined) return rangeOf(body)
-  if (body.points !== undefined) return rangeOf({ likely: body.points })
-  return null
+  const row = Object.values(board.assignments ?? {}).find(entry =>
+    entry.item === item && (entry.estimate !== undefined || entry.budget !== undefined))
+  if (row === undefined) return null
+  if (row.budget !== undefined) return estimateOf(row)
+  const points = row.estimate?.points
+  return points === undefined ? null : rangeOf({ likely: points })
 }
 
 /** The receiving team's TE/sigma range for a handed-off item, or null. */

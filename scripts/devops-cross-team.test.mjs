@@ -173,7 +173,11 @@ test('a stored work.estimate on the board is accepted for the receiver item', ()
     },
   }
   const without = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
-  board.estimates = [{ item: ITEM, points: 5 }]
+  board.assignments.w1 = {
+    goal: GOAL, item: ITEM, team: TO, state: 'accepted',
+    estimate: { item: ITEM, owner: RECEIVER, points: 5, value: 5, urgency: 5, meeting: 'meeting-aaaaaa' },
+    budget: { unit: 'points', amount: 5, likely: 5 },
+  }
   const withEst = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   assert.notEqual(without, withEst)
 })

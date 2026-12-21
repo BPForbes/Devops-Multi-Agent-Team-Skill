@@ -223,8 +223,47 @@ export function backlogView(board) {
 const JUDGE_JOB = Object.freeze({
   'coder-to-review': 'reviewer', 'review-to-qa': 'qa', 'qa-to-security': 'security',
   'triage': 'qa', 'review-send-back': 'reviewer', 'security-send-back': 'security',
-  'security-signoff': 'security',
+  'security-signoff': 'security', 'ba-send-back': 'ba', 'ba-signoff': 'ba',
 })
+
+/** Sign-off steps that come after a pipeline stage; a send-back from that stage voids them. */
+const SIGNOFFS_AFTER = Object.freeze({
+  research: ['peer', 'lead', 'ba', 'ba_final', 'client'],
+  coder: ['peer', 'lead', 'ba', 'ba_final', 'client'],
+  review: ['peer', 'lead', 'ba', 'ba_final', 'client'],
+  qa: ['peer', 'lead', 'ba', 'ba_final', 'client'],
+  security: ['peer', 'lead', 'ba', 'ba_final', 'client'],
+  ba: ['ba', 'ba_final', 'client'],
+  orchestrating: ['ba_final', 'client'],
+  human: ['client'],
+})
+
+const SEND_BACK_STAGE = Object.freeze({
+  'research-send-back': 'coder',
+  'review-send-back': 'review',
+  triage: 'qa',
+  'security-send-back': 'security',
+  'ba-send-back': 'ba',
+  'human-send-back': 'human',
+})
+
+/**
+ * Returns the item to the Coder and voids signatures after `stage`.
+ * Used by send-backs and by Sprint Review feedback.
+ */
+export function returnToCoder(next, goal, { by, stage, reason, at }) {
+  const target = next.goals[goal]
+  const was = target.state
+  const drop = new Set(SIGNOFFS_AFTER[stage] ?? SIGNOFFS_AFTER.coder)
+  target.signoffs = (target.signoffs ?? []).filter(row => !drop.has(row.step))
+  target.reviews = (target.reviews ?? []).filter(row => !drop.has(row.step))
+  target.scans = (target.scans ?? []).filter(row => !drop.has(row.step))
+  target.pings = (target.pings ?? []).filter(row => !drop.has(row.step))
+  if (was !== 'backlog' && was !== 'ready') target.state = 'in_progress'
+  delete target.blocked_from
+  target.history.push({ at, event: 'returned_to_coder', by, stage, reason, was })
+  return next
+}
 
 /** Who judges this hand-off's item: team, seat, job and item; team and seat '' if unnamed. */
 function judgeOf(payload) {
@@ -506,6 +545,49 @@ function checkKnownTeam(board, payload, knownTeams) {
   need(known.has(team), `unknown team: ${team}`)
 }
 
+/** Research is the first stage of every item: the Coder's review request waits for it. */
+function checkResearched(board, payload) {
+  if (payload.kind !== 'coder-to-review') return
+  const researched = goalHandoffs(board, payload.goal)
+    .some(h => h.payload.kind === 'research-to-coder' && h.payload.item === payload.item)
+  need(researched, `${payload.item} starts at research: research-to-coder comes before coder-to-review`)
+}
+
+/** True when research through a clear security sign-off has passed this goal. */
+export function pipelinePassed(board, goal) {
+  const rows = goalHandoffs(board, goal)
+  const kinds = new Set(rows.map(h => h.payload.kind))
+  return kinds.has('research-to-coder') && kinds.has('review-to-qa')
+    && kinds.has('qa-to-security')
+    && rows.some(h => h.payload.kind === 'security-signoff' && h.payload.result === 'clear')
+}
+
+/** The BA pass waits for a clear security sign-off on the same item. */
+function checkBaPass(board, payload) {
+  if (payload.kind !== 'ba-signoff' && payload.kind !== 'ba-send-back') return
+  const cleared = goalHandoffs(board, payload.goal).some(h =>
+    h.payload.kind === 'security-signoff' && h.payload.result === 'clear'
+    && h.payload.item === payload.item)
+  need(cleared, `${payload.kind} on ${payload.item} waits for a clear security-signoff`)
+}
+
+/**
+ * The human step is last: agents never give it, and it waits for every earlier
+ * role, the BA's two signatures, and a passed Sprint Review.
+ */
+function checkHumanStep(board, payload) {
+  if (payload.kind !== 'human-signoff' && payload.kind !== 'human-send-back') return
+  need(payload.from?.agent === 'client', 'agents never give the human push-ok')
+  const target = board.goals[payload.goal]
+  need(target?.sprint_review !== undefined,
+    `${payload.goal} has not passed a Sprint Review: the human step is refused`)
+  const signed = new Set((target.signoffs ?? []).map(s => s.step))
+  need(signed.has('ba') && signed.has('ba_final'),
+    `${payload.goal} needs the BA's two signatures before the human step`)
+  need(pipelinePassed(board, payload.goal),
+    `${payload.goal} has not passed research through security`)
+}
+
 /** Accepts a handoff from the seat that signed it; `host` is the signer's (16.37). */
 export function sendHandoff(board, { payload, caller, at, mint, waivers, host, knownTeams }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
@@ -524,6 +606,9 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host, k
   checkKnownTeam(board, payload, knownTeams)
   checkReviewed(board, payload)
   checkQaPassed(board, payload)
+  checkResearched(board, payload)
+  checkBaPass(board, payload)
+  checkHumanStep(board, payload)
   checkReviewDecided(board, payload)
   checkSentBack(board, payload, waivers)
   const next = normalizeBoard(structuredClone(board))
@@ -531,6 +616,12 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host, k
   const id = mintId('handoff', next.handoffs, mint)
   need(HANDOFF_RE.test(id), 'bad handoff id')
   useException(next, payload.goal, judge, { at, by: id })
+  const stage = SEND_BACK_STAGE[payload.kind]
+  if (stage !== undefined && HANDOFF_KINDS[payload.kind]?.to === 'coder') {
+    returnToCoder(next, payload.goal, {
+      by: caller, stage, reason: payload.reason, at,
+    })
+  }
   if (payload.blame) {
     recordBlame(next, {
       at, goal: payload.goal, item: payload.item, kind: payload.kind,

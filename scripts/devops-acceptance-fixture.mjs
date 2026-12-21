@@ -109,7 +109,26 @@ function seedBoard(board, mint) {
   const seeded = seedWork(next, mint)
   seatJudges(seeded.board, mint)
   seatIdle(seeded.board, mint)
+  seedResearch(seeded.board)
   return seeded
+}
+
+/** Research is the first stage of every item: seed it so later hops can run. */
+function seedResearch(board) {
+  const artifacts = {
+    branch: 'side/core', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['core/util.ts'],
+  }
+  const row = (goal, item) => ({
+    state: 'done',
+    payload: {
+      kind: 'research-to-coder', goal, item, signed_by: SEAT.coder2,
+      from: { job: 'researcher', agent: SEAT.coder2, team: TEAM },
+      to: { job: 'coder', agent: SEAT.coder, team: TEAM },
+      reason: '', blame: null, created: AT, artifacts,
+    },
+  })
+  board.handoffs['handoff-0a0a01'] = row(GOAL, 'item-3c9e41')
+  board.handoffs['handoff-0a0a02'] = row(GOAL_B, 'item-3c9e42')
 }
 
 /** A fresh project folder; returns { dest, work } with work ids by name (main, second, other). */
