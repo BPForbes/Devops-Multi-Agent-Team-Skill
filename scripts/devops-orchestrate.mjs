@@ -55,7 +55,9 @@ import {
 import { readLog, recordLog } from './devops-log.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
 import { bookingScope, dueFor, scheduleOf, showRow } from './devops-schedule-load.mjs'
-import { bookMeeting, holdBooked, recordForward, recordSkip } from './devops-schedule.mjs'
+import {
+  bookMeeting, holdBooked, notesFor, recordForward, recordSkip,
+} from './devops-schedule.mjs'
 import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
@@ -736,11 +738,16 @@ const WORDS = {
   schedule({ dest }) {
     return { schedule: scheduleRows(dest, readClock(dest)).map(showRow) }
   },
-  // What the calling seat attends now and the notes it still owes.
+  // What the seat attends now, the notes it still owes and those sent to it.
   'schedule-due'({ dest, input }) {
     const clock = readClock(dest)
-    const due = dueFor(scheduleRows(dest, clock), input.caller, clock.now)
-    return { attend: due.attend.map(showRow), forward: due.forward.map(showRow) }
+    const rows = scheduleRows(dest, clock)
+    const due = dueFor(rows, input.caller, clock.now)
+    const notes = notesFor(clock, rows, input.caller)
+    return {
+      attend: due.attend.map(showRow), forward: due.forward.map(showRow),
+      ...(notes.length === 0 ? {} : { notes }),
+    }
   },
   // An attendee skips a meeting: stores the `skipped` fact.
   'schedule-skip'({ dest, input }) {
@@ -786,9 +793,8 @@ const WORDS = {
     need(storedClock(dest) !== undefined, 'no clock is running here')
     const out = clockChange(dest, current => {
       const rows = scheduleRows(dest, current)
-      const made = recordForward(current, {
-        rows, meeting: input.meeting, by: input.caller, at: now(),
-      })
+      const { meeting, note } = input
+      const made = recordForward(current, { rows, meeting, note, by: input.caller, at: now() })
       return { value: made.state, meeting: made.meeting }
     })
     return { forwarded: out.meeting }
@@ -1385,7 +1391,8 @@ function clockInput(word, words) {
     case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
     case 'clock-join': return { meeting: first }
     case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
-    case 'schedule-forward': return { meeting: first }
+    case 'schedule-forward':
+      return { meeting: first, ...(rest.length > 0 ? { note: rest.join(' ') } : {}) }
     case 'schedule-book': return bookInput(words)
     case 'schedule-hold':
       return { meeting: first, ...(rest[0] ? { attended: listOf(rest[0]) } : {}) }
