@@ -143,7 +143,8 @@ export function hookRecord(input, { since, seat } = {}) {
   // The entry at the last stop was counted then: tokens start just after it.
   const tokens = tokensBetween(entries, since === undefined ? from : since + 1, to)
   return {
-    session: input.session_id ?? null, event: input.hook_event_name ?? null,
+    session: input.session_id ?? input.conversation_id ?? null,
+    event: input.hook_event_name ?? null,
     seat: seat ?? null, ...effortBetween(entries, from, to), tokens,
   }
 }

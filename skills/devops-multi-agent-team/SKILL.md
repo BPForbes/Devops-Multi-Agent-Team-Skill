@@ -296,8 +296,9 @@ goal, or holds open work on it in another job, cannot be routed its review; a
 same-team review needs Orchestration's allowance, and only Orchestration may give
 the `busy` reason. Security signs off only after QA's `qa-to-security`. The
 sign-off carries `security_review` (method, date, item, summary) whether clear or
-blocked; the method is `/security-review` on Claude and `no host command` on a
-host without one; the board records the signer's host on the sign-off row. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
+blocked; the method is `/security-review` on Claude, `/review-security` on
+Cursor and Grok Build, and `no host command` on a host without one; the board
+records the signer's host on the sign-off row. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
 
 ### Reviewer entrypoint (before QA)
 

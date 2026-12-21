@@ -125,9 +125,10 @@ test('a security sign-off needs its review record, clear or blocked', () => {
   assert.equal(manual, true, 'a manual review names its method')
 })
 
-test('the host security-review command: /security-review on claude, none elsewhere yet', () => {
+test('the host security-review command: Claude, Cursor, Grok, and none on Codex yet', () => {
   assert.equal(hostReviewCommand('claude'), '/security-review')
-  assert.equal(hostReviewCommand('cursor'), '')
+  assert.equal(hostReviewCommand('cursor'), '/review-security')
+  assert.equal(hostReviewCommand('grok'), '/review-security')
   assert.equal(hostReviewCommand('codex'), '')
 })
 
@@ -142,8 +143,13 @@ test('on claude the review method is /security-review; a host without one says s
   assert.equal(methodCheck('/security-review', claude), '')
   assert.match(methodCheck('manual read-through', claude), /exactly \/security-review/)
   const cursor = hostReviewCommand('cursor')
-  assert.equal(methodCheck(NO_HOST_COMMAND, cursor), '')
-  assert.match(methodCheck('/security-review', cursor), /exactly no host command/)
+  assert.equal(methodCheck('/review-security', cursor), '')
+  assert.match(methodCheck(NO_HOST_COMMAND, cursor), /exactly \/review-security/)
+  const grok = hostReviewCommand('grok')
+  assert.equal(methodCheck('/review-security', grok), '')
+  const codex = hostReviewCommand('codex')
+  assert.equal(methodCheck(NO_HOST_COMMAND, codex), '')
+  assert.match(methodCheck('/security-review', codex), /exactly no host command/)
 })
 
 test('with no host at all (an unbound server) the method is free text', () => {
@@ -154,6 +160,7 @@ test('with no host at all (an unbound server) the method is free text', () => {
 test('the host is the MCP client name, else the seat setup, as named or as given', () => {
   assert.equal(hostOfClient('claude-code', 'cursor'), 'claude')
   assert.equal(hostOfClient('cursor-vscode'), 'cursor')
+  assert.equal(hostOfClient('grok-build'), 'grok')
   assert.equal(hostOfClient('codex-mcp-client'), 'codex')
   assert.equal(hostOfClient('test', ' Cursor '), 'cursor')
   assert.equal(hostOfClient('test', ''), 'test')
