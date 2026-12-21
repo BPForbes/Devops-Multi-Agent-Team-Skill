@@ -64,7 +64,7 @@ import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, rosterSeats, steerAutopilot,
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
@@ -141,11 +141,10 @@ const BOUND_TEAM = process.env.DEVOPS_TEAM
 let clientHost = hostOfClient(undefined, process.env.DEVOPS_HOST)
 
 /**
- * The host of the seat `caller`: this client's host when the server is bound
- * to that seat, else undefined (an unbound server's host is not the signer's).
+ * The signer's host: this client's when the server is bound (a named seat is
+ * then the bound one or its teammate's), else undefined (not the signer's).
  */
-const hostOf = caller => (BOUND_SEAT !== undefined && BOUND_SEAT === caller
-  ? clientHost : undefined)
+const hostOf = () => (BOUND_SEAT === undefined ? undefined : clientHost)
 
 /** Who a new tool acts as: its bound seat, else Orchestration. A typed caller is never read. */
 const seatCaller = () => BOUND_SEAT ?? 'orchestration'
@@ -154,8 +153,17 @@ const seatCaller = () => BOUND_SEAT ?? 'orchestration'
 const WORD_NAME_CHARS = 64
 const ISO_TIME_CHARS = 40
 
-const claimedCaller = (args, orchOnly = false) =>
-  BOUND_SEAT ?? args.caller ?? (orchOnly ? undefined : args.agent) ?? 'orchestration'
+/** The named seat, else the bound one. */
+const actingAs = named => (BOUND_SEAT === undefined ? named : named ?? BOUND_SEAT)
+  ?? 'orchestration'
+const claimedCaller = args => actingAs(args.caller ?? args.agent)
+const orchCaller = args => actingAs(args.caller)
+
+/** The seat one tool call acts as. */
+function toolCaller(tool, args) {
+  if (NEW_TOOLS.has(tool.name)) return seatCaller()
+  return onlyOrch(tool) ? orchCaller(args) : claimedCaller(args)
+}
 
 /** The arguments with the caller an older word runs as (a claim on an unbound server). */
 const claimed = args => ({ ...args, caller: claimedCaller(args) })
@@ -308,21 +316,53 @@ function errorText(message) {
   return untrusted(message, { source: 'error' })
 }
 
+/**
+ * Route A: the seats a server bound to a team's lead also acts as, read from
+ * the project's own allocation, team and loan records, never from the call.
+ */
+function teammateSeats(args) {
+  if (BOUND_SEAT === undefined || BOUND_TEAM === undefined) return new Set()
+  try {
+    const board = readBoard(args)
+    if (teamLead(board, BOUND_TEAM) !== BOUND_SEAT) return new Set()
+    return rosterSeats(board, BOUND_TEAM, knownSeats(dirOf(args), board).seats)
+  } catch {
+    return new Set()
+  }
+}
+
+/** The seat a call names that this server may not act as, or undefined. */
+function foreignSeat(tool, args) {
+  const acting = TARGET_SEAT_TOOLS.has(tool) ? [] : [args.agent]
+  const named = [args.caller, ...acting].filter(name => name !== undefined)
+  const other = named.find(name => name !== BOUND_SEAT)
+  if (other === undefined) return undefined
+  // One call acts as one seat.
+  const mixed = named.find(name => name !== other)
+  if (mixed !== undefined) return other
+  return teammateSeats(args).has(other) ? undefined : other
+}
+
+/** The team a call claims that is not the bound one, or undefined. */
+function foreignTeam(tool, args) {
+  if (!BOUND_TEAM) return undefined
+  const named = TARGET_TEAM_TOOLS.has(tool) ? undefined : args.team
+  // A teammate seat sends its hand-off from the bound team only.
+  const member = args.caller !== undefined && args.caller !== BOUND_SEAT
+  const sent = member ? args.payload?.from?.team : undefined
+  return [named, sent].find(team => team !== undefined && team !== BOUND_TEAM)
+}
+
 /** Refuses a tool call that names another seat. Returns true when it refused. */
 function refuseForeignSeat(message) {
-  if (message.method !== 'tools/call') return false
+  if (message.method !== 'tools/call' || !BOUND_SEAT) return false
   const args = message.params?.arguments ?? {}
-  const acting = TARGET_SEAT_TOOLS.has(message.params?.name) ? [] : [args.agent]
-  const named = [args.caller, ...acting]
-  const claimed = named.find(name => name !== undefined && name !== BOUND_SEAT)
-  const seatOk = !BOUND_SEAT || claimed === undefined
-  const namedTeam = TARGET_TEAM_TOOLS.has(message.params?.name)
-  const teamOk = !BOUND_SEAT || !BOUND_TEAM || namedTeam || args.team === undefined
-    || args.team === BOUND_TEAM
-  if (seatOk && teamOk) return false
-  const error = seatOk
-    ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${args.team}`
-    : `this server is bound to ${BOUND_SEAT}; it cannot act as ${claimed}`
+  const seat = foreignSeat(message.params?.name, args)
+  const team = seat === undefined ? foreignTeam(message.params?.name, args) : undefined
+  if (seat === undefined && team === undefined) return false
+  const error = seat === undefined
+    ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${team}`
+    : `this server is bound to ${BOUND_SEAT}; it cannot act as ${seat}`
   reply(message.id, { isError: true, content: [{ type: 'text', text: errorText(error) }] })
   return true
 }
@@ -1573,7 +1613,7 @@ export const TOOLS = [
     run: args => {
       const sent = boardChange(args, board => sendHandoff(board, {
         payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
-        host: hostOf(args.caller), knownTeams: knownTeamsOf(args),
+        host: hostOf(), knownTeams: knownTeamsOf(args),
         fallback: orch.fallbackFor(dirOf(args)),
       }))
       writeReceivingHandoff(args, args.payload, sent.id)
@@ -4314,7 +4354,7 @@ const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
 function resourceRefusal(uri) {
   if (!boundToSeat()) return undefined
   const owner = OWNED_RESOURCE.exec(uri ?? '')?.[1]
-  if (owner !== undefined && owner !== BOUND_SEAT) {
+  if (owner !== undefined && owner !== BOUND_SEAT && !teammateSeats({}).has(owner)) {
     return `${uri} belongs to ${owner}; this server is bound to ${BOUND_SEAT}`
   }
   const goal = GOAL_RESOURCE.exec(uri ?? '')?.[1]
@@ -4556,7 +4596,7 @@ function meetingGate(tool, args) {
  */
 function markActive(tool, args) {
   if (!isActivity(tool)) return
-  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  const seat = toolCaller(tool, args)
   if (!isAgentId(seat)) return
   try {
     orch.clockTouch(dirOf(args), seat)
@@ -4574,7 +4614,7 @@ function authorizeCall(tool, args) {
   const trusted = { person: false, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
   refuseOutOfScope(tool, args, board, trusted)
   if (tool.annotations?.readOnlyHint) return {}
-  const caller = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  const caller = toolCaller(tool, args)
   try {
     return { role: guard(board, tool.name, { ...args, caller }, trusted) }
   } catch (error) {

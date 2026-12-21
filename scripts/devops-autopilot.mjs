@@ -712,6 +712,10 @@ function workingSeats(team, { known, lends }) {
   return [...onTeam(known, team).filter(entry => !moved.has(entry.agent)), ...joined]
 }
 
+/** The seats working under `team` now, as its teammate's seat list has them. */
+export const rosterSeats = (board, team, known) =>
+  new Set(workingSeats(team, { known, lends: liveLends(board) }).map(entry => entry.agent))
+
 const LOAN_RULE = 'Seat loans: read `moves` in your entry of loop_status (team.teammates) after '
   + 'each turn. A move whose end names your team: end that seat\'s subagent. A move whose start '
   + 'names your team: start one subagent for that seat in its job, then acknowledge the lend '

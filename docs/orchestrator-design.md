@@ -1493,6 +1493,22 @@ lent to or by it (4.1b); a seat lent away is off its list and a seat lent to
 it is on it. Route A binds the teammate to the lead seat; its subagents act
 through that binding.
 
+**What the server can check under route A.** The server cannot tell a lead
+from its subagents: they share one process environment. So a server started
+with `DEVOPS_SEAT` = the lead of `DEVOPS_TEAM` (the board's allocation says
+who leads) accepts a `caller` or `agent` that is a seat working under that
+team now, as the plan lists it: the team file's members, less seats lent
+away, plus seats lent in. The list is read from the project's records, never
+from the call. It refuses every other seat, `client`, `orchestration` and
+another team, and a member's hand-off must say `from.team` is that team. The
+board's rules still apply to the named seat: a reviewer must be assigned the
+goal and not have written it, and only the addressee acknowledges. Those
+rules separate seats by hash, not by proof of who typed the call, so a lead
+could act in a member's name. A server bound to any other seat, or with no
+team, takes that seat only. The shell words and `devops-chain` under
+`DEVOPS_SEAT` also stay strict, and the meeting gate still reads the bound
+(lead) seat.
+
 **Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
 `hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;
 the mod API (`register.ts`) has no event for them. It reads the hook input

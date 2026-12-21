@@ -89,6 +89,11 @@ the addressee can acknowledge or close.
 | `human-send-back` | Human | Coder | send-back |
 | `seat-lend` | Orchestration | the receiving team's lead | the teams differ; moves a seat, never an item |
 
+Only a seat holding the sending job may file a kind with `handoff_send`: a
+work row for that job on the goal in `from.team` (research, coder, reviewer,
+QA, security), or being the Business Analyst (`ba-signoff`, `ba-send-back`).
+Seats do not file the human kinds or `seat-lend`.
+
 ## Fields
 
 Every payload has these fields, in this order:

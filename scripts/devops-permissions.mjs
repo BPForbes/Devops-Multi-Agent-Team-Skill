@@ -170,9 +170,11 @@ export const SETTERS = Object.freeze({
   fire: { field: 'seat' },
 })
 
+/** Kinds only a holder of the kind's sending role may file (verb .judge). */
 const JUDGE_KINDS = Object.freeze([
   'coder-to-review', 'review-to-qa', 'qa-to-security', 'security-signoff', 'review-send-back',
   'security-send-back', 'research-send-back', 'triage',
+  'research-to-coder', 'ba-signoff', 'ba-send-back',
 ])
 
 /** The verb a word or tool runs with this input (`closure` shows, `closure.set` sets. */
@@ -266,9 +268,15 @@ function researches(board, id) {
   return acting || openRows(board, w => w.agent === id && w.job === 'researcher').length > 0
 }
 
+/** The BA holds no work row: the goal team's analyst, or the loop's. */
+function isAnalyst(board, id, { goal, loopBa }) {
+  return id === loopBa || id === analystFor(board, teamOfGoal(board, goal), { loopBa })
+}
+
 /** Whether `id` may send a hand-off of the job `ctx.job` from team `ctx.fromTeam` on `ctx.goal`. */
 function sends(board, id, ctx) {
   if (ctx.job === undefined || ctx.goal === undefined) return false
+  if (ctx.job === 'ba') return isAnalyst(board, id, ctx)
   const given = worksOn(board, id).some(w => w.goal === ctx.goal && w.job === ctx.job
     && w.team === ctx.fromTeam)
   if (!given) return false
