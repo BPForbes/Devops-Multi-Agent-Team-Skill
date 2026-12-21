@@ -172,6 +172,7 @@ test('a discovered role can be assigned work but holds and signs nothing', () =>
   fs.cpSync(SCRIPTS, path.join(pkg, 'scripts'), {
     recursive: true, filter: src => !src.endsWith('.test.mjs'),
   })
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(pkg, 'node_modules'))
   fs.cpSync(AGENTS_DIR, path.join(pkg, 'agents'), { recursive: true })
   fs.writeFileSync(path.join(pkg, 'agents', 'devops-scout.md'), agentText('devops-scout'))
   fs.writeFileSync(path.join(pkg, 'probe.mjs'), PROBE)
