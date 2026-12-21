@@ -218,11 +218,16 @@ export function lookupPhrase(text) {
  * What a phrase starts, with the context its tool is called with: the phrase
  * heard, the seat that said it, the item it was said about and the clock.
  */
-export function triggersFor(text, { seat, item, clock } = {}) {
+export function triggersFor(text, { seat, item, clock, scope } = {}) {
   const given = Object.fromEntries(Object.entries({ seat, item, clock })
     .filter(([, value]) => value !== undefined && value !== null && value !== ''))
-  return lookupPhrase(text).map(({ id, phrase, means, tool, starts }) => (
-    { id, phrase, means, tool, starts, context: { phrase, ...given } }))
+  const outside = scope !== undefined && item !== undefined
+    && !(scope.goals ?? []).includes(item) && !(scope.work ?? []).includes(item)
+  return lookupPhrase(text).map(({ id, phrase, means, tool, starts }) => ({
+    id, phrase, means, tool: outside ? null : tool,
+    starts: outside ? 'Out of this team allocation' : starts,
+    context: { phrase, ...given, ...(scope === undefined ? {} : { team: scope.team }) },
+  }))
 }
 
 /** The dictionary as a markdown table: the text of `references/business-dictionary.md`. */

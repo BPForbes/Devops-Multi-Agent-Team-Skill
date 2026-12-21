@@ -38,7 +38,7 @@ import {
   moveGoal,
   normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
-  mintId, teamRowOf,
+  mintId, teamLead, teamRowOf,
 } from '../scripts/devops-board.mjs'
 import {
   CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS, MEETING_TICKS,
@@ -202,7 +202,8 @@ function clockFor(args) {
 }
 
 const NEW_TOOLS = new Set([
-  'work_comment', 'work_hours', 'work_budget', 'budget_suggest', 'work_reassign', 'goal_status',
+  'work_assign', 'work_comment', 'work_hours', 'work_budget', 'budget_suggest', 'work_reassign',
+  'goal_status',
   'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
@@ -379,6 +380,16 @@ const dirOf = args => projectDir(args)
 const teamAction = (args, change) => orch.teamAction(dirOf(args), args.team, change)
 const readBoard = args => orch.readBoard(dirOf(args))
 const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
+
+function dictionaryScope(args) {
+  if (args.team === undefined) return undefined
+  const board = readBoard(args)
+  const goals = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
+    .filter(team => team.team === args.team).flatMap(team => team.goals ?? [])
+  const work = Object.entries(board.assignments ?? {})
+    .filter(([, row]) => row.team === args.team).map(([id]) => id)
+  return { team: args.team, goals, work }
+}
 
 /**
  * meeting_hold again by the lead who held it: the board is already saved, so
@@ -586,13 +597,17 @@ export const TOOLS = [
         dest, text: { type: 'string', description: 'What was said or written.' },
         seat: { type: 'string', description: 'The seat that said it.' },
         item: { type: 'string', description: 'The goal or work item it was said about.' },
+        team: { type: 'string', description: 'Read the phrase in this team allocation.' },
       },
       required: ['text'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => ({
-      matches: triggersFor(args.text, { seat: args.seat, item: args.item, clock: clockFor(args) }),
+      matches: triggersFor(args.text, {
+        seat: args.seat, item: args.item, clock: clockFor(args),
+        scope: dictionaryScope(args),
+      }),
     }),
   }),
   defineTool({
@@ -2126,9 +2141,10 @@ export const TOOLS = [
     name: 'work_assign',
     output: { context: 'object', held: 'scalar', id: 'scalar' },
     description: [
-      'Give a seat a piece of work on a goal, with what it has to do. `brief` states the',
-      'objective, the output wanted, the tools to use and the boundaries, so the seat need not',
-      'guess. Past the seat\'s open-work limit (3) the work is held for the BA (work_decide).',
+      'Give a seat a piece of work on a goal, with what it has to do. Orchestration or the',
+      'team lead may call it. `brief` states the objective, the output wanted, the tools to',
+      'use and the boundaries, so the seat need not guess. Past the seat\'s open-work limit',
+      '(3) the work is held for the BA (work_decide).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2151,8 +2167,13 @@ export const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      onlyOrchestration('may assign work')
+      if (BOUND_SEAT && BOUND_SEAT !== 'orchestration') {
+        const board = readBoard(args)
+        need(teamLead(board, args.team) === BOUND_SEAT,
+          'only Orchestration or the team lead may assign work')
+      }
       const assigned = boardChange(args, board => {
+        const by = BOUND_SEAT && BOUND_SEAT !== 'orchestration' ? BOUND_SEAT : 'orchestration'
         const judging = JUDGING_JOBS.has(args.job)
         const who = { team: args.team, agent: args.agent, job: args.job }
         const exempt = judging && isExempt(board, args.goal, who)
@@ -2161,7 +2182,7 @@ export const TOOLS = [
           `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
         return assignWork(board, {
           goal: args.goal, job: args.job, agent: args.agent, team: args.team,
-          description: args.description, brief: args.brief, by: 'orchestration', at: now(),
+          description: args.description, brief: args.brief, by, at: now(),
         })
       })
       if (args.scope === undefined || assigned.held) return assigned

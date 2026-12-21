@@ -16,8 +16,11 @@ import { seatTeam } from './devops-duty.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
-import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
+import {
+  MAX_MEETING_TOKENS, MAX_TURNS, boardWorkDone, checkCheckIn, namesId, timeOf,
+} from './devops-meetings.mjs'
 import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
+import { validateEnvelope } from './devops-envelopes.mjs'
 import { heldByPerson } from './devops-status.mjs'
 
 /** Capacity is 30 a week: 4 ticks (one virtual hour) of a two-week sprint. */
@@ -25,6 +28,73 @@ const CAPACITY_MINUTES = 30
 const PLANNING_MINUTES = 120
 const HOUR_MINUTES = 60
 const RETRO_MINUTES = 45
+const INVITE_KIND = Object.freeze({
+  daily: 'standup', capacity: 'one_on_one', planning: 'sprint_planning',
+  refinement: 'refinement', review: 'sprint_review', retro: 'retro',
+})
+
+function checkedEnvelope(envelope, bound) {
+  const result = validateEnvelope(envelope, bound)
+  need(result.ok, result.errors.join('; '))
+  return envelope
+}
+
+function inviteSeats(board, team, lead) {
+  const seats = [...teamSeats(board, team)]
+  return seats.includes(lead) ? seats : [lead, ...seats]
+}
+
+function meetingInvite(meeting, id, tick, attendees) {
+  return checkedEnvelope({
+    v: 1, kind: 'meeting.invite', id, sent_tick: tick,
+    from: { agent: meeting.lead, role: 'manager', team: meeting.team },
+    body: {
+      meeting: id, meeting_kind: INVITE_KIND[meeting.kind], attendees,
+      agenda: [meeting.kind], at_tick: tick, max_turns: MAX_TURNS,
+      max_tokens: MAX_MEETING_TOKENS,
+    },
+  }, { lead: meeting.lead, seats: attendees })
+}
+
+function meetingUpdate(meeting, id, note, extra) {
+  const updateId = mintId('update', extra.used, extra.mint)
+  extra.used[updateId] = true
+  return checkedEnvelope({
+    v: 1, kind: 'meeting.update', id: updateId, sent_tick: 0,
+    from: { agent: meeting.lead, role: 'manager', team: meeting.team },
+    body: { meeting: id, did: [note.done], will_do: [note.today], blocked: extra.blocked },
+  }, { lead: meeting.lead, seats: [meeting.lead] })
+}
+
+function dailyEnvelopes(meeting, id, record, mint) {
+  const used = {}
+  return (record.updates ?? []).map(note => meetingUpdate(meeting, id, note, {
+    mint, used,
+    blocked: (record.blockers ?? []).filter(row => row.agent === note.agent)
+      .map(row => row.blocker),
+  }))
+}
+
+function actionItemsOf(record, lead, seats) {
+  const rows = record.action_items ?? (record.actions ?? []).map(text => ({ owner: lead, text }))
+  for (const row of rows) {
+    need(seats.has(row.owner), `${row.owner} is not a seat of this team`)
+  }
+  return rows.map(row => ({ owner: row.owner, text: String(row.text) }))
+}
+
+function meetingSummary(meeting, id, record, extra) {
+  const items = actionItemsOf(record, meeting.lead, extra.seats)
+  return checkedEnvelope({
+    v: 1, kind: 'meeting.summary', id, sent_tick: extra.tick,
+    from: { agent: meeting.lead, role: 'manager', team: meeting.team },
+    body: {
+      meeting: id, decisions: record.decisions ?? [], action_items: items,
+      next_meeting_tick: record.next_meeting_tick ?? extra.tick, capped: record.capped === true,
+    },
+  }, { lead: meeting.lead, seats: [...extra.seats] })
+}
+
 /** Scrum timeboxes per sprint week. */
 const MINUTES_PER_WEEK = Object.freeze({
   capacity: CAPACITY_MINUTES, planning: PLANNING_MINUTES, refinement: HOUR_MINUTES,
@@ -174,7 +244,10 @@ export function scheduleMeeting(board, { sprint, team, kind, lead, at, mint }) {
   need(row.lead === lead, `only ${team}'s lead (${row.lead}) runs its meetings`)
   const id = mintId('meeting', next.meetings, mint)
   need(MEETING_RE.test(id), 'bad meeting id')
-  next.meetings[id] = { sprint, team, kind, lead, state: 'scheduled', scheduled_at: at }
+  next.meetings[id] = {
+    sprint, team, kind, lead, state: 'scheduled', scheduled_at: at,
+    invite: meetingInvite({ team, kind, lead }, id, 0, inviteSeats(next, team, lead)),
+  }
   return { id, board: next }
 }
 
@@ -610,6 +683,36 @@ function parseRoster(next, meeting, roster) {
   }
 }
 
+const GOAL_IN_TEXT = /goal-[0-9a-f]{6}/
+
+function stringFeedback(row) {
+  need(filled(row), 'feedback must be a list of text')
+  const goal = row.match(GOAL_IN_TEXT)?.[0]
+  return { text: row.trim(), ...(goal === undefined ? {} : { goal }) }
+}
+
+function namedFeedback(row) {
+  need(isGoalId(row?.goal) && filled(row?.text), 'feedback names a goal and the text')
+  return { goal: row.goal, text: String(row.text).trim() }
+}
+
+function parseFeedback(feedback) {
+  const rows = Array.isArray(feedback) ? feedback : []
+  return rows.map(row => (typeof row === 'string' ? stringFeedback(row) : namedFeedback(row)))
+}
+
+function sendBackFeedback(board, meeting, rows) {
+  let next = board
+  for (const row of rows) {
+    if (row.goal === undefined) continue
+    need(next.goals[row.goal] !== undefined, `goal is not on the board: ${row.goal}`)
+    next = reopenGoal(next, row.goal, {
+      by: meeting.lead, step: 'review', reason: row.text, at: meeting.held_at,
+    })
+  }
+  return next
+}
+
 /** Demo follow-ups captured during the joint Sprint Review. */
 function parseQuestions(questions) {
   const rows = Array.isArray(questions) ? questions : []
@@ -662,7 +765,9 @@ function review(next, meeting, record, options) {
   need(record.demo === undefined, 'the demos come from the roster; drop record.demo')
   const { roster, demo } = parseRoster(next, meeting, record.roster ?? [])
   const added = record.newGoals ?? []
-  const board = addReviewGoals(next, added, meeting.held_at, { required: true })
+  const addedBoard = addReviewGoals(next, added, meeting.held_at, { required: true })
+  const fed = parseFeedback(record.feedback ?? [])
+  const board = sendBackFeedback(addedBoard, meeting, fed)
   const goals = [...new Set([...roster.map(r => r.goal), ...added.map(g => g.goal)])]
   const out = {
     attendance: [...attendance],
@@ -672,7 +777,7 @@ function review(next, meeting, record, options) {
     demo,
     desires: clientDesires(board, goals),
     questions: parseQuestions(record.questions),
-    feedback: texts(record.feedback ?? [], 'feedback'),
+    feedback: fed.map(row => row.text),
     newGoals: added.map(g => g.goal),
     schedule: teamSchedule(board, meeting),
   }
@@ -754,7 +859,14 @@ export function holdMeeting(board, args) {
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
   const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats })
-  Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
+  const members = teamSeats(done.board, team)
+  members.add(by)
+  const summary = meetingSummary(meeting, id, { ...record, ...done.record }, {
+    tick: 0, seats: members,
+  })
+  const mark = { state: 'held', record: done.record, summary }
+  if (meeting.kind === 'daily') mark.updates = dailyEnvelopes(meeting, id, done.record, mint)
+  Object.assign(done.board.meetings[id], mark)
   return done.board
 }
 

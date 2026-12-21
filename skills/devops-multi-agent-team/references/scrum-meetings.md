@@ -12,7 +12,12 @@ is joint**: one review for the whole sprint, all teams together, hosted
 by one allocated lead. The team lead the sprint's allocation names
 (the team's manager seat) schedules that team's meetings with
 `meeting_schedule` and holds them with `meeting_hold`, recording who
-attended, how long it took and what it decided. Orchestration schedules
+attended, how long it took and what it decided. A scheduled meeting
+writes one `meeting.invite`; a held meeting writes one `meeting.summary`
+whose action items name seats of that team; a Daily Scrum also writes
+one `meeting.update` per developer update. Sprint Review feedback that
+names a goal sends that goal back to work. The lead assigns work on
+the team with `work_assign`. Orchestration schedules
 the first Sprint Planning when it spins up the board
 ([allocation-research.md](allocation-research.md)). A sprint's meetings
 and allocation are read at `devops://meetings/<sprint>`.

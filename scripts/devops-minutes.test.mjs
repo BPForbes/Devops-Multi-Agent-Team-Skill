@@ -53,6 +53,29 @@ const PLAN = {
   tasks: [{ goal: GOAL, job: 'coder', title: 'Fix it' }],
 }
 
+test('a held meeting writes one meeting.summary whose owners are team seats', () => {
+  const { board, sprint } = sprintBoard()
+  const { meeting } = hold(board, sprint, 'planning', PLAN)
+  assert.equal(meeting.invite.kind, 'meeting.invite')
+  assert.equal(meeting.summary.kind, 'meeting.summary')
+  assert.equal(meeting.summary.body.meeting, meeting.id)
+  for (const item of meeting.summary.body.action_items) {
+    assert.ok([LEAD, DEV, BA].includes(item.owner))
+  }
+})
+
+test('a held daily writes one meeting.update per developer update', () => {
+  const { board, sprint } = sprintBoard()
+  const planned = hold(board, sprint, 'planning', PLAN)
+  const daily = hold(planned.board, sprint, 'daily', {
+    attendees: [LEAD, DEV, BA],
+    updates: [{ agent: DEV, done: 'parser started', today: 'finish parser' }],
+  })
+  assert.equal(daily.meeting.updates.length, 1)
+  assert.equal(daily.meeting.updates[0].kind, 'meeting.update')
+  assert.equal(daily.meeting.updates[0].body.meeting, daily.id)
+})
+
 test('planning minutes name the team, lead, attendees, BA, record and client desires', () => {
   const { board, sprint } = sprintBoard()
   const { meeting } = hold(board, sprint, 'planning', PLAN)

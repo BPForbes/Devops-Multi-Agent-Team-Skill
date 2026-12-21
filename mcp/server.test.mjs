@@ -554,15 +554,30 @@ test('the board is never written through a symbolic link out of the project', as
   c.close()
 })
 
-test('only Orchestration, not a bound seat, may assign work', async () => {
+test('a bound seat that is not the team lead may not assign work', async () => {
   const root = tmp()
+  seedLead(root, 'team-1a2b3c', 'agent-0c0c0c')
+  seedMember(root, 'team-1a2b3c', 'agent-0a0a0a')
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_SEAT: 'agent-0a0a0a' } })
   const refused = await c.call('work_assign', {
     goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0a0a0a', team: 'team-1a2b3c',
     description: 'Fix the parser',
   })
   assert.equal(refused.isError, true)
-  assert.match(refused.text, /only Orchestration/)
+  assert.match(refused.text, /lead/)
+  c.close()
+})
+
+test('the team lead may assign work on that team', async () => {
+  const root = tmp()
+  seedLead(root, 'team-1a2b3c', 'agent-0a0a0a')
+  seedGoal(root, 'goal-3c9e41')
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_SEAT: 'agent-0a0a0a' } })
+  const assigned = await c.call('work_assign', {
+    goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0b0b0b', team: 'team-1a2b3c',
+    description: 'Fix the parser',
+  })
+  assert.notEqual(assigned.isError, true, assigned.text)
   c.close()
 })
 
@@ -996,6 +1011,23 @@ function seedLead(root, team, lead) {
   const board = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
   const teams = [...(board.allocations?.['sprint-0000a1']?.teams ?? []), { team, lead, goals: [] }]
   board.allocations = { ...board.allocations, 'sprint-0000a1': { teams } }
+  fs.writeFileSync(file, JSON.stringify(board))
+}
+
+function seedGoal(root, goal) {
+  const file = path.join(root, BOARD)
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  board.goals = { ...board.goals, [goal]: { title: 'Lint gate', state: 'ready', history: [] } }
+  fs.writeFileSync(file, JSON.stringify(board))
+}
+
+function seedMember(root, team, agent) {
+  const file = path.join(root, BOARD)
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  board.assignments = {
+    ...board.assignments,
+    'work-0000aa': { goal: 'goal-3c9e41', job: 'coder', agent, team, state: 'accepted' },
+  }
   fs.writeFileSync(file, JSON.stringify(board))
 }
 

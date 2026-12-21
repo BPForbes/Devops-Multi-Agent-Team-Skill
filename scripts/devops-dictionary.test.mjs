@@ -107,3 +107,13 @@ test('a trigger passes its context to the tool it starts', async () => {
     { phrase: 'need a package' })
   assert.equal(triggersFor('we need a package for this')[0].tool, 'package_request')
 })
+
+test('a phrase outside the team allocation starts no tool', async () => {
+  const { triggersFor } = await import('./devops-dictionary.mjs')
+  const [hit] = triggersFor('I am stuck on goal-3c9e41', {
+    seat: 'agent-0a0a0a', item: 'goal-3c9e41',
+    scope: { team: 'team-1a2b3c', goals: ['goal-aaaaaa'], work: [] },
+  })
+  assert.equal(hit.tool, null)
+  assert.match(hit.starts, /Out of this team allocation/)
+})

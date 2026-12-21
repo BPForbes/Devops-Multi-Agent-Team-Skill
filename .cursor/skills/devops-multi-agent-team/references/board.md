@@ -61,11 +61,11 @@ does not change the authors.
 
 ## Assigned work
 
-Orchestration gives a seat a piece of work on a goal with `work_assign`:
-the seat's job (coder, reviewer, qa, security, ...), its agent and team hash,
-and a description of what it has to do. Only an unbound server
-(Orchestration) may call it, and the server records
-`assigned_by: "orchestration"` itself. The seat sees its work with
+Orchestration, or a team's lead on that team, gives a seat a piece of work
+on a goal with `work_assign`: the seat's job (coder, reviewer, qa, security,
+...), its agent and team hash, and a description of what it has to do.
+The server records `assigned_by` as Orchestration or the lead. The seat
+sees its work with
 `devops://work/<agent>`, accepts it with `work_accept`, and reports it done with
 `work_complete`. Only the assigned seat can accept or complete its work, and
 completing requires accepting first. Given a `scope` (modules, files or

@@ -623,12 +623,26 @@ test('the joint Sprint Review demos Done features, records Q&A, and adds backlog
   assert.equal(reviewed.board.goals['goal-333333'].sprint, '')
   assert.equal(reviewed.board.meetings[reviewed.id].record.questions[0].answer, 'Yes, once.')
   assert.equal(reviewed.board.meetings[reviewed.id].record.roster[0].surface, 'terminal')
+  assert.equal(reviewed.board.meetings[reviewed.id].summary.kind, 'meeting.summary')
   const daily = { minutes: 5, attendees: [LEAD, DEV], record: { updates: [UPDATE] } }
   const after = meet(reviewed, 'daily', daily)
   assert.equal(after.board.meetings[after.id].state, 'held', 'dailies run all sprint')
   assert.throws(() => meet(reviewed, 'review', {
     attendees: [LEAD, BA], record: { businessAnalyst: BA, roster: [] },
   }), /already held its joint/)
+})
+
+test('Sprint Review feedback that names a goal sends that goal back to work', () => {
+  let state = meet(judgedBoard(), 'planning', { record: PLAN })
+  state = signedOff(state)
+  const record = {
+    businessAnalyst: BA, attendance: [LEAD, DEV, BA],
+    roster: [{ agent: DEV, goal: GOAL, kind: 'feature', surface: 'terminal' }],
+    feedback: [{ goal: GOAL, text: 'Show the key name' }],
+  }
+  const reviewed = meet(state, 'review', { attendees: [LEAD, DEV, BA], record })
+  assert.equal(reviewed.board.goals[GOAL].state, 'in_progress')
+  assert.deepEqual(reviewed.board.meetings[reviewed.id].record.feedback, ['Show the key name'])
 })
 
 test('a closed-pending goal is offered to the BA, never forced onto the roster or closed', () => {

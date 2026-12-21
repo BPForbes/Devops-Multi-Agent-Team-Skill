@@ -256,7 +256,7 @@ and a person word typed through a script.
 | `thread_resolve` | the team lead, the Business Analyst, QA, a reviewer, security, the assignee, Orchestration, the person (verified token) | the goal | - |
 | `version_check` | anyone | - | - |
 | `work_accept` | the assignee | the work row | - |
-| `work_assign` | Orchestration | - | - |
+| `work_assign` | the team lead, Orchestration | the named team | - |
 | `work_complete` | the assignee | the work row | - |
 | `work_decide` | the Business Analyst | the work row | - |
 

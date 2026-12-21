@@ -99,7 +99,7 @@ export const VERBS = Object.freeze({
   report_new_approach: row('none', 'ba'), bug_report: row('none', 'ba'),
   bug_issue: row('team', 'lead'), bug_filed: row('goal', 'lead'),
   work_decide: row('work', 'ba'), report_forward: row('none', 'orch'),
-  board_allow_same_team: row('none', 'orch'), work_assign: row('none', 'orch'),
+  board_allow_same_team: row('none', 'orch'), work_assign: row('team', 'lead', 'orch'),
   work_accept: row('work', 'assignee'), work_complete: row('work', 'assignee'),
   team_board_open: row('team', 'lead'), team_item_add: row('none', 'seat'),
   team_item_move: row('none', 'seat'), team_item_signoff: row('none', 'seat'),
