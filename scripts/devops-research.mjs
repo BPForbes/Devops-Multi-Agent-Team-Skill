@@ -219,6 +219,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-lend.mjs': 'people',
   'devops-lend.test.mjs': 'people',
   'devops-lend-words.test.mjs': 'people',
+  'devops-review-fallback.test.mjs': 'people',
   'devops-loans.mjs': 'people',
   'devops-progress.mjs': 'people',
   'devops-progress.test.mjs': 'people',

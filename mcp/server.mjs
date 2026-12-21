@@ -1529,6 +1529,7 @@ export const TOOLS = [
       const sent = boardChange(args, board => sendHandoff(board, {
         payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
         host: hostOf(args.caller), knownTeams: knownTeamsOf(args),
+        fallback: orch.fallbackFor(dirOf(args)),
       }))
       writeReceivingHandoff(args, args.payload, sent.id)
       afterHandoff(projectDir(args), args.payload)
@@ -1553,6 +1554,7 @@ export const TOOLS = [
         board: routeHandoff(board, {
           id: args.id, agent: args.agent, team: args.team, at: now(),
           mayJudge: orch.judgeFor(dirOf(args)), knownTeams: knownTeamsOf(args),
+          fallback: orch.fallbackFor(dirOf(args)),
         }),
       }))
       const payload = readBoard(args).handoffs[args.id].payload
@@ -2224,10 +2226,11 @@ export const TOOLS = [
         need(teamLead(board, args.team) === BOUND_SEAT,
           'only Orchestration or the team lead may assign work')
       }
-      const assigned = boardChange(args, board => {
+      const assigned = boardChange(args, given => {
         const by = BOUND_SEAT && BOUND_SEAT !== 'orchestration' ? BOUND_SEAT : 'orchestration'
         const judging = JUDGING_JOBS.has(args.job)
         const who = { team: args.team, agent: args.agent, job: args.job }
+        const board = orch.fallbackFor(dirOf(args))(given, { goal: args.goal, ...who, at: now() })
         const exempt = judging && isExempt(board, args.goal, who)
         const options = { exempt, team: args.team }
         need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, options),

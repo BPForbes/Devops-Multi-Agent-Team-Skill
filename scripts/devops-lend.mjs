@@ -44,7 +44,7 @@ export function crossLoans(board, known = []) {
     .map(({ seat, mark: { work, goal, job } }) => {
       const from = homeTeam(board, seat, { work, known })
       const { team } = board.assignments[work]
-      const to = team === from ? receivingTeam(board, { goal, job }) : team
+      const to = team === from ? receivingTeam(board, { goal, job }, known) : team
       return { seat, role: ownRole(board, seat, known), job, work, goal, from, to }
     })
     .filter(({ from, to }) => from !== undefined && to !== undefined && from !== to)

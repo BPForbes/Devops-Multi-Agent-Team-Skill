@@ -19,11 +19,15 @@ assign inside the receiving team.
 
 ## Same-team rule
 
-No item is judged by the team that authored it, and a judging hand-off must
+An item is judged by a team that did not author it, and a judging hand-off must
 name a different team from its sender. The board refuses a judge from an
-authoring team. The only exception is one Orchestration allowance for that
-goal and that team, recorded with a reason
-([board.md](board.md), Independence). Use it only when resources are low.
+authoring team, with two exceptions ([board.md](board.md), Independence):
+
+- the server's fallback: no other team has a seat for the job, and the named
+  member was never assigned the goal. Name that seat in `to`; the server checks
+  the board and records why. It takes no flag, and `reason` does not decide it;
+- one Orchestration allowance for that goal and that team, recorded with a
+  reason. Use it only when resources are low.
 
 ## Handoff policy: the receiving team answers
 

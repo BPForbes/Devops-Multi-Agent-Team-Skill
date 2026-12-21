@@ -49,6 +49,7 @@ import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
 import {
   dutyPlan, dutyView, idleSeats, lendIdle, lendSigner, mayJudge, mayJudgeAllowed, roleBalance,
+  withFallback,
 } from './devops-duty.mjs'
 import { isAgentId, isGoalId } from './devops-ids.mjs'
 import { buildMindMap, loadSaved, mindMapStatus } from './devops-mindmap.mjs'
@@ -618,6 +619,10 @@ export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {})
   if (exempt) return mayJudgeAllowed(board, id, goal, { known: seats, team })
   return mayJudge(board, id, goal, seats)
 }
+
+/** `withFallback` bound to the seats registered on the project's team boards. */
+export const fallbackFor = dest => (board, ask) =>
+  withFallback(board, ask, knownSeats(dest, board).seats)
 
 /** The seats with no open work and every seat, read from the board and team boards. */
 function seatsNow(dest) {

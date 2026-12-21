@@ -300,7 +300,32 @@ function useException(next, goal, judge, { at, by }) {
   if (!row.used_at) {
     Object.assign(row, { used_at: at, used_by: by, judge: judge.agent, job: judge.job })
   }
+  if (row.used_by === undefined) row.used_by = by
   if (row.item === undefined && judge.item !== undefined) row.item = judge.item
+}
+
+/**
+ * The board with a row that lets one seat of an authoring team judge
+ * `goal` in `job` because no other team can. The row is an exception already
+ * bound to that seat and job, so no other seat can use it.
+ */
+export function recordFallback(board, { goal, job, team, agent, reason, at }) {
+  const next = normalizeBoard(structuredClone(board))
+  next.exceptions.push({
+    goal, team, reason, at, fallback: true, judge: agent, job, used_at: at,
+  })
+  return next
+}
+
+/** True when a fallback row names this seat of `team` as judge of `goal` in `job`. */
+export const isFallbackJudge = (board, goal, { agent, team, job }) =>
+  (board.exceptions ?? []).some(row => row.fallback === true && row.goal === goal
+    && row.team === team && row.judge === agent && row.job === job)
+
+/** The board after `fallback` recorded the receiving judge where the rule needs it. */
+function withReceiver(board, payload, judge, { at, fallback }) {
+  if (typeof fallback !== 'function' || !FORWARD_JUDGING.has(payload.kind)) return board
+  return judge.agent === '' ? board : fallback(board, { goal: payload.goal, ...judge, at })
 }
 
 /** Refuses a judge from a team that authored this goal, unless Orchestration allowed it. */
@@ -480,8 +505,9 @@ function checkSentBack(board, payload, waivers) {
 }
 
 /**
- * Refuses a receiving seat that holds open work on the goal in any job but the
- * one this hand-off gives it: its own judging row is what the hand-off delivers (16.35).
+ * Refuses a receiving seat that was ever given other work than judging on the
+ * goal, or holds open work on it in any job but the one this hand-off gives
+ * it: its own judging row is what the hand-off delivers (16.35).
  */
 function assertNoWorkOn(board, payload) {
   const seat = payload.to?.agent ?? ''
@@ -489,6 +515,8 @@ function assertNoWorkOn(board, payload) {
   const busy = holdsOpenWork(board, seat, payload.goal, JUDGE_JOB[payload.kind])
   need(!busy, `${seat} holds open work on ${payload.goal}: `
     + 'a seat with work on a goal cannot review it')
+  need(!wasAssigned(board, seat, payload.goal), `${seat} was assigned work on ${payload.goal}: `
+    + 'a seat never reviews a goal it was assigned')
 }
 
 /** The kinds that pass a goal on after review: each needs its latest request reviewed. */
@@ -594,22 +622,8 @@ function checkHumanStep(board, payload) {
     `${payload.goal} has not passed research through security`)
 }
 
-/** Accepts a handoff from the seat that signed it; `host` is the signer's (16.37). */
-export function sendHandoff(board, { payload, caller, at, mint, waivers, host, knownTeams }) {
-  need(caller === payload.from.agent, 'only the sending seat can send its handoff')
-  need(
-    !JUDGING.has(payload.kind) || payload.to.agent !== payload.from.agent,
-    'a seat cannot hand judging work to itself',
-  )
-  need(board.goals[payload.goal] !== undefined, `goal is not on the board: ${payload.goal}`)
-  const judge = judgeOf(payload)
-  assertIndependent(board, payload, judge)
-  assertNoWorkOn(board, payload)
-  const allowSameTeam = isExempt(board, payload.goal, judge)
-  const reviewCommand = host === undefined ? undefined : hostReviewCommand(host)
-  const check = validateHandoff(payload, { allowSameTeam, reviewCommand })
-  need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
-  checkKnownTeam(board, payload, knownTeams)
+/** Refuses a hand-off whose earlier stages are not passed, or one send-back too many. */
+function checkStages(board, payload, waivers) {
   checkReviewed(board, payload)
   checkQaPassed(board, payload)
   checkResearched(board, payload)
@@ -617,16 +631,25 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host, k
   checkHumanStep(board, payload)
   checkReviewDecided(board, payload)
   checkSentBack(board, payload, waivers)
-  const next = normalizeBoard(structuredClone(board))
-  if (AUTHORING.has(payload.kind)) addAuthor(next, payload.goal, payload.from)
-  const id = mintId('handoff', next.handoffs, mint)
-  need(HANDOFF_RE.test(id), 'bad handoff id')
-  useException(next, payload.goal, judge, { at, by: id })
+}
+
+/** Refuses a hand-off with a bad judge, shape, team or stage. */
+function checkSend(board, { payload, waivers, host, knownTeams }, judge) {
+  assertIndependent(board, payload, judge)
+  assertNoWorkOn(board, payload)
+  const allowSameTeam = isExempt(board, payload.goal, judge)
+  const reviewCommand = host === undefined ? undefined : hostReviewCommand(host)
+  const check = validateHandoff(payload, { allowSameTeam, reviewCommand })
+  need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkKnownTeam(board, payload, knownTeams)
+  checkStages(board, payload, waivers)
+}
+
+/** What hand-off `id` changes on its goal in `next`: a send-back, the blame. */
+function applyToGoal(next, payload, { id, caller, at }) {
   const stage = SEND_BACK_STAGE[payload.kind]
   if (stage !== undefined && HANDOFF_KINDS[payload.kind]?.to === 'coder') {
-    returnToCoder(next, payload.goal, {
-      by: caller, stage, reason: payload.reason, at,
-    })
+    returnToCoder(next, payload.goal, { by: caller, stage, reason: payload.reason, at })
   }
   if (payload.blame) {
     recordBlame(next, {
@@ -634,6 +657,29 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host, k
       blamed: payload.blame, by: caller, reason: payload.reason, handoff: id,
     })
   }
+}
+
+/**
+ * Accepts a handoff from the seat that signed it; `host` is the signer's
+ * (16.37) and `fallback` the server's same-team rule (withFallback in duty).
+ */
+export function sendHandoff(given, args) {
+  const { payload, caller, at, mint, host, fallback } = args
+  need(caller === payload.from.agent, 'only the sending seat can send its handoff')
+  need(
+    !JUDGING.has(payload.kind) || payload.to.agent !== payload.from.agent,
+    'a seat cannot hand judging work to itself',
+  )
+  need(given.goals[payload.goal] !== undefined, `goal is not on the board: ${payload.goal}`)
+  const judge = judgeOf(payload)
+  const board = withReceiver(given, payload, judge, { at, fallback })
+  checkSend(board, args, judge)
+  const next = normalizeBoard(structuredClone(board))
+  if (AUTHORING.has(payload.kind)) addAuthor(next, payload.goal, payload.from)
+  const id = mintId('handoff', next.handoffs, mint)
+  need(HANDOFF_RE.test(id), 'bad handoff id')
+  useException(next, payload.goal, judge, { at, by: id })
+  applyToGoal(next, payload, { id, caller, at })
   next.handoffs[id] = {
     payload,
     state: payload.to.agent === '' ? 'unrouted' : 'sent',
@@ -683,7 +729,8 @@ function assertMayJudge(board, payload, judge, mayJudge) {
 }
 
 /** The orchestrator picks the receiving seat for an unrouted handoff. */
-export function routeHandoff(board, { id, agent, team, at, mayJudge, knownTeams }) {
+export function routeHandoff(given, { id, agent, team, at, mayJudge, knownTeams, fallback }) {
+  let board = given
   need(board.handoffs[id] !== undefined, `unknown handoff: ${id}`)
   checkLeadOk(board.handoffs[id], id)
   checkLatestRequest(board, id)
@@ -695,6 +742,7 @@ export function routeHandoff(board, { id, agent, team, at, mayJudge, knownTeams 
   payload.to.team = team
   need(payload.to.agent !== payload.from.agent, 'a seat cannot hand judging work to itself')
   const judge = judgeOf(payload)
+  board = withReceiver(board, payload, judge, { at, fallback })
   assertIndependent(board, payload, judge)
   assertNoWorkOn(board, payload)
   assertMayJudge(board, payload, judge, mayJudge)
@@ -1058,9 +1106,10 @@ export function holdsOpenWork(board, agent, goal, job) {
   return workInbox(board, agent).some(w => w.goal === goal && w.job !== job)
 }
 
-/** True when the seat holds open build work on `goal`: coding or research, not judging. */
-export function holdsBuildWork(board, agent, goal) {
-  return workInbox(board, agent).some(w => w.goal === goal && !JUDGING_JOBS.has(w.job))
+/** True when the seat was ever given work on `goal` that is not judging, whatever became of it. */
+export function wasAssigned(board, agent, goal) {
+  return Object.values(board.assignments ?? {})
+    .some(w => w.goal === goal && w.agent === agent && !JUDGING_JOBS.has(w.job))
 }
 
 export function ownWork(board, id, agent) {

@@ -46,8 +46,8 @@ The team lead delegates and also works. The lead hands items to pod seats
 through Assignment, and takes items of its own. The lead's own items enter the
 same queue, follow the same states, count against the same limits, and obey
 the same independence rules as any seat's. Writing an item does not give the
-lead authority over it: the lead's code is reviewed by another team, never by
-the lead's pod.
+lead authority over it: the lead's code is reviewed by another team, and by a
+member of the lead's pod only under the fallback of 16.11.
 
 Work seats keep primary and secondary jobs (the existing model in
 `role-identity.md`). A seat has one **primary** job and may take
@@ -101,8 +101,9 @@ per seat. The server then matches items to seats:
 4. Fairness. Among eligible seats, the seat that has been idle longest
    wins. Among eligible items, the lowest `priority` then oldest
    `created_tick` wins, so nothing starves.
-5. Independence. Review, QA and security never go to the seat that coded
-   the item, or to a seat in the same team (as now).
+5. Independence. Review, QA and security never go to a seat that was assigned
+   the item. They go to another team; a member of the same team takes them only
+   when no other team can (16.11).
 
 An assignment is an `Assignment` envelope with a lease (section 4).
 The lead may be an assignee. A lead's own item is an ordinary item: the
@@ -245,7 +246,9 @@ one at review, QA or Security still counts: it can be sent back. The client's
 signature is not waited for, since it comes after the Sprint Review; $p_t$ alone
 says when a team is finished and the loop may end. A loan's row does not count
 for the team that lent the seat. A team with nothing allocated, or a seat on no
-team, may help. Judging no team is allocated to is the building team's work.
+team, may help. Judging that no team is allocated to, or whose team has no live
+seat for it, is the building team's work: 16.11 says which of its members may
+judge.
 
 1. `own-team`: an unowned task of its role on its own team.
 2. `busiest-team`: the same, on the team with the most work per working seat,
@@ -771,7 +774,8 @@ matters: building assignment and gates on advisory identity and then retrofittin
 credentials is the expensive order.
 
 **Q13. Lead's own work and independence.** Default: the lead's code is judged
-by another team, exactly as any seat's, and the lead's pod never reviews it.
+by another team, exactly as any seat's, and the lead's pod reviews it only
+under the fallback of 16.11.
 Question: is that acceptable when a pod has only one reviewer? If not, the
 alternative is a cross-pod reviewer, which means the lead's work waits for
 another pod's capacity. Why it matters: this decides whether a small pod can
@@ -935,6 +939,30 @@ same change.
 - The same rule governs code review: a team member may review another team
   member's code when it is not on that member's task space.
 
+**Built (S-69; the client, 2026-12-21).** For review, QA and Security:
+
+1. A seat that wrote the goal, or was ever assigned work on it that is not
+   judging (`wasAssigned`: any row, released or declined too), never judges it.
+   No fallback or allowance changes that.
+2. A seat of another team judges it: the allocated judging team, else an idle
+   seat of a team with its entire work done (4.1b).
+3. Only when no such seat exists may a member of the authoring team judge it.
+   The member is live, is not the lead, was never assigned the goal and has not
+   judged it. So one seat still never reviews and tests the same goal.
+
+`fallbackReason` (`devops-duty.mjs`) decides rule 3 from the board and the team
+boards alone; no caller can claim it. The allocated judging team counts while
+it has a live seat that may take the job, or did it before a send-back: a busy
+one is waited for. The server asks at `work_assign`, `handoff_send`,
+`handoff_route` and each duty loan, and records the answer (`recordFallback`)
+in `board.exceptions`: `fallback: true`, `goal`, `job`, `judge`, `team`, `at`
+and the `reason` no other team was available. The row is bound to that seat and
+job, and every later check reads it through `isExempt`. The Done chain
+(`verdictGaps`) accepts a seat so recorded, or one lent by a `seat-lend` to
+judge the goal, where it otherwise asks for the allocated team; a lent judge
+acts and signs only for its loan's goal and job. `work_reassign` does not use
+the fallback.
+
 ### 16.13 Round 4 decisions
 
 1. **Online resources at every aid step.** Any request for aid includes an
@@ -1034,8 +1062,8 @@ skill protocol, seats and the mod obey the human.
 
 ### 16.18 Contract notes for the board, duty and sign-off code
 
-- Duty: a judging job goes to a team that did not author the goal; a seat with
-  no known team refuses, since independence cannot be shown. A judging row the seat
+- Duty: a judging job goes to a team that did not author the goal (its own
+  member only by 16.11's fallback); a seat with no known team refuses, since independence cannot be shown. A judging row the seat
   already holds does not disqualify it, because independence is about authorship.
 - Sign-off: a BA step signs over an open reported bug only with `override` and a
   reason. A hold or denial blocks merge-ok on that step until the BA's next scan.
@@ -1525,14 +1553,17 @@ payload does not repeat them. `sendHandoff` leaves the request unrouted until
 Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
 (`fenceFields`).
 
-**Judging.** `mayJudge` refuses a seat holding open build work (coding or
-research) on the goal. The seat's own judging row is the assignment the hand-off
-delivers. A routed hand-off refuses a receiving seat that holds open work on the
-goal in any job but the one it is handed (`assertNoWorkOn`). A same-team
-allowance (`allowSameTeam`) never covers a seat with work on the goal.
+**Judging.** `mayJudge` refuses a seat ever assigned build work (coding or
+research) on the goal, finished or not. The seat's own judging row is the
+assignment the hand-off delivers. A judging hand-off, sent or routed, refuses
+such a receiving seat, and one that holds open work on the goal in any job but
+the one it is handed (`assertNoWorkOn`). A same-team allowance
+(`allowSameTeam`) or fallback (16.11) never covers a seat with work on the goal.
 
 **Same-team review.** The reason `busy` (`BUSY_REASON`) is accepted only with
 `by: 'orchestration'`; the MCP tool `board_allow_same_team` is Orchestration only.
+The server's own fallback (16.11) needs no allowance and takes no reason from a
+caller.
 
 **Security sign-off record.** A `security-signoff` (clear or blocked) carries
 `security_review`: `method` (the host command, or `no host command`), `date` (UTC),
@@ -1727,7 +1758,8 @@ check then narrows it to the lead, or a non-author member (decision 6).
 **Judge check at routing.** `routeHandoff` takes the duty predicate as
 `mayJudge` (the server passes `judgeFor`, as the permission guard does; the
 board does not import duty). For a forward judging kind it refuses a seat that
-may not judge the goal, under a same-team allowance by `mayJudgeAllowed`. A
+may not judge the goal, under a same-team allowance or a fallback the server
+recorded (16.11) by `mayJudgeAllowed`. A
 seat whose coder row is done is now refused when routed, not later at its
 verdict.
 

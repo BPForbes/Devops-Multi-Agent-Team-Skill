@@ -11,7 +11,8 @@ then opens the sprint, the team boards and the work. Rules:
 It reuses the allocation planner ([allocation-research.md](allocation-research.md)):
 each task becomes one stream, so every rule there holds. No team judges its
 own work, review comes from another team, and the final QA and Security run
-on teams that author nothing.
+on teams that author nothing. On the board, a member of the same team judges
+only when no other team can ([board.md](board.md), Same-team fallback).
 
 ## 1. Draft (`autopilot_draft`, Orchestration)
 
