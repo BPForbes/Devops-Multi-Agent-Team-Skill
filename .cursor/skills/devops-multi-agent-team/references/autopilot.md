@@ -103,10 +103,10 @@ sprint the same way, carrying each module's team over
 
 ## 6. Agent teams
 
-With Claude Code agent teams on (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`),
-the reply and `loop_status` carry `team`: up to 5 teammates chosen by demand,
-the role a goal's stage calls for first, and the roles past the cap as
-`deferred` with their stage. The Orchestrator, as the team's lead:
+With agent teams on (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or
+`DEVOPS_AGENT_TEAMS=1`), the reply and `loop_status` carry `team`: one
+teammate per team, up to 5, and teams past the cap as `deferred`. The
+Orchestrator:
 
 1. creates the team and spawns each teammate with the Agent tool, its `name`,
    its `type` (`plugin`, or `installed` when the agents were copied into
@@ -114,14 +114,15 @@ the role a goal's stage calls for first, and the roles past the cap as
    `DEVOPS_TEAM`);
 2. mirrors the board's work into the shared task list: one task per work item
    (`work-xxxxxx` in the subject) and one per goal's done (`goal-xxxxxx`);
-3. keeps at most 5 teammates, and spawns a deferred role when its stage comes
-   (read `team` again from `loop_status`).
+3. keeps at most 5 teammates, and starts a deferred team when a slot frees
+   (read `team` again from `loop_status`). Each teammate then starts one
+   subagent per seat on its team.
 
-The plugin's team hooks hold the tasks to the board: a task the board would
-not close stays open, a task for a role with no teammate is rolled back, and a
-teammate holding accepted work keeps working (`docs/orchestrator-design.md`
-16.33). With teams off, `team` is the launch list and the subagent launch
-above applies. Limits:
+The team hooks hold the tasks to the board: a task the board would not
+close stays open, a task for a team past the cap or a role with no seat
+is rolled back, and a team holding accepted work keeps working
+(`docs/orchestrator-design.md` 16.33). With teams off, `team` is the
+launch list and the subagent launch above applies. Limits:
 
 - teammates need an interactive session; a headless (`-p`) run starts them
   as ordinary subagents;

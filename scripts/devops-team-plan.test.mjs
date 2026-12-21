@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import {
-  MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan, teammateName,
+  MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan, teamTeammateName,
 } from './devops-autopilot.mjs'
 import { assignWork, emptyBoard } from './devops-board.mjs'
-import { dutyPlan, roleBalance } from './devops-duty.mjs'
+import { dutyPlan } from './devops-duty.mjs'
+import { validateEnvelope } from './devops-envelopes.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
-import { leadBriefLine, roleEntry } from './devops-roles.mjs'
+import { leadBriefLine } from './devops-roles.mjs'
 import { decide, idsOf, parseInput } from './devops-team-gate.mjs'
 
 const BA = 'agent-0b0b0b'
@@ -57,80 +58,59 @@ const plan = (fixture, options = {}) => teamPlan(fixture.board, fixture.loop, {
   known: fixture.known, enabled: true, ...options,
 })
 
-test('a team plan holds at most five teammates and defers the rest with their stage', () => {
+test('a team plan starts one teammate per team, at most five, and defers the rest', () => {
   const fixture = allocated()
+  const teams = fixture.board.allocations[fixture.sprint].teams
   const out = plan(fixture)
   assert.equal(out.mode, 'team')
-  assert.equal(out.teammates.length, MAX_TEAMMATES)
-  assert.ok(out.deferred.length > 0, 'two teams with judges need more than five')
-  for (const entry of out.deferred) assert.equal(entry.stage, roleEntry(entry.role).flow.stage)
-  assert.equal(plan(fixture, { cap: 9 }).teammates.length, MAX_TEAMMATES, 'the cap never rises')
+  assert.equal(out.teammates.length, Math.min(MAX_TEAMMATES, teams.length))
+  assert.equal(out.deferred.length, Math.max(0, teams.length - MAX_TEAMMATES))
+  assert.equal(plan(fixture, { cap: 9 }).teammates.length, Math.min(MAX_TEAMMATES, teams.length))
   assert.equal(plan(fixture, { cap: 2 }).teammates.length, 2)
+  assert.equal(plan(fixture, { cap: 2 }).deferred.length, teams.length - 2)
 })
 
-/** Gives `job` work on the first `count` goals to the first seat of `team` holding it. */
-function judgeAll(fixture, { job, team, count }) {
-  const seat = fixture.known.find(each => each.team === team && each.roles.includes(job))
-  let { board } = fixture
-  const ids = []
-  for (const goal of Object.keys(board.goals).slice(0, count)) {
-    const made = assignWork(board, {
-      goal, job, agent: seat.agent, team, description: job, by: 'orchestration', at: AT,
-      mint: fixture.mint,
-    })
-    board = made.board
-    ids.push(made.id)
+test('each team teammate is named from the team hash and bound to its lead', () => {
+  const fixture = allocated()
+  const team = plan(fixture).teammates[0]
+  assert.equal(team.name, teamTeammateName(team.team))
+  assert.deepEqual(team.env, { DEVOPS_SEAT: team.seat, DEVOPS_TEAM: team.team })
+  assert.ok(team.prompt.endsWith(`\n${leadBriefLine(team.team)}`)
+    || team.prompt.includes(leadBriefLine(team.team)))
+  assert.match(team.prompt, /Start one subagent per seat/)
+  assert.ok(team.seats.length > 0)
+  for (const seat of team.seats) {
+    assert.deepEqual(seat.env, team.env, 'Route A: subagents act through the lead')
   }
-  return { ...fixture, board, ids }
-}
-
-const teamOf = (fixture, role) => fixture.known.find(seat => seat.roles.includes(role)).team
-
-test('the role whose stage a goal is in comes first, then the largest demand gap', () => {
-  const fixture = allocated()
-  const [first, second] = fixture.board.allocations[fixture.sprint].teams.map(row => row.team)
-  const extra = { agent: 'agent-0c0c0c', team: first, teams: [first], roles: ['coder'] }
-  const known = [...fixture.known, { ...extra, lead: false }]
-  const out = teamPlan(fixture.board, fixture.loop, { known, enabled: true, cap: 3 })
-  assert.deepEqual(out.teammates.map(each => each.role), ['researcher', 'researcher', 'coder'],
-    'backlog goals call researchers before any demand')
-  assert.equal(out.teammates[2].team, second, 'the coder short of a seat comes first')
-  assert.deepEqual(out.deferred[0], { team: first, role: 'coder', stage: 'implement' })
-  const gaps = roleBalance(fixture.board, { known })
-  const gapOf = team => gaps.find(entry => entry.team === team && entry.role === 'coder').gap
-  assert.ok(gapOf(second) > gapOf(first))
 })
 
-test('each teammate is named, typed and briefed from the role registry', () => {
+test('seat.setup and seat.profile envelopes pass validateEnvelope', () => {
   const fixture = allocated()
-  const coder = plan(fixture).teammates.find(each => each.role === 'coder')
-  const short = coder.team.replace('team-', '')
-  assert.equal(coder.name, `coder-${short}`)
-  assert.deepEqual(coder.type, {
-    plugin: 'devops-multi-agent-team:devops-coder', installed: 'devops-coder',
-  })
-  assert.deepEqual(coder.env, { DEVOPS_SEAT: coder.seat, DEVOPS_TEAM: coder.team })
-  const { sprint } = roleEntry('coder')
-  assert.match(coder.prompt, new RegExp(`Meetings: ${sprint.meetings.join(', ')}\\.`))
-  for (const kind of [...sprint.handoffs.sends, ...sprint.handoffs.receives]) {
-    assert.ok(coder.prompt.includes(kind), `the brief names the ${kind} handoff`)
+  const team = plan(fixture).teammates[0]
+  assert.equal(validateEnvelope(team.setup).ok, true)
+  assert.equal(team.setup.kind, 'seat.setup')
+  assert.ok(team.profiles.length === team.seats.length)
+  for (const profile of team.profiles) {
+    const checked = validateEnvelope(profile, { lead: team.seat, seats: team.seats.map(s => s.agent) })
+    assert.equal(checked.ok, true, checked.errors.join('; '))
   }
-  assert.match(coder.prompt, /Goals: goal-[0-9a-f]{6} \(/)
 })
 
-test('only a lead teammate is pointed at the team lead brief', () => {
+test('three teams of four roles start three teammates carrying twelve seats', () => {
   const fixture = allocated()
-  const team = teamOf(fixture, 'coder')
-  const members = fixture.known.filter(seat => seat.team !== team || seat.lead)
-  const out = plan({ ...fixture, known: members })
-  const lead = out.teammates.find(each => each.team === team && each.role === 'coder')
-  assert.ok(members.find(seat => seat.agent === lead.seat).lead, 'the lead holds the coder seat')
-  assert.ok(lead.prompt.endsWith(`\n${leadBriefLine(team)}`))
-  const others = plan(fixture).teammates.filter(each => !fixture.known
-    .find(seat => seat.agent === each.seat)?.lead)
-  assert.ok(others.length > 0)
-  for (const each of others) assert.equal(each.prompt.includes('devops_brief role'), false)
-  assert.ok(out.teammates.every(each => each.role !== 'team-lead'), 'the brief is not a role')
+  const teams = fixture.board.allocations[fixture.sprint].teams.slice(0, 3)
+  const known = teams.flatMap((row, index) => [0, 1, 2, 3].map(n => ({
+    agent: n === 0 ? row.lead : `agent-${(index + 1).toString(16)}${n}a1a1`.slice(0, 12),
+    team: row.team, teams: [row.team], roles: n === 0 ? ['manager', 'coder'] : ['coder'],
+    lead: n === 0,
+  })))
+  const board = {
+    ...fixture.board,
+    allocations: { [fixture.sprint]: { teams } },
+  }
+  const out = teamPlan(board, fixture.loop, { known, enabled: true })
+  assert.equal(out.teammates.length, 3)
+  assert.equal(out.teammates.reduce((sum, team) => sum + team.seats.length, 0), 12)
 })
 
 test('each lead in the launch list gets the same line pointing at its brief', () => {
@@ -212,37 +192,51 @@ test('the team gate allows what it cannot read', () => {
     { goal: 'goal-00ef12', work: 'work-00abcd' })
 })
 
-test('the team gate rolls back a task for a role no teammate holds', (t) => {
-  const flag = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
+test('the team gate rolls back a task for a team past the cap', (t) => {
+  const flag = 'DEVOPS_AGENT_TEAMS'
   const saved = process.env[flag]
   delete process.env[flag]
   t.after(() => {
     if (saved === undefined) delete process.env[flag]
     else process.env[flag] = saved
   })
-  const busy = judgeAll(planned(), { job: 'security', team: teamOf(planned(), 'security') })
-  const judged = judgeAll(busy, { job: 'qa', team: teamOf(busy, 'qa'), count: 1 })
-  const { deferred } = plan(judged)
-  assert.ok(deferred.some(entry => entry.role === 'qa'), 'five larger needs push QA out')
-  const work = judged.ids[0]
-  const input = { task_id: '2', task_subject: `${work} qa` }
-  assert.equal(gate(judged, 'TaskCreated', input), undefined, 'agent teams are off')
+  const fixture = planned()
+  const teams = fixture.board.allocations[fixture.sprint].teams
+  const extra = { team: 'team-ffffff', lead: 'agent-ffffff', goals: [] }
+  const padded = [...teams]
+  while (padded.length < MAX_TEAMMATES) padded.push({ ...extra, team: `team-ffff0${padded.length}` })
+  padded.push(extra)
+  const seat = fixture.known[0]
+  const goal = Object.keys(fixture.board.goals)[0]
+  const made = assignWork(fixture.board, {
+    goal, job: 'coder', agent: seat.agent, team: seat.team, description: 'coder',
+    by: 'orchestration', at: AT, mint: fixture.mint,
+  })
+  made.board.assignments[made.id].team = extra.team
+  const board = {
+    ...made.board,
+    allocations: { [fixture.sprint]: { teams: padded } },
+  }
+  const capped = { ...fixture, board }
+  const input = { task_id: '2', task_subject: `${made.id} coder` }
+  assert.equal(gate(capped, 'TaskCreated', input), undefined, 'agent teams are off')
   process.env[flag] = '1'
-  const refused = gate(judged, 'TaskCreated', input)
-  assert.match(refused, /no teammate in this sprint's team plan holds qa on team-/)
-  const security = busy.ids[0]
-  assert.equal(gate(judged, 'TaskCreated', { task_subject: `${security} scan` }), undefined)
+  assert.match(gate(capped, 'TaskCreated', input), /waits past the teammate cap/)
 })
 
-test('the team gate keeps a teammate working while it holds accepted work', () => {
+test('the team gate keeps a teammate working while a seat holds accepted work', () => {
   const fixture = planned()
-  const coder = plan(fixture).teammates.find(each => each.role === 'coder')
-  const row = Object.entries(fixture.board.assignments)
-    .find(([, each]) => each.agent === coder.seat)
-  assert.equal(gate(fixture, 'TeammateIdle', { teammate_name: coder.name }), undefined)
-  fixture.board.assignments[row[0]].state = 'accepted'
-  const kept = gate(fixture, 'TeammateIdle', { teammate_name: coder.name })
-  assert.match(kept, new RegExp(`still holds accepted work: ${row[0]}`))
+  const team = plan(fixture).teammates[0]
+  const seat = fixture.known.find(each => each.team === team.team)
+  const goal = Object.keys(fixture.board.goals)[0]
+  const made = assignWork(fixture.board, {
+    goal, job: 'coder', agent: seat.agent, team: team.team, description: 'coder',
+    by: 'orchestration', at: AT, mint: fixture.mint,
+  })
+  fixture.board = made.board
+  fixture.board.assignments[made.id].state = 'accepted'
+  const kept = gate(fixture, 'TeammateIdle', { teammate_name: team.name })
+  assert.match(kept, new RegExp(`still holds accepted work: ${made.id}`))
 })
 
 test('autopilot.md keeps no team inside a team and lets a teammate start subagents', () => {
@@ -260,7 +254,7 @@ test('the team gate keeps an idle teammate working while the duty plan has work 
   const fixture = planned()
   const [duty] = dutyPlan(fixture.board, undefined, { known: fixture.known })
   const seat = fixture.known.find(each => each.agent === duty.seat)
-  const name = teammateName(seat.roles[0], seat.team)
+  const name = teamTeammateName(seat.team)
   const kept = gate(fixture, 'TeammateIdle', { teammate_name: name })
   assert.match(kept, new RegExp(`is idle while ${duty.goal} needs ${duty.job} work`))
   const done = { ...fixture, loop: { ...fixture.loop, state: 'satisfied' } }

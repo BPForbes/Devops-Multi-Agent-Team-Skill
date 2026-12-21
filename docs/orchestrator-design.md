@@ -1379,35 +1379,27 @@ the same frontmatter and body for each host: `.claude/agents/*.md`,
 
 ## 16.33 Sprint agent teams
 
-When the session has Claude Code agent teams on
-(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, which setup writes into
-`.claude/settings.local.json`), `teamPlan` in `scripts/devops-autopilot.mjs`
-chooses who to start for the loop's latest sprint. `loop_status` returns it
-as `team`, and `autopilot_allocate` too when teams are on. With teams off,
-`team` is the subagent launch list (`mode: 'subagents'`).
+When the session has agent teams on
+(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or `DEVOPS_AGENT_TEAMS=1`),
+`teamPlan` in `scripts/devops-autopilot.mjs` chooses who to start for the
+loop's latest sprint. `loop_status` returns it as `team`, and
+`autopilot_allocate` too when teams are on. With teams off, `team` is the
+subagent launch list (`mode: 'subagents'`).
 
 A teammate can start subagents (`docs/epic12-nesting.md`). "No nested
 teams" means no team inside a team. It does not stop a teammate from
 starting one subagent per role or seat on its own team.
 
-**Choice.** The candidates are the (team, role) pairs of the sprint's
-allocation rows, in this order: every role whose stage a goal is in now
-(`stageRoles` in `devops-duty.mjs`), then open demand by the largest
-`roleBalance` gap, then the required roles (`REQUIRED_ROLES` less the BA,
-who is the loop's) that a row has goals for. At most `MAX_TEAMMATES` (5)
-are chosen; the rest are listed as `deferred` with the flow stage that will
-need them, and the Orchestrator spawns a deferred role when that stage
-comes.
+**Choice.** One teammate per allocation row of the latest sprint, in row
+order. At most `MAX_TEAMMATES` (5) start; teams past the cap wait in
+`deferred`. With $k$ teams the plan starts $\min(5, k)$ teammates.
 
-**Teammate.** Each has a `name` (`<role>-<team hash without team->`), its
-role, team and seat (`seatFor`: a member in that role, the lead only when no
-member is), its `type` (`devops-multi-agent-team:devops-<stem>` from the
-plugin, `devops-<stem>` when installed into `.claude/agents`), a `prompt`
-built from the role registry (description, the sprint's goals for that role
-on that team, its meetings, handoffs, feedback routes and gate), and the
-seat binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`). Route A binds the teammate
-to the lead seat; its subagents act through that binding
-(`docs/epic12-seat-binding.md`).
+**Teammate.** Each has a `name` (`team-<team hash without team->`), the
+team, the lead seat, a `prompt` that tells it to start one subagent per
+seat, the lead binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`), the seat list,
+and `seat.setup` plus one `seat.profile` per seat, each checked by
+`validateEnvelope`. Route A binds the teammate to the lead seat; its
+subagents act through that binding (`docs/epic12-seat-binding.md`).
 
 **Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
 `hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;
@@ -1418,8 +1410,8 @@ on stderr) when:
 | Event | Refuses |
 |-------|---------|
 | `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, or a lead step missing its Review, QA or Security verdicts, each unless the client waived that gate); a work row that is not accepted. |
-| `TaskCreated` | a task for a work row whose role no teammate in the plan holds on that team. |
-| `TeammateIdle` | a teammate going idle while its seat holds accepted work. |
+| `TaskCreated` | a task for a work row whose team waits past the cap, or whose team has no seat in that role. |
+| `TeammateIdle` | a team teammate going idle while any of its seats holds accepted work. |
 
 Anything it cannot read, or a project with no loop, is allowed. The board's
 words (`goal_done`, `goal_signoff`, the retrospective that closes a sprint,

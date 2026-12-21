@@ -17,6 +17,7 @@ const BLOCK = 2
 const GOAL_RE = /\bgoal-[0-9a-f]{6}\b/
 const WORK_RE = /\bwork-[0-9a-f]{6}\b/
 const TEAMMATE_RE = /^([a-z][a-z-]*)-([0-9a-f]{6})$/
+const TEAM_TEAMMATE_RE = /^team-([0-9a-f]{6})$/
 const TASK_FIELDS = ['task_subject', 'task_description', 'task_id', 'subject', 'description']
 const DONE_STATES = new Set(['accepted', 'done'])
 
@@ -60,14 +61,44 @@ function onTaskCreated(state, input) {
   const row = work === undefined ? undefined : normalizeBoard(state.board).assignments[work]
   if (row === undefined) return undefined
   const plan = teamPlan(state.board, state.loop, { known: state.known, enabled: true })
-  const seated = plan.teammates.some(each => each.role === row.job && each.team === row.team)
+  const team = plan.teammates.find(each => each.team === row.team)
+  if (team === undefined) {
+    return `team ${row.team} waits past the teammate cap: leave ${work} on the board`
+  }
+  const seated = (team.seats ?? []).some(seat => seat.role === row.job || seat.agent === row.agent)
   if (seated) return undefined
-  return `no teammate in this sprint's team plan holds ${row.job} on ${row.team}: `
-    + `leave ${work} on the board until that role's stage comes and it is spawned`
+  return `no seat on ${row.team} holds ${row.job}: `
+    + `leave ${work} on the board until that seat is started`
+}
+
+function idleSeats(state, team) {
+  const members = new Set((state.known ?? [])
+    .filter(entry => (entry.teams ?? [entry.team]).includes(team))
+    .map(entry => entry.agent))
+  return Object.entries(normalizeBoard(state.board).assignments)
+    .filter(([, row]) => members.has(row.agent) && row.state === 'accepted')
+    .map(([id]) => id)
 }
 
 function onTeammateIdle(state, input) {
-  const parts = String(input.teammate_name ?? '').match(TEAMMATE_RE)
+  const name = String(input.teammate_name ?? '')
+  const teamMatch = name.match(TEAM_TEAMMATE_RE)
+  if (teamMatch !== null) {
+    const team = `team-${teamMatch[1]}`
+    const open = idleSeats(state, team)
+    if (open.length > 0) {
+      return `${name} still holds accepted work: ${open.join(', ')}; `
+        + 'finish it, or hand it back on the board'
+    }
+    const members = (state.known ?? [])
+      .filter(entry => (entry.teams ?? [entry.team]).includes(team))
+    for (const entry of members) {
+      const refused = dutyRefusal(state, name, entry.agent)
+      if (refused !== undefined) return refused
+    }
+    return undefined
+  }
+  const parts = name.match(TEAMMATE_RE)
   if (parts === null) return undefined
   const [, role, short] = parts
   const seat = seatFor(state.board, { team: `team-${short}`, role, known: state.known })
@@ -75,10 +106,10 @@ function onTeammateIdle(state, input) {
     .filter(([, row]) => seat !== undefined && row.agent === seat && row.state === 'accepted')
     .map(([id]) => id)
   if (open.length > 0) {
-    return `${input.teammate_name} (${seat}) still holds accepted work: ${open.join(', ')}; `
+    return `${name} (${seat}) still holds accepted work: ${open.join(', ')}; `
       + 'finish it, or hand it back on the board'
   }
-  return dutyRefusal(state, input.teammate_name, seat)
+  return dutyRefusal(state, name, seat)
 }
 
 /** Keeps an idle seat working while the duty plan has work for it (16.36). */
