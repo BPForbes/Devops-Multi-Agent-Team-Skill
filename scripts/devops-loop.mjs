@@ -143,9 +143,13 @@ function stalled(loop) {
     && recent.every(report => report.done.length === 0)
 }
 
-/** The step once the client signed: none only when loopDone holds, else wait for what is left. */
+/**
+ * The step once the client signed: none only when loopDone holds, else wait
+ * for what is left. `teamsOpen` (teams below p_t = 1) is reported but never
+ * blocks: a signed client outranks open goals.
+ */
 function endStep({ missingHeads = [], workOpen = [], teamsOpen = [], main }, wait) {
-  const { done, blockers } = loopDone({ workOpen, missingHeads, teamsOpen, signed: true })
+  const { done, blockers } = loopDone({ workOpen, missingHeads, signed: true })
   if (done) return { action: 'none', reason: 'the client is satisfied' }
   return { ...wait(blockers[0]), workOpen, missingHeads, teamsOpen, main }
 }

@@ -1391,6 +1391,15 @@ A teammate can start subagents. "No nested teams" means no team inside a
 team. It does not stop a teammate from starting one subagent per role or
 seat on its own team.
 
+**Spike record (S-64).** Answer: yes, a teammate starts subagents; the client
+decided this on 2026-12-16. Limits: a teammate starts subagents and does not
+start another teammate, so there is one level of nesting and no team inside a
+team; a subagent acts through the binding of the teammate that started it
+(route A below). Evidence: the client's decision is the basis here. A run that
+starts a subagent from a live agent-team session and its result belong in
+`devops-skill/thoughts/non-final/`, which git ignores, so it cannot be
+committed; it is still to be recorded there by whoever runs the spike.
+
 **Choice.** One teammate per allocation row of the latest sprint, in row
 order. At most `MAX_TEAMMATES` (5) start; teams past the cap wait in
 `deferred`. With $k$ teams the plan starts $\min(5, k)$ teammates.

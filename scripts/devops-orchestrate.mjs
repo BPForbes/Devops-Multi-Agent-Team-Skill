@@ -42,6 +42,7 @@ import {
 import { closeFor, closureView, setClosure } from './devops-closure.mjs'
 import { fireSeat, pendingFirings, takeFirings } from './devops-fire.mjs'
 import { headsMissing, mainTrees, presenceStep, openUnblockedWork } from './devops-presence.mjs'
+import { lendMoves, loopProgress, recallLent } from './devops-progress.mjs'
 import { unobservedHolders } from './devops-staffing.mjs'
 import { concernsOf, setConcern } from './devops-concerns.mjs'
 import { addWaiver } from './devops-gates.mjs'
@@ -672,7 +673,8 @@ function endContext(dest, repo) {
   const board = readBoard(dest)
   const blockers = readState(dest, BLOCKERS_FILE, emptyBlockers())
   const workOpen = openUnblockedWork(board, blockers)
-  return { workOpen, missingHeads: headsMissing(board, trees), main }
+  const teamsOpen = loopProgress(board).open
+  return { workOpen, missingHeads: headsMissing(board, trees), teamsOpen, main }
 }
 
 function draftView(draft) {
@@ -849,8 +851,16 @@ function lendSeats(dest, { limit } = {}) {
     const board = normalizeBoard(current)
     const { seats: known } = knownSeats(dest, board)
     const idle = idleSeats(board, known)
-    const { board: next, ...done } = lendIdle(board, { at: now(), known, limit })
-    return { value: next, idle, ...done }
+    const recall = recallLent(board, { at: now() })
+    const { board: next, ...done } = lendIdle(recall.board, { at: now(), known, limit })
+    const moves = lendMoves(recall.board, next, done.assigned, known)
+    const back = recall.recalled.map(({ seat, home }) => ({
+      note: `seat ${seat} recalled to ${home}: it has work again`,
+    }))
+    const notes = moves.map(({ end, start }) => ({
+      note: `end seat ${end.seat} on ${end.team}; start a ${start.role} subagent on ${start.team}`,
+    }))
+    return { value: next, idle, ...done, moves, log: [...back, ...done.log, ...notes] }
   })
   try {
     writeDashboard(dest)

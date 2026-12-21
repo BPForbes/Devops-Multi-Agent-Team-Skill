@@ -6,7 +6,9 @@ import {
 } from './devops-board.mjs'
 import { settleLoans } from './devops-duty.mjs'
 import { loopDone } from './devops-presence.mjs'
-import { isSigned, lendFinished, loopProgress, progressOf } from './devops-progress.mjs'
+import {
+  headcount, isSigned, lendFinished, loopProgress, progressOf, recallLent,
+} from './devops-progress.mjs'
 
 const AT = '2026-12-21T10:00:00Z'
 const [G1, G2, G3] = ['goal-000001', 'goal-000002', 'goal-000003']
@@ -99,4 +101,32 @@ test('a team that is not finished lends nothing', () => {
   const board = lendBoard()
   board.goals[G3].signoffs = []
   assert.equal(lendFinished(board, { at: AT, mint }).plan.length, 0)
+})
+
+test('a lend ends a subagent on the sender and starts one of its role on the receiver', () => {
+  const board = lendBoard()
+  const lent = lendFinished(board, { at: AT, mint })
+  const [move] = lent.moves
+  assert.equal(move.seat, QA)
+  assert.equal(move.role, 'qa')
+  assert.deepEqual(move.end, { team: 'team-0000a1', seat: QA })
+  assert.equal(move.start.role, 'qa')
+  assert.notEqual(move.start.team, 'team-0000a1')
+})
+
+test('a lend leaves the headcount per role unchanged', () => {
+  const board = lendBoard()
+  const lent = lendFinished(board, { at: AT, mint })
+  assert.deepEqual(headcount(lent.board), headcount(board))
+  assert.equal(lent.board.seatRoles[QA].primary, 'qa')
+})
+
+test('a lent seat is recalled when its home team has unsigned work again', () => {
+  const lent = lendFinished(lendBoard(), { at: AT, mint })
+  assert.equal(recallLent(lent.board, { at: AT }).recalled.length, 0)
+  const again = structuredClone(lent.board)
+  again.goals[G3].signoffs = []
+  const back = recallLent(again, { at: AT })
+  assert.deepEqual(back.recalled.map(r => r.seat), [QA])
+  assert.equal(back.board.seatRoles[QA].temporary, undefined)
 })
