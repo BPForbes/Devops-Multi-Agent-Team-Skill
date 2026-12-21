@@ -42,7 +42,7 @@ const word = (dest, name, input = {}) => call(dest, name, ORCHESTRATION, input)
 const lendsOf = dest => Object.entries(readBoard(dest).handoffs)
   .filter(([, row]) => row.payload.kind === 'seat-lend')
 
-/** `body` with the environment variable that enables agent teams set. */
+/** The result of `body` with agent teams enabled. */
 function withTeams(body) {
   const before = process.env.DEVOPS_AGENT_TEAMS
   process.env.DEVOPS_AGENT_TEAMS = '1'
