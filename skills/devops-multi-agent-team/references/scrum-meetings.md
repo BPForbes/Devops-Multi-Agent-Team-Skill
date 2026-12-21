@@ -110,9 +110,13 @@ a kind and a team. It changes nothing and no tool waits on it.
 
 **Actual against estimate.** When a seat reports a work item done on the
 clock, the item's actual ticks are stored on its work row beside the
-estimate in force (the first close wins). An item with a budget gets a
-z-score: (actual points - TE) / sigma. The dashboard lists the newest
-closed items.
+estimate in force (the first close wins). `work_complete` also closes an
+item that has recorded ticks, at its last tick and adding none; ticks
+reported after that (deferred ones) still count, until a `done` report
+makes the close final. An item with no recorded tick gets no actual. A
+budget with no range takes the measured multipliers once they exist. An
+item with a budget gets a z-score: (actual points - TE) / sigma. The
+dashboard lists the newest closed items.
 
 **What a retro measures.** Each figure stays a placeholder until closed
 work can replace it, and is labelled `placeholder` or `measured` with what
@@ -134,9 +138,13 @@ exist. rho is reported; the commit chance does not use it yet.
 **Idle seats.** A seat is listed for firing when it held the clock for 3
 ticks and showed no activity for as long. Logging or finishing work,
 comments, threads and hand-offs each mark the seat active, so a seat that
-is asking or circling back is not idle. Thinking makes no call, so the
-stop hook marks it: each turn a seat ends (`Stop`, `SubagentStop`) renews
-its mark, and records its tokens and active time in `.devops/effort.jsonl`.
+is asking or circling back is not idle. A bound seat (`DEVOPS_SEAT`) also
+renews its mark with any tool call in its session (`PostToolUse`) and any
+write tool of the server (read-only tools write nothing), so a long turn of
+work is not idle. The stop hook renews
+it too: each turn a seat ends (`Stop`, `SubagentStop`) marks it and records
+its tokens and active time in `.devops/effort.jsonl`. A seat that only
+reasons, with no call and no turn ending, is still not seen.
 The clock only lists the seat, with the payload (`seat`, `kind`,
 `reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
 logs the fired seat, its team, its replacement (same role) and the work

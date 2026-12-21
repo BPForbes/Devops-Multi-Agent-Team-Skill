@@ -1935,7 +1935,10 @@ const TOOLS = [
   },
   {
     name: 'work_complete',
-    description: 'The assigned seat reports accepted work done.',
+    description: [
+      'The assigned seat reports accepted work done. On a clock, an item with recorded',
+      'ticks is closed at its last tick and its actual ticks stored (none are added).',
+    ].join(' '),
     inputSchema: {
       type: 'object',
       properties: { dest, id: { type: 'string' }, agent: { type: 'string' } },
@@ -1950,7 +1953,7 @@ const TOOLS = [
         const { id, agent } = args
         return { board: completeWork(board, { id, agent, at: now(), nextRole }) }
       })
-      orch.stampClosedWork(dirOf(args), args.id)
+      orch.closeCompletedWork(dirOf(args), args.id)
       return out
     },
   },
@@ -3491,11 +3494,14 @@ function meetingGate(tool, args) {
 }
 
 /**
- * Marks the calling seat active on the clock after a tool that shows it is
- * not idle (S-23). The mark never fails the call it follows.
+ * Marks the calling seat active on the clock (S-23): a bound seat after any
+ * write tool, since its call shows it is working; a typed caller only after a
+ * tool that shows it is not idle. A read-only tool writes nothing here. The
+ * mark never fails the call it follows.
  */
 function markActive(tool, args) {
-  if (!isActivity(tool)) return
+  const bound = boundToSeat() && !tool.annotations?.readOnlyHint
+  if (!bound && !isActivity(tool)) return
   const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
   if (!isAgentId(seat)) return
   try {

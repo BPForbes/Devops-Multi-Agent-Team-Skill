@@ -185,6 +185,28 @@ export async function markThinking(dest, record) {
   }
 }
 
+/**
+ * S-23: a tool call shows a bound seat is at work inside a long turn, so it
+ * renews the seat's activity mark. A session with no bound seat marks nothing.
+ */
+export async function markToolCall(text, env = process.env) {
+  if (!isAgentId(env.DEVOPS_SEAT ?? '')) return false
+  const dest = destOf(JSON.parse(text), env)
+  if (!fs.existsSync(projectPath(dest, CLOCK_FILE))) return false
+  const { clockTouch } = await import('./devops-orchestrate.mjs')
+  clockTouch(dest, env.DEVOPS_SEAT)
+  return true
+}
+
+/** The PostToolUse entry point: a mark that fails never fails the call. */
+async function alive() {
+  try {
+    await markToolCall(fs.readFileSync(0, 'utf8'))
+  } catch {
+    // The tool already ran; a clock that cannot take the mark changes nothing.
+  }
+}
+
 /** The hook entry point: it never blocks or fails the session it measures. */
 async function hook() {
   try {
@@ -197,13 +219,14 @@ async function hook() {
 }
 
 const USAGE = 'usage: devops-effort usage --transcript FILE --from ISO --to ISO'
-  + ' | devops-effort hook'
+  + ' | devops-effort hook | devops-effort alive'
 
 if (isMain(import.meta.url)) {
   try {
     const [word, ...rest] = process.argv.slice(2)
-    need(word === 'usage' || word === 'hook', USAGE)
+    need(['usage', 'hook', 'alive'].includes(word), USAGE)
     if (word === 'hook') await hook()
+    else if (word === 'alive') await alive()
     else console.log(JSON.stringify(usage(rest)))
   } catch (error) {
     console.error(`devops-effort: ${error.message}`)

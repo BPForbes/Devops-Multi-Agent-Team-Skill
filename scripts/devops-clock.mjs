@@ -527,11 +527,36 @@ export function report(state, {
   item.ticks += recorded
   item.seat = seat
   const finished = done && recorded === ticks
-  if (finished) item.end = Math.max(through, item.start)
+  settleEnd(item, { finished, recorded, through })
   next.items[work] = item
   next.agents[seat] = { ...row, through, held: 0, active: Math.max(row.active ?? -1, through) }
   next.log = logged(next, { event: 'report', seat, work, ticks: recorded, done: finished })
   return { state: next, recorded, deferred: ticks - recorded, item: itemView(work, item, config) }
+}
+
+/**
+ * Moves an item's end after a report. An item closed by completion (see
+ * closeItem) takes later ticks, and its own `done` makes the close final.
+ */
+function settleEnd(item, { finished, recorded, through }) {
+  const moves = item.provisional ? recorded > 0 : finished
+  if (moves) item.end = Math.max(through, item.start)
+  if (finished) delete item.provisional
+}
+
+/**
+ * S-20: ends an item whose work was completed with no `done` report, at its
+ * last recorded tick. No tick is added, so an item that never started stays
+ * open. The close is provisional: ticks reported later (deferred ones) count.
+ */
+export function closeItem(state, work) {
+  const item = state.items[work]
+  if (!(item?.ticks > 0) || item.end !== undefined) return state
+  const next = structuredClone(state)
+  const end = item.spans?.at(-1)?.[1] ?? item.start + item.ticks - 1
+  next.items[work] = { ...item, end, provisional: true }
+  next.log = logged(next, { event: 'close', seat: item.seat, work })
+  return next
 }
 
 /**
@@ -557,6 +582,7 @@ export function itemView(work, item, config = CLOCK_CONFIG) {
   return {
     work, seat: item.seat, start: at(item.start), end: at(item.end), ticks: item.ticks,
     points: pointsForTicks(item.ticks, config),
+    ...(item.provisional ? { provisional: true } : {}),
   }
 }
 

@@ -42,8 +42,10 @@ export const GATE_ALLOW = Object.freeze([
 /**
  * S-23: the tools that show a seat is not idle. Logging or finishing work,
  * asking and answering (threads) and circling back (hand-offs) each renew the
- * seat's activity mark on the clock. Thinking makes no call: the stop hook
- * (devops-effort.mjs, markThinking) renews the mark when a seat's turn ends.
+ * seat's activity mark on the clock. A bound seat also renews it with any
+ * write tool of the server and any tool call in its session (the PostToolUse
+ * hook's `alive`); the stop hook (devops-effort.mjs, markThinking) renews it
+ * when a seat's turn ends.
  */
 export const ACTIVITY_TOOLS = Object.freeze([
   'work_accept', 'work_hours', 'work_complete', 'work_comment',

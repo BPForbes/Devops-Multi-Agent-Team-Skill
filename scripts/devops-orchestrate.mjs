@@ -9,11 +9,13 @@ import {
 } from './devops-board.mjs'
 import {
   CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, itemView, join,
-  leave, markHeld, meetingsOf, touch,
+  leave, markHeld, meetingsOf, touch, closeItem,
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief } from './devops-brief.mjs'
-import { closedItems, rangeMultipliers, stampActual } from './devops-calibration.mjs'
+import {
+  closedItems, isFinal, rangeMultipliers, stampActual,
+} from './devops-calibration.mjs'
 import { capacitySeats } from './devops-capacity.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { suggest } from './devops-confidence.mjs'
@@ -299,14 +301,14 @@ function markActive(dest, caller) {
 /**
  * Copies a closed clock item's actual ticks onto its work row (S-20). The
  * clock is read first and the board written after, so the two locks are
- * never held together. Safe to repeat: the first close wins. Nothing happens
- * with no clock file or while the item is open.
+ * never held together. Safe to repeat: the first final close wins. Nothing
+ * happens with no clock file or while the item is open.
  */
 export function stampClosedWork(dest, work) {
   const clock = storedClock(dest)
   const item = clock?.items?.[work]
   if (item?.end === undefined) return
-  if (readBoard(dest).assignments?.[work]?.actual !== undefined) return
+  if (isFinal(readBoard(dest).assignments?.[work]?.actual)) return
   boardChange(dest, board => {
     const goal = board.assignments?.[work]?.goal
     const goalSpans = Object.entries(clock.items)
@@ -314,6 +316,17 @@ export function stampClosedWork(dest, work) {
       .flatMap(([, other]) => other.spans ?? [])
     return { board: stampActual(board, { work, item: itemView(work, item), goalSpans }) }
   })
+}
+
+/**
+ * S-20: completing work closes its clock item too, when it has recorded ticks,
+ * then stamps the row. No clock file or no ticks: nothing is recorded.
+ */
+export function closeCompletedWork(dest, work) {
+  if (storedClock(dest)?.items?.[work] !== undefined) {
+    clockChange(dest, current => ({ value: closeItem(current, work) }))
+  }
+  stampClosedWork(dest, work)
 }
 
 /**
