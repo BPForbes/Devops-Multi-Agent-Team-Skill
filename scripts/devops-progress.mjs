@@ -17,7 +17,7 @@ export function isSigned(board, goal) {
   return step !== undefined && board.signatures?.[step.sig]?.kind === 'chain.signature'
 }
 
-/** p_t = signed_t / allocated_t; a team with nothing allocated is at 1. */
+/** A team's progress: signed over allocated goals, 1 when nothing is allocated. */
 export function progressOf(board, team) {
   const goals = allocatedGoals(board, team)
   const signed = goals.filter(goal => isSigned(board, goal))

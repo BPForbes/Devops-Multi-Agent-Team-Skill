@@ -88,8 +88,9 @@ test('a finished team lends its idle seat, keeping the role, and gets it back', 
   assert.ok([G1, G2].includes(lent.plan[0].goal))
   assert.equal(lent.plan[0].from, 'team-0000a1')
   const row = lent.board.assignments[lent.assigned[0].work]
-  const back = completeWork(acceptWork(lent.board, { id: lent.assigned[0].work, agent: QA, at: AT }),
-    { id: lent.assigned[0].work, agent: QA, at: AT })
+  const { work } = lent.assigned[0]
+  const back = completeWork(acceptWork(lent.board, { id: work, agent: QA, at: AT }),
+    { id: work, agent: QA, at: AT })
   assert.equal(row.agent, QA)
   assert.equal(settleLoans(back, AT).returned[0].seat, QA)
 })
