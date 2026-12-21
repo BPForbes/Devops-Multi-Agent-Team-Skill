@@ -194,6 +194,17 @@ export function workingSeats(board) {
   return [...new Set(seats)].sort()
 }
 
+/** The board's work at a rollover: the rows still open, and the ids closed. */
+function boardWork(board) {
+  const rows = Object.entries(board.assignments ?? {})
+  return {
+    open: rows.filter(([, row]) => OPEN_WORK_STATES.has(row.state))
+      .map(([work, row]) => ({ work, seat: row.agent })),
+    closed: rows.filter(([, row]) => row.state === 'done' || row.state === 'released')
+      .map(([work]) => work),
+  }
+}
+
 /**
  * The board, the clock's teams now and the working seats; `teamsOf` gives the
  * teams of any virtual sprint, for an advance that crosses a rollover.
@@ -680,10 +691,12 @@ const WORDS = {
   // Orchestration moves the clock as far as lockstep, meetings and the
   // person allow.
   'clock-advance'({ dest, input }) {
-    const { teamsOf, working } = clockScope(dest)
+    const { board, teamsOf, working } = clockScope(dest)
     const ticks = input.ticks ?? CLOCK_CONFIG.ticksPerDay
     const out = clockChange(dest, current => {
-      const moved = advance(current, { teams: teamsOf, working, ticks })
+      const moved = advance(current, {
+        teams: teamsOf, working, ticks, board: boardWork(board),
+      })
       const { state, ...rest } = moved
       return { value: state, ...rest }
     })

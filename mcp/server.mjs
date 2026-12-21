@@ -2603,7 +2603,8 @@ const TOOLS = [
       'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
       '`delayed` with the fire payload the BA sends;',
-      'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
+      'a sprint rollover returns `carry`, the unfinished items the BA carries over: every',
+      'work item open on the board (0 ticks if never reported); done work is left out.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2777,7 +2778,8 @@ const TOOLS = [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
       'times likely). Returns amount, points, ticks (rounded up), percent, low, likely, high,',
-      'confidence and cold. An estimate until measured; store it with work_budget.',
+      'confidence and cold. low = likely = high is certain: that value at percent 100.',
+      'An estimate until measured; store it with work_budget.',
     ].join(' '),
     inputSchema: {
       type: 'object',
