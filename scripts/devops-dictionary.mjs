@@ -216,13 +216,24 @@ export function lookupPhrase(text) {
 
 /**
  * What a phrase starts, with the context its tool is called with: the phrase
- * heard, the seat that said it, the item it was said about and the clock.
+ * heard, the seat that said it, the item it was said about and the clock. In a
+ * team's `scope` (goals, work, and seats with their job) the context also names
+ * the seat's job, and an item or a seat outside the scope starts nothing.
  */
-export function triggersFor(text, { seat, item, clock } = {}) {
-  const given = Object.fromEntries(Object.entries({ seat, item, clock })
+export function triggersFor(text, { seat, item, clock, scope } = {}) {
+  const job = scope?.seats?.[seat]
+  const given = Object.fromEntries(Object.entries({ seat, job, item, clock })
     .filter(([, value]) => value !== undefined && value !== null && value !== ''))
-  return lookupPhrase(text).map(({ id, phrase, means, tool, starts }) => (
-    { id, phrase, means, tool, starts, context: { phrase, ...given } }))
+  const foreignItem = scope !== undefined && item !== undefined
+    && !(scope.goals ?? []).includes(item) && !(scope.work ?? []).includes(item)
+  const foreignSeat = scope?.seats !== undefined && seat !== undefined
+    && !Object.hasOwn(scope.seats, seat)
+  const outside = foreignItem || foreignSeat
+  return lookupPhrase(text).map(({ id, phrase, means, tool, starts }) => ({
+    id, phrase, means, tool: outside ? null : tool,
+    starts: outside ? 'Out of this team allocation' : starts,
+    context: { phrase, ...given, ...(scope === undefined ? {} : { team: scope.team }) },
+  }))
 }
 
 /** The dictionary as a markdown table: the text of `references/business-dictionary.md`. */

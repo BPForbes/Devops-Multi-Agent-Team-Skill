@@ -590,6 +590,7 @@ function longCodeLines(rows, limits, syntax, interior) {
 
 const NEW_DOC_MARK = /docs-new:\s*\S/
 const NEW_DOC_HEAD_LINES = 10
+const HOST_ADAPTER_COPY = /^\.(?:cursor|claude|codex)\/(?:agents|commands|rules|skills)\//
 
 function docFindings(file, rows, { created, docs }) {
   const out = rows.filter(row => NARRATIVE.test(unquoted(row.text)))
@@ -737,6 +738,7 @@ export function auditDiff(diffText, standards, options = {}) {
   const findings = []
   const totals = { comments: 0, code: 0, docs: 0 }
   for (const [file, rows] of byFile) {
+    if (HOST_ADAPTER_COPY.test(file)) continue
     if (isDocFile(file, syntaxFor)) {
       totals.docs += rows.filter(r => r.text.trim() !== '').length
       findings.push(...docFindings(file, rows, { created, docs }))

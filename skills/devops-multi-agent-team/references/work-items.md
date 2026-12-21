@@ -202,6 +202,12 @@ decides or signs its own work. The refusal names this word.
 - Orchestration's `loop-advance` lends at most 4 seats per advance and the
   rest wait for the next; `duty` with `assign` lends every idle seat at once.
   `loop-sign` lends none.
+- A seat helps another team only when its own team's entire work is done
+  ([board.md](board.md), Finished teams help the busiest team). A signer is
+  the exception: its signature waits for a seat the building team lacks.
+- A goal's review, QA or Security goes to another team's seat first. When none
+  can take it, an idle member of the building team that was never assigned the
+  goal is lent to judge it ([board.md](board.md), Same-team fallback).
 - A loan is temporary. When its work is done or released, the seat returns to
   the role it came from. A loan never promotes a seat.
 - A seat is promoted along researcher, coder, reviewer, QA, security only when
@@ -238,4 +244,5 @@ new subagent for it. In one board change it:
    (`DEVOPS_SEAT`, `DEVOPS_TEAM`) and the subagent `type`.
 
 A seat cannot move itself or another seat, and a seat on a loan is refused
-until the loan ends. Design: `docs/orchestrator-design.md` 16.34.
+until the loan ends. Orchestration moves no seat whose team has work left; the
+person may. Design: `docs/orchestrator-design.md` 16.34.

@@ -81,7 +81,7 @@ const CONTRACT = {
   orch: ['retry', 'loop-advance', 'concern', 'close', 'duty', 'roles', 'board_create_sprint',
     'board_add_goal', 'board_move_goal', 'handoff_route', 'board_spin_up', 'report_prepare',
     'report_forward',
-    'board_allow_same_team', 'work_assign', 'catalog_finalize', 'install_devops_team',
+    'board_allow_same_team', 'catalog_finalize', 'install_devops_team',
     'ensure_gitignore', 'add_language', 'mindmap_build', 'tag_create', 'tag_pr',
     'release_version', 'ghas_plan', 'clock-advance', 'package-result', 'client_message',
     'staffing_plan'],
@@ -98,7 +98,7 @@ const CONTRACT = {
   'assignee,reviewer,lead,orch': ['blocker-consult'],
   security: ['package-scan'],
   'lead,orch': ['budget', 'goal-vision.lead', 'blocker-raise', 'blocker-research', 'pass-retry',
-    'blocker-pair', 'blocker-pass', 'blocker-advice'],
+    'blocker-pair', 'blocker-pass', 'blocker-advice', 'work_assign'],
   'ba,lead': ['schedule-book'],
   'ba,lead,orch': ['board_story_enter', 'board_story_import', 'board_story_plan',
     'board_story_issue'],
@@ -111,7 +111,7 @@ const CONTRACT = {
     'goal_merge', 'goal_done', 'goal_raise', 'team_item_add',
     'team_item_move', 'team_item_signoff', 'catalog_release', 'catalog_pull', 'catalog_request',
     'clock-report', 'package-request', 'schedule-skip', 'schedule-forward', 'schedule-hold',
-    'board_story_criterion'],
+    'board_story_criterion', 'estimate'],
 }
 const expected = {}
 for (const [roles, verbs] of Object.entries(CONTRACT)) {
@@ -144,6 +144,7 @@ const SCOPES = {
   handoff_ack: 'handoff', handoff_close: 'handoff', handoff_lead_decide: 'handoff',
   meeting_schedule: 'team', 'schedule-book': 'team',
   meeting_hold: 'team', bug_issue: 'team', team_board_open: 'team', catalog_decide: 'team',
+  work_assign: 'team',
   board_story_enter: 'team', board_story_import: 'team', board_story_plan: 'team',
   board_story_issue: 'team', board_story_resource: 'team',
   idea_raise: 'goal', idea_lead_decide: 'goal', idea_ba_decide: 'goal',
@@ -232,6 +233,7 @@ test('an unknown verb and an unbound caller are refused', () => {
   assert.match(authorize('work_assign', undefined, board()).reason, /unbound/)
   assert.equal(can('work_assign', 'client'), false)
   assert.equal(can('work_assign', 'orchestration'), true)
+  assert.equal(authorize('work_assign', LEAD, board(), { team: TEAM }).ok, true)
 })
 
 test('only the ctx passed by the caller makes the person; input cannot', () => {

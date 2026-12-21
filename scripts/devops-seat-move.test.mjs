@@ -9,6 +9,7 @@ import {
   GOAL_B, ORCHESTRATION, OTHER_TEAM, PERMISSION, SEAT, TEAM, call, makeProject, patchGoal,
   personCall, readBoard, refuses, sideFix,
 } from './devops-acceptance-fixture.mjs'
+import { boardChange } from './devops-orchestrate.mjs'
 import { mcpClient } from './mcp-stdio-client.mjs'
 import { CHECKPOINT_CAPACITY } from './devops-seat-move.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
@@ -30,6 +31,19 @@ function sideCheckpoint(dest, more = {}) {
   }
 }
 
+/** Finishes the QA seat's own work, so its team is done and Orchestration may move it. */
+function qaDone(dest) {
+  boardChange(dest, board => {
+    for (const row of Object.values(board.assignments)) {
+      if (row.agent === SEAT.qa) row.state = 'done'
+    }
+    return { board }
+  })
+  return dest
+}
+
+const freeProject = () => qaDone(makeProject().dest)
+
 const move = (seat, to, checkpoint) => ({ seat, to, reason: 'team needs QA', checkpoint })
 
 const rowsOf = (dest, seat) => Object.values(readBoard(dest).assignments)
@@ -38,7 +52,7 @@ const rowsOf = (dest, seat) => Object.values(readBoard(dest).assignments)
 test('QA moves to a team it never judged: rows held, history step, brief with checkpoint', () => {
   const { dest } = makeProject()
   const checkpoint = sideCheckpoint(dest)
-  const out = call(dest, 'seat-move', ORCHESTRATION, move(SEAT.qa, OTHER_TEAM, checkpoint))
+  const out = personCall(dest, 'seat-move', move(SEAT.qa, OTHER_TEAM, checkpoint))
   assert.equal(out.moved.to, OTHER_TEAM)
   assert.equal(out.committed.side, checkpoint.branch)
   const rows = rowsOf(dest, SEAT.qa)
@@ -56,12 +70,22 @@ test('QA moves to a team it never judged: rows held, history step, brief with ch
   assert.deepEqual(brief.work.map(row => row.id), out.paused)
 })
 
+test('Orchestration moves no seat of a team with work left; the person may', () => {
+  const { dest } = makeProject()
+  const checkpoint = sideCheckpoint(dest)
+  refuses(() => call(dest, 'seat-move', ORCHESTRATION, move(SEAT.qa, OTHER_TEAM, checkpoint)),
+    /helps another only when its entire work is done/)
+  assert.ok(rowsOf(dest, SEAT.qa).every(row => row.state !== 'held'), 'nothing was paused')
+  assert.equal(personCall(dest, 'seat-move', move(SEAT.qa, OTHER_TEAM, checkpoint)).moved.to,
+    OTHER_TEAM)
+})
+
 test('the checkpoint ring keeps the newest moves only', () => {
   const { dest } = makeProject()
   const teams = [OTHER_TEAM, TEAM]
   for (let n = 0; n <= CHECKPOINT_CAPACITY; n += 1) {
     const checkpoint = { ...sideCheckpoint(dest), branch: '', next: `step ${n}` }
-    call(dest, 'seat-move', ORCHESTRATION, move(SEAT.qa, teams[n % 2], checkpoint))
+    personCall(dest, 'seat-move', move(SEAT.qa, teams[n % 2], checkpoint))
   }
   const saved = readBoard(dest).seatRoles[SEAT.qa].checkpoints
   assert.equal(saved.length, CHECKPOINT_CAPACITY)
@@ -69,18 +93,18 @@ test('the checkpoint ring keeps the newest moves only', () => {
 })
 
 test('QA may not move into a team whose goal it coded; without the coding it may', () => {
-  const coded = makeProject().dest
+  const coded = freeProject()
   patchGoal(coded, GOAL_B, { author_agents: [SEAT.qa] })
   refuses(() => call(coded, 'seat-move', ORCHESTRATION,
     move(SEAT.qa, TEAM, sideCheckpoint(coded))), /coded goal-a00002/)
   assert.ok(rowsOf(coded, SEAT.qa).every(row => row.state !== 'held'), 'nothing was paused')
-  const clean = makeProject().dest
+  const clean = freeProject()
   const out = call(clean, 'seat-move', ORCHESTRATION, move(SEAT.qa, TEAM, sideCheckpoint(clean)))
   assert.equal(out.moved.to, TEAM)
 })
 
 test('a move without a checkpoint is refused; with one it goes through', () => {
-  const { dest } = makeProject()
+  const dest = freeProject()
   refuses(() => call(dest, 'seat-move', ORCHESTRATION, move(SEAT.qa, OTHER_TEAM, undefined)),
     /needs the seat's checkpoint/)
   const { summary, ...partial } = sideCheckpoint(dest)
@@ -93,7 +117,7 @@ test('a move without a checkpoint is refused; with one it goes through', () => {
 })
 
 test('a missing commit or a side branch not at the commit is refused', () => {
-  const { dest } = makeProject()
+  const dest = freeProject()
   const missing = sideCheckpoint(dest, { commit: MISSING })
   refuses(() => call(dest, 'seat-move', ORCHESTRATION, move(SEAT.qa, OTHER_TEAM, missing)),
     /not in the repository/)
@@ -107,7 +131,7 @@ test('a missing commit or a side branch not at the commit is refused', () => {
 })
 
 test('a seat cannot move itself or another seat; orchestration can', () => {
-  const { dest } = makeProject()
+  const dest = freeProject()
   const checkpoint = sideCheckpoint(dest)
   refuses(() => call(dest, 'seat-move', SEAT.qa, move(SEAT.qa, OTHER_TEAM, checkpoint)),
     PERMISSION)
@@ -130,7 +154,7 @@ test('a business-analyst seat moves only on the person\'s token', () => {
 })
 
 test('the checkpoint text is fenced in the brief and in the output', () => {
-  const { dest } = makeProject()
+  const dest = freeProject()
   const out = call(dest, 'seat-move', ORCHESTRATION,
     move(SEAT.qa, OTHER_TEAM, sideCheckpoint(dest)))
   assert.match(out.brief.prompt, /<untrusted source="checkpoint" seat="agent-100006">/)
@@ -143,7 +167,7 @@ test('the checkpoint text is fenced in the brief and in the output', () => {
 
 test('seat_move over MCP: a bound seat is refused, orchestration moves and output is fenced',
   async () => {
-    const { dest } = makeProject()
+    const dest = freeProject()
     const args = { dest, ...move(SEAT.qa, OTHER_TEAM, sideCheckpoint(dest)) }
     const seatEnv = { DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.qa }
     const bound = await mcpClient('node', [SERVER], seatEnv)

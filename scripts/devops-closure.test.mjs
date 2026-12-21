@@ -484,19 +484,23 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
   const send = (kind, [job, agent, from], [toJob, to], more = {}) => {
     const made = makeHandoff(kind, {
       item: 'item-aaaaaa', goal: GOAL, signedBy: agent, fromAgent: agent, fromTeam: from,
-      toTeam: to, created: '2026-11-29T10:00:00Z', tree, ...more,
+      toTeam: to, created: '2026-11-29T10:00:00Z', tree, reason: 'pass', ...more,
       ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
       ...(kind === 'security-signoff' ? { securityReview: securityReviewOf('item-aaaaaa') } : {}),
+      artifacts: {
+        branch: 'side/x', commit: 'a'.repeat(40), tree, files: ['docs/a.md'],
+      },
     })
     const sent = sendHandoff(b, { payload: made, caller: agent, at: 't' })
     b = sent.board
     return sent.id
   }
+  send('research-to-coder', ['researcher', coder, build], ['coder', build])
   const review = send('coder-to-review', ['coder', coder, build], ['reviewer', rev])
   b = leadReviewDecision(b, { id: review, by: lead, decision: 'approve', at: 't' })
   send('review-to-qa', ['reviewer', reviewer, rev], ['qa', qat])
   send('qa-to-security', ['qa', qa, qat], ['security', sect])
-  send('security-signoff', ['security', sec, sect], ['orchestrator', ''], { result: 'clear' })
+  send('security-signoff', ['security', sec, sect], ['ba', ''], { result: 'clear' })
   b.reports['report-aaaaaa'] = { goal: GOAL, state: 'approved' }
   const pushed = { ids: ['report-aaaaaa'], by: 'agent-0000ff', tree, branch: 'side/x' }
   pushed.commit = HASH

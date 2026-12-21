@@ -83,12 +83,29 @@ test('a seat that coded a goal is never lent to judge it', () => {
   }
 })
 
+/** Puts the idle seat's finished research on GOAL_C: a seat never judges a goal it was given. */
+const researchedElsewhere = dest => boardChange(dest, board => {
+  Object.values(board.assignments).find(row => row.agent === SEAT.idle).goal = GOAL_C
+  return { board }
+})
+
+test('a seat that researched a goal is never lent to judge it', () => {
+  const { dest } = makeProject()
+  patchGoal(dest, GOAL, { state: 'done' })
+  patchGoal(dest, GOAL_C, { state: 'done' })
+  patchGoal(dest, GOAL_B, { state: 'review', authors: ['team-000001'], author_agents: [] })
+  call(dest, 'duty', ORCHESTRATION, { assign: true })
+  const taken = rowsOf(dest, SEAT.idle).filter(row => row.goal === GOAL_B)
+  assert.deepEqual(taken.map(row => row.job), ['researcher'])
+})
+
 test('an independent idle seat may judge the goal another team authored', () => {
   const { dest } = makeProject()
   patchGoal(dest, GOAL, { state: 'done' })
   patchGoal(dest, GOAL_C, { state: 'done' })
   const authored = { authors: ['team-000001'], author_agents: [SEAT.coder3] }
   patchGoal(dest, GOAL_B, { state: 'review', ...authored })
+  researchedElsewhere(dest)
   const mine = loan(call(dest, 'duty', ORCHESTRATION, { assign: true }), SEAT.idle)
   const row = readBoard(dest).assignments[mine.work]
   assert.deepEqual([row.goal, row.job], [GOAL_B, 'reviewer'])

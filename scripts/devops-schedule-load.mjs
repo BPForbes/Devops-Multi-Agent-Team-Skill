@@ -1,6 +1,6 @@
 // The one place that turns the board, the team member files and the clock into
 // the schedule: orchestrate hands in what it read, this file composes it.
-import { teamSeats } from './devops-board.mjs'
+import { OPEN_WORK_STATES, teamSeats } from './devops-board.mjs'
 import { dueIndexed, forwardIndexed, indexFor } from './devops-schedule-index.mjs'
 import { scheduleView, rosterOf, requiredOf } from './devops-schedule.mjs'
 
@@ -12,6 +12,22 @@ export function leadSeatsOf(board, teams, { rowsOf }) {
   const roster = rosterOf(board, teams, { rowsOf })
   return new Map(teams.map(team => [team, new Set([roster.lead[team], roster.ba[team]]
     .filter(Boolean))]))
+}
+
+/**
+ * The seats each team's own meetings take: those on its team file (`seats`,
+ * from knownSeats), those with open work under it, and its lead and BA
+ * (`leads`, from leadSeatsOf), as a Map of team -> Set.
+ */
+export function memberSeatsOf(board, teams, { seats, leads }) {
+  const working = Object.values(board.assignments ?? {})
+    .filter(row => OPEN_WORK_STATES.has(row.state))
+  const onTeam = team => [
+    ...seats.filter(seat => seat.teams.includes(team)).map(seat => seat.agent),
+    ...working.filter(row => row.team === team).map(row => row.agent),
+    ...(leads.get(team) ?? []),
+  ]
+  return new Map(teams.map(team => [team, new Set(onTeam(team))]))
 }
 
 /** The schedule rows of the clock's teams now, with the BA and QA of each from its roster. */

@@ -93,10 +93,13 @@ export function signReport(loop, { sprint, by, notes, askClient, at, checks = []
   return { ...next, pause: { reason: 'ask-client', sprint, question: ba.askClient } }
 }
 
-/** The client signs off on the latest report: `satisfied` ends the loop; `continue` lifts a pause. */
+/**
+ * The client signs off on the latest report: `satisfied` starts no further
+ * sprint and lets the loop end (endStep); `continue` lifts a pause.
+ */
 export function clientDecision(loop, { decision, note, more, at, checks = [] }) {
   need(decision === 'satisfied' || decision === 'continue', 'the client is satisfied or continues')
-  need(loop.state !== 'satisfied', 'the client is already satisfied; the loop has ended')
+  need(loop.state !== 'satisfied', 'the client is already satisfied; no further sprint starts')
   if (decision === 'satisfied') needGreen(checks, 'the loop does not end')
   const report = latestReport(loop)
   const client = { decision, at, ...(filled(note) ? { note: note.trim() } : {}) }
@@ -151,11 +154,15 @@ function stalled(loop) {
     && recent.every(report => report.done.length === 0)
 }
 
-/** The step once the client signed: none only when loopDone holds, else wait for what is left. */
-function endStep({ missingHeads = [], workOpen = [], main }, wait) {
-  const { done, blockers } = loopDone({ workOpen, missingHeads, signed: true })
+/**
+ * The step once the client is satisfied: none only when loopDone holds, else
+ * wait for what is left. `teamsOpen` names the teams below p_t = 1; each holds
+ * the loop until the client has signed every goal allocated to it.
+ */
+function endStep({ missingHeads = [], workOpen = [], teamsOpen = [], main }, wait) {
+  const { done, blockers } = loopDone({ workOpen, missingHeads, teamsOpen, signed: true })
   if (done) return { action: 'none', reason: 'the client is satisfied' }
-  return { ...wait(blockers[0]), workOpen, missingHeads, main }
+  return { ...wait(blockers[0]), workOpen, missingHeads, teamsOpen, main }
 }
 
 /**

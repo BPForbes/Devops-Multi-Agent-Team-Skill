@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { BLOCKERS_FILE, emptyBlockers } from './devops-blockers.mjs'
 import { BOARD_FILE, activeGoals, emptyBoard, normalizeBoard } from './devops-board.mjs'
+import { goalConfidence } from './devops-brief.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import { askCount } from './devops-client-asks.mjs'
 import { closedItems } from './math-engine/index.mjs'
@@ -177,6 +178,17 @@ function closedSection(board) {
   return [`## Closed items: actual against estimate\n\n${table(head, rows)}\n`]
 }
 
+/** Each sized goal's budget with the confidence it buys; none, no section. */
+function confidenceSection(board) {
+  const rows = goalConfidence(board).map(row => [
+    row.goal, row.te, row.sigma, `${row.budget}${row.set ? '' : ' (suggested)'}`,
+    `${row.percent}%`, `${row.floor}%`, `${row.ceiling}%`, row.efficiency,
+  ])
+  if (rows.length === 0) return []
+  const head = ['Goal', 'TE', 'Sigma', 'Budget (points)', 'Confidence', 'Floor', 'Ceiling', 'e(x)']
+  return [`## Goal budgets and confidence\n\n${table(head, rows)}\n`]
+}
+
 function sprintSection(board, loop) {
   const rows = Object.entries(board.sprints ?? {}).map(([id, sprint]) => [
     id, sprint.name, sprint.status, sprint.weeks ?? '-', (sprint.goals ?? []).length,
@@ -215,6 +227,7 @@ export function renderDashboard({
     seatSection(board, known),
     ...firedSection(board),
     effortSection(board),
+    ...confidenceSection(board),
     ...closedSection(board),
     ...(note === '' ? [] : [note]),
     goalsSection(board),

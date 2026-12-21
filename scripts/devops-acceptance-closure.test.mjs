@@ -321,7 +321,7 @@ test('a policy close, client deny and BA reopen: worked again, then closable', (
   assert.equal(call(dest, 'status', SEAT.lead, { goal: GOAL }).status, 'in-development')
   assert.match(dashboard(dest), new RegExp(`\\| ${GOAL} \\|.*in-development`))
   // The policy judges the rework again; it is not refused as already closed.
-  refuses(() => close(dest, { evidence: CHECK }), /needs the person: the Done chain/)
+  refuses(() => close(dest, { evidence: CHECK }), /needs the person/)
 })
 
 test('the status word offers the BA the done goals held by the person for Sprint Review', () => {

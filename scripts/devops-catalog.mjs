@@ -1,4 +1,5 @@
 // Pure rules: the server builds the map and persists the ledger.
+import { isLend } from './devops-handoff.mjs'
 import { moduleHash } from './devops-mindmap.mjs'
 
 /** The catalog ledger, relative to the project folder. */
@@ -319,7 +320,7 @@ export function pendingRequests(ledger, members) {
  */
 export function goalTrail(board, goal) {
   const handoffs = Object.entries(board.handoffs ?? {})
-    .filter(([, h]) => h.payload.goal === goal)
+    .filter(([, h]) => h.payload.goal === goal && !isLend(h))
     .map(([id, h]) => handoffStep(id, h.payload))
   const signatures = (board.goals?.[goal]?.signoffs ?? [])
     .map(({ step, by, at, sig }) => ({ step, by, at, sig }))

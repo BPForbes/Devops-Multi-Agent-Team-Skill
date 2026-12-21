@@ -12,7 +12,12 @@ is joint**: one review for the whole sprint, all teams together, hosted
 by one allocated lead. The team lead the sprint's allocation names
 (the team's manager seat) schedules that team's meetings with
 `meeting_schedule` and holds them with `meeting_hold`, recording who
-attended, how long it took and what it decided. Orchestration schedules
+attended, how long it took and what it decided. A scheduled meeting
+writes one `meeting.invite`; a held meeting writes one `meeting.summary`
+whose action items name seats of that team; a Daily Scrum also writes
+one `meeting.update` per developer update. Sprint Review feedback that
+names a goal sends that goal back to work. The lead assigns work on
+the team with `work_assign`. Orchestration schedules
 the first Sprint Planning when it spins up the board
 ([allocation-research.md](allocation-research.md)). A sprint's meetings
 and allocation are read at `devops://meetings/<sprint>`.
@@ -109,8 +114,10 @@ tab of the plan).
 **Log, then attend.** While a meeting that takes a seat is due, that seat's
 `work_accept`, `work_hours` and `clock_report` are refused; finishing and
 judging work already taken (`work_complete`, `goal_*`, hand-offs, threads)
-stays open so the day 10 review never deadlocks. The gate keys on the
-bound seat; an unbound server counts every due meeting. `clock_status`
+stays open so the day 10 review never deadlocks. A team's meeting takes that
+team's seats only: another team's seats keep working. The joint review takes
+every seat. The gate keys on the bound seat; on an unbound server `work_accept`
+keys on the seat it names, and the rest count every due meeting. `clock_status`
 lists each due meeting's items of concern: blockers and work done since the
 last daily, unsized and split-or-spike goals for refinement (an item whose
 range has sigma/TE above the split cutoff is flagged), done goals for the
@@ -122,6 +129,13 @@ meeting: its items of concern and, by kind, the capacity preview, the
 candidate goals with a suggested budget each, work over budget, the split
 cutoff, or the measured figures. It takes a meeting id (board or clock), or
 a kind and a team. It changes nothing, adds no gate and no tool waits on it.
+A teammate reads these figures and does not recompute them: split or spike a
+wide item, re-plan the widest open item when the daily chance to finish
+falls, read z-score outliers first at review, and feed measured ratios back
+at retro. The coder reads its item's budget, TE and sigma; the reviewer the
+z per closed item; QA and the BA the chance to finish. A seat that reports
+an estimate sends a validated `work.estimate` envelope (`work_estimate`);
+the brief reads the stored points.
 
 The daily brief gives `finish`, `{ percent, z }`: the chance in percent
 (one decimal) that the team's open work fits the capacity left, phi(Z), with
@@ -160,7 +174,24 @@ are that value and `mvt_point` is null.
 A daily brief also lists `open_blockers`: every open blocker on the team's
 work or goals, noted, raised or parked, with its item, goal, the seat that
 noted it and the reason. The lead raises the noted ones at the daily
-(`blocker_raise`).
+(`blocker_raise`). Both lists put the costliest first: `cost` is the item's TE
+times `gate_chance`, the chance it gates another team. That chance is 0 when
+no other team is `waiting` (it builds an open goal that depends on the
+blocked goal, shares it, or handed work on it to the team), else 1 less the
+team's chance to finish. An item with no estimate has a null cost and comes
+last.
+
+**Re-plan.** `meeting_hold` stores the chance to finish on the daily's record.
+The next daily brief returns it as `previous_chance`; when the chance fell,
+or is under 85% with no previous one, `replan` names the team's open item
+with the widest sigma. `open_items` gives each open sized item its budget in
+points, TE and sigma, widest first.
+
+The refinement brief's `widest_first` is the side work an idle seat takes
+(backlog goals in no sprint, and ideas not decided), widest sigma first and
+unsized ones last. Before planning is held, the planning brief's
+`commit_preview` is the commit block for the team's open goals: Pr(fits), the
+most TE at 85% and rho. The retro brief also lists `far_from_peers`.
 
 The daily's `finish` counts each open item's expected points left: its TE less
 the ticks already logged on it, never below zero. That applies while the
@@ -285,7 +316,9 @@ waives it. Circle backs are threads, not bookings.
 SEATS` after the other arguments). A helper is listed on the meeting only: it is
 never required, never due, takes no clock time, blocks no booking by a clash,
 cannot hold the meeting and is never recorded as attended. A helper must be a
-seat of another team and never a seat of the booking teams.
+seat of another team and never a seat of the booking teams. A subagent may
+also ask another team's seat for help on the existing help ladder (step
+"other team"); that ask does not make the helper required.
 
 **Fast lookups (S-08).** The schedule is indexed per seat: its meetings
 sorted by start with each prefix's latest end, and the notes it still has to

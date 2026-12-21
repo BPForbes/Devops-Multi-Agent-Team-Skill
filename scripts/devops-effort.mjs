@@ -262,9 +262,10 @@ if (isMain(import.meta.url)) {
   try {
     const [word, ...rest] = process.argv.slice(2)
     need(['usage', 'hook', 'alive', 'turn'].includes(word), USAGE)
-    if (word === 'hook') await hook()
-    else if (word === 'alive') await alive()
-    else if (word === 'turn') await turn()
+    // Not awaited: the orchestrator imports this module, so awaiting deadlocks.
+    if (word === 'hook') hook()
+    else if (word === 'alive') alive()
+    else if (word === 'turn') turn()
     else console.log(JSON.stringify(usage(rest)))
   } catch (error) {
     console.error(`devops-effort: ${error.message}`)

@@ -15,7 +15,7 @@ import { TOOLS } from './server.mjs'
 /** The tools that return an object with no keys, by design: each is declared NO_RESULT. */
 const RETURNS_NO_KEYS = Object.freeze([
   'board_add_goal', 'board_allow_same_team', 'board_move_goal', 'bug_filed', 'deadlock_forward',
-  'deadlock_resolve', 'goal_merge', 'goal_raise', 'goal_scan', 'handoff_ack', 'handoff_close',
+  'deadlock_resolve', 'goal_merge', 'goal_raise', 'goal_scan', 'handoff_close',
   'handoff_lead_decide', 'handoff_route', 'report_forward', 'report_new_approach',
   'report_prepare', 'thread_mark_read', 'thread_resolve', 'work_accept', 'work_complete',
 ])

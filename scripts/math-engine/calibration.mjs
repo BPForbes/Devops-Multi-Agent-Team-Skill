@@ -54,6 +54,58 @@ export function estimateOf(row, multipliers) {
   }
 }
 
+/** The newest range a held refinement or planning gave `goal`, if any. */
+function givenRange(board, goal) {
+  // Only a planning that stored a commit had its estimates checked.
+  const rowsOf = ({ kind, record }) => (kind === 'refinement'
+    ? record?.items ?? [] : (record?.commit && record.estimates) ?? [])
+  const last = Object.values(board.meetings ?? {}).filter(m => m.state === 'held')
+    .sort((a, b) => String(a.held_at).localeCompare(String(b.held_at)))
+    .flatMap(rowsOf)
+    .findLast(row => row.goal === goal && (row.likely ?? row.points) > 0)
+  return last && { low: last.low, likely: last.likely ?? last.points, high: last.high }
+}
+
+/**
+ * The range each of `goals` is planned with: the one in `estimates`, else the
+ * low and high its refinement gave while its points still stand. A goal with
+ * neither is left out: it takes the cold start around its points.
+ */
+export function refinedRanges(board, goals, estimates = []) {
+  const given = new Map(estimates.map(row => [row.goal, row]))
+  return goals.flatMap(goal => {
+    if (given.has(goal)) return [given.get(goal)]
+    const range = givenRange(board, goal)
+    const stands = range?.low !== undefined && range.likely === board.goals?.[goal]?.points
+    return stands ? [{ goal, ...range }] : []
+  })
+}
+
+/** The range an idea was raised with, else its goal's: how wide a spike on it is. */
+function ideaRange(board, id) {
+  const idea = board.ideas?.[id]
+  if (idea === undefined) return undefined
+  const points = board.goals?.[idea.goal]?.points
+  return idea.estimate ?? givenRange(board, idea.goal)
+    ?? (points > 0 ? { likely: points } : undefined)
+}
+
+/**
+ * TE and sigma of an item in points: a work row's budget, else a goal's newest
+ * given range, else the cold start around its points. An idea takes the range
+ * it was raised with, else its goal's. Null with no estimate.
+ */
+export function itemEstimate(board, id, multipliers = rangeMultipliers(closedItems(board))) {
+  const rows = board.assignments ?? {}
+  const row = rows[id] ?? Object.values(rows).find(entry => entry.item === id)
+  const points = board.goals?.[id]?.points
+  const given = ideaRange(board, id) ?? givenRange(board, id)
+    ?? (points > 0 ? { likely: points } : undefined)
+  const range = row === undefined
+    ? given && rangeOf(given, multipliers) : estimateOf(row, multipliers)
+  return range ? pert(range.low, range.likely, range.high) : null
+}
+
 /** True for a stamped actual that nothing may replace. */
 export const isFinal = actual => actual !== undefined && actual.provisional !== true
 

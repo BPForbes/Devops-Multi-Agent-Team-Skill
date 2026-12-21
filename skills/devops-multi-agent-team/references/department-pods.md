@@ -212,8 +212,10 @@ at one moment. The Orchestrator does the moving.
   Orchestrator **mints a new agent hash on a new team hash** (fresh
   handle, recorded in `seat-registry.md`) or **asks the human**.
   Independence outranks the 3-per-function ceiling: minting may
-  exceed it. It never reuses an author or an authoring pod, and it
-  never lowers the independence bar to fill a seat.
+  exceed it. It never reuses an author, and it never lowers the
+  independence bar to fill a seat. The server may let a pod-mate that was
+  never assigned the goal judge it ([board.md](board.md), Same-team
+  fallback).
 - Rotation also respects the brief-before-Coder rule: a seat rotated
   to Coder joins an item only when that item's brief exists.
 
@@ -320,7 +322,8 @@ follows the *agent hash* and the *team hash*:
   reallocated (Seat rotation above).
 - An agent whose **team hash** matches any authoring team hash may
   not judge that change either — pod-mates are excluded even when
-  they never touched the files.
+  they never touched the files, unless the server recorded the same-team
+  fallback for that seat ([board.md](board.md), Independence).
 - Reallocation moves an agent to *other* work (often another team's
   item: the Orchestrator sets `team` to that pod's hash and **appends**
   it to `teams` history; same-pod rotation keeps `team` unchanged).
@@ -330,15 +333,16 @@ follows the *agent hash* and the *team hash*:
   only if the Orchestrator records that call from the registry; the
   agent does not decide it.
 - Reviewer, Security and QA must come from a **different team hash**
-  than the authors, and the three must be three different agent
+  than the authors (or be the recorded fallback), and the three must be
+  three different agent
   hashes. The Orchestrator does not review code it wrote or touched
   either: it cherry-picks approved commits and routes, and the
   standing seats judge. If it resolves a conflict it is an Author.
 - The Orchestrator records authorship in the handoff (`Authors:`
   agent hashes, `Teams:` team hashes) and checks it before sending
   anything to a reviewer (`devops-ids independence`). A review by an
-  author or an authoring pod is void and is redone by another agent
-  on another team.
+  author, or by an authoring pod without that record, is void and is
+  redone by another agent on another team.
 - Questions to a standing seat ([role-identity.md](role-identity.md))
   are fine. Asking an agent to *judge* its own or its pod's change
   is not.
