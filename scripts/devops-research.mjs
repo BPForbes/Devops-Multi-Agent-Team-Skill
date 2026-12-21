@@ -34,6 +34,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-budget.test.mjs': 'words-comms',
   'devops-brief.mjs': 'board-state',
   'devops-brief.test.mjs': 'board-state',
+  'devops-s66.test.mjs': 'board-state',
   'devops-s70.test.mjs': 'board-state',
   'devops-calibration.mjs': 'board-state',
   'devops-calibration.test.mjs': 'board-state',

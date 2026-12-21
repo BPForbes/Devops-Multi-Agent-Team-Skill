@@ -72,7 +72,8 @@ sees its work with
 `work_complete`. Only the assigned seat can accept or complete its work, and
 completing requires accepting first. Given a `scope` (modules, files or
 symbols), `work_assign` also delivers the seat a context catalog from the mind
-map ([context-catalogs.md](context-catalogs.md)).
+map ([context-catalogs.md](context-catalogs.md)). `agent` may be left out: the
+team's seat in that job with the least open work gets it, and the reply names it.
 
 A judging job (reviewer, qa, security) cannot go to a team that authored the
 goal, under the same rule as hand-offs.

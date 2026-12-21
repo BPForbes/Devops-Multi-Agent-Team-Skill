@@ -628,7 +628,9 @@ export function subagentTypeOf(role) {
 /** The environment that binds a teammate to its seat and team. */
 export const seatEnv = (seat, team) => ({ DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM: team })
 
-const jobOf = entry => entry.roles.find(role => role !== 'manager') ?? entry.roles[0]
+/** A member's registry role. A team file may give only `manager` or `assignee`. */
+const jobOf = ({ roles }) => roles.find(role => roleEntry(role) !== undefined)
+  ?? (roles.includes('manager') ? 'ticket-lead' : 'coder')
 
 const PROFILE_ROLES = Object.freeze([
   'researcher', 'coder', 'reviewer', 'qa', 'security', 'manager', 'server', 'human',
@@ -667,12 +669,34 @@ function seatStart(board, entry, { team, lead, sprint, row }) {
   }
 }
 
+/** What a team teammate runs for itself: its meetings, board, work, seats and dictionary. */
+const ownDuties = team => [
+  `Hold team ${team}'s own meetings; the Orchestrator does not hold them for you. When `
+    + 'clock_status or schedule_due lists one due (capacity, planning, daily, refinement, '
+    + 'retro), read meeting_brief, put it on the board with meeting_schedule if it is not '
+    + 'there, and hold it with meeting_hold. The review is one joint meeting with every team. '
+    + 'The BA and the QA float between teams: when one sits in another team\'s meeting, send '
+    + 'your notes and mark them with schedule_forward.',
+  'While a meeting that takes a seat is due, that seat takes no new work. Another team\'s '
+    + 'meeting does not hold your seats.',
+  'Keep your own board: team_board_open once, then team_item_add, team_item_move and '
+    + 'team_item_signoff (Security signs).',
+  'Assign each item by role with work_assign: name the job, and leave agent out to give it to '
+    + 'your freest seat in that role. The seat takes it with work_accept.',
+  'Keep every seat in work: an idle seat takes your own team\'s open work first and is lent to '
+    + 'another team only after. When a stalled seat is fired, end its subagent and start its '
+    + 'replacement on your team from the brief Orchestration sends you.',
+  `Read what a person or seat says with dictionary_lookup and team ${team}: a phrase about an `
+    + 'item outside your allocation starts nothing.',
+]
+
 function teamPrompt(team, lead, sprint, seats) {
   const names = seats.map(seat => `${seat.role} ${seat.agent}`).join(', ')
   return [
     `You are team ${team} on sprint ${sprint}, lead seat ${lead}.`,
     `Start one subagent per seat: ${names || 'none'}.`,
     `Pass caller ${lead} on every devops tool call.`,
+    ...ownDuties(team),
     briefSliceFor('manager'),
     'Pass the coder its item\'s budget, TE and sigma; the reviewer the z per closed item; '
       + 'QA and the BA the chance to finish.',

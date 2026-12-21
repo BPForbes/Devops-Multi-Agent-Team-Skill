@@ -46,7 +46,9 @@ import {
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
-import { demandedRole } from '../scripts/devops-duty.mjs'
+import { demandedRole, freestSeat, roleOf } from '../scripts/devops-duty.mjs'
+import { allocatedGoals } from '../scripts/devops-progress.mjs'
+import { analystFor } from '../scripts/devops-roster.mjs'
 import { isAgentId, isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
@@ -383,14 +385,38 @@ const teamAction = (args, change) => orch.teamAction(dirOf(args), args.team, cha
 const readBoard = args => orch.readBoard(dirOf(args))
 const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
 
+/**
+ * The allocation of `args.team` the dictionary reads in: the goals it builds
+ * or judges, its work, and its seats (the floating BA too) with their job.
+ */
 function dictionaryScope(args) {
-  if (args.team === undefined) return undefined
+  const { team } = args
+  if (team === undefined) return undefined
   const board = readBoard(args)
-  const goals = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
-    .filter(team => team.team === args.team).flatMap(team => team.goals ?? [])
   const work = Object.entries(board.assignments ?? {})
-    .filter(([, row]) => row.team === args.team).map(([id]) => id)
-  return { team: args.team, goals, work }
+    .filter(([, row]) => row.team === team).map(([id]) => id)
+  const { seats: known } = knownSeats(dirOf(args), board)
+  const loopBa = orch.analystOf(dirOf(args))
+  const seats = [...teamSeats(board, team), analystFor(board, team, { loopBa }),
+    ...known.filter(seat => seat.teams.includes(team)).map(seat => seat.agent)]
+  const jobs = seats.filter(Boolean).map(seat => [seat, roleOf(board, seat, known)])
+  return { team, goals: allocatedGoals(board, team), work, seats: Object.fromEntries(jobs) }
+}
+
+/** Assigns `args.job`'s work: to the named seat, else the team's freest seat in that role. */
+function assignOnBoard(args, board) {
+  const { goal, job, team, description, brief } = args
+  need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
+  const { seats: known } = knownSeats(dirOf(args), board)
+  const agent = args.agent ?? freestSeat(board, { team, role: job, known })
+  need(agent !== undefined, `no seat on ${team} holds ${job}: name one with agent`)
+  const judging = JUDGING_JOBS.has(job)
+  const exempt = judging && isExempt(board, goal, { team, agent, job })
+  need(!judging || orch.judgeFor(dirOf(args))(board, agent, goal, { exempt, team }),
+    `${agent} cannot judge ${goal}: it coded or judged it or shares a team`)
+  const by = BOUND_SEAT || 'orchestration'
+  const made = assignWork(board, { goal, job, agent, team, description, brief, by, at: now() })
+  return args.agent === undefined ? { ...made, agent } : made
 }
 
 /**
@@ -2192,10 +2218,11 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'work_assign',
-    output: { context: 'object', held: 'scalar', id: 'scalar' },
+    output: { agent: 'scalar', context: 'object', held: 'scalar', id: 'scalar' },
     description: [
       'Give a seat a piece of work on a goal, with what it has to do. Orchestration or the',
-      'team lead may call it. `brief` states the objective, the output wanted, the tools to',
+      'team lead may call it. Without `agent` it goes by role: to the team\'s seat in `job`',
+      'with the least open work (the lead last), and the reply names it. `brief` states the objective, the output wanted, the tools to',
       'use and the boundaries, so the seat need not guess. Past the seat\'s open-work limit',
       '(3) the work is held for the BA (work_decide).',
     ].join(' '),
@@ -2215,7 +2242,7 @@ export const TOOLS = [
           description: 'Dependency steps around the scope to include as references (default 1).',
         },
       },
-      required: ['goal', 'job', 'agent', 'team', 'description'],
+      required: ['goal', 'job', 'team', 'description'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -2225,19 +2252,7 @@ export const TOOLS = [
         need(teamLead(board, args.team) === BOUND_SEAT,
           'only Orchestration or the team lead may assign work')
       }
-      const assigned = boardChange(args, board => {
-        const by = BOUND_SEAT && BOUND_SEAT !== 'orchestration' ? BOUND_SEAT : 'orchestration'
-        const judging = JUDGING_JOBS.has(args.job)
-        const who = { team: args.team, agent: args.agent, job: args.job }
-        const exempt = judging && isExempt(board, args.goal, who)
-        const options = { exempt, team: args.team }
-        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, options),
-          `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
-        return assignWork(board, {
-          goal: args.goal, job: args.job, agent: args.agent, team: args.team,
-          description: args.description, brief: args.brief, by, at: now(),
-        })
-      })
+      const assigned = boardChange(args, board => assignOnBoard(args, board))
       if (args.scope === undefined || assigned.held) return assigned
       const row = workRow(args, assigned.id)
       const slice = sliceFor(currentMap(args), {
@@ -4461,11 +4476,14 @@ function refuseOutOfScope(tool, args, board, ctx) {
  * S-09, log then attend: refuses a tool that records work (or a write tool the
  * gate table does not name) while a meeting that takes the calling seat is
  * due. The seat is the bound one, never a typed caller; an unbound server is
- * strict, so every due meeting counts there. No clock file, no gate.
+ * strict, so every due meeting counts there, except for work_accept: the board
+ * lets only the assigned seat accept, so the seat it names is the one held.
+ * No clock file, no gate.
  */
 function meetingGate(tool, args) {
   if (!waitsForMeeting(tool)) return
-  const due = orch.clockMeetingRefusal(dirOf(args), BOUND_SEAT)
+  const seat = BOUND_SEAT ?? (tool.name === 'work_accept' ? args.agent : undefined)
+  const due = orch.clockMeetingRefusal(dirOf(args), seat)
   if (due !== undefined) throw new Error(`${tool.name} waits: ${due}`)
 }
 

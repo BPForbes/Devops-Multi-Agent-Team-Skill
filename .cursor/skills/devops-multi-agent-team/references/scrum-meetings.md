@@ -112,8 +112,10 @@ tab of the plan).
 **Log, then attend.** While a meeting that takes a seat is due, that seat's
 `work_accept`, `work_hours` and `clock_report` are refused; finishing and
 judging work already taken (`work_complete`, `goal_*`, hand-offs, threads)
-stays open so the day 10 review never deadlocks. The gate keys on the
-bound seat; an unbound server counts every due meeting. `clock_status`
+stays open so the day 10 review never deadlocks. A team's meeting takes that
+team's seats only: another team's seats keep working. The joint review takes
+every seat. The gate keys on the bound seat; on an unbound server `work_accept`
+keys on the seat it names, and the rest count every due meeting. `clock_status`
 lists each due meeting's items of concern: blockers and work done since the
 last daily, unsized and split-or-spike goals for refinement (an item whose
 range has sigma/TE above the split cutoff is flagged), done goals for the

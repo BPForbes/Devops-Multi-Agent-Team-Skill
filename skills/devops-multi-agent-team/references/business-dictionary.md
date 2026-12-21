@@ -4,8 +4,8 @@ Read this file. Do not paste it into seat prompts.
 
 Team lingo and the part of the MCP each phrase starts. Match on intent: a phrase that matches
 nothing is fine. `dictionary_lookup` takes what was said and returns the matches, each with its
-`tool`. Pass `team` to read the phrase in that team's allocation: a goal or
-work item outside it starts no tool. The table is generated:
+`tool`. Pass `team` to read the phrase in that team's allocation, the goals it builds and
+the goals it judges: a goal, work item or seat outside it starts no tool. The table is generated:
 `node scripts/devops-dictionary.mjs table`.
 
 After the rework limit (3 sends back by default), "circle back", "quick research" and "escalate"

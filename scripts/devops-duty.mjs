@@ -476,6 +476,17 @@ export function seatFor(board, { team, role, known = [] }) {
   return (onTeam.find(entry => !entry.lead) ?? onTeam[0])?.agent
 }
 
+/** The seat on `team` in `role` with the least open work; its lead only when no member is. */
+export function freestSeat(board, { team, role, known = [] }) {
+  const load = seat => rowsOf(board)
+    .filter(([, row]) => row.agent === seat && OPEN.has(row.state)).length
+  const inRole = known.filter(entry => (entry.teams ?? [entry.team]).includes(team)
+    && !isFired(board, entry.agent) && roleOf(board, entry.agent, known) === role)
+  const members = inRole.filter(entry => !entry.lead)
+  return (members.length > 0 ? members : inRole).map(entry => entry.agent)
+    .sort((a, b) => load(a) - load(b) || a.localeCompare(b))[0]
+}
+
 const isStandard = role => standardRoles().includes(role)
 
 /**
