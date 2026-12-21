@@ -1075,7 +1075,6 @@ function writeCursorHooks(dest, io) {
   const hook = path.join(dest, '.cursor/hooks/pre-push')
   writeText(hook, prePushText(dest), io.opts, io.report)
   if (!io.opts.dryRun && lexists(hook)) fs.chmodSync(hook, 0o755)
-  installGitPrePush(dest, io)
 }
 
 function installGitPrePush(dest, { opts, report }) {
@@ -1104,6 +1103,7 @@ function writeHosts(dest, { target, plugin, skipRules }, io) {
   if (hosts.includes('.cursor')) writeCursorHooks(dest, io)
   if (hosts.includes('.codex')) writeAgentsBlock(dest, { ...io, skipRules })
   if (hosts.includes('.claude') || plugin) enableAgentTeams(dest, io)
+  if (hosts.length > 0) installGitPrePush(dest, io)
 }
 
 export function install(options) {
@@ -1153,10 +1153,14 @@ const NPX_SPEC = ['-y', '-p', NPX_PACKAGE, 'devops-multi-agent-team-mcp']
 
 /** The server entry for one client. */
 function serverFor(client, { npx, dest }) {
-  if (npx) return { command: 'npx', args: NPX_SPEC, env: { DEVOPS_MCP_ROOTS: dest } }
+  if (npx) {
+    return {
+      command: 'npx', args: NPX_SPEC,
+      env: { DEVOPS_MCP_ROOTS: dest, DEVOPS_AGENT_TEAMS: '1' },
+    }
+  }
   if (client === 'claude') return { command: 'node', args: [`${CLAUDE_ROOT}/${KIT_SERVER}`] }
-  const env = { DEVOPS_MCP_ROOTS: WORKSPACE }
-  if (client === 'cursor') env.DEVOPS_AGENT_TEAMS = '1'
+  const env = { DEVOPS_MCP_ROOTS: WORKSPACE, DEVOPS_AGENT_TEAMS: '1' }
   const own = dest !== undefined && fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
   const server = own ? `${WORKSPACE}/mcp/server.mjs` : `${WORKSPACE}/${KIT_SERVER}`
   return { command: 'node', args: [server], env }
@@ -1221,7 +1225,7 @@ function codexServerTable({ dest, npx }) {
     `[mcp_servers.${SERVER_NAME}]`,
     `command = ${tomlString(server.command)}`,
     `args = [${server.args.map(tomlString).join(', ')}]`,
-    `env = { DEVOPS_MCP_ROOTS = ${tomlString(dest)} }`,
+    `env = { DEVOPS_MCP_ROOTS = ${tomlString(dest)}, DEVOPS_AGENT_TEAMS = "1" }`,
   ].join('\n')
 }
 

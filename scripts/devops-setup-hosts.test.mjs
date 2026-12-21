@@ -130,6 +130,7 @@ test('codex connect appends the server once and keeps the rest of config.toml', 
   const text = read(dir, '.codex/config.toml')
   assert.ok(text.startsWith('model = "x"\n\n[mcp_servers.devops-multi-agent-team]\n'))
   assert.match(text, /^command = "npx"$/m)
+  assert.match(text, /DEVOPS_AGENT_TEAMS = "1"/)
   assert.equal(text.split('[mcp_servers.').length, 2)
   assert.equal(again.kept.length, 1)
 })
