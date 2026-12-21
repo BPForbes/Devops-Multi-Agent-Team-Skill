@@ -1,6 +1,7 @@
 // Read-only meeting briefs (S-19): the numbers a lead walks in with, one
 // shape per meeting kind. Pure: the board is passed in and nothing is written.
 import { OPEN_WORK_STATES, need, normalizeBoard } from './devops-board.mjs'
+import { isCrossTeam } from './devops-handoff.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
@@ -182,11 +183,44 @@ function capacityLeftOf(board, where, record, position) {
  * work rows with a budget; sigma_C and rho are the record's and the measured
  * ones. Null with no capacity or no sized open work.
  */
+/** A stored work.estimate for `item`, if the board already holds one. */
+function storedEstimate(board, item) {
+  const rows = board.estimates ?? board.work_estimates
+  if (rows === undefined) return null
+  const list = Array.isArray(rows) ? rows : Object.values(rows)
+  const hit = list.find(row => (row.item ?? row.body?.item) === item)
+  if (hit === undefined) return null
+  const body = hit.body ?? hit
+  if (body.low !== undefined || body.likely !== undefined) return rangeOf(body)
+  if (body.points !== undefined) return rangeOf({ likely: body.points })
+  return null
+}
+
+/** The receiving team's TE/sigma range for a handed-off item, or null. */
+function receiverRange(board, payload) {
+  const stored = storedEstimate(board, payload.item)
+  if (stored !== null) return stored
+  const row = Object.values(board.assignments).find(a =>
+    a.team === payload.to.team && (a.item === payload.item || a.goal === payload.goal)
+    && a.budget !== undefined)
+  return row === undefined ? null : estimateOf(row)
+}
+
+/** Open cross-team hand-offs this team sent, as one more commitChance item each. */
+function handoffItems(board, team) {
+  return Object.values(board.handoffs ?? {})
+    .filter(row => row.state !== 'done' && isCrossTeam(row.payload)
+      && row.payload.from.team === team)
+    .map(row => receiverRange(board, row.payload))
+    .filter(range => range !== null)
+}
+
 function chanceToFinish(board, where, { seats, position }) {
   const record = heldRecord(board, where, 'capacity') ?? capacityPreview(board, where, seats)
-  const items = Object.values(board.assignments)
+  const own = Object.values(board.assignments)
     .filter(row => row.team === where.team && OPEN_WORK_STATES.has(row.state))
     .map(estimateOf).filter(estimate => estimate !== null)
+  const items = [...own, ...handoffItems(board, where.team)]
   if (record === null || items.length === 0) return null
   const rho = measuredRho(closedItems(board)) ?? 0
   const { pr_fits: fits, z } = commitChance({

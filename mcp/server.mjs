@@ -54,7 +54,8 @@ import { afterHandoff, memoryTools } from './memory-tools.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
 import { hostOfClient } from '../scripts/devops-roles.mjs'
-import { knownSeats } from '../scripts/devops-seats.mjs'
+import { allocatedTeams, knownSeats } from '../scripts/devops-seats.mjs'
+import { isCrossTeam } from '../scripts/devops-handoff.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
@@ -78,8 +79,8 @@ import {
   raiseToAnalyst, recordIssue, reportsFor, resolveOn, scheduleMeeting, teamSchedule,
 } from '../scripts/devops-scrum.mjs'
 import {
-  TEAM_DIR, isLead, needsAttention, openBoard, readMembers, recordRefusal, teamIntake, teamMove,
-  teamSignOff,
+  TEAM_DIR, isLead, needsAttention, openBoard, readMembers, receiveHandoffItem, recordRefusal,
+  teamIntake, teamMove, teamSignOff,
 } from '../scripts/devops-teams.mjs'
 
 import { outputSchemaOf, structured, withFormatWarning } from './output-shapes.mjs'
@@ -458,6 +459,46 @@ function teamChange(args, change) {
 
 function readTeam(args) {
   return boardOrThrow(readJson(teamFile(args), null), args.team)
+}
+
+/** Teams named on the allocation or holding a team board file. */
+function knownTeamsOf(args) {
+  const board = readBoard(args)
+  const named = [...allocatedTeams(board)]
+  for (const row of Object.values(board.assignments ?? {})) {
+    if (row.team) named.push(row.team)
+  }
+  const dir = projectPath(projectDir(args), TEAM_DIR)
+  if (!fs.existsSync(dir)) return named
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith('.json')) named.push(file.slice(0, -'.json'.length))
+  }
+  return named
+}
+
+/** Opens the receiving team's board from its allocated lead when none exists. */
+function receivingBoard(current, args, team) {
+  if (current !== null) return current
+  const lead = teamLead(readBoard(args), team)
+  if (lead === undefined) return null
+  const opened = openBoard({ team, members: [{ agent: lead, roles: ['manager'] }] })
+  if (!opened.ok) throw new Error(opened.reason)
+  return opened.board
+}
+
+/** Writes a cross-team hand-off onto the receiving team's board. */
+function writeReceivingHandoff(args, payload, id) {
+  if (!isCrossTeam(payload)) return
+  const team = payload.to.team
+  const file = teamFile({ dest: args.dest, team })
+  if (!fs.existsSync(file) && teamLead(readBoard(args), team) === undefined) return
+  teamAction({ dest: args.dest, team }, current => {
+    const board = receivingBoard(current, args, team)
+    if (board === null) throw new Error(`${team} has no board yet: open it with team_board_open`)
+    const placed = receiveHandoffItem(board, readBoard(args), payload, id)
+    if (!placed.ok) throw new Error(placed.reason)
+    return { board: placed.board }
+  })
 }
 
 
@@ -1485,8 +1526,9 @@ export const TOOLS = [
     run: args => {
       const sent = boardChange(args, board => sendHandoff(board, {
         payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
-        host: hostOf(args.caller),
+        host: hostOf(args.caller), knownTeams: knownTeamsOf(args),
       }))
+      writeReceivingHandoff(args, args.payload, sent.id)
       afterHandoff(projectDir(args), args.payload)
       return sent
     },
@@ -1504,12 +1546,17 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: routeHandoff(board, {
-        id: args.id, agent: args.agent, team: args.team, at: now(),
-        mayJudge: orch.judgeFor(dirOf(args)),
-      }),
-    })),
+    run: args => {
+      const next = boardChange(args, board => ({
+        board: routeHandoff(board, {
+          id: args.id, agent: args.agent, team: args.team, at: now(),
+          mayJudge: orch.judgeFor(dirOf(args)), knownTeams: knownTeamsOf(args),
+        }),
+      }))
+      const payload = readBoard(args).handoffs[args.id].payload
+      writeReceivingHandoff(args, payload, args.id)
+      return next
+    },
   }),
   defineTool({
     name: 'handoff_lead_decide',
@@ -1543,7 +1590,7 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'handoff_ack',
-    output: NO_RESULT,
+    output: { envelope: 'object' },
     description: 'The addressee acknowledges a handoff it has read.',
     inputSchema: {
       type: 'object',
@@ -1552,9 +1599,14 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: ackHandoff(board, { id: args.id, agent: args.agent, at: now() }),
-    })),
+    run: (args, { role }) => {
+      boardChange(args, board => ({
+        board: ackHandoff(board, {
+          id: args.id, agent: args.agent, at: now(), role,
+        }),
+      }))
+      return { envelope: readBoard(args).handoffs[args.id].ack }
+    },
   }),
   defineTool({
     name: 'thread_open',

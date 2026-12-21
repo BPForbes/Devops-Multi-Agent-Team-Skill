@@ -265,7 +265,9 @@ waives it. Circle backs are threads, not bookings.
 SEATS` after the other arguments). A helper is listed on the meeting only: it is
 never required, never due, takes no clock time, blocks no booking by a clash,
 cannot hold the meeting and is never recorded as attended. A helper must be a
-seat of another team and never a seat of the booking teams.
+seat of another team and never a seat of the booking teams. A subagent may
+also ask another team's seat for help on the existing help ladder (step
+"other team"); that ask does not make the helper required.
 
 **Fast lookups (S-08).** The schedule is indexed once per call: per seat,
 its meetings sorted by start with each prefix's latest end, and the notes it

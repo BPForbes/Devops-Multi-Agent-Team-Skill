@@ -58,6 +58,10 @@ const VALID = {
     item: 'item-3c9e41', step: 3, question: 'Does vitest 2 need node 18?',
     online_query: 'vitest 2 node engines requirement', tried: ['project docs'],
   }),
+  'handoff.ack': {
+    ...head('handoff.ack', 'ack-3c9e41', { handoff: 'handoff-3c9e41' }),
+    in_reply_to: 'handoff-3c9e41',
+  },
   'help.answer': head('help.answer', 'help-7f0a12', {
     request: 'help-3c9e41', text: 'Yes, node 18+', verdict: 'PASS', method: 'vendor_docs',
     verifier: 'agent-bdfdfe', evidence: { docs: 'vitest.dev', version: '2.x' }, closed_tick: 7,

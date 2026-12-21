@@ -22,6 +22,7 @@ const SEAT_WORK = Object.freeze([
   'work.checkin', 'work.heartbeat', 'work.accept', 'work.estimate',
   'meeting.update', 'meeting.summary', 'question.ask', 'question.answer',
   'help.request', 'help.answer', 'handoff.triage', 'handoff.send-back',
+  'handoff.ack',
   'context.release', 'context.request',
 ])
 

@@ -1,8 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { admit, securitySignOff, transition } from './devops-items.mjs'
+import { isJob } from './devops-ids.mjs'
 
 export const TEAM_DIR = path.join('.devops', 'teams')
+const HANDOFF_POINTS_MAX = 13
 
 /** The member rows listed on a team board file, or undefined when the team has none. */
 export function readMemberRows(file) {
@@ -74,17 +76,54 @@ export function recordRefusal(board, refusal) {
   return { ...board, refusals: [...(board.refusals ?? []), refusal] }
 }
 
+/** Places an admitted item on this team's board, once. */
+function placeItem(board, item, extra = {}) {
+  if (board.items.some(i => i.id === item.id)) {
+    return { ok: false, reason: `${item.id} is already on ${board.team}` }
+  }
+  const placed = { ...item, team: board.team, ...extra }
+  return { ok: true, board: { ...board, items: [...board.items, placed] }, item: placed.id }
+}
+
 /** Adds a work item to this team's board. The caller must be a member. */
 export function teamIntake(board, caller, body) {
   if (rolesOf(board, caller).length === 0) return notOn(board, caller)
   const admitted = admit(body)
   if (!admitted.ok) return refused(caller, 'intake', admitted.errors.join('; '))
-  const { item } = admitted
-  if (board.items.some(i => i.id === item.id)) {
-    return refused(caller, 'intake', `${item.id} is already on ${board.team}`)
+  const placed = placeItem(board, admitted.item)
+  if (!placed.ok) return refused(caller, 'intake', placed.reason)
+  return placed
+}
+
+/** The job a received item carries: the receiving job when it is a team job. */
+function handoffJob(payload) {
+  if (isJob(payload.to?.job)) return payload.to.job
+  return payload.from?.job
+}
+
+/**
+ * Writes a cross-team hand-off onto the receiving team's board through the
+ * same admit path as teamIntake. The item stays queued; the receiving lead
+ * assigns it. A second write of the same item is a no-op.
+ */
+export function receiveHandoffItem(board, project, payload, handoffId) {
+  if (board.team !== payload.to?.team) {
+    return { ok: false, reason: `hand-off is for ${payload.to?.team}, not ${board.team}` }
   }
-  const placed = { ...item, team: board.team }
-  return { ok: true, board: { ...board, items: [...board.items, placed] }, item: placed.id }
+  const goal = project?.goals?.[payload.goal]
+  const raw = Number.isInteger(goal?.points) ? goal.points : 1
+  const points = Math.min(HANDOFF_POINTS_MAX, Math.max(1, raw))
+  const title = typeof goal?.title === 'string' && goal.title.trim() !== ''
+    ? goal.title : payload.item
+  const admitted = admit({
+    item: payload.item, goal: payload.goal, job: handoffJob(payload),
+    acceptance: [title], points,
+  })
+  if (!admitted.ok) return { ok: false, reason: admitted.errors.join('; ') }
+  if (board.items.some(i => i.id === admitted.item.id)) {
+    return { ok: true, board, item: admitted.item.id }
+  }
+  return placeItem(board, admitted.item, { handoff: handoffId })
 }
 
 /** Moves an item as one of the caller's roles: the first held role the move is allowed for. */

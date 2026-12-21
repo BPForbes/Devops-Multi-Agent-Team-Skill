@@ -97,6 +97,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-goals.mjs': 'planning',
   'devops-goals.test.mjs': 'planning',
   'devops-handoff.mjs': 'permissions-handoff',
+  'devops-cross-team.test.mjs': 'permissions-handoff',
   'devops-handoff.test.mjs': 'permissions-handoff',
   'devops-help.mjs': 'words-comms',
   'devops-help.test.mjs': 'words-comms',

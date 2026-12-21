@@ -495,13 +495,15 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
     goal: 'goal-3c9e41', job: 'coder', agent: coder, team: 'team-1a2b3c', description: 'Lint gate',
   })
   assert.notEqual(coding.isError, true, coding.text)
+  seedLead(root, 'team-7a8b9c', 'agent-0b0b0b')
   const sentReview = await c.call('handoff_send', {
     caller: coder,
     payload: {
       kind: 'coder-to-review', item: 'item-3c9e41', goal: 'goal-3c9e41', signed_by: coder,
       from: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: '', team: 'team-7a8b9c' },
-      reason: '', blame: null, created: '2026-11-23T10:00:00Z', review: REVIEW_FIXTURE,
+      reason: 'ready for review', blame: null, created: '2026-11-23T10:00:00Z',
+      review: REVIEW_FIXTURE,
     },
   })
   assert.notEqual(sentReview.isError, true, sentReview.text)
@@ -764,7 +766,7 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   assert.match(early.text, /no review hand-off to QA \(team-c3c3c3\)/)
   const qa = 'agent-0c0c0c'
   const sec = 'agent-0d0d0d'
-  const base = { item: 'item-3c9e41', goal, created: '2026-11-24T10:00:00Z' }
+  const base = { item: 'item-3c9e41', goal, created: '2026-11-24T10:00:00Z', reason: 'pass' }
   const rev = 'agent-0b0b0b'
   const reviewed = makeHandoff('review-to-qa', {
     ...base, signedBy: rev, fromAgent: rev, fromTeam: 'team-b2b2b2',

@@ -70,7 +70,7 @@ test('a judging handoff must go to another team', () => {
   const other = makeHandoff('coder-to-review', {
     review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
-    toAgent: REVIEWER, toTeam: T_QA,
+    toAgent: REVIEWER, toTeam: T_QA, reason: 'ready for review',
   })
   assert.equal(validateHandoff(other).ok, true)
 })
@@ -199,7 +199,8 @@ test('a send-back must carry a blame tag, and no other kind may', () => {
   const notSendBack = makeHandoff('coder-to-review', {
     review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
-    toAgent: REVIEWER, toTeam: T_QA, blame: { agent: CODER, team: T_CODER },
+    toAgent: REVIEWER, toTeam: T_QA, reason: 'ready for review',
+    blame: { agent: CODER, team: T_CODER },
   })
   assert.match(validateHandoff(notSendBack).errors.join(' '), /only a send-back/)
 })
@@ -229,7 +230,7 @@ test('a judging hand-off names the receiving team, and created is a UTC timestam
   const local = makeHandoff('coder-to-review', {
     review: REVIEW_FIXTURE,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
-    toAgent: '', toTeam: T_QA,
+    toAgent: '', toTeam: T_QA, reason: 'ready for review',
   })
   assert.equal(validateHandoff(local).ok, true)
   const noStamp = { ...local, created: 'yesterday' }

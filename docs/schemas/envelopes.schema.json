@@ -25,6 +25,9 @@
       "$ref": "#/$defs/Handoff"
     },
     {
+      "$ref": "#/$defs/HandoffAck"
+    },
+    {
       "$ref": "#/$defs/Tick"
     },
     {
@@ -769,6 +772,42 @@
           }
         }
       ]
+    },
+    "HandoffAck": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/header"
+        },
+        {
+          "type": "object",
+          "required": [
+            "body",
+            "in_reply_to"
+          ],
+          "properties": {
+            "kind": {
+              "const": "handoff.ack"
+            },
+            "in_reply_to": {
+              "$ref": "#/$defs/id"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "handoff"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "handoff": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false,
+      "type": "object"
     },
     "Tick": {
       "allOf": [

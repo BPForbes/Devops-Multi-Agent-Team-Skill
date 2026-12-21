@@ -33,6 +33,13 @@ export const HANDOFF_KINDS = Object.freeze({
 
 const SIGN_OFFS = Object.freeze(['clear', 'blocked'])
 
+/** True when both teams are named and they differ: a cross-team hand-off. */
+export function isCrossTeam(payload) {
+  const from = payload?.from?.team
+  const to = payload?.to?.team
+  return Boolean(from && to && from !== to)
+}
+
 /** The rule for a kind, or undefined; inherited keys such as `constructor` are not kinds. */
 function ruleFor(kind) {
   return Object.hasOwn(HANDOFF_KINDS, kind) ? HANDOFF_KINDS[kind] : undefined
@@ -214,6 +221,9 @@ export function validateHandoff(payload, { allowSameTeam = false, reviewCommand 
   if (rule.needsReason && String(payload.reason ?? '').trim() === '') {
     errors.push('reason is required: say in one line why it was resent')
   }
+  if (isCrossTeam(payload) && String(payload.reason ?? '').trim() === '') {
+    errors.push('a cross-team hand-off needs a reason')
+  }
   errors.push(...judgeTeamErrors(payload, rule, allowSameTeam))
   errors.push(...timestampErrors(payload))
   errors.push(...extraErrors(payload, rule))
@@ -223,4 +233,24 @@ export function validateHandoff(payload, { allowSameTeam = false, reviewCommand 
   }
   if (!isJob(payload.from?.job)) errors.push('from.job is not a known job')
   return { ok: errors.length === 0, errors }
+}
+
+const ACK_ROLES = new Set([
+  'researcher', 'coder', 'reviewer', 'qa', 'security', 'manager',
+])
+
+/** Role stamped on a hand-off ack: the given role, else the receiving job. */
+function ackRole(role, job) {
+  if (ACK_ROLES.has(role)) return role
+  return ACK_ROLES.has(job) ? job : 'coder'
+}
+
+/** The receiver's ack envelope: `in_reply_to` is the hand-off id. */
+export function makeHandoffAck({ id, agent, team, role, job, tick, handoffId }) {
+  const from = { agent, role: ackRole(role, job) }
+  if (isTeamId(team)) from.team = team
+  return {
+    v: 1, kind: 'handoff.ack', id, sent_tick: tick ?? 0,
+    from, in_reply_to: handoffId, body: { handoff: handoffId },
+  }
 }

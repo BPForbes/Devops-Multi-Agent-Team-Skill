@@ -489,7 +489,7 @@ test('end to end: real work rows and hand-offs close a bug at bugs-evidenced, no
   const send = (kind, [job, agent, from], [toJob, to], more = {}) => {
     const made = makeHandoff(kind, {
       item: 'item-aaaaaa', goal: GOAL, signedBy: agent, fromAgent: agent, fromTeam: from,
-      toTeam: to, created: '2026-11-29T10:00:00Z', tree, ...more,
+      toTeam: to, created: '2026-11-29T10:00:00Z', tree, reason: 'pass', ...more,
       ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
       ...(kind === 'security-signoff' ? { securityReview: securityReviewOf('item-aaaaaa') } : {}),
     })

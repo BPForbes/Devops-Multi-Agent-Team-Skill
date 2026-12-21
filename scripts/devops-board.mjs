@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
-import { HANDOFF_KINDS, validateHandoff } from './devops-handoff.mjs'
+import { HANDOFF_KINDS, isCrossTeam, makeHandoffAck, validateHandoff } from './devops-handoff.mjs'
+import { validateEnvelope } from './devops-envelopes.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
 import { hostReviewCommand } from './devops-roles.mjs'
 
@@ -487,8 +488,26 @@ function checkQaPassed(board, payload) {
   need(passed, `Security signs ${payload.item} off only after QA hands it to Security`)
 }
 
+/** Teams named on any allocation, plus any extra hashes the caller knows. */
+function knownTeamsOf(board, extra) {
+  const named = new Set(extra ?? [])
+  for (const allocation of Object.values(board.allocations ?? {})) {
+    for (const row of allocation.teams ?? []) named.add(row.team)
+  }
+  return named
+}
+
+/** Refuses a named `to.team` that is not on the plan or the caller's list. */
+function checkKnownTeam(board, payload, knownTeams) {
+  const team = payload.to?.team
+  if (!team) return
+  const known = knownTeamsOf(board, knownTeams)
+  if (known.size === 0) return
+  need(known.has(team), `unknown team: ${team}`)
+}
+
 /** Accepts a handoff from the seat that signed it; `host` is the signer's (16.37). */
-export function sendHandoff(board, { payload, caller, at, mint, waivers, host }) {
+export function sendHandoff(board, { payload, caller, at, mint, waivers, host, knownTeams }) {
   need(caller === payload.from.agent, 'only the sending seat can send its handoff')
   need(
     !JUDGING.has(payload.kind) || payload.to.agent !== payload.from.agent,
@@ -502,6 +521,7 @@ export function sendHandoff(board, { payload, caller, at, mint, waivers, host })
   const reviewCommand = host === undefined ? undefined : hostReviewCommand(host)
   const check = validateHandoff(payload, { allowSameTeam, reviewCommand })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkKnownTeam(board, payload, knownTeams)
   checkReviewed(board, payload)
   checkQaPassed(board, payload)
   checkReviewDecided(board, payload)
@@ -566,7 +586,7 @@ function assertMayJudge(board, payload, judge, mayJudge) {
 }
 
 /** The orchestrator picks the receiving seat for an unrouted handoff. */
-export function routeHandoff(board, { id, agent, team, at, mayJudge }) {
+export function routeHandoff(board, { id, agent, team, at, mayJudge, knownTeams }) {
   need(board.handoffs[id] !== undefined, `unknown handoff: ${id}`)
   checkLeadOk(board.handoffs[id], id)
   checkLatestRequest(board, id)
@@ -583,6 +603,7 @@ export function routeHandoff(board, { id, agent, team, at, mayJudge }) {
   assertMayJudge(board, payload, judge, mayJudge)
   const check = validateHandoff(payload, { allowSameTeam: isExempt(board, payload.goal, judge) })
   need(check.ok, `handoff refused: ${check.errors.join('; ')}`)
+  checkKnownTeam(board, payload, knownTeams)
   const next = normalizeBoard(structuredClone(board))
   useException(next, payload.goal, judge, { at, by: id })
   next.handoffs[id].payload = payload
@@ -673,16 +694,26 @@ export function leadReviewDecision(board, { id, by, team, members, decision, rea
   return next
 }
 
+/** Ack envelope id from the hand-off id: `handoff-abc123` -> `ack-abc123`. */
+const ackIdOf = id => `ack-${String(id).slice(-6)}`
+
 /** The addressee acknowledges a handoff it has read. */
-export function ackHandoff(board, { id, agent, at }) {
+export function ackHandoff(board, { id, agent, at, role, team, tick }) {
   const row = board.handoffs[id]
   need(row !== undefined, `unknown handoff: ${id}`)
   need(row.payload.to.agent === agent, 'only the addressee can acknowledge a handoff')
   if (otherTeam(board, row, agent)) checkLeadOk(row, id)
   need(row.state === 'sent', `handoff ${id} is ${row.state}, not sent`)
+  const envelope = makeHandoffAck({
+    id: ackIdOf(id), agent, team: team ?? row.payload.to.team,
+    role, job: row.payload.to.job, tick, handoffId: id,
+  })
+  const checked = validateEnvelope(envelope)
+  need(checked.ok, `ack refused: ${checked.errors.join('; ')}`)
   const next = structuredClone(board)
   next.handoffs[id].state = 'acked'
   next.handoffs[id].ack_at = at
+  next.handoffs[id].ack = envelope
   return next
 }
 

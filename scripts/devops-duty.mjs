@@ -373,6 +373,10 @@ export function openNeeds(board, goals) {
   const seats = teamSeats(board)
   const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
+  for (const row of Object.values(normalizeBoard(board).handoffs ?? {})) {
+    if (row.state === 'done') continue
+    taken.add(`${row.payload.goal}/${row.payload.to.job}`)
+  }
   return goals.map(goal => ({ goal, state: board.goals[goal]?.state }))
     .filter(({ state }) => STAGE_JOB[state] !== undefined)
     .map(({ goal, state }) => ({ goal, job: STAGE_JOB[state], rank: STAGES.indexOf(state) }))

@@ -17,7 +17,8 @@ Read this file. Do not paste it into agent prompts.
   with a title, a state and a history. It is put on the board with
   `board_add_goal` (into a sprint, or the backlog).
 - **Handoff**: a payload sent through the server, shown on the board until
-  it is done ([handoff-payloads.md](handoff-payloads.md)).
+  it is done ([handoff-payloads.md](handoff-payloads.md)). A cross-team
+  hand-off is also written to the receiving team's own board.
 
 ## Goal states
 
