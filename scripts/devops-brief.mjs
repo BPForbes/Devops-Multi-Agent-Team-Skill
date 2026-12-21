@@ -1,16 +1,32 @@
 // Read-only meeting briefs (S-19): the numbers a lead walks in with, one
 // shape per meeting kind. Pure: the board is passed in and nothing is written.
-import { OPEN_WORK_STATES, need, normalizeBoard } from './devops-board.mjs'
+import { OPEN_WORK_STATES, need, normalizeBoard, teamRowOf } from './devops-board.mjs'
+import { openSideWork } from './devops-idle.mjs'
 import { isCrossTeam } from './devops-handoff.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
   capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
-  farFromPeers, focusFactor, goalBudget, measuredRho, mvtPoint, oversizedGoals,
-  COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, sharedSeatBound,
-  splitCutoff, sprintScoresOf, suggest, velocityOf,
+  farFromPeers, focusFactor, gateCost, goalBudget, itemEstimate, measuredRho, mvtPoint,
+  oversizedGoals, planningCommit, COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers,
+  rangeOf, sharedGoals, sharedSeatBound, splitCutoff, sprintScoresOf, suggest, velocityOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
+
+const PERCENT = 100
+
+const TENTHS = 10
+const HUNDREDTHS = 100
+
+/** `value` to one decimal place, and to two. */
+const tenths = value => Math.round(value * TENTHS) / TENTHS
+const hundredths = value => Math.round(value * HUNDREDTHS) / HUNDREDTHS
+
+/** TE and sigma of a range, to two decimals. */
+function spreadFigures({ low, likely, high }) {
+  const { te, sigma } = pert(low, likely, high)
+  return { te: hundredths(te), sigma: hundredths(sigma) }
+}
 
 /** The record of the team's first held meeting of `kind` in the sprint, if any. */
 const heldRecord = (board, { sprint, team }, kind) =>
@@ -96,6 +112,7 @@ function candidates(board, where, multipliers) {
     const { amount, low, high } = suggest({ likely: points }, multipliers)
     return {
       goal, points, suggested: { amount, low, high },
+      ...spreadFigures(rangeFor(board, where, goal, multipliers)),
       ...stopFigures(board, where, goal, multipliers),
     }
   })
@@ -117,15 +134,6 @@ function teamFlags(board, where) {
 const openGoals = (board, { sprint, team }) =>
   ((board.allocations[sprint]?.teams ?? []).find(t => t.team === team)?.goals ?? [])
     .filter(goal => board.goals[goal]?.state !== 'done')
-
-const PERCENT = 100
-
-const TENTHS = 10
-const HUNDREDTHS = 100
-
-/** `value` to one decimal place, and to two. */
-const tenths = value => Math.round(value * TENTHS) / TENTHS
-const hundredths = value => Math.round(value * HUNDREDTHS) / HUNDREDTHS
 
 /** z above this needs attention; below its negative the item is going well. */
 const BAND_Z = 1
@@ -267,6 +275,38 @@ const overBudgetOf = (board, team) => Object.entries(board.assignments)
     && budgetOf(board, id).over)
   .map(([id]) => id)
 
+/**
+ * The commit block planning would store for the team's open goals now, with
+ * their cold-start ranges; null once planning is held, or with no capacity.
+ */
+function commitPreview(board, where, multipliers) {
+  const capacity = heldRecord(board, where, 'capacity')
+  const goals = openGoals(board, where)
+  if (capacity === null || goals.length === 0) return null
+  if (heldRecord(board, where, 'planning') !== null) return null
+  const rho = measuredRho(closedItems(board))
+  const { budgets, ...commit } = planningCommit(board, { capacity, goals, multipliers, rho })
+  return commit
+}
+
+/** The team's last chance on record, and the item to re-plan if it fell. */
+function replanFigures(board, { sprint, team }, chance) {
+  const last = heldMeetings(board, { sprint, team, kinds: ['daily'] }).at(-1)
+  const previous = last?.record?.chance_to_finish ?? null
+  const brief = { kind: 'daily', team, chance_to_finish: chance }
+  const { item } = replanWidest(board, { previous, brief })
+  const replan = item && { work: item.work, goal: item.goal, ...spreadFigures(item.estimate) }
+  return { previous_chance: previous, replan }
+}
+
+/** The team's open sized work: each row's budget in points, TE and sigma. */
+const openItems = (board, team) => sizedOpenWork(board, team)
+  .map(({ work, goal, estimate }) => {
+    const { agent, budget } = board.assignments[work]
+    const points = pointsOf(budget.amount ?? budget.likely, budget.unit)
+    return { work, goal, agent, budget: points, ...spreadFigures(estimate) }
+  })
+
 const BRIEFS = {
   capacity: (board, where, { seats }) => ({
     f: focusFactor(board, where), velocity: velocityOf(board, where.team),
@@ -279,6 +319,7 @@ const BRIEFS = {
       capacity: heldRecord(board, where, 'capacity'), multipliers,
       goals: candidates(board, where, multipliers),
       commit: heldRecord(board, where, 'planning')?.commit ?? null,
+      commit_preview: commitPreview(board, where, multipliers),
     }
   },
   daily(board, where, options) {
@@ -288,15 +329,19 @@ const BRIEFS = {
       over_budget: overBudgetOf(board, where.team),
       chance_to_finish: finish?.percent ?? null,
       finish: finish === null || bound === null ? finish : { ...finish, shared_seat_bound: bound },
+      ...replanFigures(board, where, finish?.percent ?? null),
+      open_items: openItems(board, where.team),
     }
   },
   refinement: (board, where) => ({
     split_cutoff: splitCutoff(closedItems(board)),
     far_from_estimate: sprintScoresOf(board, where).far_from_estimate,
-    far_from_peers: teamFlags(board, where),
+    far_from_peers: teamFlags(board, where), widest_first: openSideWork(board),
   }),
   review: (board, where) => ({ closed: closedScores(board, where) }),
-  retro: (board, where) => ({ measured: calibrationFor(board, where) }),
+  retro: (board, where) => ({
+    measured: calibrationFor(board, where), far_from_peers: teamFlags(board, where),
+  }),
 }
 
 /**
@@ -326,19 +371,19 @@ function widthOf(estimate) {
  * The team's open sized work, widest first. Width is sigma of the stored
  * range from `estimateOf`; TE comes from the engine's `pert`.
  */
-export function widestOpenItem(given, { team }) {
-  const board = normalizeBoard(given)
-  const rows = Object.entries(board.assignments)
-    .filter(([, row]) => row.team === team && OPEN_WORK_STATES.has(row.state))
-    .map(([work, row]) => {
-      const estimate = estimateOf(row)
-      const width = widthOf(estimate)
-      return width === null ? null : { work, goal: row.goal, width, estimate }
-    })
-    .filter(row => row !== null)
-    .sort((a, b) => b.width - a.width || a.work.localeCompare(b.work))
-  return rows[0] ?? null
-}
+const sizedOpenWork = (board, team) => Object.entries(board.assignments)
+  .filter(([, row]) => row.team === team && OPEN_WORK_STATES.has(row.state))
+  .map(([work, row]) => {
+    const estimate = estimateOf(row)
+    const width = widthOf(estimate)
+    return width === null ? null : { work, goal: row.goal, width, estimate }
+  })
+  .filter(row => row !== null)
+  .sort((a, b) => b.width - a.width || a.work.localeCompare(b.work))
+
+/** The team's widest open sized item, or null. */
+export const widestOpenItem = (given, { team }) =>
+  sizedOpenWork(normalizeBoard(given), team)[0] ?? null
 
 /**
  * S-70: a daily whose chance to finish fell names the widest open item to
@@ -356,4 +401,42 @@ export function replanWidest(board, { sprint, team, previous, seats, position, b
   const fell = Number.isFinite(now) && (Number.isFinite(previous) ? now < previous : now < target)
   if (!fell) return { fell: false, brief: daily, item: null }
   return { fell: true, brief: daily, item: widestOpenItem(board, { team: daily.team }) }
+}
+
+/**
+ * The other teams that wait on `goal`: they build an open goal that depends
+ * on it, share it, or handed work on it to `team`.
+ */
+function waitingTeams(board, { sprint, team }, goal) {
+  const dependents = Object.entries(board.goals)
+    .filter(([, row]) => row.state !== 'done' && (row.depends_on ?? []).includes(goal))
+    .map(([id]) => teamRowOf(board, id)?.team)
+  const sharing = sharedGoals(board, sprint, team).find(row => row.goal === goal)?.with ?? []
+  const senders = Object.values(board.handoffs ?? {})
+    .filter(({ state, payload }) => state !== 'done' && isCrossTeam(payload)
+      && payload.goal === goal && payload.to.team === team)
+    .map(row => row.payload.from.team)
+  const others = [...dependents, ...sharing, ...senders]
+  return [...new Set(others)].filter(other => other !== undefined && other !== team).sort()
+}
+
+/**
+ * S-70: a team's `blockers`, the costliest to other teams first. Each gains
+ * the teams `waiting` on its goal, its TE and the engine's `gateCost`. One
+ * with no estimate has no cost; those keep their order after the rest.
+ */
+export function weighBlockers(given, { sprint, team, seats, position }, blockers) {
+  const board = normalizeBoard(given)
+  const percent = chanceToFinish(board, { sprint, team }, { seats, position })?.percent
+  const finish = percent === undefined ? null : percent / PERCENT
+  return blockers.map(blocker => {
+    const goal = board.assignments[blocker.item]?.goal ?? blocker.item
+    const waiting = waitingTeams(board, { sprint, team }, goal)
+    const te = itemEstimate(board, blocker.item)?.te ?? null
+    const { gate_chance: gate, cost } = gateCost({ te, finish, waits: waiting.length > 0 })
+    return {
+      ...blocker, waiting, te: te === null ? null : hundredths(te),
+      gate_chance: hundredths(gate), cost: cost === null ? null : hundredths(cost),
+    }
+  }).sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1))
 }

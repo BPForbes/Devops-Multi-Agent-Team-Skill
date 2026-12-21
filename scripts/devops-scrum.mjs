@@ -508,7 +508,7 @@ function workDone(next, meeting, notes) {
 }
 
 /** Daily Scrum: updates, work done, blockers, stress/strain, bugs and reallocations. */
-function daily(next, meeting, record) {
+function daily(next, meeting, record, { chance }) {
   requireBa(meeting, record, 'Daily Scrum')
   const { notes, blockers } = dailyUpdates(record.updates, meeting.attendees)
   const finished = workDone(next, meeting, notes)
@@ -525,6 +525,7 @@ function daily(next, meeting, record) {
       reallocations,
       bugs: parseBugs(record.bugs, meeting.attendees),
       schedule: teamSchedule(board, meeting).find(row => row.team === meeting.team),
+      ...(chance === undefined ? {} : { chance_to_finish: chance }),
       ...baField(record),
     },
   }
@@ -859,9 +860,13 @@ function checkHolding(next, meeting, { by, minutes, attendees }) {
     `${meeting.kind} is timeboxed to ${most} minutes`)
 }
 
-/** The lead holds a scheduled meeting: who attended, how long it took (within its timebox). */
+/**
+ * The lead holds a scheduled meeting: who attended, how long it took (within
+ * its timebox). `chance` is a daily's chance to finish, kept for the next one.
+ */
 export function holdMeeting(board, args) {
-  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint, seats } = args
+  const { id, by, minutes, attendees, record = {}, at, waivers } = args
+  const { loopBa, mint, seats, chance } = args
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
@@ -871,7 +876,7 @@ export function holdMeeting(board, args) {
   checkOrder(held(next, sprint, team), meeting.kind, { board: next, sprint, team, waivers })
   if (meeting.kind === 'retro') checkClosing(next, meeting, waivers)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
-  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats })
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats, chance })
   const members = teamSeats(done.board, team)
   members.add(by)
   const summary = meetingSummary(meeting, id, { ...record, ...done.record }, {

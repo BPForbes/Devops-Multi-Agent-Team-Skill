@@ -235,7 +235,8 @@ the most goals left per working seat.
 1. `own-team`: an unowned task of its role on its own team.
 2. `busiest-team`: the same, on the team with the most work per working seat.
 3. `side-work`: an open refinement or spike item (`openSideWork`): a backlog
-   goal in no sprint, or an idea not yet decided. The board holds no
+   goal in no sprint, or an idea not yet decided, the widest sigma first
+   (`itemEstimate`) and items with no estimate last. The board holds no
    documentation records, so documentation is not a source. The seat is
    recorded in `board.sideClaims` until the item is no longer open; the item
    is not given to a second seat, and a seat holds one claim at a time. A

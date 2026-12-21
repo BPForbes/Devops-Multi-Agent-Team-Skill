@@ -1058,6 +1058,71 @@ test('meeting_brief is read-only, takes a clock or board id, and no due meeting 
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
+/** A project whose TEAM held capacity and planning, with three sized open items. */
+function plannedProject() {
+  const { dest, work } = makeProject()
+  boardChange(dest, board => {
+    const { sprint } = board.goals[GOAL]
+    const now = '2026-01-01T00:00:00.000Z'
+    const held = (kind, record) => ({
+      kind, sprint, team: TEAM, lead: SEAT.lead, state: 'held', held_at: now, record,
+    })
+    board.meetings = {
+      'meeting-a00001': held('capacity', { raw_points: 13, plan_points: 13, sigma_c: 0 }),
+      'meeting-a00002': held('planning', { goals: [GOAL] }),
+    }
+    const size = (id, [low, likely, high]) => {
+      board.assignments[id].budget = { unit: 'points', amount: likely, low, likely, high }
+    }
+    size(work.main, [2, 4, 9])
+    size(work.second, [1, 2, 3])
+    size(work.other, [3, 5, 14])
+    return { board }
+  })
+  return { dest, work }
+}
+
+/** TEAM's lead schedules and holds a daily through the server; returns its id. */
+async function holdDaily(c, dest) {
+  const sprint = readBoard(dest).goals[GOAL].sprint
+  const lead = SEAT.lead
+  const made = await c.call('meeting_schedule', {
+    dest, caller: lead, sprint, team: TEAM, kind: 'daily',
+  })
+  const { id } = JSON.parse(made.text)
+  const updates = [{ agent: lead, done: 'nothing yet', today: 'the parser' }]
+  const out = await c.call('meeting_hold', {
+    dest, caller: lead, id, minutes: 5, attendees: [lead], record: { updates },
+  })
+  assert.equal(out.isError, false, out.text)
+  return id
+}
+
+test('S-70: a held daily keeps its chance; a later fall names the widest item to re-plan',
+  async () => {
+  const { dest, work } = plannedProject()
+  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c }) => {
+    const daily = async () => JSON.parse(
+      (await c.call('meeting_brief', { dest, kind: 'daily', team: TEAM })).text)
+    const first = await daily()
+    assert.ok(first.chance_to_finish < 85)
+    assert.deepEqual([first.previous_chance, first.replan.work], [null, work.other],
+      'no last daily: under 85% names the widest')
+    const id = await holdDaily(c, dest)
+    assert.equal(readBoard(dest).meetings[id].record.chance_to_finish, first.chance_to_finish)
+    const steady = await daily()
+    assert.deepEqual([steady.previous_chance, steady.replan], [first.chance_to_finish, null])
+    const wider = { dest, work: work.main, amount: 6, low: 2, likely: 6, high: 20 }
+    const set = await c.call('work_budget', wider)
+    assert.equal(set.isError, false, set.text)
+    const fallen = await daily()
+    assert.ok(fallen.chance_to_finish < steady.chance_to_finish)
+    assert.deepEqual(fallen.replan, { work: work.main, goal: GOAL, te: 7.67, sigma: 3 })
+    const row = fallen.open_items.find(item => item.work === work.main)
+    assert.deepEqual([row.agent, row.budget, row.te, row.sigma], [SEAT.coder, 6, 7.67, 3])
+  })
+})
+
 test('a refused write names what failed and leaves every file byte for byte', async () => {
   const { dest, work } = makeProject()
   const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))

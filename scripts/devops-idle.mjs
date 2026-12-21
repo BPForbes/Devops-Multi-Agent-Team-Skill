@@ -1,5 +1,6 @@
 // The one idle algorithm (S-59): the first rung that gives an idle seat work.
 // Pure rules: the callers say who is idle and what is free.
+import { closedItems, itemEstimate, rangeMultipliers } from './math-engine/index.mjs'
 
 /** The order an idle seat looks for work in; the first rung that applies is taken. */
 export const IDLE_ORDER = Object.freeze(['own-team', 'busiest-team', 'side-work', 'new-role'])
@@ -93,7 +94,8 @@ export function idleLadder(input) {
 /**
  * The open refinement and spike work on the board: backlog goals in no sprint
  * wait to be refined, and ideas not yet decided wait to be weighed. The board
- * holds no documentation records, so none is listed.
+ * holds no documentation records, so none is listed. The widest sigma comes
+ * first (S-70); items with no estimate follow in id order.
  */
 export function openSideWork(board) {
   const planned = new Set(Object.values(board.sprints ?? {}).flatMap(row => row.goals ?? []))
@@ -103,7 +105,11 @@ export function openSideWork(board) {
   const spike = Object.entries(board.ideas ?? {})
     .filter(([, idea]) => OPEN_IDEAS.has(idea.state))
     .map(([id]) => ({ id, kind: 'spike' }))
-  return [...refine, ...spike].sort((a, b) => a.id.localeCompare(b.id))
+  const multipliers = rangeMultipliers(closedItems(board))
+  return [...refine, ...spike].map(item => {
+    const sigma = itemEstimate(board, item.id, multipliers)?.sigma
+    return sigma === undefined ? item : { ...item, sigma }
+  }).sort((a, b) => (b.sigma ?? -1) - (a.sigma ?? -1) || a.id.localeCompare(b.id))
 }
 
 const CLAIM_MS = 24 * 60 * 60 * 1000

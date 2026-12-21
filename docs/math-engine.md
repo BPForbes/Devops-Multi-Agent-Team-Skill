@@ -25,6 +25,16 @@ bookkeeping (budgets set, hours logged); its maths is in the engine.
 finishing when they share seats. Each chance is a number in [0, 1]; any
 other value is refused.
 
+`itemEstimate(board, id)` gives the TE and sigma of a work row, a team item or
+a goal: the row's budget, else the goal's newest range from a held refinement
+or planning, else the cold start around its points; null with no estimate.
+`openSideWork` orders idle side work by its sigma, widest first.
+
+`gateCost({ te, finish, waits })` weighs a blocked item: TE times the chance
+it gates another team, which is 0 when no team waits on it, else
+`1 - finish` (the holding team's chance to finish; 1 when it is not known).
+`weighBlockers` uses it for the daily brief and `blocker_raise`.
+
 ## Add an estimator
 
 1. Create `scripts/math-engine/<name>.mjs` with a class that extends

@@ -53,6 +53,31 @@ export function estimateOf(row) {
   }
 }
 
+/** The newest range a held refinement or planning gave `goal`, if any. */
+function givenRange(board, goal) {
+  // Only a planning that stored a commit had its estimates checked.
+  const rowsOf = ({ kind, record }) => (kind === 'refinement'
+    ? record?.items ?? [] : (record?.commit && record.estimates) ?? [])
+  const last = Object.values(board.meetings ?? {}).filter(m => m.state === 'held')
+    .sort((a, b) => String(a.held_at).localeCompare(String(b.held_at)))
+    .flatMap(rowsOf)
+    .findLast(row => row.goal === goal && (row.likely ?? row.points) > 0)
+  return last && { low: last.low, likely: last.likely ?? last.points, high: last.high }
+}
+
+/**
+ * TE and sigma of an item in points: a work row's budget, else a goal's newest
+ * given range, else the cold start around its points. Null with no estimate.
+ */
+export function itemEstimate(board, id, multipliers = rangeMultipliers(closedItems(board))) {
+  const rows = board.assignments ?? {}
+  const row = rows[id] ?? Object.values(rows).find(entry => entry.item === id)
+  const points = board.goals?.[id]?.points
+  const given = givenRange(board, id) ?? (points > 0 ? { likely: points } : undefined)
+  const range = row === undefined ? given && rangeOf(given, multipliers) : estimateOf(row)
+  return range ? pert(range.low, range.likely, range.high) : null
+}
+
 /**
  * Stores a closed clock item's actual ticks on its work row, beside the
  * estimate in force. The board is what the retro and the briefs read, and

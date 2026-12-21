@@ -270,6 +270,16 @@ export function sharedSeatBound(pA, pB) {
   return chance(pA, 'pA') * chance(pB, 'pB')
 }
 
+/**
+ * What a blocked item costs other teams: TE times the chance it gates one.
+ * That chance is 0 when no other team waits on the item, else 1 less the
+ * holding team's chance to finish (1 when `finish` is null, not known).
+ */
+export function gateCost({ te, finish, waits }) {
+  const chance = waits ? 1 - (finish ?? 0) : 0
+  return { gate_chance: chance, cost: te === null ? null : te * chance }
+}
+
 /** A team's capacity record, and the chance a set of items fits it. */
 export class Capacity extends Estimator {
   constructor(args) {

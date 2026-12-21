@@ -14,7 +14,7 @@ import {
   leave, markHeld, meetingsOf, touch,
   normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
-import { meetingBrief } from './devops-brief.mjs'
+import { meetingBrief, weighBlockers } from './devops-brief.mjs'
 import {
   capacitySeats, closedItems, rangeMultipliers, stampActual, suggest,
 } from './math-engine/index.mjs'
@@ -611,6 +611,22 @@ function briefTarget(dest, board, { id, kind, team, sprint }) {
   return { kind: where.kind, team: where.team, sprint: open }
 }
 
+/** What a brief works with: the meeting it is for, its seats and the clock. */
+function briefContext(dest, board, input) {
+  const where = briefTarget(dest, board, input)
+  const lead = SEATED_BRIEFS.has(where.kind) && leadOf(board, where.team) !== undefined
+  const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
+  const clock = storedClock(dest)
+  const position = clock === undefined ? undefined : positionOf(clock.now)
+  return { ...where, seats, position }
+}
+
+/** The chance to finish a daily records as it is held; undefined for others. */
+export function dailyChanceFor(dest, board, id) {
+  if (board.meetings?.[id]?.kind !== 'daily') return undefined
+  return meetingBrief(board, briefContext(dest, board, { id })).chance_to_finish
+}
+
 /** `mayJudge` bound to the seats registered on the project's team boards. */
 export const judgeFor = dest => (board, id, goal, { exempt = false, team } = {}) => {
   const seats = knownSeats(dest, board).seats
@@ -1133,15 +1149,12 @@ const WORDS = {
   // The brief for one meeting, read-only: nothing is stored or waits on it.
   'meeting-brief'({ dest, input }) {
     const board = readBoard(dest)
-    const where = briefTarget(dest, board, input)
-    const lead = SEATED_BRIEFS.has(where.kind) && leadOf(board, where.team) !== undefined
-    const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
-    const clock = storedClock(dest)
-    const position = clock === undefined ? undefined : positionOf(clock.now)
-    const brief = meetingBrief(board, { ...where, seats, position })
-    if (where.kind !== 'daily') return brief
+    const context = briefContext(dest, board, input)
+    const brief = meetingBrief(board, context)
+    if (context.kind !== 'daily') return brief
     const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
-    return { ...brief, open_blockers: teamBlockers(held, board, where.team) }
+    const open = teamBlockers(held, board, context.team)
+    return { ...brief, open_blockers: weighBlockers(board, context, open) }
   },
   // The derived schedule of the sprint, read-only: nothing is stored for it.
   schedule({ dest }) {
@@ -1646,16 +1659,19 @@ const WORDS = {
     return out.removed ? { cleared: true } : { cleared: true, blocker: open.id }
   },
   // The lead raises the team's noted blockers at the daily; only these are
-  // ever mentioned.
+  // ever mentioned, the costliest to other teams first.
   'blocker-raise'({ dest, input }) {
     const board = readBoard(dest)
     const rows = Object.entries(board.assignments ?? {})
     const goals = Object.keys(board.goals).filter(g => teamOfGoal(board, g) === input.team)
     const items = [...rows.filter(([, w]) => w.team === input.team).map(([id]) => id), ...goals]
-    const out = blockersChange(dest, state => raiseBlockers(state, {
-      items, meeting: input.meeting, at: now(),
+    const { team, meeting } = input
+    const context = boardSprintOf(board, team) === undefined
+      ? undefined : briefContext(dest, board, { kind: 'daily', team })
+    const { raised } = blockersChange(dest, state => raiseBlockers(state, {
+      items, meeting, at: now(),
     }))
-    return { team: input.team, raised: out.raised }
+    return { team, raised: context ? weighBlockers(board, context, raised) : raised }
   },
   // The lead pairs two seats from those on a raised blocker's item.
   'blocker-pair'({ dest, input }) {

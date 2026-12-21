@@ -167,7 +167,24 @@ that window holds none, and is null when neither does.
 A daily brief also lists `open_blockers`: every open blocker on the team's
 work or goals, noted, raised or parked, with its item, goal, the seat that
 noted it and the reason. The lead raises the noted ones at the daily
-(`blocker_raise`).
+(`blocker_raise`). Both lists put the costliest first: `cost` is the item's TE
+times `gate_chance`, the chance it gates another team. That chance is 0 when
+no other team is `waiting` (it builds an open goal that depends on the
+blocked goal, shares it, or handed work on it to the team), else 1 less the
+team's chance to finish. An item with no estimate has a null cost and comes
+last.
+
+**Re-plan.** `meeting_hold` stores the chance to finish on the daily's record.
+The next daily brief returns it as `previous_chance`; when the chance fell,
+or is under 85% with no previous one, `replan` names the team's open item
+with the widest sigma. `open_items` gives each open sized item its budget in
+points, TE and sigma, widest first.
+
+The refinement brief's `widest_first` is the side work an idle seat takes
+(backlog goals in no sprint, and ideas not decided), widest sigma first and
+unsized ones last. Before planning is held, the planning brief's
+`commit_preview` is the commit block for the team's open goals: Pr(fits), the
+most TE at 85% and rho. The retro brief also lists `far_from_peers`.
 
 **Actual against estimate.** When a seat reports a work item done on the
 clock, the item's actual ticks are stored on its work row beside the

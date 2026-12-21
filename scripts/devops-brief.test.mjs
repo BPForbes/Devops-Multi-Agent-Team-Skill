@@ -19,11 +19,14 @@ const SEATS = [{ agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'c
 
 const FIELDS = {
   capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
-  planning: ['plan_points', 'backlog', 'capacity', 'multipliers', 'goals', 'commit'],
-  daily: ['blockers', 'done_since', 'over_budget', 'chance_to_finish', 'finish'],
-  refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate', 'far_from_peers'],
+  planning: ['plan_points', 'backlog', 'capacity', 'multipliers', 'goals', 'commit',
+    'commit_preview'],
+  daily: ['blockers', 'done_since', 'over_budget', 'chance_to_finish', 'finish',
+    'previous_chance', 'replan', 'open_items'],
+  refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate', 'far_from_peers',
+    'widest_first'],
   review: ['done', 'closed'],
-  retro: ['done', 'items', 'far_from_estimate', 'measured'],
+  retro: ['done', 'items', 'far_from_estimate', 'measured', 'far_from_peers'],
 }
 
 test('every meeting kind has a brief with its own fields', () => {

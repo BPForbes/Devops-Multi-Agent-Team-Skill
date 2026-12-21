@@ -3,18 +3,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { SEAT, TEAM, makeProject } from './devops-acceptance-fixture.mjs'
+import {
+  GOAL, GOAL_B, GOAL_C, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, call, makeProject,
+} from './devops-acceptance-fixture.mjs'
 import { briefSliceFor, teamPlan } from './devops-autopilot.mjs'
 import { emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { meetingBrief, replanWidest, widestOpenItem } from './devops-brief.mjs'
-import { estimateOf } from './math-engine/index.mjs'
 import { storeEstimate } from './devops-budget.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import {
-  commitChance, calibrationFor, goalBudget, rangeOf, sharedSeatBound,
+  commitChance, calibrationFor, estimateOf, gateCost, goalBudget, itemEstimate, pert, rangeOf,
+  sharedSeatBound,
 } from './math-engine/index.mjs'
-import { openSprint, readBoard, readLoop, runWord } from './devops-orchestrate.mjs'
+import {
+  boardChange, openSprint, presenceTick, readBoard, readLoop, runWord,
+} from './devops-orchestrate.mjs'
 import { tempDir } from './devops-test-tmp.mjs'
 
 const AT = '2026-01-01T00:00:00.000Z'
@@ -238,4 +242,143 @@ test('S-70: work_estimate word stores a validated envelope the engine reads', ()
   const saved = readBoard(dest)
   assert.equal(saved.assignments[work].estimate.points, 3)
   assert.equal(estimateOf(saved.assignments[work]).likely, 3)
+})
+
+const held = (kind, sprint, record) => ({
+  kind, sprint, team: TEAM, lead: SEAT.lead, state: 'held', held_at: AT, record,
+})
+const WIDE = 'goal-a0000a'
+const NARROW = 'goal-a00009'
+const SPIKE = 'idea-a00001'
+
+test('S-70: the duty word gives an idle seat the widest open item, unsized ones last', () => {
+  const { dest } = makeProject()
+  boardChange(dest, board => {
+    const sprint = board.goals[GOAL].sprint
+    // The backlog holds side work only: every sprint goal is done.
+    for (const goal of [GOAL, GOAL_B]) board.goals[goal].state = 'done'
+    for (const row of Object.values(board.assignments)) row.state = 'done'
+    const backlog = points => ({ ...board.goals[GOAL_C], points })
+    board.goals[NARROW] = backlog(5)
+    board.goals[WIDE] = backlog(3)
+    board.ideas = { [SPIKE]: { state: 'with_lead', history: [] } }
+    const items = [{ goal: WIDE, points: 3, low: 1, high: 13 }]
+    board.meetings = { 'meeting-a00001': held('refinement', sprint, { items }) }
+    return { board }
+  })
+  const order = call(dest, 'meeting-brief', SEAT.lead, { kind: 'refinement', team: TEAM })
+  assert.deepEqual(order.widest_first.map(row => row.id), [WIDE, NARROW, GOAL_C, SPIKE])
+  assert.equal(order.widest_first[0].sigma, pert(1, 3, 13).sigma)
+  call(dest, 'duty', ORCHESTRATION, { assign: true })
+  const claims = readBoard(dest).sideClaims
+  const [first] = Object.entries(claims).sort(([, a], [, b]) => a.seat.localeCompare(b.seat))
+  assert.equal(first[0], WIDE, 'the first idle seat takes the widest sigma')
+})
+
+test('S-70: the presence tick hands out side work widest first too', () => {
+  const { dest } = makeProject()
+  boardChange(dest, board => {
+    const row = { ...board.goals[GOAL_C] }
+    const goals = { [GOAL_C]: row, [NARROW]: { ...row, points: 1 }, [WIDE]: { ...row, points: 8 } }
+    return { board: { ...board, goals, assignments: {}, sprints: {}, allocations: {} } }
+  })
+  const { moves } = presenceTick(dest)
+  assert.equal(moves[0].item.id, WIDE)
+  assert.equal(moves[1].item.id, NARROW)
+})
+
+/** Two noted blockers: a big item nobody waits on, and a small one OTHER_TEAM needs. */
+function blockedProject() {
+  const { dest, work } = makeProject()
+  boardChange(dest, board => {
+    const { sprint } = board.goals[GOAL]
+    board.meetings = { 'meeting-a00001':
+      held('capacity', sprint, { raw_points: 12, plan_points: 12, sigma_c: 0 }) }
+    const budget = { unit: 'points', by: SEAT.lead, at: AT }
+    board.assignments[work.main].budget = { ...budget, amount: 9, low: 6, likely: 8, high: 10 }
+    board.assignments[work.other].budget = { ...budget, amount: 3, low: 1, likely: 2, high: 9 }
+    Object.assign(board.goals[GOAL_C], { sprint, state: 'ready', depends_on: [GOAL_B] })
+    board.allocations[sprint].teams.find(row => row.team === OTHER_TEAM).goals = [GOAL_C]
+    return { board }
+  })
+  call(dest, 'blocker-note', SEAT.coder2, { work: work.second, reason: 'no estimate here' })
+  call(dest, 'blocker-note', SEAT.coder, { work: work.main, reason: 'the API key is missing' })
+  call(dest, 'blocker-note', SEAT.coder3, { work: work.other, reason: 'the schema is not set' })
+  return { dest, work }
+}
+
+test('S-70: blocker-raise and the daily brief put the costliest blocker first', () => {
+  const { dest, work } = blockedProject()
+  const brief = call(dest, 'meeting-brief', SEAT.lead, { kind: 'daily', team: TEAM })
+  const { raised } = call(dest, 'blocker-raise', SEAT.lead, { team: TEAM })
+  const order = [work.other, work.main, work.second]
+  assert.deepEqual(brief.open_blockers.map(row => row.item), order)
+  assert.deepEqual(raised.map(row => row.item), order)
+  const [gating, alone, unsized] = raised
+  const { te } = pert(1, 2, 9)
+  const want = gateCost({ te, finish: brief.chance_to_finish / 100, waits: true })
+  assert.deepEqual(gating.waiting, [OTHER_TEAM])
+  assert.ok(want.cost > 0 && Math.abs(gating.cost - want.cost) < 0.01)
+  assert.deepEqual([alone.waiting, alone.gate_chance, alone.cost], [[], 0, 0])
+  assert.deepEqual([unsized.te, unsized.cost], [null, null])
+  const file = path.join(dest, '.devops', 'blockers.json')
+  assert.ok(!fs.readFileSync(file, 'utf8').includes('gate_chance'), 'the weight is not stored')
+})
+
+test('S-70: a blocker is raised unweighed for a team with no open sprint', () => {
+  const { dest, work } = blockedProject()
+  boardChange(dest, board => {
+    for (const row of Object.values(board.sprints)) row.status = 'closed'
+    return { board }
+  })
+  const { raised } = call(dest, 'blocker-raise', SEAT.lead, { team: TEAM })
+  assert.equal(raised.length, 3)
+  assert.ok(raised.every(row => row.cost === undefined), work.main)
+})
+
+test('S-70: the planning brief previews the commit chance, with TE and sigma per goal', () => {
+  const { dest } = makeProject()
+  boardChange(dest, board => {
+    board.goals[GOAL].points = 4
+    board.goals[GOAL_B].points = 5
+    board.meetings = { 'meeting-a00001': held('capacity', board.goals[GOAL].sprint,
+      { raw_points: 12, plan_points: 12, sigma_c: 0 }) }
+    return { board }
+  })
+  const brief = call(dest, 'meeting-brief', SEAT.lead, { kind: 'planning', team: TEAM })
+  const items = [4, 5].map(likely => rangeOf({ likely }))
+  const want = commitChance({ capacity: 12, sigmaC: 0, items })
+  assert.equal(brief.commit, null)
+  assert.equal(brief.commit_preview.pr_fits, want.pr_fits)
+  assert.equal(brief.commit_preview.rho, 0)
+  const { te, sigma } = pert(items[0].low, items[0].likely, items[0].high)
+  const row = brief.goals.find(entry => entry.goal === GOAL)
+  assert.ok(Math.abs(row.te - te) < 0.01 && Math.abs(row.sigma - sigma) < 0.01)
+})
+
+test('S-70: itemEstimate reads the budget, the newest given range, then the points', () => {
+  const board = normalizeBoard(emptyBoard())
+  board.goals[GOAL] = { points: 4 }
+  board.goals[GOAL_B] = {}
+  board.assignments['work-000001'] = { goal: GOAL, item: 'item-000001',
+    budget: { unit: 'points', amount: 3, low: 1, likely: 2, high: 9 } }
+  assert.deepEqual(itemEstimate(board, 'work-000001'), pert(1, 2, 9))
+  assert.deepEqual(itemEstimate(board, 'item-000001'), pert(1, 2, 9))
+  const cold = rangeOf({ likely: 4 })
+  assert.deepEqual(itemEstimate(board, GOAL), pert(cold.low, cold.likely, cold.high))
+  assert.equal(itemEstimate(board, GOAL_B), null)
+  assert.equal(itemEstimate(board, SPIKE), null)
+  const estimates = [{ goal: GOAL, low: 2, likely: 4, high: 12 }]
+  board.meetings['meeting-a00001'] = held('planning', 's', { estimates })
+  assert.deepEqual(itemEstimate(board, GOAL), pert(cold.low, cold.likely, cold.high),
+    'estimates no commit checked are not read')
+  board.meetings['meeting-a00001'].record.commit = {}
+  assert.deepEqual(itemEstimate(board, GOAL), pert(2, 4, 12))
+})
+
+test('S-70: gateCost is TE times the chance the holding team does not finish', () => {
+  assert.deepEqual(gateCost({ te: 4, finish: 0.75, waits: true }), { gate_chance: 0.25, cost: 1 })
+  assert.deepEqual(gateCost({ te: 4, finish: null, waits: true }), { gate_chance: 1, cost: 4 })
+  assert.deepEqual(gateCost({ te: 4, finish: 0.75, waits: false }), { gate_chance: 0, cost: 0 })
+  assert.deepEqual(gateCost({ te: null, finish: 0.75, waits: true }).cost, null)
 })

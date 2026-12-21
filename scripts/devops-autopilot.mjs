@@ -580,8 +580,10 @@ export function briefSliceFor(role) {
       + 'Do not recompute a formula; the brief calls the math engine.'
   }
   return 'Read meeting figures from meeting_brief (meetingBrief). Do not recompute a formula; '
-    + 'the brief calls the math engine. Split or spike a wide item, re-plan when the chance '
-    + 'to finish falls, read z-score outliers first at review, and feed measured ratios back '
+    + 'the brief calls the math engine. Split or spike a wide item, send the researcher at '
+    + 'the refinement brief\'s widest_first, re-plan the item the daily brief names in replan '
+    + '(the chance to finish fell), take open_blockers costliest first and ask the waiting '
+    + 'teams early, read z-score outliers first at review, and feed measured ratios back '
     + 'at retro. Pass each subagent the slice of the brief for its role. Report an estimate '
     + 'as a validated work.estimate envelope. When teams share seats, the hand-off upper '
     + 'bound is sharedSeatBound (pA × pB) from the math engine.'
