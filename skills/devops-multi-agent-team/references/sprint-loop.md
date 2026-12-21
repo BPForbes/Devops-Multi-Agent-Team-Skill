@@ -83,7 +83,7 @@ seat's subagent on `end.team` and start one on `start.team` in `start.job`.
 With agent teams on, the teammates do this from their own entry. Each lend is
 a `seat-lend` hand-off the receiving lead acknowledges
 ([handoff-payloads.md](handoff-payloads.md)). A move with `returned` brings the
-seat home. A lead is never lent.
+seat home. A lead is never lent, nor a seat whose own team has work left.
 
 ## 5. When the loop pauses
 

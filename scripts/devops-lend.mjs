@@ -2,13 +2,13 @@
 // hand-off on the shared board; the seat's subagent ends on the team it
 // leaves and one starts on the team it joins. Pure rules over the board.
 import { need, normalizeBoard, sendHandoff, teamLead } from './devops-board.mjs'
-import {
-  canTake, openNeeds, needTeam, receivingTeam, releaseTemporary, roleOf, seatTeam,
-} from './devops-duty.mjs'
+import { receivingTeam, releaseTemporary, roleOf, seatTeam } from './devops-duty.mjs'
 import { LEND_KIND, makeHandoff } from './devops-handoff.mjs'
 import { isJob } from './devops-ids.mjs'
-import { boardLeads, liveLends, openLends, openLoan } from './devops-loans.mjs'
-import { progressOf, unsignedGoals } from './devops-progress.mjs'
+import {
+  boardLeads, helpRefusal, liveLends, openLends, openLoan,
+} from './devops-loans.mjs'
+import { allWorkDone, workLeft } from './devops-progress.mjs'
 import { isLead } from './devops-teams.mjs'
 
 const ORCHESTRATION = 'orchestration'
@@ -80,8 +80,7 @@ export const liveMoves = board => liveLends(board).map(lendMove)
  */
 function lendPayload(board, loan, at) {
   const { seat, role, job, work, goal, from, to } = loan
-  const { finished } = progressOf(board, from)
-  const why = finished ? `${from} is finished` : `${seat} is idle on ${from}`
+  const why = allWorkDone(board, from) ? `${from} has its work done` : `${seat} is idle on ${from}`
   return makeHandoff(LEND_KIND, {
     item: `item-${work.slice(-SUFFIX_CHARS)}`, goal, signedBy: ORCHESTRATION,
     fromAgent: ORCHESTRATION, fromTeam: from, toAgent: teamLead(board, to) ?? '', toTeam: to,
@@ -93,7 +92,7 @@ function lendPayload(board, loan, at) {
 /**
  * Files a hand-off for each cross-team loan that has none, from the team that
  * lends to the team that receives. `home_open` keeps the lending team's
- * unsigned goals at that time, so a later one shows as new work.
+ * unfinished goals at that time, so a later one shows as new work.
  */
 function fileLends(board, { at, mint, known }) {
   const filed = new Set(openLends(board).map(([, row]) =>
@@ -105,7 +104,7 @@ function fileLends(board, { at, mint, known }) {
     const payload = lendPayload(next, loan, at)
     const sent = sendHandoff(next, { payload, caller: ORCHESTRATION, at, mint })
     next = sent.board
-    next.handoffs[sent.id].home_open = unsignedGoals(next, loan.from)
+    next.handoffs[sent.id].home_open = workLeft(next, loan.from).goals
     moves.push(lendMove({ ...loan, handoff: sent.id, state: next.handoffs[sent.id].state }))
   }
   return { board: next, moves }
@@ -140,17 +139,25 @@ export function headcount(board, known = []) {
   return counts
 }
 
+/** Refuses a new loan of a lead, or of a seat whose own team has work left. */
+function checkNewLoans(before, after, known) {
+  const leads = boardLeads(before)
+  const fresh = crossLoans(after, known)
+    .filter(({ seat, work }) => before.seatRoles[seat]?.temporary?.work !== work)
+  for (const { seat, from, to } of fresh) {
+    need(!leads.has(seat) && !isLead(known, seat), `${seat} leads its team: a lead is never lent`)
+    const reason = openLoan(after, seat).signer ? undefined
+      : helpRefusal(after, { seat, home: from, to })
+    need(reason === undefined, reason)
+  }
+}
+
 /**
- * Refuses a lending pass that lent a lead or left a role with fewer seats
- * than before.
+ * Refuses a lending pass that made a loan it may not make, or left a role with
+ * fewer seats than before.
  */
 export function checkHeadcount(before, after, known = []) {
-  const leads = boardLeads(before)
-  for (const { seat, work } of crossLoans(after, known)) {
-    const fresh = before.seatRoles[seat]?.temporary?.work !== work
-    need(!fresh || !(leads.has(seat) || isLead(known, seat)),
-      `${seat} leads its team: a lead is never lent`)
-  }
+  checkNewLoans(before, after, known)
   const now = headcount(after, known)
   for (const [role, count] of Object.entries(headcount(before, known))) {
     if (!isJob(role)) continue
@@ -171,46 +178,35 @@ export function settleLends(before, after, { at, mint, known = [] }) {
 }
 
 /**
- * The home team's waiting work of the seat's own role that the seat may
- * take.
+ * The work the seat is needed for at home: any its team has left. A signer
+ * comes back only for a goal its team did not have open at the lend, since it
+ * may be lent while its team still works.
  */
-const waitingAtHome = (board, { seat, role, from }, { needs, known }) => needs
-  .find(entry => entry.job === role && needTeam(board, entry) === from
-    && canTake(board, seat, entry, known))
-
-/**
- * The goal the seat is needed for at home: one new since the lend, or
- * waiting work.
- */
-function newWorkOf(board, lend, context) {
+function homeWork(board, lend) {
+  const { goals, rows } = workLeft(board, lend.from)
+  if (!openLoan(board, lend.seat).signer) return goals[0] ?? rows[0]
   const before = new Set(board.handoffs[lend.handoff].home_open ?? [])
-  const goal = unsignedGoals(board, lend.from).find(each => !before.has(each))
-  if (goal !== undefined) return goal
-  const entry = waitingAtHome(board, lend, context)
-  if (entry === undefined) return undefined
-  context.needs.splice(context.needs.indexOf(entry), 1)
-  return entry.goal
+  return goals.find(goal => !before.has(goal))
 }
 
 /**
- * Brings a lent seat home when its team has new work. The loan's work row is
- * released, so the receiving team's need opens again. `stay` maps each
- * recalled seat to its home: the same pass may give it work only there.
+ * Brings a lent seat home when its team has work again, such as a goal sent
+ * back. The loan's work row is released, so the receiving team's need opens
+ * again; the seat's team is unfinished, so the same pass lends it to no other.
  */
-export function recallLent(given, { at, known = [] }) {
+export function recallLent(given, { at }) {
   let board = normalizeBoard(given)
-  const context = { needs: openNeeds(board, Object.keys(board.goals)), known }
   const recalled = []
   for (const lend of liveLends(board)) {
     if (!RELEASABLE.has(board.assignments[lend.work].state)) continue
-    const goal = newWorkOf(board, lend, context)
+    const goal = homeWork(board, lend)
     if (goal === undefined) continue
     board = releaseTemporary(structuredClone(board), {
       seat: lend.seat, work: lend.work, by: ORCHESTRATION, at,
     })
     recalled.push({ seat: lend.seat, home: lend.from, from: lend.to, goal })
   }
-  return { board, recalled, stay: new Map(recalled.map(({ seat, home }) => [seat, home])) }
+  return { board, recalled }
 }
 
 /** The log line for one end and start move. */

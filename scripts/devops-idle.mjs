@@ -16,10 +16,19 @@ const busiestFirst = (ctx, tasks) => tasks.map((task, at) => ({ task, at }))
   .sort((a, b) => shareOf(ctx, b.task.team) - shareOf(ctx, a.task.team) || a.at - b.at)
   .map(({ task }) => task)
 
+/** Whether the policy lets `seat` take `task`: another team's only once its own team is done. */
+const mayHelp = (seat, ctx) => task => task.team === undefined || task.team === seat.team
+  || !ctx.unfinished.has(seat.team)
+
 /** The first task that passes `keep` and that the seat may take, in the order `rank` gives. */
 function firstFit(seat, ctx, { keep, rank = tasks => tasks }) {
-  return rank(ctx.free.filter(keep)).find(task => ctx.fits(seat, task))
+  return rank(ctx.free.filter(keep).filter(mayHelp(seat, ctx))).find(task => ctx.fits(seat, task))
 }
+
+/** The seat's own team's tasks, then the others, the busiest team first. */
+const ownFirst = (seat, ctx) => tasks => busiestFirst(ctx, tasks)
+  .sort((a, b) => Number(b.team === seat.team) - Number(a.team === seat.team))
+
 const sameRole = seat => task => task.role === seat.role
 
 /** Each rung returns the move it makes for `seat`, or undefined when it does not apply. */
@@ -38,15 +47,15 @@ const RUNGS = Object.freeze({
     ? { task: null, item: side[0], team: seat.team } : undefined),
   'new-role': (seat, ctx) => {
     const task = ctx.reassignRoles
-      ? firstFit(seat, ctx, { keep: () => true, rank: tasks => busiestFirst(ctx, tasks) })
+      ? firstFit(seat, ctx, { keep: () => true, rank: ownFirst(seat, ctx) })
       : undefined
     return task && { task, team: task.team, role: task.role }
   },
 })
 
-/** The first rung in IDLE_ORDER that gives `seat` work: its move, else undefined. */
-function rungFor(seat, ctx) {
-  for (const rung of IDLE_ORDER) {
+/** The first rung in `rungs` that gives `seat` work: its move, else undefined. */
+function rungFor(seat, ctx, rungs) {
+  for (const rung of rungs) {
     const move = RUNGS[rung](seat, ctx)
     if (move !== undefined) return { seat: seat.id, rung, ...move }
   }
@@ -62,32 +71,46 @@ function consume(ctx, move) {
   if (move.item) ctx.side = ctx.side.filter(item => item !== move.item)
 }
 
+const byId = key => (a, b) => a[key].localeCompare(b[key])
+
+/** One pass over `seats`: the seats that got a move, and those that got none. */
+function ladderPass(seats, ctx, { rungs, limit, taken = [] }) {
+  const moves = [...taken]
+  const idle = []
+  for (const seat of seats) {
+    if (moves.filter(move => move.task !== null).length >= limit) break
+    const move = rungFor(seat, ctx, rungs)
+    if (move === undefined) idle.push(seat)
+    else moves.push(move)
+    if (move !== undefined) consume(ctx, move)
+  }
+  return { moves, idle }
+}
+
 /**
  * Gives each idle seat the first rung that applies. `seats` are
  * `{ id, team, role }`, `tasks` the unowned `{ id, team, role }`, `side` the
  * open side-work items, `load` and `working` (per team: goals left and seats
  * at work) to balance teams, `claimed` the seats already on side work (one
- * item each), `fits(seat, task)` the seat's own-limit check and
- * `limit` the most task moves (side work is not counted). Seats go in id order; no task or item goes twice.
+ * item each), `unfinished` the teams with work left, whose seats take no other
+ * team's task, `fits(seat, task)` the seat's own-limit check and `limit` the
+ * most task moves (side work is not counted). Every seat is offered its own
+ * team's work in its role first; then the seats of unfinished teams go before
+ * the helpers, in id order. No task or item goes twice.
  */
 export function idleLadder(input) {
   const { seats, tasks, side = [], fits = () => true, reassignRoles = true } = input
   const ctx = {
     free: [...tasks], side: [...side], fits, reassignRoles,
     load: input.load ?? new Map(), working: new Map(input.working ?? []),
-    claimed: new Set(input.claimed ?? []),
+    claimed: new Set(input.claimed ?? []), unfinished: new Set(input.unfinished ?? []),
   }
-  const moves = []
-  const idle = []
-  const tasksTaken = () => moves.filter(move => move.task !== null).length
-  for (const seat of [...seats].sort((a, b) => a.id.localeCompare(b.id))) {
-    if (tasksTaken() >= (input.limit ?? Infinity)) break
-    const move = rungFor(seat, ctx)
-    if (move === undefined) idle.push(seat.id)
-    else moves.push(move)
-    if (move !== undefined) consume(ctx, move)
-  }
-  return { moves, idle }
+  const limit = input.limit ?? Infinity
+  const own = ladderPass([...seats].sort(byId('id')), ctx, { rungs: ['own-team'], limit })
+  const helper = seat => Number(!ctx.unfinished.has(seat.team))
+  const rest = own.idle.sort((a, b) => helper(a) - helper(b))
+  const { moves, idle } = ladderPass(rest, ctx, { rungs: IDLE_ORDER, limit, taken: own.moves })
+  return { moves: moves.sort(byId('seat')), idle: idle.map(seat => seat.id).sort() }
 }
 
 /**

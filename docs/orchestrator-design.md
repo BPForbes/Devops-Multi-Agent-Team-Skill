@@ -232,8 +232,24 @@ first rung that applies is taken, and one task never goes to two seats. A rung
 only offers work the seat may take (`canTake`), and work goes to the team with
 the most goals left per working seat.
 
+A seat does its own team's work, and a team has its entire work done before a
+seat of it helps another (the client, 2026-12-21). While the team has work left,
+its seats take no task of another team on any rung, though nothing at home fits
+them. Every seat is first offered its own team's work in its role; then the
+seats of unfinished teams go before the helpers.
+
+A team has its entire work done (`allWorkDone`, `devops-progress.mjs`) when it
+has no open work row (assigned, accepted or held) and every goal it builds or
+judges is `done`. A goal is done at the team lead's sign-off after Security, so
+one at review, QA or Security still counts: it can be sent back. The client's
+signature is not waited for, since it comes after the Sprint Review; $p_t$ alone
+says when a team is finished and the loop may end. A loan's row does not count
+for the team that lent the seat. A team with nothing allocated, or a seat on no
+team, may help. Judging no team is allocated to is the building team's work.
+
 1. `own-team`: an unowned task of its role on its own team.
-2. `busiest-team`: the same, on the team with the most work per working seat.
+2. `busiest-team`: the same, on the team with the most work per working seat,
+   for a seat whose own team is done.
 3. `side-work`: an open refinement or spike item (`openSideWork`): a backlog
    goal in no sprint, or an idea not yet decided. The board holds no
    documentation records, so documentation is not a source. The seat is
@@ -241,8 +257,9 @@ the most goals left per working seat.
    is not given to a second seat, and a seat holds one claim at a time. A
    claim never keeps a seat from a task of rungs 1, 2 or 4. A claim is released when its seat is fired, re-issued
    or no longer on the board, and lapses after a day. `limit` counts task moves only.
-4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
-   role, and the log says so.
+4. `new-role`: an unowned task in another role, its own team's first; another
+   team's only when its own team is done. It is a temporary loan: the seat keeps
+   its role, and the log says so.
 
 `loopDone` ends the loop only when the client is satisfied, every team is at
 $p_t = 1$, main holds every pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
@@ -279,13 +296,19 @@ the subagent to end on one team and to start on the other; `loop-status` lists
 the live ones. The code cannot start a subagent, so the teammate or
 Orchestration carries the moves out. The rules:
 
+- A seat whose own team has work left is never lent (`helpRefusal`). The loan
+  itself (`temporaryWork`), the hand-off (`settleLends`) and Orchestration's
+  `seat-move` all refuse it; the person may still move such a seat.
+- A signer (`lendSigner`) is the exception: no seat of the building team may
+  sign, so a seat of an unfinished team may, and one of a done team is
+  picked first.
 - A lead (of the team files, or of a team's newest allocation) is never lent.
 - With a staffing plan, a loan to another team in a job that is not the seat's
   own is refused when its role would act with fewer seats than planned
   (`floorRefusal`). A loan in its own role leaves the count unchanged.
-- A lent seat is recalled when its home team has a goal it did not have
-  unsigned at the lend, or waiting work of the seat's role. The pass that
-  recalls it gives it work at home only.
+- A lent seat is recalled when its home team has work left again, such as a
+  goal sent back; the same pass lends it to no other team. A signer is
+  recalled only for a goal its team did not have open at the lend.
 - The lent seat stays a seat of its own team. The receiving team's binding
   accepts it while the loan runs (`lentSeats`); it gains no vote there.
 
@@ -1594,7 +1617,7 @@ accepted by the seat (`acceptWork`, `work_accept`) before it starts:
 
 | Path | What happens |
 |------|--------------|
-| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) offers idle seats, any team's, open work on other teams' goals (`temporaryWork`). The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
+| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) offers idle seats of a team with its entire work done open work on other teams' goals (`temporaryWork`, 4.1b). The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
 | Reassign | A lead hands over-budget or stalled work to a seat of a finished team (`reassignWork`, `work_reassign`). |
 | Daily | A lead reallocates its own seats onto a goal and job at the Daily Scrum (`applyReallocations`). |
 

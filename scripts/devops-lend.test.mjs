@@ -4,7 +4,7 @@ import test from 'node:test'
 
 import {
   acceptWork, ackHandoff, addGoal, assignWork, closeHandoff, completeWork, emptyBoard,
-  goalHandoffs, moveGoal, teamSeats,
+  goalHandoffs, moveGoal, returnToCoder, teamSeats,
 } from './devops-board.mjs'
 import { applyDuty, idleSeats, lendIdle, lendSigner, temporaryWork } from './devops-duty.mjs'
 import { validateHandoff } from './devops-handoff.mjs'
@@ -30,7 +30,7 @@ function sign(board, goal) {
     v: 1, kind: 'chain.signature', id, signer: 'client',
     body: { goal, step: 'client', verdict: 'signed', at: AT },
   }
-  board.goals[goal].signoffs = [{ step: 'client', sig: id }]
+  Object.assign(board.goals[goal], { state: 'done', signoffs: [{ step: 'client', sig: id }] })
   return board
 }
 
@@ -101,8 +101,8 @@ test('a finished team lends its idle seat, keeping the role, and gets it back', 
 })
 
 test('a team that is not finished keeps its seat for its own waiting work', () => {
-  const board = moveTo(lendBoard(), G3, 'qa')
-  board.goals[G3].signoffs = []
+  const board = lendBoard()
+  Object.assign(board.goals[G3], { state: 'qa', signoffs: [] })
   Object.assign(board.allocations[SPRINT].teams[0], { goals: [], judged_goals: [G3],
     qa_goals: [G3] })
   board.assignments = Object.fromEntries(Object.entries(board.assignments)
@@ -197,11 +197,13 @@ test('a role at its planned number keeps its seat: no other job on another team'
   assert.equal(applyDuty(spare, plan, { at: AT, mint }).assigned.length, 1, 'a spare seat may go')
 })
 
-test('a lent seat is recalled when its home team has unsigned work again', () => {
+test('a lent seat is recalled when a goal of its home team is sent back', () => {
   const lent = lendPass(lendBoard())
   assert.equal(recallLent(lent.board, { at: AT }).recalled.length, 0)
   const again = structuredClone(lent.board)
   again.goals[G3].signoffs = []
+  assert.deepEqual(recallLent(again, { at: AT }).recalled, [], 'a missing signature is no work')
+  returnToCoder(again, G3, { by: LEAD_C, stage: 'review', reason: 'fix it', at: AT })
   const back = recallLent(again, { at: AT })
   assert.deepEqual(back.recalled.map(r => r.seat), [QA])
   assert.equal(back.board.seatRoles[QA].temporary, undefined)
@@ -225,10 +227,45 @@ test('a recalled seat stays home in the pass that recalls it, though others stil
   assert.ok(mark === undefined || mark.goal === G4)
 })
 
-test('a home team that was unfinished when it lent does not recall for the same goals', () => {
+/** lendBoard with HOME's goal back in `state`: HOME is unfinished, and no task fits QA there. */
+function unfinishedHome(state = 'in_progress') {
   const board = lendBoard()
-  board.goals[G3].signoffs = []
-  const lent = lendPass(board)
-  assert.equal(lent.moves.length, 1)
-  assert.deepEqual(lendPass(lent.board).recalled, [])
+  Object.assign(board.goals[G3], { state, signoffs: [] })
+  return board
+}
+
+test('an unfinished team never helps another, though nothing at home fits its seat', () => {
+  for (const state of ['ready', 'in_progress', 'review', 'qa', 'security', 'blocked']) {
+    const board = unfinishedHome(state)
+    board.goals[G3].author_agents = [QA]
+    board.staffing = staffing(QA)
+    const taken = lendPass(board).assigned.map(({ work }) => work)
+    assert.deepEqual(taken, [], `${state}: the seat stays home`)
+  }
+  const request = { seat: QA, goal: G2, job: 'qa', description: 'x', by: 'orchestration', at: AT }
+  assert.throws(() => temporaryWork(unfinishedHome(), { ...request, mint }),
+    /helps another only when its entire work is done/)
+  const forced = lendPass(lendBoard()).board
+  forced.goals[G3].state = 'review'
+  assert.throws(() => settleLends(unfinishedHome('review'), forced, { at: AT, mint }),
+    /helps another only when its entire work is done/)
+})
+
+test('one open work row of any seat keeps the whole team home', () => {
+  const made = assignWork(lendBoard(), { goal: G3, job: 'coder', agent: 'agent-0000a2',
+    team: HOME, description: 'tidy up', by: 'orchestration', at: AT, mint })
+  assert.deepEqual(lendPass(made.board).assigned.filter(({ seat }) => seat === QA), [])
+  made.board.assignments[made.id].state = 'done'
+  assert.ok(lendPass(made.board).assigned.some(({ seat }) => seat === QA))
+})
+
+test('a signer may come from an unfinished team and goes home only for a new goal', () => {
+  const board = unfinishedHome()
+  const lent = lendSigner(board, { goal: G2, at: AT, mint })
+  assert.equal(lent.seat, QA)
+  const { board: filed, moves } = settleLends(board, lent.board, { at: AT, mint })
+  assert.equal(moves.length, 1)
+  assert.deepEqual(recallLent(filed, { at: AT }).recalled, [], 'the goal it left open is no news')
+  const [back] = recallLent(withNewWork(filed), { at: AT }).recalled
+  assert.deepEqual([back.seat, back.goal], [QA, G4])
 })

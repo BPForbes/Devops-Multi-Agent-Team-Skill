@@ -855,10 +855,8 @@ function lendSeats(dest, { limit } = {}) {
     const board = normalizeBoard(current)
     const { seats: known } = knownSeats(dest, board)
     const idle = idleSeats(board, known)
-    const recall = recallLent(board, { at: now(), known })
-    const { board: lent, ...done } = lendIdle(recall.board, {
-      at: now(), known, limit, stay: recall.stay,
-    })
+    const recall = recallLent(board, { at: now() })
+    const { board: lent, ...done } = lendIdle(recall.board, { at: now(), known, limit })
     const { board: next, moves } = settleLends(board, lent, { at: now(), known })
     const back = recall.recalled.map(({ seat, home, goal }) => ({
       note: `seat ${seat} recalled to ${home}: it has work again (${goal})`,

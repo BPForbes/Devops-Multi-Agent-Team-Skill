@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { addGoal, emptyBoard } from './devops-board.mjs'
+import { addGoal, emptyBoard, returnToCoder } from './devops-board.mjs'
 import { loopDone } from './devops-presence.mjs'
-import { isSigned, loopProgress, progressOf } from './devops-progress.mjs'
+import {
+  allWorkDone, isSigned, loopProgress, progressOf, workLeft,
+} from './devops-progress.mjs'
 
 const AT = '2026-12-21T10:00:00Z'
 const [G1, G2, G3] = ['goal-000001', 'goal-000002', 'goal-000003']
@@ -57,4 +59,46 @@ test('a team with nothing allocated is not finished, and it holds nothing open',
   assert.deepEqual(progressOf(board, 'team-c'),
     { team: 'team-c', allocated: 0, signed: 0, p: null, finished: false })
   assert.deepEqual(loopProgress(board).open, ['team-a', 'team-b'])
+})
+
+/** boardWith in an open sprint, team-b judging G1 besides building G3. */
+function sprintBoard() {
+  const board = boardWith()
+  board.sprints['sprint-0000aa'] = { status: 'active', goals: [G1, G2, G3] }
+  board.allocations['sprint-0000aa'].teams[1].qa_goals = [G1]
+  for (const goal of [G1, G2, G3]) board.goals[goal].sprint = 'sprint-0000aa'
+  return board
+}
+
+test('a team\'s work is done when each goal it builds or judges is, signed or not', () => {
+  const board = sprintBoard()
+  assert.deepEqual(workLeft(board, 'team-b'), { goals: [G1, G3], rows: [] })
+  board.goals[G3].state = 'done'
+  for (const state of ['backlog', 'in_progress', 'review', 'qa', 'security', 'blocked']) {
+    board.goals[G1].state = state
+    assert.equal(allWorkDone(board, 'team-b'), false, `the goal it judges is at ${state}`)
+  }
+  board.goals[G1].state = 'done'
+  assert.equal(allWorkDone(board, 'team-b'), true)
+  assert.equal(progressOf(board, 'team-b').finished, false, 'the client has signed nothing')
+  returnToCoder(board, G3, { by: 'x', stage: 'human', reason: 'fix', at: AT })
+  assert.deepEqual(workLeft(board, 'team-b').goals, [G3], 'a goal sent back counts again')
+})
+
+test('open rows count, a loan\'s row does not; a goal back in the backlog is nobody\'s', () => {
+  const board = sprintBoard()
+  for (const goal of [G1, G2, G3]) board.goals[goal].state = 'done'
+  const row = state => ({ goal: G3, team: 'team-a', agent: 'agent-1', state })
+  for (const state of ['assigned', 'accepted', 'held']) {
+    board.assignments = { 'work-1': row(state) }
+    assert.deepEqual(workLeft(board, 'team-a').rows, ['work-1'], state)
+  }
+  board.seatRoles = { 'agent-1': { temporary: { work: 'work-1' } } }
+  assert.equal(allWorkDone(board, 'team-a'), true, 'the loan is work for another team')
+  Object.assign(board.goals[G1], { state: 'backlog', sprint: '' })
+  board.sprints['sprint-0000aa'].status = 'closed'
+  assert.equal(allWorkDone(board, 'team-a'), true)
+  board.goals[G2].state = 'in_progress'
+  assert.deepEqual(workLeft(board, 'team-a').goals, [G2], 'reopened after its sprint closed')
+  assert.equal(allWorkDone(board, 'team-z'), true, 'nothing to finish')
 })

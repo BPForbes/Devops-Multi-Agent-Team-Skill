@@ -156,13 +156,18 @@ promotes it, and a seat never judges a goal it worked on. `seatRoles` keeps
 the primary, current and temporary role. The rules are in
 [work-items.md](work-items.md), Idle seats.
 
-**Finished teams help the busiest team.** When a team has no work left, its
-seats are lent to the team with the most unfinished goals per working seat,
+**Finished teams help the busiest team.** A seat does its own team's work, and
+a team has its entire work done before a seat of it helps another: no open work
+row, and every goal it builds or judges is done (the lead's sign-off; the
+client's signature comes later and is not waited for). A goal at review, QA or
+Security still counts. Until then an idle seat stays home, though nothing there
+fits it. A done team's seats are lent to the team with the most unfinished
+goals per working seat,
 so helpers spread out: if A already helps B, a finished C goes to D, not B.
 Where two teams tie, the goal closest to done comes first. Each loan is
 logged as `<team> joined <team>`. When that work ends, the next advance
 lends the seats again, and the helpers keep merging until every goal is
-done. Team and goal ids are
+done. A goal sent back to the seat's own team brings the seat home. Team and goal ids are
 hex like every other id ([role-identity.md](role-identity.md)).
 
 ## Staffing plan and report

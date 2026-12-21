@@ -4,6 +4,7 @@ import {
   OPEN_WORK_STATES, isFired, movedTeam, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import { isLend } from './devops-handoff.mjs'
+import { workLeft } from './devops-progress.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 
 const LIVE_ROW = new Set([...OPEN_WORK_STATES, 'held'])
@@ -53,6 +54,20 @@ export function boardLeads(board) {
     .map(([team, lead]) => [team, successorOf(board, lead)])
     .filter(([team, lead]) => [undefined, team].includes(movedTeam(board, lead)))
     .map(([, lead]) => lead))
+}
+
+/**
+ * The reason `seat` of team `home` may not work for team `to`, or undefined: a
+ * team has its entire work done before a seat of it helps another. A seat on
+ * no team, and work no team is allocated to (`to` undefined), pass.
+ */
+export function helpRefusal(board, { seat, home, to }) {
+  if (home === undefined || to === undefined || home === to) return undefined
+  const { goals, rows } = workLeft(board, home)
+  const [first] = [...goals, ...rows]
+  if (first === undefined) return undefined
+  return `${seat} does the work of ${home} first (${first} is not done): `
+    + 'a team helps another only when its entire work is done'
 }
 
 const planSeats = plan => [

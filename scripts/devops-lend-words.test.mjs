@@ -42,7 +42,7 @@ const word = (dest, name, input = {}) => call(dest, name, ORCHESTRATION, input)
 const lendsOf = dest => Object.entries(readBoard(dest).handoffs)
   .filter(([, row]) => row.payload.kind === 'seat-lend')
 
-/** Restores the variable even when `body` throws, so later tests see their own. */
+/** Restores the variable even when `body` throws; later tests rely on it. */
 function withTeams(body) {
   const before = process.env.DEVOPS_AGENT_TEAMS
   process.env.DEVOPS_AGENT_TEAMS = '1'
@@ -114,6 +114,39 @@ test('an advance brings the seat home for new work and does not lend it away aga
   assert.ok(mark === undefined || mark.goal === NEW_GOAL, 'it works for its own team or waits')
   assert.deepEqual(word(dest, 'loop-status').moves, [])
 })
+
+test('an advance lends no seat of a team with work left, and recalls one on a send-back', () => {
+  const { dest, sprint } = project((board, id) => {
+    Object.assign(board, addGoal(board, { goal: NEW_GOAL, title: 'new', sprint: id, at: AT }))
+    board.goals[NEW_GOAL].state = 'security'
+    board.allocations[id].teams.find(row => row.team === OTHER_TEAM).goals.push(NEW_GOAL)
+  })
+  assert.ok(sprint)
+  const held = word(dest, 'loop-advance')
+  assert.ok(!held.moves.some(each => each.from === OTHER_TEAM), 'its goal is still at Security')
+  const setGoal = state => boardChange(dest, board => {
+    board.goals[NEW_GOAL].state = state
+    return { board }
+  })
+  freeSeat(dest)
+  setGoal('done')
+  const [lent] = word(dest, 'loop-advance').moves
+  assert.deepEqual([lent.seat, lent.to], [SEAT.idle, TEAM], 'done, not yet client-signed')
+  setGoal('in_progress')
+  const [back] = word(dest, 'loop-advance').moves
+  assert.deepEqual([back.seat, back.returned, back.start.team], [SEAT.idle, true, OTHER_TEAM])
+})
+
+/** Ends whatever the idle seat was given, so it is idle again. */
+function freeSeat(dest) {
+  boardChange(dest, board => {
+    for (const [id, row] of Object.entries(board.assignments)) {
+      if (row.agent === SEAT.idle && row.state !== 'done') delete board.assignments[id]
+    }
+    delete board.seatRoles[SEAT.idle].temporary
+    return { board }
+  })
+}
 
 test('an advance never lends the seat an allocation names as lead', () => {
   const { dest, sprint } = project((board, id) => {
