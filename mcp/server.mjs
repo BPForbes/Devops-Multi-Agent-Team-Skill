@@ -2661,7 +2661,8 @@ const TOOLS = [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
       'times likely). Returns amount, points, ticks (rounded up), percent, low, likely, high,',
-      'confidence and cold. An estimate until measured; store it with work_budget.',
+      'confidence and cold. low = likely = high is certain: that value at percent 100.',
+      'An estimate until measured; store it with work_budget.',
     ].join(' '),
     inputSchema: {
       type: 'object',
