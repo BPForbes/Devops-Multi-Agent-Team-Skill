@@ -1,6 +1,7 @@
-// One advisor consult per blocker, as a last resort. The advisor is read-only
-// and gets a brief by reference: ids and results, never the work itself. It
-// returns options Y1 to Yn, never a replacement solution.
+// One advisor consult per blocker, as a last resort. The advisor is a higher
+// model the asking seat consults itself, not a seat. It gets a brief by
+// reference (ids and results) and returns options Y1 to Yn, never a
+// replacement solution.
 import { need } from './devops-store.mjs'
 
 export const MAX_OPTIONS = 5

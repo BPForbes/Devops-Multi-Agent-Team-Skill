@@ -2864,8 +2864,9 @@ export const TOOLS = [
     description: [
       'The one consult with the advisor model for the blocker of work item `work`, a last',
       'resort: a seat paired on the blocker, or a reviewer on a stalled review, after the',
-      'research found nothing that worked. Returns the model and a brief of ids and results:',
-      'spawn the read-only devops-advisor with that model and brief. A second consult is',
+      'research found nothing that worked. Returns the stored model, a brief of ids and',
+      'results and `next`: the asking seat consults the advisor itself (Claude Code',
+      '`/advisor`, which the server cannot run) for options only. A second consult is',
       'refused.',
     ].join(' '),
     inputSchema: {

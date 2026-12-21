@@ -186,7 +186,6 @@ Statuses are derived from the stored state (`statusOf`); no stored state changes
 | **Integrator** | `integrator` | Blocking through the BA's merge-ok or merge-deny. Merges side branches onto the integration branch; reports conflicts to `coder` or `researcher` |
 | **Cleaner** | `cleaner` | Blocking in timing. Behaviour-preserving cleanup, only after QA PASS and Security Clear |
 | **Communicator** | `communicator` | Advisory. Client-facing summaries at Sprint Review and in the merge report; the client's push-ok decides |
-| **Advisor** | `advisor` | Advisory, read-only. One consult on a stuck blocker, as options the lead and BA sign |
 | **Ticket Lead** | `ticket-lead` | Advisory. Triages the board and the bug flow; the BA reports bugs to the person |
 | **Researcher / Coder / Reviewer / QA / Security / …** | `researcher`, `coder`, `reviewer`, `qa`, `security` | Deliver and judge work; yield immediately to client orders |
 

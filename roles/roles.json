@@ -254,28 +254,6 @@
       },
       "model": "inherit",
       "background": true
-    },
-    {
-      "id": "advisor",
-      "stem": "advisor",
-      "title": "Advisor",
-      "description": "Read-only advisor on a stronger model, consulted once per blocker as a last resort. Reads a brief by reference and returns options Y1 to Yn, never a replacement solution.",
-      "standard": true,
-      "judging": false,
-      "flow": { "stage": "research", "order": 1 },
-      "gate": "advisory",
-      "feedbackTo": [],
-      "feedbackFrom": [],
-      "sprint": {
-        "meetings": [],
-        "handoffs": {
-          "sends": [],
-          "receives": []
-        }
-      },
-      "tools": ["Read", "Grep", "Glob"],
-      "model": "inherit",
-      "background": true
     }
   ]
 }

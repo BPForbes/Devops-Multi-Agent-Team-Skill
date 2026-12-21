@@ -145,6 +145,12 @@ Most of the loop runs without the person. Two things bring them in:
   every signed sprint with `sprint-end` until the person types
   `/devops continue`.
 
+**Teams are never re-formed.** A seat that is idle, stuck or gone does not
+reshuffle its team. Work items are rebuilt or re-issued instead: `work_assign`
+issues an item again, `work_reassign` gives over-budget or stalled work to
+other seats, `seat_fire` replaces a seat with one that takes its job and work,
+and `loop-advance` lends an idle seat temporary work.
+
 ## 7. Brief time notes
 
 Relay these to the person in one line each, and say nothing more about time
@@ -181,12 +187,24 @@ it is never mentioned. Otherwise the lead raises the team's noted blockers
 at the next daily with `blocker_raise`; a raised blocker that clears is kept
 as cleared, with how.
 
-**Advisor.** `blocker_consult` is the one consult, after the research found
-nothing that worked. The seat that asks then spawns `devops-advisor` with the
-model the result names (`config_set advisor.model`) and gives it the brief.
-The advisor is read-only: it answers with options, Orchestration stores them
-with `blocker_advice`, and they change nothing until the lead (`advice_sign`)
-and the BA (`advice_check`) sign.
+**Advisor.** There is no advisor seat: the advisor is a higher model that a
+seat consults through Claude Code's advisor. The client sets it with
+`/advisor MODEL` (or the `advisorModel` setting), matching `config_set
+advisor.model`; subagents inherit it, and the server cannot run the command.
+Claude Code marks `/advisor` deprecated: it turns off from 2027-01-05 unless
+`CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` is set.
+
+On a blocker, `blocker_consult` is the one consult, after the research found
+nothing that worked. A paired seat asks, or the reviewer of a stalled review.
+The asking seat then consults the advisor itself and asks for options Y1 to
+Yn, never a replacement solution. Orchestration stores them with
+`blocker_advice`, and they change nothing until the lead (`advice_sign`) and
+the BA (`advice_check`) sign. A second consult on that blocker is refused.
+
+The consulting is split among the seats, each for its own judgement: the Team
+Lead before replanning a seat that keeps repeating or settling a deadlock, the
+BA before putting a question to the client, QA before a verdict it is unsure
+of. None of these is a second consult on a blocker.
 
 ## 11. Packages
 

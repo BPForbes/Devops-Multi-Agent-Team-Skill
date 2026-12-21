@@ -43,8 +43,8 @@ test('S-31: two seats working one goal at the same time spend the elapsed ticks 
   assert.equal(spentTicks(readJson(dest, BOARD_FILE), [GOAL]), 6)
 })
 
-test('S-55: a consult names the read-only advisor to spawn with the stored model', () => {
-  assert.deepEqual(roleEntry('advisor')?.tools, ['Read', 'Grep', 'Glob'])
+test('S-55: a consult tells the asking seat to consult the stored model itself', () => {
+  assert.equal(roleEntry('advisor'), undefined, 'no advisor seat: seats consult')
   const dest = tempDir('gaps-')
   put(dest, BOARD_FILE, { goals, assignments: { 'work-000001': row(CODER) } })
   put(dest, '.devops/blockers.json', { blockers: { 'blocker-000001': {
@@ -53,7 +53,8 @@ test('S-55: a consult names the read-only advisor to spawn with the stored model
     research: { solutions: [{ id: 's1', source: 'documents', text: 'x', result: 'failed' }] },
   } } })
   const asked = runWord(dest, 'blocker-consult', { caller: CODER, work: 'work-000001' })
-  assert.match(asked.next, /spawn devops-advisor \(read-only\) with model opus/)
+  assert.match(asked.next, /consult the advisor yourself .*`\/advisor opus`/)
+  assert.match(asked.next, /Y1 to Yn, never a replacement solution/)
 })
 
 test('S-58: a parked question is listed as waiting for the client on the dashboard', () => {

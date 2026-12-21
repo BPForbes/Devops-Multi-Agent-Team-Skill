@@ -31,3 +31,6 @@ Examples:
 /config set linters.python.command "ruff check ."
 /config unset defaults.lineLength.code
 ```
+
+After `advisor.model` changes, tell the person to run `/advisor MODEL` (or set
+`advisorModel` in their settings): the server cannot run slash commands.

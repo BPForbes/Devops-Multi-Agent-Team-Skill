@@ -163,6 +163,13 @@ lines (a reason, a constraint, a trap or a sentinel) stays a code comment, not a
 new doc page. No comment on a variable or constant; an export's contract that is
 not obvious from its name and signature is one line. Follow `comment-standards.md`.
 
+## Advisor
+
+When you are paired on a blocker and the research found nothing that worked,
+call `blocker_consult`, then consult the advisor yourself before you continue:
+options Y1 to Yn only, never a replacement solution, once per blocker
+([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## The clock
 
 Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a

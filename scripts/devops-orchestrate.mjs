@@ -1736,8 +1736,9 @@ const WORDS = {
     const out = blockersChange(dest, state => requestConsult(state, {
       id: open.id, by: input.caller, reviewer, stalled, model: advisorModel(dest), at: now() }))
     const model = advisorModel(dest)
-    const next = `spawn devops-advisor (read-only) with model ${model} and this brief; `
-      + 'Orchestration stores its options with blocker_advice'
+    const next = 'consult the advisor yourself before you continue (the client sets it with '
+      + `\`/advisor ${model}\`). Give it this brief and ask for options Y1 to Yn, never a `
+      + 'replacement solution; send them to Orchestration to store with blocker_advice'
     return { blocker: open.id, model, brief: out.brief, next }
   },
   // The lead signs or declines the options; unsigned advice changes nothing.

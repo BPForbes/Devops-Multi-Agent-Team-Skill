@@ -120,6 +120,13 @@ and [version-tags.md](../skills/devops-multi-agent-team/references/version-tags.
 
 Reviewers **must** use your brief + `docs/` + fetched URLs.
 
+## Advisor
+
+When you are paired on a blocker and the research found nothing that worked,
+call `blocker_consult`, then consult the advisor yourself before you continue:
+options Y1 to Yn only, never a replacement solution, once per blocker
+([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## The clock
 
 Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a
