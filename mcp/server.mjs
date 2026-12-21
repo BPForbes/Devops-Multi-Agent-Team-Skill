@@ -84,8 +84,8 @@ import {
 
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 import {
-  COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS, checkCriterion, enterStory, importIssues,
-  linkIssue, planStories, pullResource, storiesView,
+  COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS, baCheckCriterion, checkCriterion, enterStory,
+  importIssues, linkIssue, needCounterpart, planStories, pullResource, storiesView,
 } from '../scripts/devops-story-board.mjs'
 import { bandOf, strictnessOf } from '../scripts/devops-strictness.mjs'
 import {
@@ -552,11 +552,11 @@ const seatModuleProps = {
 }
 
 /** work_accept's board change, once no clock meeting is due. */
-const acceptWorkOn = args => boardChange(args, board => ({
-  board: acceptWork(board, {
-    id: args.id, agent: args.agent, at: now(), base: baseCommitOf(dirOf(args)),
-  }),
-}))
+const acceptWorkOn = args => boardChange(args, board => {
+  needCounterpart(board, args.id)
+  const base = baseCommitOf(dirOf(args))
+  return { board: acceptWork(board, { id: args.id, agent: args.agent, at: now(), base }) }
+})
 
 const RANGE_PROPERTIES = {
   low: { type: 'number', exclusiveMinimum: 0, maximum: MAX_BUDGET },
@@ -2005,7 +2005,8 @@ const TOOLS = [
     name: 'work_accept',
     description: [
       'The assigned seat accepts the work it was given. Refused while a clock meeting is due',
-      '(clock_status): the lead holds it or the person waives it first.',
+      '(clock_status): the lead holds it or the person waives it first. Refused too while',
+      'a story on the goal waits for its real issue under the `before-work` rule (S-39).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -4006,22 +4007,28 @@ const STORY_TOOLS = [
       'QA checks one acceptance criterion of a story (S-37), by its number from 1. Only a seat',
       'acting as QA may. A failed criterion needs a note and sends the story back with the',
       'criterion named. The story is ready for review only once every criterion has passed.',
+      'With `as: "ba"` the Business Analyst records its own check of the criterion (S-36),',
+      'kept beside the QA check; it does not change the state of the story.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
         dest, id: { type: 'string' }, criterion: { type: 'integer', minimum: 1 },
         ok: { type: 'boolean' }, note: storyText,
+        as: { type: 'string', enum: ['qa', 'ba'], description: 'Whose check (default qa).' },
       },
       required: ['id', 'criterion', 'ok'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     run: args => {
-      const { dest: _dest, ...check } = args
+      const { dest: _dest, as, ...check } = args
       let out
       boardChange(args, board => {
-        out = checkCriterion(board, { ...check, by: seatCaller(), at: now() })
+        const made = { ...check, by: seatCaller(), at: now() }
+        out = as === 'ba'
+          ? baCheckCriterion(board, { ...made, ba: orch.analystOf(dirOf(args)) })
+          : checkCriterion(board, made)
         return { board: out.board }
       })
       const { board: _board, ...shown } = out

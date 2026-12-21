@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  COUNTERPART_POINTS, COUNTERPART_RULES, checkCriterion, enterStory, fitChance, importIssues,
-  linkIssue, planStories, pullResource, rollUp, storiesView, storyState,
+  COUNTERPART_POINTS, COUNTERPART_RULES, baCheckCriterion, checkCriterion, enterStory,
+  fitChance, importIssues, linkIssue, needCounterpart, planStories, pullResource, rollUp,
+  storiesView, storyState,
 } from './devops-story-board.mjs'
 
 const AT = '2026-12-15T00:00:00Z'
@@ -189,4 +190,28 @@ test('an unsized story leaves the chance of fitting unknown', () => {
   const sum = rollUp(leaf.board.stories, project.id)
   assert.equal(sum.unsized, 1)
   assert.equal(fitChance(sum, 10), null)
+})
+
+test('S-39: under before-work a held story stops work on its goal from starting', () => {
+  const strict = enter(board(), { goal: GOAL, rule: 'before-work' })
+  const work = { 'work-000001': { goal: GOAL }, 'work-000002': { goal: 'goal-4d5e6f' } }
+  const held = { ...strict.board, assignments: work }
+  assert.throws(() => needCounterpart(held, 'work-000001'), /held until board_story_issue/)
+  needCounterpart(held, 'work-000002')
+  needCounterpart(linkIssue(held, { id: strict.id, issue: ISSUE, by: BA, at: AT }), 'work-000001')
+  const standard = enter(board(), { goal: GOAL, rule: 'before-review' })
+  needCounterpart({ ...standard.board, assignments: work }, 'work-000001')
+})
+
+test('S-36: the BA records its own check beside the QA check, without moving the story', () => {
+  const story = enter(board(), { criteria: ['one'], kind: 'real', issue: ISSUE })
+  const check = { id: story.id, criterion: 1, ok: true, by: BA, ba: BA, at: AT }
+  const out = baCheckCriterion(story.board, check)
+  const row = out.board.stories[story.id].criteria[0]
+  assert.deepEqual([row.ba, row.check, out.state],
+    [{ ok: true, note: '', by: BA, at: AT }, null, 'entered'])
+  const after = checkCriterion(out.board, { ...check, by: QA })
+  assert.equal(after.board.stories[story.id].criteria[0].ba.by, BA)
+  assert.throws(() => baCheckCriterion(story.board, { ...check, by: QA }), /Business Analyst/)
+  assert.throws(() => baCheckCriterion(story.board, { ...check, ok: false }), /needs a note/)
 })

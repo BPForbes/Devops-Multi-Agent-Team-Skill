@@ -19,6 +19,7 @@ import {
 } from '../scripts/devops-meeting-gate.mjs'
 import { boardChange, clockTeams, readClock } from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
+import { setStrictness } from '../scripts/devops-strictness.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 import { STATUSES } from '../scripts/devops-status.mjs'
 
@@ -1163,4 +1164,30 @@ test('work_budget stores a range; budget_suggest is read-only and writes nothing
     })
     assert.equal(refused.isError, true)
   })
+})
+
+test('S-39, S-36: the tools hold work on a held story and record the BA check', async () => {
+  const { dest } = makeProject()
+  setStrictness(dest, { dimension: 'stories', level: '80' })
+  const run = (seat, name, args) => callAs(dest, seat, name, args)
+  const entered = await run(SEAT.ba, 'board_story_enter',
+    { title: 'Strict', goal: GOAL, criteria: ['one'] })
+  assert.equal(entered.isError, false, entered.text)
+  const { id } = JSON.parse(entered.text)
+  const given = await run(ORCHESTRATION, 'work_assign',
+    { goal: GOAL, job: 'coder', agent: SEAT.idle, team: TEAM, description: 'more' })
+  assert.equal(given.isError, false, given.text)
+  const accept = { id: JSON.parse(given.text).id, agent: SEAT.idle }
+  const refused = await run(SEAT.idle, 'work_accept', accept)
+  assert.match(refused.text, /is held until board_story_issue/)
+  const check = { id, criterion: 1, ok: true, as: 'ba' }
+  assert.match((await run(SEAT.coder, 'board_story_criterion', check)).text, /Business Analyst/)
+  const byBa = await run(SEAT.ba, 'board_story_criterion', check)
+  assert.equal(byBa.isError, false, byBa.text)
+  assert.equal(readBoard(dest).stories[id].criteria[0].ba.by, SEAT.ba)
+  const linked = await run(SEAT.ba, 'board_story_issue',
+    { id, issue: { service: 'github', id: '#9' } })
+  assert.equal(linked.isError, false, linked.text)
+  const accepted = await run(SEAT.idle, 'work_accept', accept)
+  assert.equal(accepted.isError, false, accepted.text)
 })

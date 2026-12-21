@@ -257,3 +257,20 @@ test('more sprints named on a continue cap a loop that had no limit', () => {
   const loop = clientDecision(signedSprints(2, [DONE]), { decision: 'continue', more: 3, at: AT })
   assert.equal(loop.limit, 5)
 })
+
+test('S-44: a red check refuses both sign-offs and is not reported as done', () => {
+  const board = closedBoard()
+  const checks = redChecks(LEDGER)
+  const report = sprintReport(board, { sprint: SPRINT, at: AT, checks })
+  const loop = addReport(running(), report)
+  const signature = { sprint: SPRINT, by: BA, at: AT }
+  assert.throws(() => signReport(loop, { ...signature, checks }), /check is failing: "npm test"/)
+  const signed = signReport(loop, { ...signature, checks: [] })
+  const sign = extra => clientDecision(signed, { decision: 'satisfied', at: AT, ...extra })
+  assert.throws(() => sign({ checks }), /does not end while a check is failing/)
+  assert.equal(clientDecision(signed, { decision: 'continue', checks, at: AT }).state, 'running')
+  const done = sign({})
+  const step = nextStep(done, board, { checks })
+  assert.deepEqual([step.action, step.reason, step.checks], ['wait', 'checks-red', checks])
+  assert.equal(nextStep(done, board).action, 'none')
+})

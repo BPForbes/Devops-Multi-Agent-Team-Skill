@@ -822,6 +822,7 @@ function keepSeatsBusy(dest) {
 }
 
 const NO_LENDING = new Set(['none', 'paused'])
+const HALTING_WAITS = new Set(['tools-missing', 'checks-red'])
 
 /**
  * A seat refused the same way three times running is going in circles. Its
@@ -1302,7 +1303,7 @@ const WORDS = {
       return {
         loop: signReport(loop, {
           sprint: input.sprint, by: input.caller, notes: input.notes,
-          askClient: input.askClient, at: now(),
+          askClient: input.askClient, at: now(), checks: checksNow(repoOf(dest, input)),
         }),
       }
     })
@@ -1320,7 +1321,7 @@ const WORDS = {
   // Lends idle seats work after the step, unless the client is done.
   'loop-advance'({ dest, roots, input }) {
     const step = stepLoop(dest, roots, repoOf(dest, input))
-    const halted = NO_LENDING.has(step.action) || step.reason === 'tools-missing'
+    const halted = NO_LENDING.has(step.action) || HALTING_WAITS.has(step.reason)
     if (halted || readLoop(dest)?.pause != null) return { ...step, busy: [] }
     const lent = keepSeatsBusy(dest)
     return { ...step, ...(step.idle === undefined ? {} : { idle: seatsNow(dest).idle }), ...lent }
@@ -1545,9 +1546,11 @@ function limitsInput(words) {
 
 /** The client's sign-off on the loop; `continue` may allow more sprints past the limit. */
 function loopSignOff(dest, decision, input) {
+  const checks = checksNow(repoOf(dest, input))
   const next = updateJson(fileOf(dest, LOOP_FILE), null, loop => {
     need(loop !== null, 'no sprint loop yet: it starts when the first sprint is allocated')
-    return clientDecision(loop, { decision, note: input.note ?? '', more: input.more, at: now() })
+    const { note = '', more } = input
+    return clientDecision(loop, { decision, note, more, checks, at: now() })
   }, UNFENCED)
   writeDashboard(dest)
   return { state: next.state, limit: next.limit }

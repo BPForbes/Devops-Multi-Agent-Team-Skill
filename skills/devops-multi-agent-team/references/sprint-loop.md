@@ -31,7 +31,8 @@ the **Orchestrator's sprint report**:
 ## 2. The Business Analyst signs the report
 
 The BA signs with `loop_report_sign`, adding its view of how the vision was
-carried out (`notes`). When the execution of the vision is unclear, the BA
+carried out (`notes`). The report is not signed while a check is failing
+(section 5, `checks-red`). When the execution of the vision is unclear, the BA
 asks the client (`askClient`), and the loop **pauses** until the client
 answers.
 
@@ -39,7 +40,8 @@ answers.
 
 The client signs off on the BA's work through that report:
 
-- `/devops satisfied [NOTE]` ends the loop. No further sprint starts.
+- `/devops satisfied [NOTE]` ends the loop. No further sprint starts. It is
+  refused while a check is failing.
 - `/devops continue [ANSWER]` answers the BA's question and lifts the pause.
   Orchestration then runs `loop_advance`.
 
@@ -100,7 +102,7 @@ it waits:
 | Wait | Why | What ends it |
 | --- | --- | --- |
 | `tools-missing` | a language in the project's profile (`.devops/project.md`) has no tool on this machine; `tools` names each one with the reason and its install lines | install the tool; the next advance checks again |
-| `checks-red` | after a sprint's report, a monitored check (tests, lint, build) last failed; `checks` names each one. The report itself lists them in `checks` | the same check passes again, which the monitor records in `check-ledger.md` |
+| `checks-red` | after a sprint's report, or once the client is satisfied, a monitored check (tests, lint, build) last failed; `checks` names each one. The report itself lists them in `checks` | the same check passes again, which the monitor records in `check-ledger.md` |
 
 The ledger holds failures and their fixes only, so a check with no row
 never failed in this project and does not hold the loop. A failing check
