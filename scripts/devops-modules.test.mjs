@@ -311,6 +311,7 @@ test('init installs and connects the MCP server, keeping other servers, and conn
   assert.equal(config.mcpServers.other.command, 'x')
   const server = config.mcpServers['devops-multi-agent-team']
   assert.equal(server.env.DEVOPS_MCP_ROOTS, '${workspaceFolder}', 'no machine-specific path')
+  assert.equal(server.env.DEVOPS_AGENT_TEAMS, '1')
   assert.equal(server.args[0], '${workspaceFolder}/devops-skill/kit/mcp/server.mjs')
   assert.ok(fs.existsSync(path.join(dir, 'devops-skill/kit/mcp/server.mjs')))
   assert.ok(!fs.existsSync(path.join(dir, '.mcp.json')), 'only the clients the project uses')
