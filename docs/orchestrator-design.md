@@ -1405,7 +1405,9 @@ member is), its `type` (`devops-multi-agent-team:devops-<stem>` from the
 plugin, `devops-<stem>` when installed into `.claude/agents`), a `prompt`
 built from the role registry (description, the sprint's goals for that role
 on that team, its meetings, handoffs, feedback routes and gate), and the
-seat binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`).
+seat binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`). Route A binds the teammate
+to the lead seat; its subagents act through that binding
+(`docs/epic12-seat-binding.md`).
 
 **Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
 `hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;

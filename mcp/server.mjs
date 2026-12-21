@@ -4311,6 +4311,10 @@ function refuseOutOfScope(tool, args, board, ctx) {
   if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
     throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${args.team} by the board's allocation`)
   }
+  const boundMembers = BOUND_TEAM ? teamSeats(board, BOUND_TEAM) : undefined
+  if (boundMembers !== undefined && boundMembers.size > 0 && !boundMembers.has(BOUND_SEAT)) {
+    throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${BOUND_TEAM} by the board's allocation`)
+  }
   const open = VERBS[TOOL_VERB[tool.name] ?? tool.name]?.who.includes('anyone')
   if (!tool.annotations?.readOnlyHint || args.goal === undefined || open) return
   const verdict = authorize('comment', BOUND_SEAT, board, { ...ctx, goal: args.goal })

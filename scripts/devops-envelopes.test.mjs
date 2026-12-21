@@ -151,6 +151,33 @@ test('a run record that claims to be pushed is refused', () => {
   assert.equal(validateEnvelope(pushed).ok, false)
 })
 
+test('an envelope whose from.agent is not a seat of from.team is refused', () => {
+  const envelope = {
+    ...VALID['work.item'],
+    from: { agent: 'agent-0c0c0c', role: 'manager', team: 'team-1a2b3c' },
+  }
+  const seats = ['agent-0c0c0c', 'agent-0a0a0a']
+  assert.equal(validateEnvelope(envelope, { seats, lead: 'agent-0c0c0c' }).ok, true)
+  const stranger = {
+    ...envelope, from: { agent: 'agent-0b0b0b', role: 'coder', team: 'team-1a2b3c' },
+  }
+  const refused = validateEnvelope(stranger, { seats, lead: 'agent-0c0c0c' })
+  assert.equal(refused.ok, false)
+  assert.match(refused.errors.join('; '), /not a seat of team-1a2b3c/)
+})
+
+test('Route A attributes a teammate envelope to the lead seat', () => {
+  const envelope = {
+    ...VALID['work.checkin'],
+    from: { agent: 'agent-0a0a0a', role: 'coder', team: 'team-1a2b3c' },
+  }
+  const refused = validateEnvelope(envelope, {
+    seats: ['agent-0c0c0c', 'agent-0a0a0a'], lead: 'agent-0c0c0c',
+  })
+  assert.equal(refused.ok, false)
+  assert.match(refused.errors.join('; '), /not the lead agent-0c0c0c/)
+})
+
 test('an artifact path that climbs out of the repo is refused', () => {
   const climbing = {
     ...VALID['handoff.triage'],

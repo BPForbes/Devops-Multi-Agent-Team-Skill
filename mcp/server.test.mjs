@@ -861,6 +861,18 @@ test('a seat bound to a team hash cannot act under another team', async () => {
   c.close()
 })
 
+test('a bound seat that is not on its team is refused', async () => {
+  const root = tmp()
+  seedLead(root, 'team-a1a1a1', 'agent-0c0c0c')
+  const env = { DEVOPS_MCP_ROOTS: root, DEVOPS_SEAT: 'agent-0a0a0a', DEVOPS_TEAM: 'team-a1a1a1' }
+  const c = await client({ env })
+  const refused = await c.call('goal_merge', {
+    dest: root, caller: 'agent-0a0a0a', goal: 'goal-111111', decision: 'ok',
+  })
+  assert.match(refused.text, /agent-0a0a0a is not on team-a1a1a1/)
+  c.close()
+})
+
 const CATALOG_PROJECT = {
   'core/util.ts': 'export function slugify(text: string) {\n  return text.toLowerCase()\n}\n',
   'core/util.test.ts': "import { slugify } from './util'\nslugify('A')\n",

@@ -83,8 +83,9 @@ by every agent on that pod:
 Spin-up does not set `DEVOPS_SEAT` or `DEVOPS_TEAM` for any seat. It
 hands each team lead a `seat.setup` payload (`board_spin_up` returns them
 as `setup`; Orchestration delivers each): the recommended settings for
-the lead (`settings`) and for its members (`member_settings`, each seat
-using its own agent hash), the versions of the systems involved (node,
+the lead (`settings`) and for its members (`member_settings`, the lead
+binding under Route A: subagents act through the lead seat), the versions
+of the systems involved (node,
 plugin, MCP server, envelope schema) and the setup steps. The seat that
 receives it checks the versions and does the setup itself, with the same
 steps as below.
