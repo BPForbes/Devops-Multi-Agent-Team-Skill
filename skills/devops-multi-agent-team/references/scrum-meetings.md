@@ -143,7 +143,11 @@ waived. The schedule (`schedule_status`, `schedule_due`, and the `due` and
 rosters and the clock; only `held`, `waived`, `skipped`, `forwarded` and
 `booked` are stored. The BA and QA attend one team at a time at the dailies (rotating by
 day) and both attend the joint review; the other leads forward their notes by
-tick 32 of the day (`schedule_forward`). A note not sent by then shows as
+tick 32 of the day (`schedule_forward`; typed: `/devops schedule-forward
+MEETING [NOTE]`). The note text (at most 2000 characters) is stored with the
+`forwarded` fact, and `schedule_due` shows it under `notes`, fenced as
+untrusted, to the seats it was owed to, for the rest of the sprint; sending
+again without text keeps the earlier note. A note not sent by then shows as
 `overdue` and does not stop the clock. Planning, refinement and retro are
 unchanged.
 
@@ -152,7 +156,8 @@ with `schedule_book` (typed: `/devops schedule-book KIND TEAM DAY TICK SUBJECT
 USERS [TICKS] [with TEAMS]`): the teams, the attendees (agent hashes on those
 teams' rosters, from the team files and the board's allocation), the goal or
 work item it is about, the day and tick, and its length (the kind's, unless
-given). A booking in the past, across the end of a day, with a seat off the
+given). The schedule tools show that goal or work item as the row's `subject`.
+A booking in the past, across the end of a day, with a seat off the
 rosters, or over a meeting an attendee already has is refused. When it is due
 it stops the clock like the calendar's meetings and only its attendees sit
 in it; the booker or an attendee holds it with `schedule_hold`, or the person

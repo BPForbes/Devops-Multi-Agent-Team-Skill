@@ -51,7 +51,8 @@ export function zOf(p) {
 
 /** Expected time and spread of an item: low (O), likely (M), high (P). */
 export const pert = (low, likely, high) => ({
-  te: (low + PERT_WEIGHT * likely + high) / PERT_DIVISOR,
+  te: low === likely && likely === high
+    ? likely : (low + PERT_WEIGHT * likely + high) / PERT_DIVISOR,
   sigma: (high - low) / PERT_DIVISOR,
 })
 
@@ -104,9 +105,11 @@ export function suggest({ likely, low, high, confidence = DEFAULT_CONFIDENCE, un
   need(CONFIDENCE_UNITS.includes(unit), `a budget is counted in ${CONFIDENCE_UNITS.join(' or ')}`)
   const range = rangeOf({ low, likely, high })
   const amount = ceilTo(budgetAt(range, confidence))
+  // `confidence` stays the one asked for, which work_budget can store.
+  const reached = range.low === range.high ? 1 : confidence
   return {
     unit, amount, points: pointsOf(amount, unit), ticks: ticksOf(amount, unit),
-    percent: roundTo(confidence * PERCENT), ...range, confidence,
+    percent: roundTo(reached * PERCENT), ...range, confidence,
   }
 }
 
@@ -121,8 +124,18 @@ export const EFFICIENCY_FLOOR = 0.5
 /** Bell-curve height at z. */
 export const density = z => Math.exp(-z * z / 2) / Math.sqrt(TWO_PI)
 
-/** Z at a budget `x` for one fixed (o, m, p). */
-export const zScore = (x, o, m, p) => (PERT_SPAN * x - o - PERT_WEIGHT * m - p) / (p - o)
+/**
+ * Z at a budget `x` for one fixed (o, m, p). With p = o the time is certain,
+ * so Z is Z_LIMIT from that value on and -Z_LIMIT below it.
+ */
+export const zScore = (x, o, m, p) => {
+  if (p === o) return x >= o ? Z_LIMIT : -Z_LIMIT
+  return (PERT_SPAN * x - o - PERT_WEIGHT * m - p) / (p - o)
+}
+
+/** The one value of a box whose corners are all flat and equal, else undefined. */
+const certainValue = ({ o, m, p }) =>
+  ([...o, ...m, ...p].every(value => value === o[0]) ? o[0] : undefined)
 
 // Five-point Gauss-Legendre nodes and weights on [-1, 1].
 const GL_OUTER = 0.9061798459
@@ -186,38 +199,69 @@ const kindOf = zs => {
   return zs.at(-1) <= 0 ? 'lower bound' : 'approximation'
 }
 
+/** boxConfidence of a certain time: 0 below its value and 1 from it on. */
+function certainConfidence(x, value) {
+  const done = x >= value
+  const chance = done ? 1 : 0
+  return {
+    zbar: done ? Z_LIMIT : -Z_LIMIT, center: chance, low: chance, high: chance,
+    kind: done ? 'upper bound' : 'lower bound',
+  }
+}
+
 /** Confidence at budget `x`: the percent, the corner floor and ceiling, and its kind. */
 export function boxConfidence(x, box) {
+  const value = certainValue(box)
+  if (value !== undefined) return certainConfidence(x, value)
   const zbar = averageZ(x, box)
   const zs = cornerZs(x, box)
   return { zbar, center: phi(zbar), low: phi(zs[0]), high: phi(zs.at(-1)), kind: kindOf(zs) }
 }
 
 /** The gain of the next point as a share of the most any point can buy (0 to 1). */
-export const efficiency = (x, box) => Math.exp(-(averageZ(x, box) ** 2) / 2)
+export const efficiency = (x, box) =>
+  (certainValue(box) === undefined ? Math.exp(-(averageZ(x, box) ** 2) / 2) : 0)
 
-/** Z-bar is exactly linear in x: a + s * x. Two evaluations fix the line. */
+/**
+ * Z-bar is exactly linear in x: a + s * x. Two evaluations fix the line. A
+ * certain time has no line (Z-bar is a step), so its slope is 0.
+ */
 export function zLine(box) {
   const a = averageZ(0, box)
+  if (certainValue(box) !== undefined) return { a, s: 0 }
   return { a, s: averageZ(1, box) - a }
 }
 
 /** The budget that reaches confidence `p` over the box: a + s * x = zOf(p). */
 export function capacityFor(p, box) {
+  const z = zOf(p)
+  const value = certainValue(box)
+  if (value !== undefined) return value
   const { a, s } = zLine(box)
-  return (zOf(p) - a) / s
+  return (z - a) / s
 }
 
 /** The budget past which each point buys less than `floor` of the best gain. */
 export function bufferLimit(box, floor = EFFICIENCY_FLOOR) {
   need(floor > 0 && floor < 1, 'an efficiency floor is between 0 and 1')
+  const value = certainValue(box)
+  if (value !== undefined) return value
   const { a, s } = zLine(box)
   return (Math.sqrt(-2 * Math.log(floor)) - a) / s
+}
+
+/** mvtPoint of a certain time: its jump inside the window, else the nearer end. */
+function certainMvt(lo, hi, value) {
+  const c = Math.min(hi, Math.max(lo, value))
+  const average = lo < value && value <= hi ? 1 / (hi - lo) : 0
+  return { c, roots: [c], average }
 }
 
 /** The MVT point: the c in [lo, hi] where the instant gain equals the average gain. */
 export function mvtPoint(lo, hi, box) {
   need(hi > lo, 'the window ends above where it starts')
+  const value = certainValue(box)
+  if (value !== undefined) return certainMvt(lo, hi, value)
   const { a, s } = zLine(box)
   const average = (phi(a + s * hi) - phi(a + s * lo)) / (hi - lo)
   const z = Math.sqrt(-2 * Math.log(average * Math.sqrt(TWO_PI) / s))
@@ -239,7 +283,8 @@ export function boxBudget(box, confidence = DEFAULT_CONFIDENCE) {
   const at = boxConfidence(budget, box)
   return {
     budget, ticks: Math.ceil(budget * CLOCK_CONFIG.ticksPerPoint - ROUND_UP_TOLERANCE),
-    confidence, floor: at.low, ceiling: at.high, kind: at.kind,
+    confidence: certainValue(box) === undefined ? confidence : 1,
+    floor: at.low, ceiling: at.high, kind: at.kind,
     efficiency: efficiency(budget, box), buffer_limit: bufferLimit(box),
   }
 }
