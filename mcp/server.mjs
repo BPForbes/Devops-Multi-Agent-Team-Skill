@@ -4089,7 +4089,9 @@ export const TOOLS = [
 ]
 
 function gitAllowed() {
-  if (process.env.DEVOPS_MCP_NO_GIT === '1') throw new Error('the tag tools are disabled (DEVOPS_MCP_NO_GIT=1)')
+  if (process.env.DEVOPS_MCP_NO_GIT === '1') {
+    throw new Error('the tag tools are disabled (DEVOPS_MCP_NO_GIT=1)')
+  }
 }
 
 /** Catalog reads work with no project open. */
@@ -4102,12 +4104,30 @@ function projectDirOrPackage(args) {
 }
 
 const RESOURCES = [
-  { uri: 'devops://languages', name: 'languages.json', mimeType: 'application/json', file: 'languages.json' },
-  { uri: 'devops://languages.md', name: 'LANGUAGES.md', mimeType: 'text/markdown', file: 'LANGUAGES.md' },
-  { uri: 'devops://services', name: 'services.json', mimeType: 'application/json', file: 'services.json' },
-  { uri: 'devops://services.md', name: 'SERVICES.md', mimeType: 'text/markdown', file: 'SERVICES.md' },
-  { uri: 'devops://setup', name: 'setup-script.md', mimeType: 'text/markdown', file: 'mcp/setup-script.md' },
-  { uri: 'devops://skill', name: 'SKILL.md', mimeType: 'text/markdown', file: 'skills/devops-multi-agent-team/SKILL.md' },
+  {
+    uri: 'devops://languages', name: 'languages.json', mimeType: 'application/json',
+    file: 'languages.json',
+  },
+  {
+    uri: 'devops://languages.md', name: 'LANGUAGES.md', mimeType: 'text/markdown',
+    file: 'LANGUAGES.md',
+  },
+  {
+    uri: 'devops://services', name: 'services.json', mimeType: 'application/json',
+    file: 'services.json',
+  },
+  {
+    uri: 'devops://services.md', name: 'SERVICES.md', mimeType: 'text/markdown',
+    file: 'SERVICES.md',
+  },
+  {
+    uri: 'devops://setup', name: 'setup-script.md', mimeType: 'text/markdown',
+    file: 'mcp/setup-script.md',
+  },
+  {
+    uri: 'devops://skill', name: 'SKILL.md', mimeType: 'text/markdown',
+    file: 'skills/devops-multi-agent-team/SKILL.md',
+  },
 ]
 
 const PROMPTS = [
@@ -4117,14 +4137,34 @@ const PROMPTS = [
       'Set up the DevOps multi-agent team in this project, step by step, asking before',
       'anything is written.',
     ].join(' '),
-    arguments: [{ name: 'languages', description: 'Optional: comma-separated language ids; default is to detect.', required: false }, { name: 'services', description: 'Optional: comma-separated service ids, e.g. docker,ollama.', required: false }],
-    build: a => `${SETUP_SCRIPT}\n\nStart now.${a.languages ? ` Use these languages: ${a.languages}.` : ''}${a.services ? ` Also set up these services: ${a.services}.` : ''}`,
+    arguments: [
+      {
+        name: 'languages', required: false,
+        description: 'Optional: comma-separated language ids; default is to detect.',
+      },
+      {
+        name: 'services', required: false,
+        description: 'Optional: comma-separated service ids, e.g. docker,ollama.',
+      },
+    ],
+    build: a => [
+      `${SETUP_SCRIPT}\n\nStart now.`,
+      a.languages ? ` Use these languages: ${a.languages}.` : '',
+      a.services ? ` Also set up these services: ${a.services}.` : '',
+    ].join(''),
   },
   {
     name: 'add_language',
     description: 'Define a language that is not in the list.',
     arguments: [{ name: 'name', description: 'The language, e.g. Elm.', required: true }],
-    build: a => `Define the language "${a.name ?? '(name it)'}" for this project. Call get_language on a similar one to see the entry shape, draft a complete entry (detect markers, install lines, validate commands, security tools or null with unanalysed, style, interactsWith, sandboxImage or null; toolchain.verify must be "<tool> --version"), call add_language with apply=false and show me the result, and save it with apply=true only after I agree.`,
+    build: a => [
+      `Define the language "${a.name ?? '(name it)'}" for this project.`,
+      'Call get_language on a similar one to see the entry shape, draft a complete entry',
+      '(detect markers, install lines, validate commands, security tools or null with',
+      'unanalysed, style, interactsWith, sandboxImage or null; toolchain.verify must be',
+      '"<tool> --version"), call add_language with apply=false and show me the result,',
+      'and save it with apply=true only after I agree.',
+    ].join(' '),
   },
 ]
 
