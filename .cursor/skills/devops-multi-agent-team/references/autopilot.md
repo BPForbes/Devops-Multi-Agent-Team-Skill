@@ -110,7 +110,8 @@ the role a goal's stage calls for first, and the roles past the cap as
 
 1. creates the team and spawns each teammate with the Agent tool, its `name`,
    its `type` (`plugin`, or `installed` when the agents were copied into
-   `.claude/agents`) and its `prompt`;
+   `.claude/agents`), its `prompt` and its `env` (`DEVOPS_SEAT`,
+   `DEVOPS_TEAM`);
 2. mirrors the board's work into the shared task list: one task per work item
    (`work-xxxxxx` in the subject) and one per goal's done (`goal-xxxxxx`);
 3. keeps at most 5 teammates, and spawns a deferred role when its stage comes
