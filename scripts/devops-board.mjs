@@ -550,7 +550,8 @@ function checkResearched(board, payload) {
   if (payload.kind !== 'coder-to-review') return
   const researched = goalHandoffs(board, payload.goal)
     .some(h => h.payload.kind === 'research-to-coder' && h.payload.item === payload.item)
-  need(researched, `${payload.item} starts at research: research-to-coder comes before coder-to-review`)
+  need(researched,
+    `${payload.item} starts at research: research-to-coder comes before coder-to-review`)
 }
 
 /** True when research through a clear security sign-off has passed this goal. */

@@ -203,7 +203,8 @@ function clockFor(args) {
 }
 
 const NEW_TOOLS = new Set([
-  'work_assign', 'work_comment', 'work_hours', 'work_budget', 'work_estimate', 'budget_suggest', 'work_reassign',
+  'work_assign', 'work_comment', 'work_hours', 'work_budget', 'work_estimate',
+  'budget_suggest', 'work_reassign',
   'goal_status',
   'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',

@@ -245,7 +245,7 @@ test('a judging hand-off names the receiving team, and created is a UTC timestam
   assert.match(validateHandoff({ ...local, created: undefined }).errors.join(' '), /UTC timestamp/)
 })
 
-test('a pass without artifacts is refused, and a send-back without reason or blame is refused', () => {
+test('a pass without artifacts is refused; a send-back needs reason and blame', () => {
   const pass = makeHandoff('research-to-coder', {
     ...BASE, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_CODER,
     toAgent: CODER, toTeam: T_CODER,

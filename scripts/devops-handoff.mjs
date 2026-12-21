@@ -128,8 +128,8 @@ export function artifactsOf(value) {
     && Array.isArray(value.files)
 }
 
-function artifactsErrors(payload, rule) {
-  if (rule.sendBack) return []
+function artifactsErrors(payload) {
+  if (!PASS_KINDS.includes(payload.kind)) return []
   if (artifactsOf(payload.artifacts)) return []
   return ['a pass carries artifacts: {branch, commit, tree, files}']
 }
@@ -148,7 +148,7 @@ export function isHandoffJob(value) {
   return isJob(value) || HANDOFF_JOBS.includes(value)
 }
 
-/** The human signs as `client`; every other sender is an agent hash. */
+/** A human hand-off is signed by `client`. Any other sender is an agent hash. */
 export function isHandoffAgent(value, job) {
   if (job === 'human') return value === 'client'
   return isAgentId(value)
@@ -256,7 +256,7 @@ function extraErrors(payload, rule) {
   if (payload.kind === 'security-signoff' && !SIGN_OFFS.includes(payload.result)) {
     return ['result must be clear or blocked']
   }
-  const artifacts = artifactsErrors(payload, rule)
+  const artifacts = artifactsErrors(payload)
   if (artifacts.length > 0) return artifacts
   return criterionErrors(payload)
 }

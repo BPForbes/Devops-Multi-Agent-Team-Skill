@@ -644,7 +644,8 @@ test('a newer undecided review request stops QA, Security and the pending status
   const request = () => callAs(dest, SEAT.coder, 'handoff_send', {
     caller: SEAT.coder,
     payload: makeHandoff('coder-to-review', {
-      review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item, goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder,
+      review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item, goal: GOAL,
+      signedBy: SEAT.coder, fromAgent: SEAT.coder,
       fromTeam: TEAM, toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review', created,
     }),
   })
@@ -753,7 +754,8 @@ test('a seat lent for one goal cannot act on another; only Orchestration lends',
   assert.equal(lent.isError, false, lent.text)
   patchGoal(dest, GOAL_B, { author_agents: [SEAT.lead], state: 'security', signoffs: [] })
   const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e42', goal: GOAL_B, signedBy: SEAT.coder3,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e42', goal: GOAL_B,
+    signedBy: SEAT.coder3,
     fromAgent: SEAT.coder3, fromTeam: TEAM, toAgent: '', toTeam: 'team-b9b9b9',
     reason: 'ready for review', created: '2026-11-23T10:00:00Z',
   })
@@ -918,7 +920,8 @@ test('a thread opened and a thread reply renew the lease through the server', as
 test('a hand-off sent by a seat renews its lease through the server', async () => {
   const dest = await clockedProject()
   const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL,
+    signedBy: SEAT.coder,
     fromAgent: SEAT.coder, fromTeam: TEAM, toAgent: SEAT.reviewer, toTeam: 'team-b9b9b9',
     reason: 'ready for review', created: '2026-11-23T10:00:00Z',
   })

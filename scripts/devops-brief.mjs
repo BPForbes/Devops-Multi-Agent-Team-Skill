@@ -7,8 +7,8 @@ import {
   EFFICIENCY_FLOOR, boxOf, calibrationFor, capacityFor, capacityRecord, closedItems,
   capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
   farFromPeers, focusFactor, goalBudget, measuredRho, mvtPoint, oversizedGoals,
-  COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff,
-  sprintScoresOf, suggest, velocityOf,
+  COMMIT_CONFIDENCE, pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, sharedSeatBound,
+  splitCutoff, sprintScoresOf, suggest, velocityOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
 
@@ -227,6 +227,40 @@ function chanceToFinish(board, where, { seats, position }) {
   return { percent: tenths(fits * PERCENT), z: Number.isFinite(z) ? hundredths(z) : null }
 }
 
+/** Agents with a work row on `team`. */
+function agentsOf(board, team) {
+  return new Set(Object.values(board.assignments ?? {})
+    .filter(row => row.team === team && row.agent)
+    .map(row => row.agent))
+}
+
+/** The receiving team of an open cross-team hand-off that shares a seat with `team`. */
+function sharedReceiver(board, team) {
+  const mine = agentsOf(board, team)
+  if (mine.size === 0) return null
+  for (const row of Object.values(board.handoffs ?? {})) {
+    if (row.state === 'done' || !isCrossTeam(row.payload)
+      || row.payload.from.team !== team) continue
+    const other = row.payload.to.team
+    if ([...agentsOf(board, other)].some(agent => mine.has(agent))) return other
+  }
+  return null
+}
+
+/**
+ * When the sender and receiver share a seat, pA × pB is the upper bound on
+ * both finishing. Null when the teams do not share a seat or either chance
+ * is missing.
+ */
+function sharedBoundOf(board, where, options, finish) {
+  if (finish === null) return null
+  const other = sharedReceiver(board, where.team)
+  if (other === null) return null
+  const theirs = chanceToFinish(board, { ...where, team: other }, options)
+  if (theirs === null) return null
+  return tenths(sharedSeatBound(finish.percent / PERCENT, theirs.percent / PERCENT) * PERCENT)
+}
+
 /** The team's open work that is over its budget. */
 const overBudgetOf = (board, team) => Object.entries(board.assignments)
   .filter(([id, row]) => row.team === team && OPEN_WORK_STATES.has(row.state)
@@ -249,9 +283,11 @@ const BRIEFS = {
   },
   daily(board, where, options) {
     const finish = chanceToFinish(board, where, options)
+    const bound = sharedBoundOf(board, where, options, finish)
     return {
       over_budget: overBudgetOf(board, where.team),
-      chance_to_finish: finish?.percent ?? null, finish,
+      chance_to_finish: finish?.percent ?? null,
+      finish: finish === null || bound === null ? finish : { ...finish, shared_seat_bound: bound },
     }
   },
   refinement: (board, where) => ({

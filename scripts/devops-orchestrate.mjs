@@ -1340,7 +1340,8 @@ const WORDS = {
     })
     return { work: input.work, budget: out.budget }
   },
-  // A seat reports a work.estimate envelope; the engine reads the stored points.
+  // A seat reports a work.estimate envelope; the engine reads the
+  // stored points.
   estimate({ dest, input }) {
     const envelope = input.envelope ?? input
     const out = boardChange(dest, board => {

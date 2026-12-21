@@ -8,6 +8,15 @@ record of who asked for what, for which goal, and which pod.
 
 Read this file. Do not paste it into agent prompts.
 
+## Cross-team hand-off
+
+A hand-off whose `from.team` and `to.team` differ reuses an existing
+kind. It is written to the receiving team's board (`team_item_add` path),
+never as a private message. Chargeable ticks stay on the receiving team.
+The sender's chance of finishing counts the receiver's TE and sigma as
+one more item (`commitChance`). Orchestration only routes; it does not
+assign inside the receiving team.
+
 ## Same-team rule
 
 No item is judged by the team that authored it, and a judging hand-off must
@@ -48,7 +57,7 @@ goal board ([board.md](board.md)):
 | `handoff_lead_decide` | the sending team's lead (a member when the lead wrote the goal) | approves an unrouted `coder-to-review`, or sends it back to the coder with a reason |
 | `handoff_route` | Orchestration | picks the receiving seat and its team for an unrouted hand-off; a review request needs its lead's approval first |
 | `devops://inbox/<agent>` (resource) | the receiving seat | reads its hand-offs, work and unread threads |
-| `handoff_ack` | the addressee | acknowledges a handoff it has read |
+| `handoff_ack` | the addressee | acknowledges a handoff it has read; returns a `handoff.ack` envelope whose `in_reply_to` is the hand-off id |
 | `handoff_close` | the addressee | marks the handoff done once its work is finished |
 
 The payload is the request body (the DTO). Its tool `inputSchema` is the
@@ -69,7 +78,11 @@ the addressee can acknowledge or close.
 | `coder-to-review` | Coder | Reviewer | the reviewer's pod differs |
 | `review-to-qa` | Reviewer | QA | QA's pod differs |
 | `qa-to-security` | QA | Security | Security's pod differs |
-| `security-signoff` | Security | Orchestration | `result` is `clear` or `blocked` |
+| `security-signoff` | Security | BA | `result` is `clear` or `blocked` |
+| `ba-signoff` | BA | Orchestration | pass; carries artifacts |
+| `ba-send-back` | BA | Coder | the pods differ; send-back |
+| `human-signoff` | Human | Orchestration | pass; the signature stays `chain.signature` |
+| `human-send-back` | Human | Coder | send-back |
 
 ## Fields
 
@@ -101,7 +114,9 @@ Every payload has these fields, in this order:
   usually goes out with `to.agent` empty, because the Coder who picks
   it up is not known yet; Orchestration fills it in and records it.
 - `reason`: one line saying why the item came back. **Required on every
-  send-back**, empty elsewhere.
+  send-back**, and on every cross-team hand-off (`from.team` differs from
+  `to.team`). Empty elsewhere. A named `to.team` that is not on the plan
+  is refused.
 - `blame`: the author the work goes back to, `{ "agent": "agent-…", "team": "team-…" }`.
   **Required on every send-back**, `null` elsewhere. It is the agent hash of the
   coder (or researcher) whose signed virtual push the work came from

@@ -47,7 +47,7 @@ function boardWithGoal() {
 
 const base = { item: ITEM, goal: GOAL, created: AT, artifacts: ARTIFACTS }
 
-test('the pipeline order is the decided order, and an unknown stage is refused by the schema', () => {
+test('the pipeline order is the decided order, and an unknown stage is refused', () => {
   assert.deepEqual([...PIPELINE], [
     'research', 'coder', 'review', 'qa', 'security', 'ba', 'orchestrating', 'human',
   ])
@@ -107,7 +107,7 @@ test('an item fails QA, returns to the Coder, then passes every stage', () => {
   }).board
   const reviewReq = makeHandoff('coder-to-review', {
     ...base, review: REVIEW_FIXTURE, signedBy: CODER, fromAgent: CODER, fromTeam: T_BUILD,
-    toAgent: REVIEWER, toTeam: T_REVIEW,
+    toAgent: REVIEWER, toTeam: T_REVIEW, reason: 'ready for review',
   })
   board = passStage(board, {
     stage: 'coder', payload: reviewReq, caller: CODER, at: AT, mint: () => '100002',
@@ -132,14 +132,14 @@ test('an item fails QA, returns to the Coder, then passes every stage', () => {
   board.handoffs[second.id].lead_ok = { by: 'agent-222222', at: AT }
   const toQa = makeHandoff('review-to-qa', {
     ...base, signedBy: REVIEWER, fromAgent: REVIEWER, fromTeam: T_REVIEW,
-    toAgent: QA, toTeam: T_QA,
+    toAgent: QA, toTeam: T_QA, reason: 'review passed',
   })
   board = sendHandoff(board, {
     payload: toQa, caller: REVIEWER, at: AT, mint: () => '100006',
   }).board
   const toSec = makeHandoff('qa-to-security', {
     ...base, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
-    toAgent: SECURITY, toTeam: T_SEC,
+    toAgent: SECURITY, toTeam: T_SEC, reason: 'qa passed',
   })
   board = sendHandoff(board, {
     payload: toSec, caller: QA, at: AT, mint: () => '100007',
@@ -196,7 +196,8 @@ test('ba_final waits for a held Sprint Review, and agents never give the human p
     { step: 'ba', by: BA, at: AT },
   ]
   board.goals[GOAL].reviews = [{ step: 'ba_final', by: BA, verdict: 'ok', at: AT }]
-  assert.throws(() => baSignOff(board, { goal: GOAL, ba: BA, at: AT }), /Sprint Review|Business Analyst/)
+  assert.throws(() => baSignOff(board, { goal: GOAL, ba: BA, at: AT }),
+    /Sprint Review|Business Analyst/)
   assert.throws(() => prepareMerge(board, { ids: ['report-aaaaaa'], at: AT }), /ba_signed/)
   board.reports['report-bbbbbb'] = {
     sprint: 'sprint-111111', goal: GOAL, team: T_BUILD, state: 'to_person',

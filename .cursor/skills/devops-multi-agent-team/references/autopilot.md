@@ -116,7 +116,9 @@ Orchestrator:
    (`work-xxxxxx` in the subject) and one per goal's done (`goal-xxxxxx`);
 3. keeps at most 5 teammates, and starts a deferred team when a slot frees
    (read `team` again from `loop_status`). Each teammate then starts one
-   subagent per seat on its team.
+   subagent per seat on its team. The teammate reads meeting figures from
+   `meeting_brief` (`meetingBrief`) and does not recompute a formula; it
+   passes each subagent the slice of the brief for its role.
 
 The team hooks hold the tasks to the board: a task the board would not
 close stays open, a task for a team past the cap or a role with no seat

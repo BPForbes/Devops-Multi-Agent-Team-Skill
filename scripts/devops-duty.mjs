@@ -22,11 +22,6 @@ export const PIPELINE = Object.freeze([
   'research', 'coder', 'review', 'qa', 'security', 'ba', 'orchestrating', 'human',
 ])
 
-/** The pipeline stage a board state stands for, for duty lending. */
-export const STAGE_PIPELINE = Object.freeze({
-  backlog: 'research', ready: 'research', in_progress: 'coder',
-  review: 'review', qa: 'qa', security: 'security', done: 'ba',
-})
 const OPEN = new Set(['assigned', 'accepted', 'held'])
 const ORCHESTRATION = 'orchestration'
 const PROBE_TIME = ''

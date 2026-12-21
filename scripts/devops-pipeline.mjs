@@ -1,4 +1,5 @@
-// The item pipeline: research, coder, review, QA, security, BA, orchestrating, human.
+// The item pipeline, in order: research, coder, review, QA, security,
+// BA, orchestrating, human.
 import fs from 'node:fs'
 
 import { need, returnToCoder, sendHandoff } from './devops-board.mjs'

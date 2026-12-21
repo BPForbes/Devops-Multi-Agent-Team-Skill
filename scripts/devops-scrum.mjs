@@ -757,6 +757,16 @@ function parseExcused(next, sprint, excused = []) {
   return excused.map(e => ({ team: e.team, reason: String(e.reason).trim() }))
 }
 
+/** Marks roster goals that drew no feedback as having passed this Sprint Review. */
+function markReviewed(board, meeting, roster, fed) {
+  const sentBack = new Set(fed.map(row => row.goal).filter(Boolean))
+  for (const row of roster) {
+    if (sentBack.has(row.goal) || board.goals[row.goal] === undefined) continue
+    board.goals[row.goal].sprint_review = { held_at: meeting.held_at, meeting: meeting.id }
+    delete board.goals[row.goal].feedback_open
+  }
+}
+
 /** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
 function review(next, meeting, record, options) {
   requireBa(meeting, record, 'Sprint Review')
@@ -770,12 +780,7 @@ function review(next, meeting, record, options) {
   const addedBoard = addReviewGoals(next, added, meeting.held_at, { required: true })
   const fed = parseFeedback(record.feedback ?? [])
   const board = sendBackFeedback(addedBoard, meeting, fed)
-  const sentBack = new Set(fed.map(row => row.goal).filter(Boolean))
-  for (const row of roster) {
-    if (sentBack.has(row.goal) || board.goals[row.goal] === undefined) continue
-    board.goals[row.goal].sprint_review = { held_at: meeting.held_at, meeting: meeting.id }
-    delete board.goals[row.goal].feedback_open
-  }
+  markReviewed(board, meeting, roster, fed)
   const goals = [...new Set([...roster.map(r => r.goal), ...added.map(g => g.goal)])]
   const out = {
     attendance: [...attendance],
@@ -1215,7 +1220,8 @@ function teamAnalyst(next, team) {
 function reopenGoal(next, goal, { by, step, reason, at }) {
   const target = next.goals[goal]
   const was = target.state
-  const stage = step === 'client' ? 'human' : (step === 'ba' || step === 'ba_final' ? 'ba' : 'review')
+  const stage = step === 'client'
+    ? 'human' : (step === 'ba' || step === 'ba_final' ? 'ba' : 'review')
   returnToCoder(next, goal, { by, stage, reason, at })
   Object.assign(target, {
     state: 'in_progress', judged_from: Object.keys(next.handoffs).length,

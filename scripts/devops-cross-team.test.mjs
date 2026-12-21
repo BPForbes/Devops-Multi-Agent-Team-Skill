@@ -11,7 +11,8 @@ import { dutyPlan, openNeeds } from './devops-duty.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { isCrossTeam, makeHandoff, validateHandoff } from './devops-handoff.mjs'
 import { OTHER_TEAM_STEP, openRequest } from './devops-help.mjs'
-import { commitChance } from './math-engine/index.mjs'
+import { commitChance, sharedSeatBound } from './math-engine/index.mjs'
+import { ARTIFACTS } from './devops-review-fixture.mjs'
 import { requiredOf } from './devops-schedule.mjs'
 import { openBoard, receiveHandoffItem, teamIntake } from './devops-teams.mjs'
 import { bookMeeting, scheduleView } from './devops-schedule.mjs'
@@ -46,7 +47,7 @@ function pass(overrides = {}) {
   return makeHandoff('research-to-coder', {
     item: ITEM, goal: GOAL, signedBy: SENDER, fromAgent: SENDER, fromTeam: FROM,
     toAgent: RECEIVER, toTeam: TO, reason: 'needs the other team coder', created: AT,
-    ...overrides,
+    artifacts: ARTIFACTS, ...overrides,
   })
 }
 
@@ -71,7 +72,7 @@ test('a cross-team hand-off reuses an existing kind and needs a reason', () => {
 test('same-team research-to-coder still needs no reason', () => {
   const payload = makeHandoff('research-to-coder', {
     item: ITEM, goal: GOAL, signedBy: SENDER, fromAgent: SENDER, fromTeam: FROM,
-    toAgent: RECEIVER, toTeam: FROM, created: AT,
+    toAgent: RECEIVER, toTeam: FROM, created: AT, artifacts: ARTIFACTS,
   })
   assert.equal(isCrossTeam(payload), false)
   assert.equal(validateHandoff(payload).ok, true)
@@ -175,11 +176,45 @@ test('a stored work.estimate on the board is accepted for the receiver item', ()
   const without = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   board.assignments.w1 = {
     goal: GOAL, item: ITEM, team: TO, state: 'accepted',
-    estimate: { item: ITEM, owner: RECEIVER, points: 5, value: 5, urgency: 5, meeting: 'meeting-aaaaaa' },
+    estimate: {
+      item: ITEM, owner: RECEIVER, points: 5, value: 5, urgency: 5,
+      meeting: 'meeting-aaaaaa',
+    },
     budget: { unit: 'points', amount: 5, likely: 5 },
   }
   const withEst = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   assert.notEqual(without, withEst)
+})
+
+test('shared seats use pA times pB as the upper bound on both teams finishing', () => {
+  const { board, sprint } = chanceBoard()
+  board.meetings.m2 = {
+    kind: 'capacity', state: 'held', sprint, team: TO,
+    record: { raw_points: 6, plan_points: 6, sigma_c: 0 },
+  }
+  board.handoffs = {
+    'handoff-ffffff': {
+      state: 'sent',
+      payload: {
+        kind: 'research-to-coder', item: ITEM, goal: GOAL,
+        from: { job: 'researcher', agent: SENDER, team: TEAM },
+        to: { job: 'coder', agent: RECEIVER, team: TO },
+        reason: 'needs the other team',
+      },
+    },
+  }
+  board.assignments.w0.agent = SENDER
+  board.assignments.w1 = {
+    goal: GOAL, item: ITEM, team: TO, agent: SENDER, state: 'accepted',
+    budget: { unit: 'points', low: 3, likely: 5, high: 8 },
+  }
+  const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
+  const theirs = meetingBrief(board, { kind: 'daily', sprint, team: TO })
+  const want = sharedSeatBound(brief.chance_to_finish / 100, theirs.chance_to_finish / 100) * 100
+  assert.ok(Math.abs(brief.finish.shared_seat_bound - want) < 0.15)
+  board.assignments.w1.agent = RECEIVER
+  const apart = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
+  assert.equal(apart.finish.shared_seat_bound, undefined)
 })
 
 test('asking another team for help does not make the helper required', () => {

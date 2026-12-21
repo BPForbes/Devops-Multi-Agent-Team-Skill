@@ -11,6 +11,7 @@ import { readLog } from './devops-log.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
+import { ARTIFACTS } from './devops-review-fixture.mjs'
 import { REWORK_LIMIT } from './devops-vision.mjs'
 
 export { readBoard, readLog }
@@ -115,16 +116,13 @@ function seedBoard(board, mint) {
 
 /** Research is the first stage of every item: seed it so later hops can run. */
 function seedResearch(board) {
-  const artifacts = {
-    branch: 'side/core', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['core/util.ts'],
-  }
   const row = (goal, item) => ({
     state: 'done',
     payload: {
       kind: 'research-to-coder', goal, item, signed_by: SEAT.coder2,
       from: { job: 'researcher', agent: SEAT.coder2, team: TEAM },
       to: { job: 'coder', agent: SEAT.coder, team: TEAM },
-      reason: '', blame: null, created: AT, artifacts,
+      reason: '', blame: null, created: AT, artifacts: ARTIFACTS,
     },
   })
   board.handoffs['handoff-0a0a01'] = row(GOAL, 'item-3c9e41')

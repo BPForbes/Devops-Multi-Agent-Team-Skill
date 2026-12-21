@@ -10,13 +10,15 @@ Read this file. Do not paste it into agent prompts.
 ## Shape
 
 - **Sprint**: a named batch of goals, `sprint-<6 hex>`. Opened with
-  `board_create_sprint`. Goals are moved between sprints, and a goal is in
-  one sprint at most.
+  `board_create_sprint`. After the loop has started, that sprint is recorded
+  on the loop so `loop_status.team` describes it. Goals are moved between
+  sprints, and a goal is in one sprint at most.
 - **Goal**: a goal hash from the goal memory file ([goal-hashes.md](goal-hashes.md)),
   with a title, a state and a history. It is put on the board with
   `board_add_goal` (into a sprint, or the backlog).
 - **Handoff**: a payload sent through the server, shown on the board until
-  it is done ([handoff-payloads.md](handoff-payloads.md)).
+  it is done ([handoff-payloads.md](handoff-payloads.md)). A cross-team
+  hand-off is also written to the receiving team's own board.
 
 ## Goal states
 

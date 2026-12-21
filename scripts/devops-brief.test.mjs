@@ -444,7 +444,8 @@ test('S-70: the daily brief gives the same chance as the engine', () => {
 test('S-70: a daily whose chance fell names the widest open item', () => {
   const { board, sprint } = seeded()
   withOpenWork(board, sprint, 16, ITEMS)
-  const widest = ITEMS.map((item, i) => ({ i, sigma: pert(item.low, item.likely, item.high).sigma }))
+  const widest = ITEMS
+    .map((item, i) => ({ i, sigma: pert(item.low, item.likely, item.high).sigma }))
     .sort((a, b) => b.sigma - a.sigma)[0]
   const named = widestOpenItem(board, { team: TEAM })
   assert.equal(named.work, `w${widest.i}`)
