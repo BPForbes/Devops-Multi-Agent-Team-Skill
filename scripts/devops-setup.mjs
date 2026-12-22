@@ -1745,7 +1745,7 @@ function connectCommand(args) {
 }
 
 /** The languages setup installs: the ones asked for, else the ones the files show. */
-function setupLanguages({ lang, dest }) {
+export function setupLanguages({ lang, dest }) {
   if (lang !== 'auto') return lang
   return detectLanguages(dest).map(found => found.id).join(',') || 'auto'
 }
