@@ -1,7 +1,9 @@
 // Lending seats between teams (S-69). A cross-team loan is a `seat-lend`
 // hand-off on the shared board; the seat's subagent ends on the team it
 // leaves and one starts on the team it joins. Pure rules over the board.
-import { need, normalizeBoard, sendHandoff, teamLead } from './devops-board.mjs'
+import {
+  OPEN_WORK_STATES, need, normalizeBoard, sendHandoff, teamLead,
+} from './devops-board.mjs'
 import { receivingTeam, releaseTemporary, roleOf, seatTeam } from './devops-duty.mjs'
 import { LEND_KIND, makeHandoff } from './devops-handoff.mjs'
 import { isJob } from './devops-ids.mjs'
@@ -13,12 +15,6 @@ import { isLead } from './devops-teams.mjs'
 
 const ORCHESTRATION = 'orchestration'
 const SUFFIX_CHARS = 6
-
-/**
- * The open work rows a recall can release; held work waits for its Business
- * Analyst.
- */
-const RELEASABLE = new Set(['assigned', 'accepted'])
 
 /**
  * The seat's team without its loan: its other work, a seat-move, else its
@@ -198,7 +194,8 @@ export function recallLent(given, { at }) {
   let board = normalizeBoard(given)
   const recalled = []
   for (const lend of liveLends(board)) {
-    if (!RELEASABLE.has(board.assignments[lend.work].state)) continue
+    // Held work waits for its Business Analyst, so a recall leaves it.
+    if (!OPEN_WORK_STATES.has(board.assignments[lend.work].state)) continue
     const goal = homeWork(board, lend)
     if (goal === undefined) continue
     board = releaseTemporary(structuredClone(board), {

@@ -1,6 +1,7 @@
 // Pure rules: the server builds the map and persists the ledger.
 import { isLend } from './devops-handoff.mjs'
 import { moduleHash } from './devops-mindmap.mjs'
+import { need } from './devops-store.mjs'
 
 /** The catalog ledger, relative to the project folder. */
 export const CATALOG_FILE = '.devops/catalogs.json'
@@ -14,9 +15,6 @@ const MAX_SYMBOLS = 40
 const MAX_DOCS = 8
 const MAX_LIST = 20
 
-const need = (ok, message) => {
-  if (!ok) throw new Error(message)
-}
 const uniq = list => [...new Set(list)].sort()
 
 /** The catalog index: module name to record hash, for quick lookup. */

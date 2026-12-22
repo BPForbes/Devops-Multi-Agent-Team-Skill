@@ -125,11 +125,8 @@ export function timebox(kind, weeks) {
   return kind === 'daily' ? DAILY_MINUTES : MINUTES_PER_WEEK[kind] * weeks
 }
 
-function held(board, sprint, team) {
-  return Object.values(normalizeBoard(board).meetings)
-    .filter(m => m.sprint === sprint && m.team === team && m.state === 'held')
-    .map(m => m.kind)
-}
+/** The kinds of meeting the team held in the sprint. */
+const held = (board, sprint, team) => heldMeetings(board, { sprint, team }).map(m => m.kind)
 
 /**
  * The sprint's goals not yet done, every team's: those in the sprint, and the
@@ -912,24 +909,19 @@ export function holdMeeting(board, args) {
   return done.board
 }
 
-/** A sprint's meetings, or one team's, oldest first. */
-/** The held meetings matching the filters (a sprint, a team, kinds: any of). */
-export function heldMeetings(board, { sprint, team, kinds } = {}) {
-  return Object.entries(normalizeBoard(board).meetings)
-    .filter(([, m]) => m.state === 'held'
-      && (sprint === undefined || m.sprint === sprint)
-      && (team === undefined || m.team === team)
-      && (kinds === undefined || kinds.includes(m.kind)))
-    .map(([id, m]) => ({ id, ...m }))
-    .sort((a, b) => String(a.held_at).localeCompare(String(b.held_at)))
-}
+/** The meetings that pass `test`, with their ids, oldest first by the time field `by`. */
+const meetingRows = (board, by, test) => Object.entries(normalizeBoard(board).meetings)
+  .filter(([, m]) => test(m)).map(([id, m]) => ({ id, ...m }))
+  .sort((a, b) => String(a[by]).localeCompare(String(b[by])))
 
-export function meetingsFor(board, { sprint, team }) {
-  return Object.entries(normalizeBoard(board).meetings)
-    .filter(([, m]) => m.sprint === sprint && (team === undefined || m.team === team))
-    .map(([id, m]) => ({ id, ...m }))
-    .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)))
-}
+/** The held meetings matching the filters (a sprint, a team, kinds: any of). */
+export const heldMeetings = (board, { sprint, team, kinds } = {}) => meetingRows(board, 'held_at',
+  m => m.state === 'held' && (sprint === undefined || m.sprint === sprint)
+    && (team === undefined || m.team === team) && (kinds === undefined || kinds.includes(m.kind)))
+
+/** A sprint's meetings, or one team's, oldest first. */
+export const meetingsFor = (board, { sprint, team }) => meetingRows(board, 'scheduled_at',
+  m => m.sprint === sprint && (team === undefined || m.team === team))
 
 /** The sprint's joint schedule by team hash: what each team does as a whole. */
 export function teamSchedule(board, { sprint }) {
@@ -1255,15 +1247,10 @@ function heldPings(next, ba) {
   return Object.entries(next.assignments)
     .filter(([, w]) => w.state === 'held')
     .map(([work, w]) => ({
-      goal: w.goal, work, step: 'load', ba: teamAnalyst(next, w.team), by: w.assigned_by,
+      goal: w.goal, work, step: 'load', ba: analystFor(next, w.team), by: w.assigned_by,
       at: w.held.at,
     }))
     .filter(p => ba === undefined || p.ba === ba)
-}
-
-/** The BA the team named at its latest held Sprint Planning. */
-function teamAnalyst(next, team) {
-  return analystFor(next, team)
 }
 
 /** Sends a goal back to work after a denial: it returns to `in_progress`. */
@@ -1291,19 +1278,11 @@ function reopenGoal(next, goal, { by, step, reason, at }) {
   return next
 }
 
-/** True when this sprint's joint Sprint Review has been held. */
-function reviewHeld(next, sprint) {
-  return Object.values(next.meetings)
-    .some(m => m.sprint === sprint && m.kind === 'review' && m.state === 'held')
-}
-
 /** Feedback still open on `goal` after the Sprint Review. */
 function openFeedback(next, goal) {
   if (next.goals[goal]?.feedback_open !== undefined) return next.goals[goal].feedback_open
-  const sprint = next.goals[goal]?.sprint
-  const held = Object.values(next.meetings).find(m =>
-    m.sprint === sprint && m.kind === 'review' && m.state === 'held')
-  const named = (held?.record?.feedback ?? []).some(row =>
+  const review = firstHeld(next, next.goals[goal]?.sprint ?? '', 'review')
+  const named = (review?.record?.feedback ?? []).some(row =>
     typeof row === 'object' && row?.goal === goal)
   return named ? { text: 'Sprint Review feedback is still open' } : undefined
 }
@@ -1419,7 +1398,7 @@ export function baSignOff(board, {
     step === 'ba' ? `${goal}'s report is ${report.state}`
       : `Orchestration prepares the merge presentation before the BA's second signature`)
   if (step === 'ba_final') {
-    need(reviewHeld(next, report.sprint),
+    need(firstHeld(next, report.sprint, 'review') !== undefined,
       `${goal}'s BA second signature waits for the Sprint Review to be held`)
     const open = openFeedback(next, goal)
     need(open === undefined,
@@ -1952,7 +1931,7 @@ export function decideHeldWork(board, { id, ba, decision, reason, at, mint }) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.assignments[id]
   need(row?.state === 'held', `work ${id} is not held for the Business Analyst`)
-  const analyst = teamAnalyst(next, row.team)
+  const analyst = analystFor(next, row.team)
   need(ba === analyst, `only ${row.team}'s Business Analyst (${analyst}) decides held work`)
   need(decision === 'ask' || Object.hasOwn(HELD_DECISIONS, decision),
     'held work is approved, declined, or asked of the client')

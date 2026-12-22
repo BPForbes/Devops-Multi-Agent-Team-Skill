@@ -15,6 +15,7 @@ import {
   NEXT_SPRINT, describeGaps, isWaived, seatGaps, waiverHint,
 } from './devops-gates.mjs'
 import { clientFields } from './devops-scrum.mjs'
+import { need } from './devops-store.mjs'
 import { isLead, openBoard } from './devops-teams.mjs'
 
 /** The draft file, relative to the project folder. */
@@ -46,9 +47,6 @@ export const AGENT_TYPE = Object.freeze(
   Object.fromEntries(standardRoles().map(role => [role, agentNameOf(role)])),
 )
 
-const need = (ok, message) => {
-  if (!ok) throw new Error(message)
-}
 const uniq = list => [...new Set(list)].sort()
 const words = text => uniq(String(text ?? '').toLowerCase().match(/[a-z_][a-z0-9_]+/g) ?? [])
   .filter(word => word.length >= MIN_WORD)

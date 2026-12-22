@@ -25,7 +25,6 @@ const SKIP_DIRS = new Set([
 ])
 const MAX_DEPTH = 5
 const MAX_ENTRIES = 20000
-const GITIGNORE_MARKER = '# devops-multi-agent-team'
 
 /** The project's .devops/languages.json if installed, else the package's; .devops/languages.local.json is merged over it by id. */
 export function loadLanguages(dest) {

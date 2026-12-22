@@ -298,7 +298,7 @@ const clockScope = dest => {
     const taken = { seats: knownSeats(dest, board).seats, leads: leads() }
     return { leads: taken.leads, members: memberSeatsOf(board, teams, taken) }
   }
-  return { board, teams, teamsOf, working: workingSeats(board), leads, seating }
+  return { board, teams, teamsOf, rowsOf, working: workingSeats(board), leads, seating }
 }
 
 /** A booking's subject is one goal or one work item on the board. */
@@ -323,8 +323,7 @@ const bookingOf = input => ({
 
 /** The schedule rows of `state` for the clock's teams now: who attends, who forwards. */
 function scheduleRows(dest, state) {
-  const { board, teams } = clockScope(dest)
-  const rowsOf = team => readMemberRows(teamFile(dest, team))
+  const { board, teams, rowsOf } = clockScope(dest)
   return scheduleOf(state, { board, teams, rowsOf })
 }
 
@@ -1222,11 +1221,23 @@ function stepLoop(dest, roots, repo = dest) {
   return advanceLoop(dest, roots, repo)
 }
 
-export const reportClosed = (dest, meeting) => {
-  const sprint = readBoard(dest).meetings[meeting]?.sprint
+export const reportClosed = (dest, meeting) =>
+  reportSprint(dest, readBoard(dest).meetings[meeting]?.sprint)
+
+/** Puts a vision note on a goal, `from` its source and author. */
+const noteVision = (dest, { goal, text }, from) => boardChange(dest, board => {
+  const next = addVisionNote(board, { goal, text, ...from, at: now() })
+  return { board: next, goal, notes: next.goals[goal].vision.length }
+})
+
+/** One change of the last sprint's release chain, on the tree it publishes; its gate after. */
+function onChain(dest, input, rule) {
   const loop = readLoop(dest)
-  const inLoop = loop !== undefined && loop.state === 'running' && loop.sprints.includes(sprint)
-  return inLoop ? reportSprint(dest, sprint) : undefined
+  need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
+  const sprint = loop.sprints.at(-1)
+  const tree = publicationTree(dest, input)
+  boardChange(dest, board => ({ board: rule(board, { sprint, tree, at: now(), ba: loop.ba }) }))
+  return chainGate(readBoard(dest), sprint, tree)
 }
 
 const WORDS = {
@@ -1435,43 +1446,22 @@ const WORDS = {
     return { scope: pushScopeOf(repo) }
   },
   'publish-sign'({ dest, input }) {
-    const loop = readLoop(dest)
-    need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
-    const sprint = loop.sprints.at(-1)
-    const tree = publicationTree(dest, input)
-    boardChange(dest, board => ({
-      board: signChain(board, {
-        sprint, role: input.role, by: input.caller, tree, at: now(), ba: loop.ba,
-        mayJudge: judgeFor(dest),
-      }),
+    return onChain(dest, input, (board, at) => signChain(board, {
+      ...at, role: input.role, by: input.caller, mayJudge: judgeFor(dest),
     }))
-    return chainGate(readBoard(dest), sprint, tree)
   },
   // A role sends the work back: its signature and later ones go.
   'publish-deny'({ dest, input }) {
-    const loop = readLoop(dest)
-    need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
-    const sprint = loop.sprints.at(-1)
-    const tree = publicationTree(dest, input)
-    boardChange(dest, board => ({
-      board: denyChain(board, {
-        sprint, role: input.role, by: input.caller, reason: input.reason, tree, at: now(),
-        ba: loop.ba, mayJudge: judgeFor(dest),
-      }),
+    return onChain(dest, input, (board, at) => denyChain(board, {
+      ...at, role: input.role, by: input.caller, reason: input.reason, mayJudge: judgeFor(dest),
     }))
-    return chainGate(readBoard(dest), sprint, tree)
   },
   // The client's approval. A bound seat cannot record it (hook and script).
   'publish-approve'({ dest, input }) {
     const bound = process.env.DEVOPS_SEAT
     need(bound === undefined || bound === '',
       "publish-approve is the person's: type /devops publish-approve")
-    const loop = readLoop(dest)
-    need(loop !== undefined, 'no sprint loop yet: the first sprint starts it')
-    const sprint = loop.sprints.at(-1)
-    const tree = publicationTree(dest, input)
-    boardChange(dest, board => ({ board: approveChain(board, { sprint, tree, at: now() }) }))
-    return chainGate(readBoard(dest), sprint, tree)
+    return onChain(dest, input, approveChain)
   },
   comment({ dest, input }) {
     const out = boardChange(dest, board => commentOn(board, {
@@ -1734,23 +1724,13 @@ const WORDS = {
     }))
   },
   'goal-vision'({ dest, input }) {
-    return boardChange(dest, board => {
-      const next = addVisionNote(board, {
-        goal: input.goal, text: input.text, source: input.source, by: input.caller, at: now(),
-      })
-      return { board: next, goal: input.goal, notes: next.goals[input.goal].vision.length }
-    })
+    return noteVision(dest, input, { source: input.source, by: input.caller })
   },
   open({ dest }) {
     return { deadlocks: openDeadlocks(readBoard(dest)).map(d => d.id) }
   },
   vision({ dest, input }) {
-    return boardChange(dest, board => {
-      const next = addVisionNote(board, {
-        goal: input.goal, text: input.text, source: 'client', by: 'client', at: now(),
-      })
-      return { board: next, goal: input.goal, notes: next.goals[input.goal].vision.length }
-    })
+    return noteVision(dest, input, { source: 'client', by: 'client' })
   },
   // The client's answer to what the BA asked: a deadlock, an idea or a message.
   answer({ dest, input }) {
@@ -2092,30 +2072,6 @@ function loopSignOff(dest, decision, input) {
   return { state: next.state, limit: next.limit }
 }
 
-/** Inputs of the publication, document and waiver words; undefined for any other word. */
-function governanceInput(word, words) {
-  const [first, ...rest] = words
-  switch (word) {
-    case 'publication': return { branch: first }
-    case 'push-scope': return { scope: first }
-    case 'publish-sign': return { role: first }
-    case 'publish-deny': return { role: first, reason: rest.join(' ') }
-    case 'publish-approve': return {}
-    case 'documents': return { request: first === 'request' }
-    case 'ba-document': {
-      const split = words.indexOf('--')
-      const head = split === -1 ? words : words.slice(0, split)
-      const body = split === -1 ? '' : words.slice(split + 1).join(' ')
-      return { kind: head[0], title: head.slice(1).join(' '), body }
-    }
-    case 'ba-pass': return {}
-    case 'log': return { limit: first === undefined ? undefined : Number(first) }
-    case 'sprint-waive': return { team: first, sprint: rest[0], gate: rest[1],
-      reason: rest.slice(2).join(' ') }
-    default: return undefined
-  }
-}
-
 /** The flags each work-item word reads, and how many words each takes. */
 const WORD_FLAGS = Object.freeze({
   comment: {
@@ -2255,27 +2211,6 @@ function fireInput(words) {
   }
 }
 
-/** Inputs of the work-item words typed after /devops; undefined for any other word. */
-function workItemInput(word, words) {
-  switch (word) {
-    case 'status': return { goal: words[0] }
-    case 'comment': return commentInput(words)
-    case 'hours': return hoursInput(words)
-    case 'budget': return budgetInput(words)
-    case 'estimate': return estimateInput(words)
-    case 'budget-suggest': return budgetSuggestInput(words)
-    case 'reassign': return reassignInput(words)
-    case 'concern': return concernInput(words)
-    case 'close': return { goal: words[0] }
-    case 'closure': return { level: words[0] }
-    case 'strictness': return strictnessInput(words)
-    case 'fire': return fireInput(words)
-    case 'duty': return dutyInput(words)
-    case 'seat-move': return seatMoveInput(words)
-    default: return undefined
-  }
-}
-
 /** `meeting-brief ID`, or `meeting-brief KIND TEAM [SPRINT]`. */
 function briefInput([first, team, sprint]) {
   if (team === undefined) return { id: first }
@@ -2305,63 +2240,89 @@ function bookInput([kind, team, day, tick, subject, users, ...rest]) {
   }
 }
 
-/** The input a clock word takes from what is typed after it; undefined for other words. */
-function clockInput(word, words) {
-  const [first, ...rest] = words
-  switch (word) {
-    case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
-    case 'clock-join': return { meeting: first }
-    case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
-    case 'schedule-forward':
-      return { meeting: first, ...(rest.length > 0 ? { note: rest.join(' ') } : {}) }
-    case 'meeting-brief': return briefInput(words)
-    case 'schedule-book': return bookInput(words)
-    case 'schedule-hold':
-      return { meeting: first, ...(rest[0] ? { attended: listOf(rest[0]) } : {}) }
-    case 'clock-report': {
-      const ticks = rest[0] === undefined ? undefined : Number(rest[0])
-      return { work: first, ticks, done: words.includes('--done') }
-    }
-    case 'clock-advance': return first === undefined ? {} : { ticks: Number(first) }
-    case 'limits': return limitsInput(words)
-    case 'outcome': return { word: first, since: rest[0] }
-    case 'package-override': return { id: first, reason: rest.join(' ') }
-    case 'blocker-answer': return { work: first, answer: rest.join(' ') }
-    default: return undefined
-  }
+/** `ba-document KIND TITLE -- BODY`. */
+function documentInput(words) {
+  const split = words.indexOf('--')
+  const [kind, ...title] = split === -1 ? words : words.slice(0, split)
+  const body = split === -1 ? '' : words.slice(split + 1).join(' ')
+  return { kind, title: title.join(' '), body }
 }
 
-/** The input a /devops word takes from what is typed after it. */
-export function wordInput(word, words) {
-  const governed = governanceInput(word, words) ?? workItemInput(word, words)
-  if (governed !== undefined) return governed
-  const [first, ...rest] = words
-  switch (word) {
-    case 'vision': return { goal: first, text: rest.join(' ') }
-    case 'answer': return { id: first, text: rest.join(' ') }
-    case 'satisfied': return { note: words.join(' ') }
-    case 'continue': {
-      const more = argOf(words, '--more')
-      const note = words.filter((w, i) => w !== '--more' && words[i - 1] !== '--more').join(' ')
-      return { note, more: more === undefined ? undefined : Number(more) }
-    }
-    case 'messages': {
-      const size = rest[0] === undefined ? undefined : Number(rest[0])
-      return { action: first, size }
-    }
-    case 'sign': return { sprint: first, notes: rest.join(' ') }
-    case 'raise': return { goal: first, reason: rest.join(' ') }
-    case 'resolve': {
-      const at = rest.indexOf('--question')
-      return at === -1
-        ? { id: first, vision: rest.join(' ') }
-        : { id: first, question: rest.slice(at + 1).join(' ') }
-    }
-    case 'forward': return { id: first, meeting: argOf(words, '--meeting') }
-    case 'goal-vision': return { goal: first, source: rest[0], text: rest.slice(1).join(' ') }
-    default: return clockInput(word, words) ?? {}
-  }
+/** `continue [NOTE] [--more N]`. */
+function continueInput(words) {
+  const more = argOf(words, '--more')
+  const note = words.filter((w, i) => w !== '--more' && words[i - 1] !== '--more').join(' ')
+  return { note, more: more === undefined ? undefined : Number(more) }
 }
+
+/** `resolve ID VISION`, or `resolve ID --question TEXT`. */
+function resolveInput([id, ...rest]) {
+  const at = rest.indexOf('--question')
+  return at === -1 ? { id, vision: rest.join(' ') } : { id, question: rest.slice(at + 1).join(' ') }
+}
+
+const typedNumber = text => (text === undefined ? undefined : Number(text))
+/** One word, then free text to the end, under the two names given. */
+const thenText = (name, text) => ([first, ...rest]) => ({ [name]: first, [text]: rest.join(' ') })
+/** One word under the name given; the rest is ignored. */
+const only = name => ([first]) => ({ [name]: first })
+
+/** The input each /devops word takes from the words typed after it. */
+const WORD_INPUTS = Object.freeze({
+  publication: only('branch'),
+  'push-scope': only('scope'),
+  'publish-sign': only('role'),
+  'publish-deny': thenText('role', 'reason'),
+  documents: ([first]) => ({ request: first === 'request' }),
+  'ba-document': documentInput,
+  log: ([limit]) => ({ limit: typedNumber(limit) }),
+  'sprint-waive': ([team, sprint, gate, ...reason]) => (
+    { team, sprint, gate, reason: reason.join(' ') }),
+  status: only('goal'),
+  comment: commentInput,
+  hours: hoursInput,
+  budget: budgetInput,
+  estimate: estimateInput,
+  'budget-suggest': budgetSuggestInput,
+  reassign: reassignInput,
+  concern: concernInput,
+  close: only('goal'),
+  closure: only('level'),
+  strictness: strictnessInput,
+  fire: fireInput,
+  duty: dutyInput,
+  'seat-move': seatMoveInput,
+  vision: thenText('goal', 'text'),
+  answer: thenText('id', 'text'),
+  satisfied: words => ({ note: words.join(' ') }),
+  continue: continueInput,
+  messages: ([action, size]) => ({ action, size: typedNumber(size) }),
+  sign: thenText('sprint', 'notes'),
+  raise: thenText('goal', 'reason'),
+  resolve: resolveInput,
+  forward: words => ({ id: words[0], meeting: argOf(words, '--meeting') }),
+  'goal-vision': ([goal, source, ...text]) => ({ goal, source, text: text.join(' ') }),
+  'clock-waive': thenText('meeting', 'reason'),
+  'clock-join': only('meeting'),
+  'clock-report': words => (
+    { work: words[0], ticks: typedNumber(words[1]), done: words.includes('--done') }),
+  'clock-advance': ([ticks]) => (ticks === undefined ? {} : { ticks: Number(ticks) }),
+  'schedule-skip': thenText('meeting', 'reason'),
+  'schedule-forward': ([meeting, ...note]) => (
+    { meeting, ...(note.length > 0 ? { note: note.join(' ') } : {}) }),
+  'schedule-book': bookInput,
+  'schedule-hold': ([meeting, seats]) => (
+    { meeting, ...(seats ? { attended: listOf(seats) } : {}) }),
+  'meeting-brief': briefInput,
+  limits: limitsInput,
+  outcome: ([word, since]) => ({ word, since }),
+  'package-override': thenText('id', 'reason'),
+  'blocker-answer': thenText('work', 'answer'),
+})
+
+/** The input a /devops word takes from what is typed after it. */
+export const wordInput = (word, words) =>
+  (Object.hasOwn(WORD_INPUTS, word) ? WORD_INPUTS[word](words) : {})
 
 export const WORD_NAMES = Object.freeze(Object.keys(WORDS))
 

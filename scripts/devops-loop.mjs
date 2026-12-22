@@ -1,11 +1,11 @@
 // The sprint loop rules: pure functions, persisted by the words.
 import path from 'node:path'
 
-import { clientSigned } from './devops-board.mjs'
+import { LIVE_WORK_STATES, clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { loopDone } from './devops-presence.mjs'
-import { need } from './devops-store.mjs'
+import { filled, need } from './devops-store.mjs'
 import { runBudget } from './devops-run-budget.mjs'
 import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
 
@@ -15,8 +15,6 @@ export const DEFAULT_SPRINT_LIMIT = 10
 export const MAX_SPRINT_LIMIT = 100
 /** Signed sprints in a row that finish no goal before the loop pauses as stalled. */
 export const STALL_SPRINTS = 2
-
-const filled = text => typeof text === 'string' && text.trim() !== ''
 
 /**
  * A new loop, started when the first sprint is allocated. With no `limit` it
@@ -265,15 +263,13 @@ export function redChecks(ledger = '') {
   return [...latest.values()].filter(row => RED_STATUS.has(row.status))
 }
 
-const OPEN_STATES = new Set(['assigned', 'accepted', 'held'])
-
 /** Whether the finished work may be published to the publication branch. */
 export function publicationReady(loop, board, { checks = [] } = {}) {
   const blockers = checks.map(row => `the check "${row.check}" is failing (${row.status})`)
   if (loop?.state !== 'satisfied') {
     blockers.push('the client has not signed off (the loop is not satisfied)')
   }
-  const open = Object.values(board.assignments ?? {}).filter(w => OPEN_STATES.has(w.state))
+  const open = Object.values(board.assignments ?? {}).filter(w => LIVE_WORK_STATES.has(w.state))
   if (open.length > 0) blockers.push(`${open.length} work item(s) still open`)
   const backlog = Object.values(board.goals).filter(g => g.state === 'backlog' && !g.sprint)
   if (backlog.length > 0) blockers.push(`${backlog.length} backlog goal(s) left`)

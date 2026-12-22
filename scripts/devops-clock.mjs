@@ -311,11 +311,8 @@ function workStart(state, teams, from, { config, seat, leads, members }) {
   const held = meetingsOf(state, teams, config)
     .filter(m => m.status === 'held' && takesSeat(m, seat, leads, members))
   let start = from
-  for (let inside = held.find(m => m.start <= start && start < m.start + m.ticks);
-    inside !== undefined;
-    inside = held.find(m => m.start <= start && start < m.start + m.ticks)) {
-    start = inside.start + inside.ticks
-  }
+  const around = () => held.find(m => inside(m, start))
+  for (let m = around(); m !== undefined; m = around()) start = m.start + m.ticks
   return start
 }
 

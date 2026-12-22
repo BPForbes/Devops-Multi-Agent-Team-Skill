@@ -7,7 +7,7 @@ import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
 import {
-  JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, assignWork, completeWork,
+  JUDGING_JOBS, LIVE_WORK_STATES, OPEN_WORK_STATES, addAuthor, assignWork, completeWork,
   didAs, goalAuthors, isExempt, judgedBefore, movedTeam, need, recordFallback,
   isFired, normalizeBoard, releaseWork, roleView, stakesOn, successorOf, teamSeats as seatsOn,
   wasAssigned,
@@ -25,7 +25,6 @@ export const PIPELINE = Object.freeze([
   'research', 'coder', 'review', 'qa', 'security', 'ba', 'orchestrating', 'human',
 ])
 
-const OPEN = new Set(['assigned', 'accepted', 'held'])
 const ORCHESTRATION = 'orchestration'
 const PROBE_TIME = ''
 export const MAX_LOANS_PER_ADVANCE = 4
@@ -38,7 +37,7 @@ const rowsOf = board => Object.entries(normalizeBoard(board).assignments)
 function liveMarker(board, seat) {
   const mark = normalizeBoard(board).seatRoles[seat]?.temporary
   const row = mark === undefined ? undefined : board.assignments[mark.work]
-  return row !== undefined && OPEN.has(row.state) ? mark : undefined
+  return row !== undefined && LIVE_WORK_STATES.has(row.state) ? mark : undefined
 }
 
 const knownOf = (known, seat) => known.find(entry => entry.agent === seat)
@@ -393,11 +392,9 @@ function settled(role, patch) {
   return next
 }
 
-const ROLE_OWNER = new Set(['assigned', 'accepted'])
-
 /** Whether the seat holds open work other than the loan's: that work owns the role fields. */
 const holdsOther = (board, seat, mark) => Object.entries(board.assignments)
-  .some(([id, row]) => id !== mark.work && row.agent === seat && ROLE_OWNER.has(row.state))
+  .some(([id, row]) => id !== mark.work && row.agent === seat && OPEN_WORK_STATES.has(row.state))
 
 /** An ordinary promotion after the loan, distinguished from the loan's own step by its work id. */
 function earnedLater(history, mark) {
@@ -462,7 +459,7 @@ export function settleLoans(given, at) {
   for (const [seat, role] of Object.entries(next.seatRoles).sort()) {
     const mark = role.temporary
     const row = mark === undefined ? undefined : next.assignments[mark.work]
-    if (mark === undefined || OPEN.has(row?.state)) continue
+    if (mark === undefined || LIVE_WORK_STATES.has(row?.state)) continue
     const when = at ?? row?.done_at ?? row?.released_at ?? mark.at
     try {
       next = row?.state === 'done' ? finishTemporary(next, { seat, work: mark.work, at: when })
@@ -489,7 +486,7 @@ function teamLoad(board, goals) {
 /** How many seats hold open work under each team. */
 function teamSeats(board) {
   const seats = new Map()
-  for (const [, row] of rowsOf(board).filter(([, each]) => OPEN.has(each.state))) {
+  for (const [, row] of rowsOf(board).filter(([, each]) => LIVE_WORK_STATES.has(each.state))) {
     if (row.team === undefined) continue
     seats.set(row.team, (seats.get(row.team) ?? new Set()).add(row.agent))
   }
@@ -507,7 +504,7 @@ const shareOf = (load, seats, team) => (load.get(team) ?? 0) / (1 + (seats.get(t
 export function openNeeds(board, goals) {
   const load = teamLoad(board, goals)
   const seats = teamSeats(board)
-  const taken = new Set(rowsOf(board).filter(([, row]) => OPEN.has(row.state))
+  const taken = new Set(rowsOf(board).filter(([, row]) => LIVE_WORK_STATES.has(row.state))
     .map(([, row]) => `${row.goal}/${row.job}`))
   for (const row of Object.values(normalizeBoard(board).handoffs ?? {})) {
     if (row.state === 'done' || row.payload?.to?.job === undefined) continue
@@ -521,13 +518,6 @@ export function openNeeds(board, goals) {
     .sort((a, b) => b.share - a.share || b.entry.rank - a.entry.rank
       || a.entry.goal.localeCompare(b.entry.goal))
     .map(({ entry }) => entry)
-}
-
-/** The role each open goal's stage calls for, under the team that answers it. */
-export function stageRoles(board, goals = Object.keys(board.goals)) {
-  return goals.map(goal => ({ goal, job: STAGE_JOB[board.goals[goal]?.state] }))
-    .filter(entry => entry.job !== undefined)
-    .map(entry => ({ goal: entry.goal, role: entry.job, team: needTeam(board, entry) }))
 }
 
 /** True when assignWork would accept the seat for this need; it owns the team independence rule. */
@@ -617,7 +607,7 @@ export function outsideRefusal(board, { seat, team, known = [] }) {
 /** The seat on `team` in `role` with the least open work; its lead only when no member is. */
 export function freestSeat(board, { team, role, known = [] }) {
   const load = seat => rowsOf(board)
-    .filter(([, row]) => row.agent === seat && OPEN.has(row.state)).length
+    .filter(([, row]) => row.agent === seat && LIVE_WORK_STATES.has(row.state)).length
   const inRole = known.filter(entry => (entry.teams ?? [entry.team]).includes(team)
     && !isFired(board, entry.agent) && roleOf(board, entry.agent, known) === role)
   const members = inRole.filter(entry => !entry.lead)
