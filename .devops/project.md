@@ -27,7 +27,7 @@ generator would write now.
 ## Departments
 
 Departments are named by function; one Coder and one Researcher per
-department per item ([department-pods.md](skills/devops-multi-agent-team/references/department-pods.md)).
+department per item (`references/department-pods.md` in the skill).
 
 | Department | Layer | Languages | Owns |
 |------------|-------|-----------|------|
@@ -157,8 +157,8 @@ Seats run build, test and scan commands in a container (`docker`, network `none`
 
 | Language | Image |
 |----------|-------|
-| javascript | `node:22-slim` |
-| typescript | `node:22-slim` |
+| javascript | `node:26-slim` |
+| typescript | `node:26-slim` |
 | shell | `koalaman/shellcheck-alpine:stable` |
 | ci-workflows | `rhysd/actionlint:1.7.1` |
 
@@ -275,16 +275,8 @@ A change that moves one of these contracts is staffed on both sides and validate
 - **Never stage:** `<local symlinks, generated files, files a release workflow owns>`
 - **Shared files** (claim on `team-board.md` before editing): `<build files, lockfiles, shared schemas, .gitignore>`
 - **Release rules:** Push policy: the same as main (the client's order,
-  2026-12-11, which reverts the 2026-12-10 squash and no-virtual-push order). The
-  rules are in references/virtual-git.md and thoughts-layout.md; in short:
-  1. Virtual work lives on `side/<dept>-<topic>` branches. A seat may push its
-     own `side/` branch to origin; that needs no push-ok.
-  2. A push to the publication branch happens only after the person's
-     `/devops push-ok REPORT...` (or "push") naming the merge reports.
-  3. The PR branch carries compressed history, pushed once: keep-commits are
-     replayed with their messages, process files folded away, each commit ending
-     with its `Goal:` trailer. A QA seat that is not an author re-approves the
-     integrated tree first (virtual-git.md, step 5).
+  2026-12-11, which reverts the 2026-12-10 squash and no-virtual-push order):
+  `references/virtual-git.md` and `references/thoughts-layout.md` in the skill.
 - **Timekeeping task** (the client's order, 2026-12-10; applies to every sprint,
   this one included): every sprint always has one open work item whose job is to
   keep time, so the shared clock never runs without an owner.
@@ -305,23 +297,9 @@ A change that moves one of these contracts is staffed on both sides and validate
      the BA firing itself.
   5. While a sprint has no teams yet (no board), nothing exists to attach it
      to: it is created at spin-up, not before.
-- **Handoff policy** (the client's order, 2026-12-10): a handoff is a request from
-  one team to another, and the receiving team answers it. The client is never
-  asked to move a handoff along; only a push needs the client.
-  1. Each seat acts through its own seat agent, never through Orchestration
-     calling a tool as another seat. Orchestration only routes and records.
-  2. The sending team clears its own request first: a member who did not write
-     the goal approves (`handoff_lead_decide`), or the lead when it did not
-     write it. The author never approves its own request.
-  3. The receiving team's lead then approves or denies. A denial is a
-     send-back with a one-line reason and a blame tag (`review-send-back`,
-     `triage`, `security-send-back`), and the author fixes and resends.
-  4. The chain runs on its own, each step as soon as the one before is
-     recorded: `coder-to-review`, `review-to-qa`, `qa-to-security`,
-     `security-signoff`, then the Done chain (`goal_done`).
-  5. Orchestration waits on no one but the seat holding the request. If that
-     seat is idle, Orchestration spawns it and hands it the request.
-  6. Only an action the permission layer blocks is raised to the person.
+- **Handoff policy** (the client's order, 2026-12-10): the receiving team
+  answers a handoff, never the client; only a push needs the client. The rules
+  are in `references/handoff-payloads.md` in the skill, Handoff policy.
 - **Tooling wired:** CI `<GitHub Actions | Buildkite | none>` · quality `<Sonar | none>` · security `<Snyk | none>` · tickets `<Linear | GitHub issues | none>` · browser `<MCP | none>`
 - **Story catalog:** project code `<XX>`, baseline `<branch sha>`, linked catalogs `<other repos' .devops/stories paths>`, issue tracker `<GitHub issues>`
 - **Cleanup thresholds** (set in `.devops/standards.json` over the package `standards.json`; the scan does not read this line): function lines `30`, nesting `3`, parameters `4`, duplicate block `6` lines, repeated literal `2`

@@ -9,10 +9,8 @@ const SAMPLES = [
   'x'.repeat(script.MAX_UNTRUSTED_CHARS + 10), '', 'tab\tand\r\nnewline',
 ]
 
-test('the hooks copy and the scripts module print the same text on shared fixtures', async t => {
-  // Node 18 cannot load .ts files; the plugin runner covers the hooks there.
-  const hook = await import('../hooks/untrusted.ts').catch(e => e)
-  if (hook.code === 'ERR_UNKNOWN_FILE_EXTENSION') return t.skip('this Node cannot load .ts')
+test('the hooks copy and the scripts module print the same text on shared fixtures', async () => {
+  const hook = await import('../hooks/untrusted.ts')
   assert.equal(hook.MAX_UNTRUSTED_CHARS, script.MAX_UNTRUSTED_CHARS)
   for (const sample of SAMPLES) {
     assert.equal(hook.plainText(sample), script.plainText(sample))
