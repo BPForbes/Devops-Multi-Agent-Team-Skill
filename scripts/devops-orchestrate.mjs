@@ -112,8 +112,9 @@ import {
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
-import { authorityView, closePointer, issueTokens, openHelp, turnOff, verifyToken } from
-  './devops-authority.mjs'
+import {
+  authorityView, closePointer, issueTokens, openHelp, seatCode, turnOff, verifyToken, withCodes,
+} from './devops-authority.mjs'
 import { CHANGES_FILE, auditChanges, digest, recordChange } from './devops-changes.mjs'
 import { sealKey } from './devops-jwt.mjs'
 import { noting } from './devops-proof.mjs'
@@ -1522,13 +1523,15 @@ const WORDS = {
   reassign({ dest, input }) {
     const out = boardChange(dest, board => {
       if (input.caller !== 'client') ownWorkFirst(dest, board, input)
-      return reassignWork(board, {
+      const made = reassignWork(board, {
         work: input.work, agents: input.agents, by: input.caller, reason: input.reason,
         stalled: stalledGoals(board).map(stalled => stalled.goal), mayJudge: judgeFor(dest),
         at: now(),
       })
+      return withCodes(made, { by: input.caller, at: now(), loopBa: analystOf(dest) })
     })
-    return { released: out.released, assigned: out.assigned }
+    const { released, assigned, seat_pointers: codes } = out
+    return { released, assigned, ...(codes === undefined ? {} : { seat_pointers: codes }) }
   },
   // Showing strictness is open; setting it is the person's.
   // `all` sets every dimension.
@@ -1553,9 +1556,10 @@ const WORDS = {
     return { fired: out.fired, work: out.work, brief: out.brief }
   },
   'token-issue'({ dest, input }) {
-    const key = sealKey(dest, { create: true })
+    // The change log signs with this key from the first token on.
+    sealKey(dest, { create: true })
     const made = boardChange(dest, board => issueTokens(board, {
-      key, loopBa: analystOf(dest), seat: input.seat,
+      loopBa: analystOf(dest), seat: input.seat,
     }))
     return { issued: made.issued }
   },
@@ -1566,6 +1570,16 @@ const WORDS = {
   'token-off'({ dest }) {
     boardChange(dest, board => ({ board: turnOff(board) }))
     return { on: false }
+  },
+  'token-accept'({ dest }) {
+    boardChange(dest, board => ({ board }))
+    return { accepted: true }
+  },
+  'pointer-seat'({ dest, input }) {
+    const made = boardChange(dest, board => seatCode(board, {
+      seat: input.seat, by: input.caller, at: now(), loopBa: analystOf(dest),
+    }))
+    return { id: made.id, seat_pointer: made.code }
   },
   'pointer-open'({ dest, input }) {
     const made = boardChange(dest, board => openHelp(board, {
@@ -2336,6 +2350,7 @@ const WORD_INPUTS = Object.freeze({
   'pointer-open': ([work, team, share, ...seats]) => (
     { work, team, share: numberOf(share), seats }),
   'pointer-close': only('id'),
+  'pointer-seat': only('seat'),
   strictness: strictnessInput,
   fire: fireInput,
   duty: dutyInput,
@@ -2412,7 +2427,7 @@ const GLOBAL_OPTIONS = [
 function seatFromToken(options, dest) {
   const token = argOf(options, SEAT_FLAG)
   if (token === undefined) return undefined
-  return verifyToken(readBoard(dest), token, { key: sealKey(dest), loopBa: analystOf(dest) })
+  return verifyToken(readBoard(dest), token, { loopBa: analystOf(dest) })
 }
 
 /** The caller of a command line. */

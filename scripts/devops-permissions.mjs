@@ -135,7 +135,8 @@ export const VERBS = Object.freeze({
   client_messages: open(),
   staffing_plan: row('none', 'orch'), staffing_report: open(),
   'token-issue': row('none', 'orch', 'client'), 'token-status': open(),
-  'token-off': row('none', 'client'),
+  'token-off': row('none', 'client'), 'token-accept': row('none', 'client'),
+  'pointer-seat': row('none', 'seat', 'orch', 'client'),
   'pointer-open': row('none', 'seat', 'orch', 'client'),
   'pointer-close': row('none', 'seat', 'orch', 'client'),
 })
@@ -170,6 +171,7 @@ export const TOOL_VERB = Object.freeze({
   schedule_forward: 'schedule-forward', meeting_brief: 'meeting-brief',
   seat_token_issue: 'token-issue', seat_token_status: 'token-status',
   pointer_open: 'pointer-open', pointer_close: 'pointer-close',
+  seat_pointer_issue: 'pointer-seat',
 })
 
 export const SETTERS = Object.freeze({
@@ -363,7 +365,7 @@ export function authorize(verb, caller, board, ctx = {}) {
   const actor = actorOf(caller, ctx)
   const verdict = checkRow(verb, rolesFor(board, actor, ctx))
   if (verdict.ok || actor.kind !== 'unbound') return verdict
-  const hint = authorityOn(board) ? '; a teammate passes as_seat, a lead seat_token' : ''
+  const hint = authorityOn(board) ? '; pass your seat_token or seat_pointer' : ''
   return refuse(verb, 'unbound caller: a role-checked verb needs a bound seat, '
     + `Orchestration or the person's token${hint}`)
 }

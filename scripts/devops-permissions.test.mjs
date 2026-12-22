@@ -56,7 +56,7 @@ const can = (verb, caller, extra = {}, b = board()) =>
 
 /** The intended roles per verb, written out apart from the table so a widened row fails. */
 const CONTRACT = {
-  'client,orch,seat': ['pointer-open', 'pointer-close'],
+  'client,orch,seat': ['pointer-open', 'pointer-close', 'pointer-seat'],
   'ba,orch': ['draft', 'goal-vision.ba'],
   ba: ['blocker-concern', 'blocker-park', 'advice-check',
     'steer', 'allocate', 'ba-document', 'ba-pass', 'loop-sign', 'deadlock-resolve', 'goal_scan',
@@ -75,7 +75,8 @@ const CONTRACT = {
     'publication.set', 'push-scope.set', 'publish-approve', 'documents.set', 'vision',
     'answer', 'satisfied', 'continue', 'messages.set', 'closure.set', 'chain.approve',
     'chain.deny', 'chain.bug', 'chain.load', 'config_set.set', 'sprint-waive', 'strictness.set',
-    'clock-waive', 'clock-join', 'clock-leave', 'limits', 'package-override', 'token-off'],
+    'clock-waive', 'clock-join', 'clock-leave', 'limits', 'package-override', 'token-off',
+    'token-accept'],
   'orch,seat': ['publish-sign', 'publish-deny', 'memory_feedback_add',
     'memory_override_record'],
   'orch,researcher': ['mindmap_note', 'story_new', 'story_link'],

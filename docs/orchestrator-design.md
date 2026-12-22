@@ -986,18 +986,23 @@ not use the fallback.
 Built, in place of the planned per-seat `devops-keys.mjs` script.
 
 - **Who holds one.** Team leads and the Business Analyst, the seats that
-  approve. Orchestration issues the tokens; other seats get none.
-- **Form.** A JWT signed with HS256 under a project key in an owner-only file
-  that the hooks seal. The board keeps each token's ID, never the token.
+  approve, and Orchestration, which issues them. Every other seat has a seat
+  code: a pointer under its team lead, given with its work.
+- **Form.** A JWT signed with Ed25519, one key pair for each token. The board
+  keeps the public key; the private key is never stored.
+- **Proof.** With tokens on, the server refuses a change that carries no token
+  or code. This holds on every host.
 - **Lifetime.** Reissued on a new sprint, a firing or a lost lead place, and on
   request. It is not single use.
 - **Pointers.** A help pointer sends seats of a finished team to another team's
   lead with a share of one work item's budget; that lead decides the split. A
   review pointer names one seat, goal and step. Neither carries a token.
+- **Code.** Coding work names its files; in Claude Code a teammate changes and
+  commits only those.
 - **Change log.** Each board change is signed and chained, with the board's
-  hash, so a hand edit is reported.
-- **Limit.** The key sits where a program run as your user can read it, so this
-  is Q11 option (c): it binds the server's tools and the hooks, not the OS.
+  hash, so an outside change is reported until the person accepts it.
+- **Limit.** A program run as your user can read transcripts and the log's key,
+  so this is Q11 option (c): it binds the tools, scripts and hooks, not the OS.
 
 The full rules: `skills/devops-multi-agent-team/references/seat-tokens.md`.
 
