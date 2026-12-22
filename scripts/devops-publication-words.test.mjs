@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { tempDir, withEnv } from './devops-test-tmp.mjs'
 import { runWord } from './devops-orchestrate.mjs'
 import { setPublication } from './devops-publication.mjs'
 
@@ -25,16 +25,8 @@ test('the publication readiness word names what still blocks publishing', () => 
 
 test('publish-approve is refused when a seat is bound', () => {
   const dir = repo()
-  const before = process.env.DEVOPS_SEAT
-  process.env.DEVOPS_SEAT = 'agent-0a0a0a'
-  try {
-    assert.throws(
-      () => runWord(dir, 'publish-approve', {}, [dir]),
-      /person's/,
-    )
-  } finally {
-    if (before === undefined) delete process.env.DEVOPS_SEAT
-    else process.env.DEVOPS_SEAT = before
-  }
+  withEnv({ DEVOPS_SEAT: 'agent-0a0a0a' }, () => {
+    assert.throws(() => runWord(dir, 'publish-approve', {}, [dir]), /person's/)
+  })
 })
 

@@ -6,6 +6,7 @@ import test from 'node:test'
 
 import {
   ORCHESTRATION, OTHER_TEAM, PERMISSION, SEAT, TEAM, call, makeProject, personCall, refuses,
+  writeTeamFile,
 } from './devops-acceptance-fixture.mjs'
 import {
   CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, STALL_ORDER, indexOf, meetingId, meetingsOf,
@@ -558,12 +559,7 @@ test('a turn that only thinks renews the lease through the stop hook', async () 
 test('a delayed seat whose team file cannot be written does not fail the clock advance', () => {
   const { dest } = makeProject()
   waiveDayOne(dest)
-  const dir = path.join(dest, '.devops', 'teams')
-  fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, `${TEAM}.json`)
-  const rows = [{ agent: SEAT.coder, roles: ['coder'] }]
-  fs.writeFileSync(file, JSON.stringify({ team: TEAM, members: rows }))
-  fs.mkdirSync(`${file}.lock`)
+  fs.mkdirSync(path.join(dest, `${writeTeamFile(dest, TEAM, [SEAT.coder])}.lock`))
   for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 8 })
   const before = JSON.stringify(readBoard(dest))
   const outs = [3, 3, 3].map(ticks => call(dest, 'clock-advance', ORCHESTRATION, { ticks }))

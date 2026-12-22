@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { counterMint, tempDir, withEnv } from './devops-test-tmp.mjs'
 import {
   MAX_TEAMMATES, allocateAutopilot, draftAutopilot, teamPlan, teammateName,
 } from './devops-autopilot.mjs'
@@ -22,14 +22,6 @@ const FILES = {
   'web/page.ts': 'export function pageTitle() {\n  return 1\n}\n',
 }
 
-const counter = () => {
-  let n = 0
-  return () => {
-    n += 1
-    return n.toString(16).padStart(6, '0')
-  }
-}
-
 function mapOf() {
   const dir = tempDir('dmat-team-plan-', { real: true })
   for (const [rel, text] of Object.entries(FILES)) {
@@ -41,7 +33,7 @@ function mapOf() {
 
 /** Two building teams (core, web) and their QA and Security judges, allocated. */
 function allocated() {
-  const mint = counter()
+  const mint = counterMint()
   const tasks = [{ title: 'slugify a' }, { title: 'Use pageTitle' }]
   const draft = draftAutopilot(mapOf(), { title: 'S1', ba: BA, tasks, mint, mapStale: false })
   const out = allocateAutopilot(emptyBoard(), draft, { by: BA, at: AT, mint, mapStale: false })
@@ -212,26 +204,22 @@ test('the team gate allows what it cannot read', () => {
     { goal: 'goal-00ef12', work: 'work-00abcd' })
 })
 
-test('the team gate rolls back a task for a role no teammate holds', (t) => {
+test('the team gate rolls back a task for a role no teammate holds', () => {
   const flag = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
-  const saved = process.env[flag]
-  delete process.env[flag]
-  t.after(() => {
-    if (saved === undefined) delete process.env[flag]
-    else process.env[flag] = saved
-  })
   const busy = judgeAll(planned(), { job: 'security', team: teamOf(planned(), 'security') })
   const judged = judgeAll(busy, { job: 'qa', team: teamOf(busy, 'qa'), count: 1 })
   const { deferred } = plan(judged)
   assert.ok(deferred.some(entry => entry.role === 'qa'), 'five larger needs push QA out')
   const work = judged.ids[0]
   const input = { task_id: '2', task_subject: `${work} qa` }
-  assert.equal(gate(judged, 'TaskCreated', input), undefined, 'agent teams are off')
-  process.env[flag] = '1'
-  const refused = gate(judged, 'TaskCreated', input)
+  withEnv({ [flag]: undefined }, () => {
+    assert.equal(gate(judged, 'TaskCreated', input), undefined, 'agent teams are off')
+  })
+  const refused = withEnv({ [flag]: '1' }, () => gate(judged, 'TaskCreated', input))
   assert.match(refused, /no teammate in this sprint's team plan holds qa on team-/)
   const security = busy.ids[0]
-  assert.equal(gate(judged, 'TaskCreated', { task_subject: `${security} scan` }), undefined)
+  const scan = { task_subject: `${security} scan` }
+  assert.equal(withEnv({ [flag]: '1' }, () => gate(judged, 'TaskCreated', scan)), undefined)
 })
 
 test('the team gate keeps a teammate working while it holds accepted work', () => {

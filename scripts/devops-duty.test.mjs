@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal, roleView,
 } from './devops-board.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 import {
   applyDuty, dutyPlan, dutyView, finishTemporary, idleSeats, lendIdle, mayJudge,
   mayJudgeAllowed,
@@ -20,8 +21,7 @@ const C = 'agent-00000c'
 const TEAM = 'team-00000a'
 const OTHER = 'team-00000b'
 const ORCH = 'orchestration'
-let counter = 0
-const mint = () => (counter += 1).toString(16).padStart(6, '0')
+const mint = counterMint()
 
 function boardWith(...goals) {
   return goals.reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }), emptyBoard())

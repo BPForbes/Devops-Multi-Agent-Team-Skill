@@ -9,7 +9,7 @@ import { cell } from './devops-markdown.mjs'
 import { minutesFile, renderMinutes, writeMinutes } from './devops-minutes.mjs'
 import { boardChange } from './devops-orchestrate.mjs'
 import { holdMeeting, scheduleMeeting, timebox } from './devops-scrum.mjs'
-import { tempDir } from './devops-test-tmp.mjs'
+import { counterMint, tempDir } from './devops-test-tmp.mjs'
 
 const AT = '2026-11-24T10:00:00Z'
 const TEAM = 'team-a1a1a1'
@@ -34,11 +34,7 @@ function sprintBoard() {
   return { sprint: opened.id, board }
 }
 
-let counter = 0
-const mint = () => {
-  counter += 1
-  return counter.toString(16).padStart(6, '0')
-}
+const mint = counterMint()
 
 function hold(board, sprint, kind, { attendees = [LEAD, DEV, BA], ...record } = {}) {
   const made = scheduleMeeting(board, { sprint, team: TEAM, kind, lead: LEAD, at: AT, mint })
