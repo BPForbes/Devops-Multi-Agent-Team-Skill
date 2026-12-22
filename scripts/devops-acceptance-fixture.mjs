@@ -10,6 +10,7 @@ import {
 } from './devops-board.mjs'
 import { main as chainMain } from './devops-chain.mjs'
 import { readLog } from './devops-log.mjs'
+import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
@@ -322,6 +323,13 @@ export function clientDenies(dest, goal, reason) {
 /** A seat's own Done-chain word (`devops-chain merge-deny` and so on) as DEVOPS_SEAT. */
 export function seatChain(dest, seat, args) {
   return withEnv({ DEVOPS_SEAT: seat }, () => chainMain([...args, '--dest', dest]))
+}
+
+/** Writes the file of a running loop whose one sprint is `sprint`, the board's by default. */
+export function seedLoop(dest, sprint = Object.keys(readBoard(dest).sprints)[0]) {
+  put(dest, LOOP_FILE, recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),
+    { sprint, carry: {}, scopes: {}, deferred: [] }))
+  return sprint
 }
 
 /** Writes the team file of `team`, listing `seats` as coders; returns its path in `dest`. */

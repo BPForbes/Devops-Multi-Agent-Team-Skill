@@ -14,6 +14,7 @@ import {
 import { expectedOrder } from './devops-clock-sprint-steps.mjs'
 import { CLOCK_FILE, JOINT, indexOf, meetingsOf } from './devops-clock.mjs'
 import { boardChange, clockMeetingHeld, readClock } from './devops-orchestrate.mjs'
+import { put, withEnv } from './devops-test-tmp.mjs'
 
 const TEAMS = [TEAM, OTHER_TEAM]
 const LEAD = { [TEAM]: SEAT.lead, [OTHER_TEAM]: SEAT.otherLead }
@@ -47,11 +48,9 @@ function split(board) {
 function twoTeams() {
   const { dest } = makeProject()
   boardChange(dest, split)
-  const dir = path.join(dest, '.devops', 'teams')
-  fs.mkdirSync(dir, { recursive: true })
   for (const team of TEAMS) {
-    const file = { team, members: membersOf(team), items: [], refusals: [] }
-    fs.writeFileSync(path.join(dir, `${team}.json`), JSON.stringify(file))
+    put(dest, `.devops/teams/${team}.json`,
+      { team, members: membersOf(team), items: [], refusals: [] })
   }
   return dest
 }
@@ -383,17 +382,10 @@ test('S-66: the dictionary reads built and judged goals and the seats of the tea
 test('S-66: the teammate\'s spawn brief tells it to run all of this, with real tools', () => {
   const dest = twoTeams()
   const sprint = Object.keys(readBoard(dest).allocations)[0]
-  const loop = { state: 'running', sprints: [sprint], ba: SEAT.ba, client: null, reports: {} }
-  fs.writeFileSync(path.join(dest, '.devops', 'loop.json'), JSON.stringify(loop))
-  const before = process.env.DEVOPS_AGENT_TEAMS
-  process.env.DEVOPS_AGENT_TEAMS = '1'
-  let team
-  try {
-    team = call(dest, 'loop-status', ORCHESTRATION).team
-  } finally {
-    if (before === undefined) delete process.env.DEVOPS_AGENT_TEAMS
-    else process.env.DEVOPS_AGENT_TEAMS = before
-  }
+  put(dest, '.devops/loop.json',
+    { state: 'running', sprints: [sprint], ba: SEAT.ba, client: null, reports: {} })
+  const { team } = withEnv({ DEVOPS_AGENT_TEAMS: '1' },
+    () => call(dest, 'loop-status', ORCHESTRATION))
   assert.deepEqual(team.teammates.map(row => row.team), TEAMS)
   const { prompt } = team.teammates[0]
   const wanted = ['meeting_brief', 'meeting_schedule', 'meeting_hold', 'schedule_forward',

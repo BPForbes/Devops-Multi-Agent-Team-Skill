@@ -2,18 +2,17 @@
 // plan a teammate reads and the TeammateIdle hook.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { ackHandoff, addGoal } from './devops-board.mjs'
-import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import {
   GOAL, GOAL_B, GOAL_C, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, call, makeProject,
-  readBoard, readLog, signGoals,
+  readBoard, readLog, seedLoop, signGoals,
 } from './devops-acceptance-fixture.mjs'
 import { boardChange } from './devops-orchestrate.mjs'
+import { withEnv } from './devops-test-tmp.mjs'
 import { decide, projectState } from './devops-team-gate.mjs'
 
 const GATE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-team-gate.mjs')
@@ -26,10 +25,7 @@ const NEW_GOAL = 'goal-a0000f'
  */
 function project(edit = () => {}) {
   const { dest } = makeProject()
-  const sprint = Object.keys(readBoard(dest).sprints)[0]
-  const loop = recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),
-    { sprint, carry: {}, scopes: {}, deferred: [] })
-  fs.writeFileSync(path.join(dest, LOOP_FILE), JSON.stringify(loop))
+  const sprint = seedLoop(dest)
   boardChange(dest, board => {
     board.goals[GOAL_C].state = 'done'
     edit(board, sprint)
@@ -41,18 +37,6 @@ function project(edit = () => {}) {
 const word = (dest, name, input = {}) => call(dest, name, ORCHESTRATION, input)
 const lendsOf = dest => Object.entries(readBoard(dest).handoffs)
   .filter(([, row]) => row.payload.kind === 'seat-lend')
-
-/** Restores the variable even when `body` throws; later tests rely on it. */
-function withTeams(body) {
-  const before = process.env.DEVOPS_AGENT_TEAMS
-  process.env.DEVOPS_AGENT_TEAMS = '1'
-  try {
-    return body()
-  } finally {
-    if (before === undefined) delete process.env.DEVOPS_AGENT_TEAMS
-    else process.env.DEVOPS_AGENT_TEAMS = before
-  }
-}
 
 test('loop-advance files the lend as a hand-off and names the subagents to end and start', () => {
   const { dest } = project()
@@ -199,7 +183,7 @@ const entryOf = (dest, team) => word(dest, 'loop-status').team.teammates
   .find(each => each.team === team)
 
 test('the team plan moves a lent seat to the receiving teammate, bound to its lead', () => {
-  withTeams(() => {
+  withEnv({ DEVOPS_AGENT_TEAMS: '1' }, () => {
     const { dest } = project()
     word(dest, 'loop-advance')
     const [[id, row]] = lendsOf(dest)
@@ -229,7 +213,7 @@ const idleHook = (dest, name) => spawnSync(process.execPath, [GATE, 'TeammateIdl
 })
 
 test('each teammate reads its p_t, and a finished team ends its run', () => {
-  withTeams(() => {
+  withEnv({ DEVOPS_AGENT_TEAMS: '1' }, () => {
     const { dest } = project()
     assert.deepEqual(entryOf(dest, TEAM).progress,
       { team: TEAM, allocated: 2, signed: 0, p: 0, finished: false })

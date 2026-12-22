@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { openServer } from '../mcp/mcp-test-client.mjs'
+import { callOnce } from '../mcp/mcp-test-client.mjs'
 import {
   GOAL, GOAL_B, OTHER_TEAM, SEAT, TEAM, call, makeProject, readBoard,
 } from './devops-acceptance-fixture.mjs'
@@ -59,28 +59,18 @@ function project(row = passTo(OTHER_TEAM, SEAT.coder3)) {
 const brief = (dest, sprint, kind, team = TEAM) =>
   meetingBrief(readBoard(dest), { kind, sprint, team })
 
-/** One tool call as `seat`, through a server of its own. */
-async function ask(dest, seat, name, args) {
-  const server = await openServer(dest, seat)
-  try {
-    return await server.call(name, args)
-  } finally {
-    await server.close?.()
-  }
-}
-
 test('work from another team is accepted only with the receiving team\'s estimate', async () => {
   const { dest } = project()
   const ack = { id: ID, agent: SEAT.coder3 }
-  const refused = await ask(dest, SEAT.coder3, 'handoff_ack', ack)
+  const refused = await callOnce(dest, SEAT.coder3, 'handoff_ack', ack)
   assert.equal(refused.isError, true)
   assert.match(refused.text, /needs the estimate of team-000002/)
   assert.equal(readBoard(dest).handoffs[ID].state, 'sent', 'a refusal changes nothing')
-  const wrong = await ask(dest, SEAT.coder3, 'handoff_ack', {
+  const wrong = await callOnce(dest, SEAT.coder3, 'handoff_ack', {
     ...ack, estimate: { low: 3, likely: 2, high: 6 },
   })
   assert.match(wrong.text, /low is at most likely/)
-  const taken = await ask(dest, SEAT.coder3, 'handoff_ack', { ...ack, estimate: RANGE })
+  const taken = await callOnce(dest, SEAT.coder3, 'handoff_ack', { ...ack, estimate: RANGE })
   assert.notEqual(taken.isError, true, taken.text)
   const row = readBoard(dest).handoffs[ID]
   assert.deepEqual([row.state, row.estimate], ['acked', RANGE])
@@ -94,7 +84,7 @@ test('a budget on the receiving team\'s own work is its estimate', async () => {
     })
     return { board }
   })
-  const taken = await ask(dest, SEAT.coder3, 'handoff_ack', { id: ID, agent: SEAT.coder3 })
+  const taken = await callOnce(dest, SEAT.coder3, 'handoff_ack', { id: ID, agent: SEAT.coder3 })
   assert.notEqual(taken.isError, true, taken.text)
 })
 
@@ -106,7 +96,7 @@ test('a send-back, a sign-off and work inside the team need no estimate', async 
   signOff.payload.to.job = 'ba'
   assert.equal(gates(signOff), false)
   const { dest } = project(passTo(TEAM, SEAT.coder))
-  const taken = await ask(dest, SEAT.coder, 'handoff_ack', { id: ID, agent: SEAT.coder })
+  const taken = await callOnce(dest, SEAT.coder, 'handoff_ack', { id: ID, agent: SEAT.coder })
   assert.notEqual(taken.isError, true, taken.text)
 })
 
@@ -208,7 +198,7 @@ test('the retro checks bias, coverage, the commitment and the seat time', () => 
 test('an idea\'s estimate sizes its spike; without one its goal\'s range does', async () => {
   const { dest } = project()
   const wide = { low: 1, likely: 4, high: 13 }
-  const raise = (goal, extra) => ask(dest, SEAT.coder, 'idea_raise', {
+  const raise = (goal, extra) => callOnce(dest, SEAT.coder, 'idea_raise', {
     goal, text: 'use a queue', ...extra,
   })
   const bare = await raise(GOAL, {})
@@ -223,7 +213,7 @@ test('an idea\'s estimate sizes its spike; without one its goal\'s range does', 
 
 test('budget_suggest takes an uncertain range and a price', async () => {
   const { dest } = project()
-  const out = await ask(dest, SEAT.lead, 'budget_suggest', {
+  const out = await callOnce(dest, SEAT.lead, 'budget_suggest', {
     low: [14, 16], likely: [18, 20], high: [30, 40], value: 100, cost: 3,
   })
   assert.notEqual(out.isError, true, out.text)
@@ -268,7 +258,7 @@ test('a story with only a likely value takes the measured multipliers', () => {
 
 test('a dictionary match carries the clock position', async () => {
   const { dest } = project()
-  const out = await ask(dest, SEAT.lead, 'dictionary_lookup', { dest, text: 'capacity' })
+  const out = await callOnce(dest, SEAT.lead, 'dictionary_lookup', { dest, text: 'capacity' })
   assert.notEqual(out.isError, true, out.text)
   assert.deepEqual(out.structured.matches[0].context.clock, call(dest, 'clock').clock)
 })

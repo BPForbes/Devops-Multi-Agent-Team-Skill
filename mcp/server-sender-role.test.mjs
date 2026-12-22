@@ -7,22 +7,17 @@ import { GOAL, SEAT, TEAM, makeProject, readBoard } from '../scripts/devops-acce
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { boardChange } from '../scripts/devops-orchestrate.mjs'
 import { ARTIFACTS } from '../scripts/devops-review-fixture.mjs'
-import { openServer } from './mcp-test-client.mjs'
+import { callOnce } from './mcp-test-client.mjs'
 
 const ITEM = 'item-3c9e41'
 
 /** Sends `kind` as `seat` to the server bound to it. */
-async function send(dest, seat, kind, more = {}) {
-  const c = await openServer(dest, seat)
-  try {
-    const payload = makeHandoff(kind, {
-      item: ITEM, goal: GOAL, signedBy: seat, fromAgent: seat, fromTeam: TEAM, toTeam: TEAM,
-      created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS, ...more,
-    })
-    return await c.call('handoff_send', { dest, caller: seat, payload })
-  } finally {
-    c.close()
-  }
+function send(dest, seat, kind, more = {}) {
+  const payload = makeHandoff(kind, {
+    item: ITEM, goal: GOAL, signedBy: seat, fromAgent: seat, fromTeam: TEAM, toTeam: TEAM,
+    created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS, ...more,
+  })
+  return callOnce(dest, seat, 'handoff_send', { caller: seat, payload })
 }
 
 const blamed = {

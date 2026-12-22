@@ -27,25 +27,44 @@ const T_BUILD = 'team-1a2b3c'
 const T_REVIEW = 'team-4d5e6f'
 const T_QA = 'team-5e5e5e'
 const T_SEC = 'team-6f6f6f'
-const T_JUDGE = T_QA
 const ARTIFACTS = Object.freeze({
   branch: 'side/parser', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['src/parse.js'],
 })
 
+/** The four signatures of a goal the BA signed twice. */
+const signedRows = () => [
+  { step: 'peer', by: 'agent-111111', at: AT },
+  { step: 'lead', by: 'agent-222222', at: AT },
+  { step: 'ba', by: BA, at: AT },
+  { step: 'ba_final', by: BA, at: AT },
+]
+
 function boardWithGoal() {
   const sprint = createSprint(emptyBoard(), { name: 'Sprint 1', at: AT, mint: () => '111111' })
   const board = addGoal(sprint.board, { goal: GOAL, title: 'Parser', sprint: sprint.id, at: AT })
-  board.goals[GOAL].signoffs = [
-    { step: 'peer', by: 'agent-111111', at: AT },
-    { step: 'lead', by: 'agent-222222', at: AT },
-    { step: 'ba', by: BA, at: AT },
-    { step: 'ba_final', by: BA, at: AT },
-  ]
+  board.goals[GOAL].signoffs = signedRows()
   board.goals[GOAL].state = 'security'
   return board
 }
 
 const base = { item: ITEM, goal: GOAL, created: AT, artifacts: ARTIFACTS }
+
+/** QA sends the item back to its Coder. */
+const qaTriage = () => makeHandoff('triage', {
+  item: ITEM, goal: GOAL, created: AT, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
+  toAgent: '', toTeam: T_BUILD, reason: 'lint passes still fails', criterion: 'lint passes',
+  blame: { agent: CODER, team: T_BUILD },
+})
+
+const researchPass = () => makeHandoff('research-to-coder', {
+  ...base, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_BUILD,
+  toAgent: CODER, toTeam: T_BUILD,
+})
+
+/** A last-stages pass of `kind` signed by `signer`, with no receiving seat. */
+const signedBy = (kind, signer) => makeHandoff(kind, {
+  ...base, signedBy: signer, fromAgent: signer, fromTeam: T_BUILD, toAgent: '', toTeam: '',
+})
 
 test('the pipeline order is the decided order, and an unknown stage is refused', () => {
   assert.deepEqual([...PIPELINE], [
@@ -63,17 +82,10 @@ test('the pipeline order is the decided order, and an unknown stage is refused',
 })
 
 test('every stage pass and send-back is a validated Handoff envelope', () => {
-  const research = makeHandoff('research-to-coder', {
-    ...base, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_BUILD,
-    toAgent: CODER, toTeam: T_BUILD,
-  })
+  const research = researchPass()
   assert.equal(validateHandoff(research).ok, true)
   assert.equal(validateEnvelope(research).ok, true)
-  const qaBack = makeHandoff('triage', {
-    item: ITEM, goal: GOAL, created: AT, signedBy: QA, fromAgent: QA, fromTeam: T_JUDGE,
-    toAgent: '', toTeam: T_BUILD, reason: 'lint passes still fails', criterion: 'lint passes',
-    blame: { agent: CODER, team: T_BUILD },
-  })
+  const qaBack = qaTriage()
   assert.equal(validateEnvelope(qaBack).ok, true)
   const noBlame = { ...qaBack, blame: null }
   assert.equal(validateHandoff(noBlame).ok, false)
@@ -82,11 +94,7 @@ test('every stage pass and send-back is a validated Handoff envelope', () => {
 
 test('a send-back from QA returns the item to the Coder and voids later signatures', () => {
   const board = boardWithGoal()
-  const payload = makeHandoff('triage', {
-    item: ITEM, goal: GOAL, created: AT, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
-    toAgent: '', toTeam: T_BUILD, reason: 'lint passes still fails', criterion: 'lint passes',
-    blame: { agent: CODER, team: T_BUILD },
-  })
+  const payload = qaTriage()
   const sent = sendBack(board, {
     stage: 'qa', point: 'lint passes', payload, caller: QA, at: AT, mint: () => 'aaaaaa',
   })
@@ -98,10 +106,7 @@ test('an item fails QA, returns to the Coder, then passes every stage', () => {
   let board = boardWithGoal()
   board.goals[GOAL].signoffs = []
   board.goals[GOAL].state = 'in_progress'
-  const research = makeHandoff('research-to-coder', {
-    ...base, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_BUILD,
-    toAgent: CODER, toTeam: T_BUILD,
-  })
+  const research = researchPass()
   board = passStage(board, {
     stage: 'research', payload: research, caller: RESEARCHER, at: AT, mint: () => '100001',
   }).board
@@ -112,11 +117,7 @@ test('an item fails QA, returns to the Coder, then passes every stage', () => {
   board = passStage(board, {
     stage: 'coder', payload: reviewReq, caller: CODER, at: AT, mint: () => '100002',
   }).board
-  const failed = makeHandoff('triage', {
-    item: ITEM, goal: GOAL, created: AT, signedBy: QA, fromAgent: QA, fromTeam: T_QA,
-    toAgent: '', toTeam: T_BUILD, reason: 'lint passes still fails', criterion: 'lint passes',
-    blame: { agent: CODER, team: T_BUILD },
-  })
+  const failed = qaTriage()
   board = sendBack(board, {
     stage: 'qa', point: 'lint passes', payload: failed, caller: QA, at: AT, mint: () => '100003',
   }).board
@@ -152,26 +153,16 @@ test('an item fails QA, returns to the Coder, then passes every stage', () => {
   board = passStage(board, {
     stage: 'security', payload: clear, caller: SECURITY, at: AT, mint: () => '100008',
   }).board
-  const baPass = makeHandoff('ba-signoff', {
-    ...base, signedBy: BA, fromAgent: BA, fromTeam: T_BUILD, toAgent: '', toTeam: '',
-  })
+  const baPass = signedBy('ba-signoff', BA)
   board = passStage(board, {
     stage: 'ba', payload: baPass, caller: BA, at: AT, mint: () => '100009',
   }).board
-  const human = makeHandoff('human-signoff', {
-    ...base, signedBy: 'client', fromAgent: 'client', fromTeam: T_BUILD,
-    toAgent: '', toTeam: '',
-  })
+  const human = signedBy('human-signoff', 'client')
   assert.throws(() => passStage(board, {
     stage: 'human', payload: human, caller: 'client', at: AT, mint: () => '10000a',
   }), /Sprint Review/)
   board.goals[GOAL].sprint_review = { held_at: AT, meeting: 'meeting-111111' }
-  board.goals[GOAL].signoffs = [
-    { step: 'peer', by: 'agent-111111', at: AT },
-    { step: 'lead', by: 'agent-222222', at: AT },
-    { step: 'ba', by: BA, at: AT },
-    { step: 'ba_final', by: BA, at: AT },
-  ]
+  board.goals[GOAL].signoffs = signedRows()
   board = passStage(board, {
     stage: 'human', payload: human, caller: 'client', at: AT, mint: () => '10000a',
   }).board
@@ -190,11 +181,7 @@ test('ba_final waits for a held Sprint Review, and agents never give the human p
   board.reports = {
     'report-aaaaaa': { sprint: 'sprint-111111', goal: GOAL, team: T_BUILD, state: 'preparing' },
   }
-  board.goals[GOAL].signoffs = [
-    { step: 'peer', by: 'agent-111111', at: AT },
-    { step: 'lead', by: 'agent-222222', at: AT },
-    { step: 'ba', by: BA, at: AT },
-  ]
+  board.goals[GOAL].signoffs = signedRows().slice(0, -1)
   board.goals[GOAL].reviews = [{ step: 'ba_final', by: BA, verdict: 'ok', at: AT }]
   assert.throws(() => baSignOff(board, { goal: GOAL, ba: BA, at: AT }),
     /Sprint Review|Business Analyst/)
@@ -210,15 +197,10 @@ test('ba_final waits for a held Sprint Review, and agents never give the human p
 
 test('an item that has not passed a Sprint Review is refused at the human step', () => {
   const board = boardWithGoal()
-  const human = makeHandoff('human-signoff', {
-    ...base, signedBy: 'client', fromAgent: 'client', fromTeam: T_BUILD,
-    toAgent: '', toTeam: '',
-  })
+  const human = signedBy('human-signoff', 'client')
   assert.throws(() => sendHandoff(board, {
     payload: human, caller: 'client', at: AT, mint: () => 'bbbbbb',
   }), /Sprint Review/)
-  const agentTry = makeHandoff('human-signoff', {
-    ...base, signedBy: BA, fromAgent: BA, fromTeam: T_BUILD, toAgent: '', toTeam: '',
-  })
+  const agentTry = signedBy('human-signoff', BA)
   assert.equal(validateHandoff(agentTry).ok, false)
 })

@@ -51,6 +51,11 @@ function pass(overrides = {}) {
   })
 }
 
+/** The board after SENDER sends `pass(overrides)`, recorded under `handoff-<hex>`. */
+const sentTo = (board, hex, overrides) => sendHandoff(board, {
+  payload: pass(overrides), caller: SENDER, at: AT, mint: () => hex,
+})
+
 function teamBoard(team, lead, member) {
   return openBoard({
     team,
@@ -81,10 +86,7 @@ test('a cross-team hand-off reuses an existing kind and needs a reason', () => {
 })
 
 test('same-team research-to-coder still needs no reason', () => {
-  const payload = makeHandoff('research-to-coder', {
-    item: ITEM, goal: GOAL, signedBy: SENDER, fromAgent: SENDER, fromTeam: FROM,
-    toAgent: RECEIVER, toTeam: FROM, created: AT, artifacts: ARTIFACTS,
-  })
+  const payload = pass({ toTeam: FROM, reason: undefined })
   assert.equal(isCrossTeam(payload), false)
   assert.equal(validateHandoff(payload).ok, true)
 })
@@ -100,9 +102,7 @@ test('an unknown to.team is refused', () => {
 
 test('a cross-team hand-off is written to the receiving team board', () => {
   const { board } = withAlloc()
-  const sent = sendHandoff(board, {
-    payload: pass(), caller: SENDER, at: AT, mint: () => 'aaaaaa',
-  })
+  const sent = sentTo(board, 'aaaaaa')
   const receiving = teamBoard(TO, LEAD_TO, RECEIVER)
   const placed = receiveHandoffItem(receiving, sent.board, pass(), sent.id)
   assert.equal(placed.ok, true)
@@ -116,15 +116,16 @@ test('a cross-team hand-off is written to the receiving team board', () => {
 
 test('handoff_ack is an envelope with in_reply_to set to the hand-off id', () => {
   const { board } = withAlloc()
-  const sent = sendHandoff(board, {
-    payload: pass(), caller: SENDER, at: AT, mint: () => 'bbbbbb',
-  })
+  const sent = sentTo(board, 'bbbbbb')
   const acked = ackHandoff(sent.board, { id: sent.id, agent: RECEIVER, at: AT, role: 'coder' })
   const envelope = acked.handoffs[sent.id].ack
   assert.equal(envelope.kind, 'handoff.ack')
   assert.equal(envelope.in_reply_to, sent.id)
   assert.equal(validateEnvelope(envelope).ok, true)
 })
+
+/** The receiving team's open work row on ITEM. */
+const theirRow = more => ({ goal: GOAL, item: ITEM, team: TO, state: 'accepted', ...more })
 
 function chanceBoard() {
   const { sprint, board } = withAlloc()
@@ -147,10 +148,7 @@ test('the sender chance counts the receiver estimate as one more commitChance it
   const extra = { low: 3, likely: 5, high: 8 }
   const before = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   sentHandoff(board, 'handoff-cccccc')
-  board.assignments.w1 = {
-    goal: GOAL, item: ITEM, team: TO, state: 'accepted',
-    budget: { unit: 'points', ...extra },
-  }
+  board.assignments.w1 = theirRow({ budget: { unit: 'points', ...extra } })
   const after = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   const wantBefore = commitChance({ capacity: 6, sigmaC: 0, items: [own] }).pr_fits * 100
   const wantAfter = commitChance({
@@ -165,14 +163,12 @@ test('a stored work.estimate on the board is accepted for the receiver item', ()
   const { board, sprint } = chanceBoard()
   sentHandoff(board, 'handoff-dddddd')
   const without = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
-  board.assignments.w1 = {
-    goal: GOAL, item: ITEM, team: TO, state: 'accepted',
+  board.assignments.w1 = theirRow({
     estimate: {
-      item: ITEM, owner: RECEIVER, points: 5, value: 5, urgency: 5,
-      meeting: 'meeting-aaaaaa',
+      item: ITEM, owner: RECEIVER, points: 5, value: 5, urgency: 5, meeting: 'meeting-aaaaaa',
     },
     budget: { unit: 'points', amount: 5, likely: 5 },
-  }
+  })
   const withEst = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   assert.notEqual(without, withEst)
 })
@@ -185,10 +181,9 @@ test('shared seats use pA times pB as the upper bound on both teams finishing', 
   }
   sentHandoff(board, 'handoff-ffffff')
   board.assignments.w0.agent = SENDER
-  board.assignments.w1 = {
-    goal: GOAL, item: ITEM, team: TO, agent: SENDER, state: 'accepted',
-    budget: { unit: 'points', low: 3, likely: 5, high: 8 },
-  }
+  board.assignments.w1 = theirRow({
+    agent: SENDER, budget: { unit: 'points', low: 3, likely: 5, high: 8 },
+  })
   const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
   const theirs = meetingBrief(board, { kind: 'daily', sprint, team: TO })
   const want = sharedSeatBound(brief.chance_to_finish / 100, theirs.chance_to_finish / 100) * 100
@@ -232,9 +227,7 @@ test('an idle move does not also fill a gap an open hand-off already asked for',
   board.goals[GOAL].state = 'in_progress'
   const before = openNeeds(board, [GOAL])
   assert.ok(before.some(entry => entry.goal === GOAL && entry.job === 'coder'))
-  const sent = sendHandoff(board, {
-    payload: pass(), caller: SENDER, at: AT, mint: () => 'eeeeee',
-  })
+  const sent = sentTo(board, 'eeeeee')
   const after = openNeeds(sent.board, [GOAL])
   assert.equal(after.some(entry => entry.goal === GOAL && entry.job === 'coder'), false)
   const plan = dutyPlan(sent.board, [GOAL], { known: [] })
@@ -252,9 +245,7 @@ test('a member still adds items with teamIntake; a stranger does not', () => {
 
 test('routeHandoff refuses an unknown team', () => {
   const { board } = withAlloc()
-  const sent = sendHandoff(board, {
-    payload: pass({ toAgent: '' }), caller: SENDER, at: AT, mint: () => 'ffffff',
-  })
+  const sent = sentTo(board, 'ffffff', { toAgent: '' })
   assert.throws(
     () => routeHandoff(sent.board, {
       id: sent.id, agent: RECEIVER, team: UNKNOWN, at: AT,

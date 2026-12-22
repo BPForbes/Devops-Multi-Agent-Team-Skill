@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url'
 
 import { assignWork } from './devops-board.mjs'
 import { DASHBOARD_FILE } from './devops-dashboard.mjs'
-import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
+import { LOOP_FILE } from './devops-loop.mjs'
 import {
   GOAL, GOAL_B, ORCHESTRATION, SEAT, TEAM, call, makeProject, personCall, readBoard, readLog,
-  refuses, signGoals,
+  refuses, seedLoop, signGoals,
 } from './devops-acceptance-fixture.mjs'
 import {
   boardChange, draftChange, inputFor, readDraft, runWord, wordInput,
@@ -205,17 +205,9 @@ test('a lead who is also an assignee comments as the lead, with every kind', () 
   assert.equal(stamped(dest, SEAT.lead, { kind: 'review' }), 'lead')
 })
 
-/** The loop file of a running sprint loop, as the acceptance e2e writes it. */
-function startLoopFile(dest) {
-  const sprint = Object.keys(readBoard(dest).sprints)[0]
-  const loop = recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),
-    { sprint, carry: {}, scopes: {}, deferred: [] })
-  fs.writeFileSync(path.join(dest, LOOP_FILE), JSON.stringify(loop))
-}
-
 test('duty assign and the advance share one lending path; seats come back in their role', () => {
   const { dest } = makeProject()
-  startLoopFile(dest)
+  seedLoop(dest)
   const first = call(dest, 'duty', ORCHESTRATION, { assign: true })
   assert.ok(first.assigned.some(entry => entry.seat === SEAT.idle))
   const again = call(dest, 'duty', ORCHESTRATION, { assign: true })
@@ -239,13 +231,13 @@ function settleWork(dest) {
 
 test('advance does not lend once the client is satisfied, and says no idle seat it lent', () => {
   const { dest } = makeProject()
-  startLoopFile(dest)
+  seedLoop(dest)
   const waiting = call(dest, 'advance', ORCHESTRATION, {})
   assert.equal(waiting.action, 'wait')
   assert.ok(waiting.busy.length > 0, 'the idle seat was lent work')
   assert.ok(!waiting.idle.includes(SEAT.idle), 'the step lists the seats idle after lending')
   const done = makeProject()
-  startLoopFile(done.dest)
+  seedLoop(done.dest)
   const file = path.join(done.dest, LOOP_FILE)
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')),
     state: 'satisfied' }))
@@ -266,7 +258,7 @@ test('advance does not lend once the client is satisfied, and says no idle seat 
 
 test('a lending error does not undo the advance: busyError is returned and logged', () => {
   const { dest } = makeProject()
-  startLoopFile(dest)
+  seedLoop(dest)
   // The dashboard cannot be written: the lending change fails after the step.
   const shown = path.join(dest, DASHBOARD_FILE)
   fs.rmSync(shown)
@@ -282,7 +274,7 @@ test('a lending error does not undo the advance: busyError is returned and logge
 
 test('the registry of seats is read from the project, never from a word\'s input', () => {
   const { dest } = makeProject()
-  startLoopFile(dest)
+  seedLoop(dest)
   const planted = [{ agent: 'agent-0a0a0a', team: 'team-000001', teams: ['team-000001'],
     roles: ['coder'], lead: false }]
   call(dest, 'duty', ORCHESTRATION, { assign: true, known: planted })
@@ -308,7 +300,7 @@ test('only the loop-advance word lends seats from the loop; lendSeats is the one
 
 test('a satisfied loop does not allocate a waiting steering draft on advance', () => {
   const { dest } = makeProject()
-  startLoopFile(dest)
+  seedLoop(dest)
   const file = path.join(dest, LOOP_FILE)
   fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')),
     state: 'satisfied' }))
@@ -324,7 +316,7 @@ test('a satisfied loop does not allocate a waiting steering draft on advance', (
 
 test('S-44: the satisfied word is refused while the check ledger is red', () => {
   const { dest } = makeProject()
-  startLoopFile(dest)
+  seedLoop(dest)
   const ledger = path.join(dest, 'devops-skill', 'thoughts', 'non-final', 'check-ledger.md')
   fs.mkdirSync(path.dirname(ledger), { recursive: true })
   fs.writeFileSync(ledger,
