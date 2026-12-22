@@ -689,14 +689,15 @@ async function noJudgingTeam(edit = () => {}) {
 
 const JUDGE_JOBS = ['reviewer', 'qa', 'security']
 const ITEM = 'item-3c9e41'
-const sendTo = (dest, kind, [from, fromTeam], [to, toTeam]) => callOnce(dest, from, 'handoff_send', {
-  caller: from,
-  payload: makeHandoff(kind, {
-    item: ITEM, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
-    reason: 'no other team is available', created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
-    ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
-  }),
-})
+const sendTo = (dest, kind, [from, fromTeam], [to, toTeam]) =>
+  callOnce(dest, from, 'handoff_send', {
+    caller: from,
+    payload: makeHandoff(kind, {
+      item: ITEM, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
+      reason: 'no other team is available', created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
+      ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
+    }),
+  })
 
 /** Orchestration gives the fallback judge its row for `job`, and the seat accepts it. */
 async function takesJob(dest, job) {

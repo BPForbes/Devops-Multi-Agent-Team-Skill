@@ -4,15 +4,14 @@ import path from 'node:path'
 import test from 'node:test'
 
 import {
-  GOAL, GOAL_B, GOAL_C, LEAD_AND_CODER as SEATS, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM,
-  call, makeProject, seededBoard as seeded, withOpenWork,
+  GOAL, GOAL_B, GOAL_C, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM,
+  call, makeProject, seedLoop, seededBoard as seeded, withOpenWork,
 } from './devops-acceptance-fixture.mjs'
 import { briefSliceFor, teamPlan } from './devops-autopilot.mjs'
-import { emptyBoard, normalizeBoard } from './devops-board.mjs'
+import { BOARD_FILE, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { meetingBrief, replanWidest, widestOpenItem } from './devops-brief.mjs'
 import { storeEstimate } from './devops-budget.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
-import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import {
   commitChance, calibrationFor, estimateOf, gateCost, goalBudget, itemEstimate, pert, rangeOf,
   sharedSeatBound,
@@ -20,7 +19,7 @@ import {
 import {
   boardChange, openSprint, presenceTick, readBoard, readLoop, runWord,
 } from './devops-orchestrate.mjs'
-import { tempDir } from './devops-test-tmp.mjs'
+import { put, tempDir } from './devops-test-tmp.mjs'
 
 const AT = '2026-01-01T00:00:00.000Z'
 const OWNER = SEAT.coder
@@ -187,16 +186,8 @@ test('S-70: a later board_create_sprint is recorded on the loop and the team pla
   const board = normalizeBoard(emptyBoard())
   board.sprints[first] = { name: 'S1', status: 'active', opened: AT, weeks: 1, goals: [] }
   board.allocations[first] = { teams: [{ team: TEAM, lead: SEAT.lead, goals: [] }] }
-  fs.mkdirSync(path.join(dest, 'devops-skill', 'thoughts', 'non-final'), { recursive: true })
-  fs.writeFileSync(
-    path.join(dest, 'devops-skill', 'thoughts', 'non-final', 'board.json'),
-    JSON.stringify(board),
-  )
-  const loop = recordAllocation(startLoop({ ba: SEAT.ba, at: AT }), {
-    sprint: first, carry: {}, scopes: {}, deferred: [],
-  })
-  fs.mkdirSync(path.join(dest, '.devops'), { recursive: true })
-  fs.writeFileSync(path.join(dest, LOOP_FILE), JSON.stringify(loop))
+  put(dest, BOARD_FILE, board)
+  seedLoop(dest, first)
 
   const opened = openSprint(dest, { name: 'S2', weeks: 1 })
   const after = readLoop(dest)
