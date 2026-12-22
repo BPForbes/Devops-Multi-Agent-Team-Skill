@@ -9,9 +9,7 @@ import {
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
-  calibrationFor, capacityRecord, closedItems, focusFactor, measuredRho, planningCommit,
-  rangeMultipliers, refinedRanges, sharedGoals, splitCutoff, spreadOf, sprintCheck,
-  sprintScoresOf, velocityOf,
+  Calibration, SprintCheck, planningCommit, refinedRanges, sharedGoals, spreadOf,
 } from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
@@ -302,10 +300,8 @@ function commitOf(board, meeting, goals, { estimates, confidence }) {
   if (held?.record === undefined) return {}
   need(estimates === undefined || (Array.isArray(estimates)
     && estimates.every(e => goals.includes(e?.goal))), 'estimates name chosen goals')
-  const closed = closedItems(board)
-  const multipliers = rangeMultipliers(closed)
   // The correlation replaces the default (none) once enough sprints measure it.
-  const rho = measuredRho(closed)
+  const { multipliers, measuredRho: rho } = new Calibration(board)
   const plan = {
     capacity: held.record, goals, multipliers, rho, confidence,
     estimates: refinedRanges(board, goals, estimates),
@@ -323,11 +319,7 @@ function capacity(next, meeting, record, { seats }) {
   need(Array.isArray(seats) && seats.length > 0,
     'the capacity meeting needs the team\'s seats from its team file')
   need(seats.some(seat => seat.role === 'lead'), 'the team\'s lead is one of its seats')
-  const out = capacityRecord({
-    seats, focus: focusFactor(next, { team: meeting.team }),
-    velocity: velocityOf(next, meeting.team),
-    shared: sharedGoals(next, meeting.sprint, meeting.team),
-  })
+  const out = new Calibration(next, meeting).capacityRecord(seats)
   return { board: next, record: { ...out, ...baField(record) } }
 }
 
@@ -610,7 +602,7 @@ function refinement(next, meeting, record, options) {
     Object.assign(row, fields, { points: item.points, refined_at: meeting.held_at })
     if (filled(item.notes)) row.notes = String(item.notes).trim()
   }
-  const cutoff = splitCutoff(closedItems(next)).value
+  const cutoff = new Calibration(next).splitCutoff.value
   const refined = items.map(i => ({
     goal: i.goal, points: i.points, priority: i.priority, ...spreadOf(i, cutoff),
   }))
@@ -837,13 +829,13 @@ function returnToBacklog(next, goal, { at, from }) {
 function retro(next, meeting, record) {
   const actions = texts(record.actions ?? [], 'actions')
   need(actions.length > 0, 'a retrospective agrees one improvement or more')
-  const where = { team: meeting.team, sprint: meeting.sprint }
+  const check = new SprintCheck(next, meeting)
   const outcome = {
     wentWell: texts(record.wentWell ?? [], 'wentWell'),
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
-    measured: calibrationFor(next, where), check: sprintCheck(next, where),
-    ...sprintScoresOf(next, where),
+    measured: new Calibration(next, meeting).estimate(), check: check.estimate(),
+    ...check.scores(),
   }
   const row = next.sprints[meeting.sprint]
   row.team_closed = { ...(row.team_closed ?? {}), [meeting.team]: meeting.held_at }
@@ -2186,7 +2178,7 @@ export function agendaOf(board, { kind, sprint, team }) {
     daily: () => dailyAgenda(next, where),
     refinement: () => refinementAgenda(next, where),
     review: () => ({ done: doneGoals(next, sprint) }),
-    retro: () => ({ done: doneGoals(next, sprint), ...sprintScoresOf(next, where) }),
+    retro: () => ({ done: doneGoals(next, sprint), ...new SprintCheck(next, where).scores() }),
   }
   return AGENDA[kind]?.() ?? {}
 }

@@ -11,13 +11,10 @@ import { isCrossTeam, isLend } from './devops-handoff.mjs'
 import { gates, handoffRange, receivingEstimate } from './devops-receive.mjs'
 import { budgetOf } from './devops-budget.mjs'
 import {
-  EFFICIENCY_FLOOR, bandOf, boxConfidence, boxOf, calibrationFor, capacityFor,
-  capacityLeft, capacityRecord, closedItems, commitChance, deliveredPoints,
-  efficiency as efficiencyAt, estimateOf,
-  farFromPeers, focusFactor, gateCost, goalBudget, isFlat, itemEstimate, measuredRho,
-  mvtPoint, oversizedGoals, planningCommit, COMMIT_CONFIDENCE, pert, pointsOf,
-  rangeMultipliers, rangeOf, refinedRanges, sharedGoals, sharedSeatBound, splitCutoff,
-  sprintCheck, sprintScoresOf, suggest, teamIn, velocityOf, roundTo,
+  COMMIT_CONFIDENCE, Calibration, Capacity, ConfidenceBox, SprintCheck, StopRule, bandOf,
+  boxOf, closedItems, deliveredPoints, estimateOf, farFromPeers, focusFactor, gateCost,
+  goalBudget, oversizedGoals, pert, planningCommit, pointsOf, rangeOf, refinedRanges, roundTo,
+  sharedGoals, sharedSeatBound, suggest, teamIn, velocityOf,
 } from './math-engine/index.mjs'
 import { pointsForTicks } from './devops-clock.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
@@ -29,12 +26,9 @@ const heldRecord = (board, { sprint, team }, kind) =>
   heldMeetings(board, { sprint, team, kinds: [kind] })[0]?.record ?? null
 
 /** What the capacity record would hold for `seats` today; null with no seats. */
-function capacityPreview(board, { sprint, team }, seats) {
+function capacityPreview(board, where, seats) {
   if (!Array.isArray(seats) || seats.length === 0) return null
-  const record = capacityRecord({
-    seats, focus: focusFactor(board, { team }), velocity: velocityOf(board, team),
-    shared: sharedGoals(board, sprint, team),
-  })
+  const record = new Calibration(board, where).capacityRecord(seats)
   const { raw_points: raw, capacity_points: capacity, sigma_c: sigma } = record
   return {
     raw_points: raw, capacity_points: capacity, sigma_c: sigma,
@@ -45,18 +39,6 @@ function capacityPreview(board, { sprint, team }, seats) {
 
 /** The confidence at the low end of the MVT window: the 50% budget. */
 const WINDOW_LOW_CONFIDENCE = 0.5
-
-/**
- * S-62: the MVT point of a box over [low, high] (the 50% and 85% budgets),
- * else over [0, buffer_limit] when that window holds none; null when neither
- * does. A goal is past_stop when its next point buys under EFFICIENCY_FLOOR.
- */
-export function stopOf(box, { low, high, buffer_limit: limit, efficiency }) {
-  // A certain size is a step: no window has a point where buffer stops paying.
-  const windows = isFlat(box) ? [] : [[low, high], [0, limit]].filter(([lo, hi]) => hi > lo)
-  const found = windows.map(([lo, hi]) => mvtPoint(lo, hi, box).c).find(c => c !== undefined)
-  return { mvt_point: found ?? null, past_stop: efficiency < EFFICIENCY_FLOOR }
-}
 
 /** The budget the planning meeting stored for `goal`, if it was held with one. */
 const storedBudget = (board, where, goal) =>
@@ -85,11 +67,11 @@ function stopFigures(board, where, goal, multipliers) {
   const range = rangeFor(board, where, goal, multipliers)
   const budget = goalBudget(range)
   const used = storedBudget(board, where, goal) ?? budget
-  const box = boxOf(range)
+  const rule = new StopRule(boxOf(range))
   const set = workBudgetOf(board, goal)
-  const efficiency = set > 0 ? efficiencyAt(set, box) : used.efficiency
-  const window = { low: capacityFor(WINDOW_LOW_CONFIDENCE, box), high: budget.budget }
-  const stop = stopOf(box, { ...window, ...used, efficiency })
+  const efficiency = set > 0 ? rule.efficiencyAt(set) : used.efficiency
+  const window = { low: rule.capacityFor(WINDOW_LOW_CONFIDENCE), high: budget.budget }
+  const stop = rule.stopAt({ ...window, ...used, efficiency })
   // A set budget is past the stop only above the limit: a small one is not.
   const past = set > 0 ? set > used.buffer_limit : stop.past_stop
   return {
@@ -170,14 +152,15 @@ const loggedPoints = (open, onClock) => open.reduce((sum, [work, { low, likely, 
  * K from the clock has lost the ticks logged on open items, so `logged` is
  * added back: the same as taking it off R.
  */
-function capacityLeftOf(board, where, record, { position, logged }) {
+function capacityLeftOf(board, where, held, { position, logged }) {
+  const { record } = held
   const fallback = (record.plan_points ?? record.capacity_points)
     - deliveredPoints(board, where.sprint, where.team)
   const seats = record.seats ?? []
   const usable = seats.length > 0 && clockFits(board, where.sprint, position)
     && Number.isFinite(record.f)
   if (!usable) return fallback
-  const left = capacityLeft({ seats, f: record.f }, position)
+  const left = held.left(position)
   return Number.isFinite(left) ? left + logged : fallback
 }
 
@@ -204,12 +187,10 @@ function chanceToFinish(board, where, { seats, position, onClock, extra = 0 }) {
   const own = open.map(([, estimate]) => estimate)
   const items = [...own, ...handoffItems(board, where.team)]
   if (record === null || items.length === 0) return null
-  const rho = measuredRho(closedItems(board)) ?? 0
-  const logged = loggedPoints(open, onClock)
-  const capacity = capacityLeftOf(board, where, record, { position, logged })
-  const { pr_fits: fits, z } = commitChance({
-    capacity: capacity + extra, sigmaC: record.sigma_c ?? 0, items, rho,
-  })
+  const rho = new Calibration(board).measuredRho
+  const held = new Capacity({ ...record, sigma_c: record.sigma_c ?? 0 })
+  const left = capacityLeftOf(board, where, held, { position, logged: loggedPoints(open, onClock) })
+  const { pr_fits: fits, z } = held.commitChance(items, { points: left + extra, rho })
   return { percent: percentOf(fits), z: Number.isFinite(z) ? roundTo(z) : null }
 }
 
@@ -262,12 +243,11 @@ const overBudgetOf = (board, team) => Object.entries(board.assignments)
  * The commit block planning would store for the team's open goals now, with
  * their refined or cold-start ranges; null once planning is held, or with no capacity.
  */
-function commitPreview(board, where, multipliers) {
+function commitPreview(board, where, { multipliers, measuredRho: rho }) {
   const capacity = heldRecord(board, where, 'capacity')
   const goals = openGoals(board, where)
   if (capacity === null || goals.length === 0) return null
   if (heldRecord(board, where, 'planning') !== null) return null
-  const rho = measuredRho(closedItems(board))
   const estimates = refinedRanges(board, goals)
   const { budgets, ...commit } = planningCommit(board, {
     capacity, goals, estimates, multipliers, rho,
@@ -306,18 +286,18 @@ function sizedRanges(board, where, multipliers) {
  */
 export function goalConfidence(given) {
   const board = normalizeBoard(given)
-  const multipliers = rangeMultipliers(closedItems(board))
+  const { multipliers } = new Calibration(board)
   return activeGoals(board).filter(([, goal]) => goal.points !== undefined).map(([id, goal]) => {
     const where = { sprint: goal.sprint, team: teamRowOf(board, id)?.team }
     const range = rangeFor(board, where, id, multipliers)
-    const box = boxOf(range)
+    const box = new ConfidenceBox(boxOf(range))
     const set = workBudgetOf(board, id)
-    const budget = set > 0 ? set : goalBudget(range).budget
-    const { center, low, high } = boxConfidence(budget, box)
+    const budget = set > 0 ? set : box.capacityFor(COMMIT_CONFIDENCE)
+    const { center, low, high } = box.at(budget)
     return {
       goal: id, ...spreadFigures(range), budget: roundTo(budget), set: set > 0,
       percent: percentOf(center), floor: percentOf(low), ceiling: percentOf(high),
-      efficiency: roundTo(efficiencyAt(budget, box)),
+      efficiency: roundTo(box.efficiencyAt(budget)),
     }
   })
 }
@@ -334,17 +314,18 @@ const BRIEFS = {
     f: focusFactor(board, where), velocity: velocityOf(board, where.team),
     record: capacityPreview(board, where, seats),
     oversized: oversizedGoals(board, openGoals(board, where),
-      rangeMultipliers(closedItems(board)), refinedRanges(board, openGoals(board, where))),
+      new Calibration(board).multipliers, refinedRanges(board, openGoals(board, where))),
   }),
   planning(board, where) {
-    const multipliers = rangeMultipliers(closedItems(board))
+    const measured = new Calibration(board)
+    const { multipliers } = measured
     const capacity = heldRecord(board, where, 'capacity')
     const sized = sizedRanges(board, where, multipliers)
     return {
       capacity, multipliers,
       goals: candidates(board, where, multipliers),
       commit: heldRecord(board, where, 'planning')?.commit ?? null,
-      commit_preview: commitPreview(board, where, multipliers),
+      commit_preview: commitPreview(board, where, measured),
       buffer: bufferPlan(sized), simulated: simulatedCommit(board, capacity, sized),
     }
   },
@@ -361,16 +342,20 @@ const BRIEFS = {
       next_point: nextPointOf(board, where, options, finish),
     }
   },
-  refinement: (board, where) => ({
-    split_cutoff: splitCutoff(closedItems(board)),
-    far_from_estimate: sprintScoresOf(board, where).far_from_estimate,
-    far_from_peers: teamFlags(board, where), widest_first: openSideWork(board),
-    refine_first: refineFirst(sizedRanges(board, where, rangeMultipliers(closedItems(board)))),
-  }),
+  refinement(board, where) {
+    const { splitCutoff, multipliers } = new Calibration(board)
+    return {
+      split_cutoff: splitCutoff,
+      far_from_estimate: new SprintCheck(board, where).scores().far_from_estimate,
+      far_from_peers: teamFlags(board, where), widest_first: openSideWork(board),
+      refine_first: refineFirst(sizedRanges(board, where, multipliers)),
+    }
+  },
   review: (board, where) => ({ closed: closedScores(board, where) }),
   retro: (board, where, { effort }) => ({
-    measured: calibrationFor(board, where), far_from_peers: teamFlags(board, where),
-    check: sprintCheck(board, where), effort_by_job: effortByJob(board, effort ?? []),
+    measured: new Calibration(board, where).estimate(), far_from_peers: teamFlags(board, where),
+    check: new SprintCheck(board, where).estimate(),
+    effort_by_job: effortByJob(board, effort ?? []),
   }),
 }
 
@@ -461,10 +446,11 @@ export function weighBlockers(given, { sprint, team, ...options }, blockers) {
   const board = normalizeBoard(given)
   const percent = chanceToFinish(board, { sprint, team }, options)?.percent
   const finish = percent === undefined ? null : percent / PERCENT
+  const measured = new Calibration(board)
   return blockers.map(blocker => {
     const goal = board.assignments[blocker.item]?.goal ?? blocker.item
     const waiting = waitingTeams(board, { sprint, team }, goal)
-    const te = itemEstimate(board, blocker.item)?.te ?? null
+    const te = measured.itemEstimate(blocker.item)?.te ?? null
     const { gate_chance: gate, cost } = gateCost({ te, finish, waits: waiting.length > 0 })
     return {
       ...blocker, waiting, te: te === null ? null : roundTo(te),

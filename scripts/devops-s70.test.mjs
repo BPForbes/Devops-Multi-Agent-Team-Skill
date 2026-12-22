@@ -13,7 +13,7 @@ import { meetingBrief, replanWidest, widestOpenItem } from './devops-brief.mjs'
 import { storeEstimate } from './devops-budget.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import {
-  commitChance, calibrationFor, estimateOf, gateCost, goalBudget, itemEstimate, pert, rangeOf,
+  Calibration, commitChance, estimateOf, gateCost, goalBudget, pert, rangeOf,
   sharedSeatBound,
 } from './math-engine/index.mjs'
 import {
@@ -58,7 +58,7 @@ test('S-70: the same brief gives the same numbers as the engine', () => {
   assert.ok(Math.abs(row.efficiency - budget.efficiency) < 1e-9)
 
   const retro = meetingBrief(board, { kind: 'retro', sprint, team: TEAM })
-  assert.deepEqual(retro.measured, calibrationFor(board, { sprint, team: TEAM }))
+  assert.deepEqual(retro.measured, new Calibration(board, { sprint, team: TEAM }).estimate())
 })
 
 test('S-70: a daily with a falling chance re-plans the widest open item', () => {
@@ -334,6 +334,7 @@ test('S-70: the planning brief previews the commit chance, with TE and sigma per
 })
 
 test('S-70: itemEstimate reads the budget, the newest given range, then the points', () => {
+  const itemEstimate = (from, id) => new Calibration(from).itemEstimate(id)
   const board = normalizeBoard(emptyBoard())
   board.goals[GOAL] = { points: 4 }
   board.goals[GOAL_B] = {}
