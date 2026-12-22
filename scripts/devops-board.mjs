@@ -889,14 +889,6 @@ export function blameFor(board, { goal } = {}) {
   return goal === undefined ? entries : entries.filter(entry => entry.goal === goal)
 }
 
-export function blameCounts(board) {
-  const counts = {}
-  for (const entry of normalizeBoard(board).blame) {
-    counts[entry.blamed.agent] = (counts[entry.blamed.agent] ?? 0) + 1
-  }
-  return counts
-}
-
 export const THREAD_KINDS = Object.freeze(['discussion', 'checkin', 'bug', 'repro', 'review'])
 
 export const SYSTEM_SPEAKERS = Object.freeze({ orch: 'orchestration', client: 'client' })
