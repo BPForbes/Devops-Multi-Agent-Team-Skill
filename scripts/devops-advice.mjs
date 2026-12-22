@@ -2,7 +2,7 @@
 // model the asking seat consults itself, not a seat. It gets a brief by
 // reference (ids and results) and returns options Y1 to Yn, never a
 // replacement solution.
-import { openBlocker } from './devops-blockers.mjs'
+import { openBlocker, withBlocker } from './devops-blockers.mjs'
 import { filled, need } from './devops-store.mjs'
 
 export const MAX_OPTIONS = 5
@@ -34,7 +34,7 @@ export function requestConsult(state, { id, by, reviewer = false, stalled = fals
     tried: tried(blocker).map(s => ({ solution: s.id, source: s.source, result: s.result })),
   }
   const advice = { state: 'asked', model, asked_by: by, asked: at, brief }
-  return { state: { blockers: { ...state.blockers, [id]: { ...blocker, advice } } }, brief }
+  return { state: withBlocker(state, { ...blocker, advice }), brief }
 }
 
 const optionProblems = options => {
@@ -54,14 +54,10 @@ export function recordAdvice(state, { id, options, at }) {
   optionProblems(options)
   const named = options.map((option, i) => ({ id: `Y${i + 1}`, text: option.text.trim() }))
   const advice = { ...blocker.advice, state: 'unsigned', options: named, answered: at }
-  return { blockers: { ...state.blockers, [id]: { ...blocker, advice } } }
+  return withBlocker(state, { ...blocker, advice })
 }
 
 const DECISIONS = ['sign', 'decline']
-
-const withAdvice = (state, blocker, advice) => ({
-  blockers: { ...state.blockers, [blocker.id]: { ...blocker, advice } },
-})
 
 const adviceOf = (state, id, wanted) => {
   const blocker = openBlocker(state, id)
@@ -75,7 +71,8 @@ export function leadAdvice(state, { id, by, decision, at }) {
   need(DECISIONS.includes(decision), `the lead ${DECISIONS.join(' or ')}s`)
   const blocker = adviceOf(state, id, 'unsigned')
   const next = decision === 'sign' ? 'lead-signed' : 'declined'
-  return withAdvice(state, blocker, { ...blocker.advice, state: next, lead: { by, decision, at } })
+  const advice = { ...blocker.advice, state: next, lead: { by, decision, at } }
+  return withBlocker(state, { ...blocker, advice })
 }
 
 /**
@@ -89,10 +86,6 @@ export function baAdvice(state, { id, by, option, fits, note, at }) {
   need(filled(note), 'the check says why it fits or does not')
   const check = { by, option, fits, note: note.trim(), at }
   const next = fits ? 'signed' : 'declined'
-  return withAdvice(state, blocker, { ...blocker.advice, state: next, ba: check,
-    ...(fits ? { chosen: option } : {}) })
+  const advice = { ...blocker.advice, state: next, ba: check, ...(fits ? { chosen: option } : {}) }
+  return withBlocker(state, { ...blocker, advice })
 }
-
-/** The chosen option once both have signed; unsigned advice yields nothing. */
-export const usableAdvice = blocker => (blocker.advice?.state === 'signed'
-  ? blocker.advice.options.find(o => o.id === blocker.advice.chosen) : undefined)
