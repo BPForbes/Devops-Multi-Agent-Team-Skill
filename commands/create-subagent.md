@@ -10,8 +10,8 @@ Also: `create a subagent`, `spawn`, the host's subagent tool (Cursor `Task`, Cla
 Spawn specialized roles. They run **asynchronously in pods**, not a linear queue.
 
 1. Use the host's subagent tool with the matching agent: `../agents/devops-*.md`
-   (Claude Code; agent teams are on after setup), `.cursor/agents/` (Cursor) or
-   `.codex/agents/*.toml` (Codex). All are generated from `roles/roles.json`;
+   (Claude Code and Cursor, which load them as a plugin; agent teams are on after
+   setup in Claude Code) or `.codex/agents/*.toml` (Codex). All are generated from `roles/roles.json`;
    the table below is too (`node scripts/sync-agents.mjs`).
 2. Default `run_in_background: true` and agent `is_background: true`.
    Launch a whole pod in one turn (research, review, qa, …). Each role

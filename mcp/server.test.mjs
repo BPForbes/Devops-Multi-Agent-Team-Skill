@@ -139,12 +139,13 @@ test('chat flow: detect, plan writes nothing, apply writes, gitignore is in plac
     assert.ok(detected.services.some(s => s.id === 'docker'))
     assert.equal(detected.gitignoreOk, false)
 
-    const plan = (await c.call('install_devops_team', { target: 'claude' })).json()
+    const plan = (await c.call('install_devops_team', { target: 'claude', copy: true })).json()
     assert.equal(plan.dryRun, true)
     assert.ok(plan.created.length > 20)
     assert.ok(!fs.existsSync(path.join(root, '.devops')), 'a plan writes nothing')
 
-    const applied = (await c.call('install_devops_team', { target: 'claude', apply: true })).json()
+    const chosen = { target: 'claude', copy: true, apply: true }
+    const applied = (await c.call('install_devops_team', chosen)).json()
     assert.equal(applied.dryRun, false)
     assert.ok(fs.existsSync(path.join(root, '.devops/project.md')))
     assert.ok(fs.existsSync(path.join(root, '.claude/skills/devops-multi-agent-team/SKILL.md')))

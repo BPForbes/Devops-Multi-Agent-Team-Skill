@@ -1,0 +1,16 @@
+{
+  "name": "devops-multi-agent-team",
+  "description": "DevOps multi-agent team: skill, agents and commands. Rules, hooks and the MCP server come from the project's .cursor/ folder.",
+  "author": {
+    "name": "bpforbes"
+  },
+  "license": "MIT",
+  "skills": "./skills/",
+  "agents": "./agents/",
+  "commands": "./commands/",
+  "rules": [],
+  "hooks": {
+    "version": 1,
+    "hooks": {}
+  }
+}

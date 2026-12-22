@@ -1,6 +1,11 @@
 {
   "version": 1,
   "hooks": {
+    "workspaceOpen": [
+      {
+        "command": "node scripts/devops-plugin-dir.mjs"
+      }
+    ],
     "stop": [
       {
         "command": "node scripts/devops-effort.mjs hook"
@@ -19,7 +24,8 @@
     "beforeShellExecution": [
       {
         "command": "node scripts/devops-push-gate.mjs hook",
-        "matcher": "git|push"
+        "matcher": "git|push",
+        "failClosed": true
       }
     ]
   }
