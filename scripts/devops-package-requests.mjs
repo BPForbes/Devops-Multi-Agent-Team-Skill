@@ -108,7 +108,3 @@ export function installResult(state, { id, result, note, at }) {
   }
   return out
 }
-
-/** Whether a package may be installed now: only an approved request allows it. */
-export const mayInstall = (state, name) => Object.values(state.requests)
-  .some(r => r.name === name && ['approved', 'installing'].includes(r.state))

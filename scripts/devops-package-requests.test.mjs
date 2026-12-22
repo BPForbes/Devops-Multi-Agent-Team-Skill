@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  clientOverride, emptyRequests, installResult, leadDecision, mayInstall, pendingInstalls,
+  clientOverride, emptyRequests, installResult, leadDecision, pendingInstalls,
   requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
 import { counterMint } from './devops-test-tmp.mjs'
@@ -29,6 +29,7 @@ const approved = () => {
   return { id, state: leadDecision(state, { id, goal: GOAL, by: LEAD, decision: 'needed',
     at: AT }).state }
 }
+const start = (state, id) => installResult(state, { id, result: 'started', at: AT })
 
 test('a request names the package and why, once', () => {
   const { state, id } = requested()
@@ -43,14 +44,14 @@ test('Security scans first: the lead cannot decide before a clear scan', () => {
   const { state, id } = requested()
   assert.throws(() => leadDecision(state, { id, goal: GOAL, by: LEAD, decision: 'needed', at: AT }),
     /after a clear scan/)
-  assert.equal(mayInstall(state, 'zod'), false)
+  assert.throws(() => start(state, id), /only once it is approved/)
 })
 
 test('a clear scan and a lead who needs it approve the install', () => {
   const { id, state } = approved()
   assert.equal(state.requests[id].state, 'approved')
   assert.deepEqual(pendingInstalls(state).map(r => r.id), [id])
-  assert.equal(mayInstall(state, 'zod'), true)
+  assert.equal(start(state, id).request.state, 'installing')
 })
 
 test('a flagged scan or a lead who does not need it refuses the package', () => {
@@ -61,9 +62,7 @@ test('a flagged scan or a lead who does not need it refuses the package', () => 
   const refused = leadDecision(clear.state, { id: clear.id, goal: GOAL, by: LEAD,
     decision: 'not-needed', at: AT })
   assert.equal(refused.request.refusedBy, 'lead')
-  assert.equal(mayInstall(refused.state, 'zod'), false)
-  assert.throws(() => installResult(refused.state, { id: clear.id, result: 'started', at: AT }),
-    /only once it is approved/)
+  assert.throws(() => start(refused.state, clear.id), /only once it is approved/)
 })
 
 test('only the client\'s override allows a refused package', () => {
