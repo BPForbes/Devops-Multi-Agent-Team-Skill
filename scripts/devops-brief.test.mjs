@@ -5,10 +5,31 @@ import {
   LEAD_AND_CODER as SEATS, SEAT, TEAM, seededBoard as seeded, withOpenWork,
 } from './devops-acceptance-fixture.mjs'
 import { meetingBrief, replanWidest, stopOf, widestOpenItem } from './devops-brief.mjs'
-import { commitChance, goalBudget, pert } from './devops-capacity.mjs'
-import { boxOf, capacityFor, mvtPoint, rangeOf } from './devops-confidence.mjs'
+import {
+  boxOf, capacityFor, commitChance, goalBudget, mvtPoint, pert, rangeOf,
+} from './math-engine/index.mjs'
 import { MEETING_KINDS } from './devops-scrum.mjs'
-import { readBoard } from './devops-orchestrate.mjs'
+
+/** The planning record that gives `goal` the estimate `range`, and no work rows. */
+function withEstimate(board, sprint, goal, range) {
+  const record = { estimates: [{ goal, ...range }] }
+  board.meetings = { p1: { kind: 'planning', state: 'held', sprint, team: TEAM, record } }
+  board.assignments = {}
+}
+
+const goalOf = (board, sprint) =>
+  board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+
+/** A seeded board whose first TEAM goal has `points`; `row()` is its planning brief row. */
+function sizedGoal(points, range) {
+  const { board, sprint } = seeded()
+  const goal = goalOf(board, sprint)
+  board.goals[goal].points = points
+  if (range !== undefined) withEstimate(board, sprint, goal, range)
+  const row = () => meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+    .goals.find(g => g.goal === goal)
+  return { board, sprint, goal, row }
+}
 
 const FIELDS = {
   capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
@@ -44,9 +65,7 @@ test('the capacity brief previews the record for the seats given, with labelled 
 })
 
 test('S-16: the capacity brief flags a goal whose 85% budget is more than one seat can do', () => {
-  const { board, sprint } = seeded()
-  const [goal] = board.allocations[sprint].teams.find(t => t.team === TEAM).goals
-  board.goals[goal].points = 4
+  const { board, sprint, goal } = sizedGoal(4)
   assert.deepEqual(meetingBrief(board, { kind: 'capacity', sprint, team: TEAM }).oversized, [])
   board.goals[goal].points = 30
   const [row] = meetingBrief(board, { kind: 'capacity', sprint, team: TEAM }).oversized
@@ -57,9 +76,7 @@ test('S-16: the capacity brief flags a goal whose 85% budget is more than one se
 })
 
 test('the planning brief suggests a budget for each sized goal', () => {
-  const { board, sprint } = seeded()
-  const [goal] = board.allocations[sprint].teams.find(t => t.team === TEAM).goals
-  board.goals[goal].points = 4
+  const { board, sprint, goal } = sizedGoal(4)
   const brief = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
   const row = brief.goals.find(g => g.goal === goal)
   assert.deepEqual(row.suggested, { amount: 5.03, low: 2.8, high: 7 })
@@ -164,11 +181,7 @@ function windowOf(range) {
 }
 
 test('the planning brief gives the MVT point between the 50% and 85% budgets', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 5
-  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-    .goals.find(g => g.goal === goal)
+  const row = sizedGoal(5).row()
   const range = rangeOf({ likely: 5 })
   const { low, high } = windowOf(range)
   assert.equal(row.mvt_point, mvtPoint(low, high, boxOf(range)).c)
@@ -177,14 +190,11 @@ test('the planning brief gives the MVT point between the 50% and 85% budgets', (
 })
 
 test('the planning brief takes efficiency from the stored planning budget', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 5
+  const { board, sprint, goal, row: rowOf } = sizedGoal(5)
   const stored = { goal, budget: 9, efficiency: 0.4, buffer_limit: 7 }
   board.meetings = { p1: { kind: 'planning', state: 'held', sprint, team: TEAM,
     record: { commit: { budgets: [stored] } } } }
-  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-    .goals.find(g => g.goal === goal)
+  const row = rowOf()
   assert.equal(row.efficiency, 0.4)
   assert.equal(row.buffer_limit, 7)
   assert.equal(row.past_stop, true)
@@ -262,30 +272,14 @@ test('the daily chance is rounded to one decimal: not the raw value, not a whole
 })
 
 test('the commit budget leaves efficiency near 0.58, between the 0.5 floor and 0.6', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 5
-  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-    .goals.find(g => g.goal === goal)
+  const row = sizedGoal(5).row()
   assert.ok(row.efficiency > 0.58 && row.efficiency < 0.59, `${row.efficiency}`)
 })
-
-/** Holds a planning record whose estimate gives `goal` a wide range. */
-function withEstimate(board, sprint, goal, range) {
-  const record = { estimates: [{ goal, ...range }] }
-  board.meetings = { p1: { kind: 'planning', state: 'held', sprint, team: TEAM, record } }
-  board.assignments = {}
-}
 
 const WIDE = { low: 8.42, likely: 20, high: 31.58 }
 
 test('S-62: the planning brief uses the range estimate, window 20 to 24, MVT point inside', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 20
-  withEstimate(board, sprint, goal, WIDE)
-  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-    .goals.find(g => g.goal === goal)
+  const row = sizedGoal(20, WIDE).row()
   const { low, high } = windowOf(rangeOf(WIDE))
   assert.ok(Math.abs(low - 20) < 0.01 && Math.abs(high - 24) < 0.01)
   assert.equal(row.mvt_point, mvtPoint(low, high, boxOf(rangeOf(WIDE))).c)
@@ -295,12 +289,7 @@ test('S-62: the planning brief uses the range estimate, window 20 to 24, MVT poi
 })
 
 test('S-62: past_stop is true when the budget set on the work rows buys under the floor', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 20
-  withEstimate(board, sprint, goal, WIDE)
-  const brief = () => meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-    .goals.find(g => g.goal === goal)
+  const { board, goal, row: brief } = sizedGoal(20, WIDE)
   board.assignments = { w1: { goal, team: TEAM, state: 'accepted',
     budget: { unit: 'points', amount: 22 } } }
   assert.equal(brief().past_stop, false, 'inside the window')
@@ -311,15 +300,11 @@ test('S-62: past_stop is true when the budget set on the work rows buys under th
 })
 
 test('S-62: a budget far below the estimate is not past the stop', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 20
-  withEstimate(board, sprint, goal, WIDE)
+  const { board, goal, row } = sizedGoal(20, WIDE)
   const brief = amount => {
     board.assignments = { w1: { goal, team: TEAM, state: 'accepted',
       budget: { unit: 'points', amount } } }
-    return meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-      .goals.find(g => g.goal === goal)
+    return row()
   }
   for (const small of [2, 8, 12]) assert.equal(brief(small).past_stop, false, `x=${small}`)
   const limit = brief(2).buffer_limit
@@ -328,16 +313,12 @@ test('S-62: a budget far below the estimate is not past the stop', () => {
 })
 
 test('S-62: only open work rows count toward the set budget', () => {
-  const { board, sprint } = seeded()
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.goals[goal].points = 20
-  withEstimate(board, sprint, goal, WIDE)
+  const { board, goal, row: rowOf } = sizedGoal(20, WIDE)
   board.assignments = {
     w1: { goal, team: TEAM, state: 'accepted', budget: { unit: 'points', amount: 5 } },
     w2: { goal, team: TEAM, state: 'done', budget: { unit: 'points', amount: 40 } },
   }
-  const row = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
-    .goals.find(g => g.goal === goal)
+  const row = rowOf()
   assert.equal(row.set_budget, 5)
   assert.equal(row.past_stop, false)
 })

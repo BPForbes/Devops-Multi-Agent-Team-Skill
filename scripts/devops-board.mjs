@@ -3,7 +3,7 @@ import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import {
-  HANDOFF_KINDS, isCrossTeam, isLend, makeHandoffAck, validateHandoff,
+  HANDOFF_KINDS, isLend, makeHandoffAck, validateHandoff,
 } from './devops-handoff.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'

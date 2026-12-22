@@ -1,7 +1,6 @@
 // S-49: the files a person owns are written atomically, through the fileWriter
 // factory.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -15,7 +14,7 @@ import { buildMindMap, mindMapNote } from './devops-mindmap.mjs'
 import { tagHistory, versionSeen } from './devops-tags.mjs'
 import { addLocalLanguage, connectClients, install } from './devops-setup.mjs'
 import { guidance, newStory } from './devops-stories.mjs'
-import { tempDir } from './devops-test-tmp.mjs'
+import { gitRepo, tempDir } from './devops-test-tmp.mjs'
 import {
   fileWriter, writeAtomic, writeBoard, writeConfig, writeGenerated,
 } from './devops-store.mjs'
@@ -154,13 +153,7 @@ refusedWriteTests(WRITES, project)
 /** A project with one commit and a tag, for the tag history. */
 function taggedProject() {
   const dir = project()
-  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
-  git('init', '-q', '-b', 'main')
-  git('config', 'user.name', 't')
-  git('config', 'user.email', 't@t')
-  git('add', '.')
-  git('commit', '-q', '-m', 'feat: first')
-  git('tag', '-a', 'v1.0.0', '-m', 'one')
+  gitRepo(dir)('tag', '-a', 'v1.0.0', '-m', 'one')
   return dir
 }
 

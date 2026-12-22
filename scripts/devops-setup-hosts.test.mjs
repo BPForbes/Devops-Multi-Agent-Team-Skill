@@ -24,7 +24,8 @@ function project(files = {}, { commit = false } = {}) {
   }
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir })
   if (commit) {
-    execFileSync('git', ['add', '-A'], { cwd: dir })
+    // Forced: a machine-wide git ignore may name .claude/settings.local.json.
+    execFileSync('git', ['add', '-A', '-f'], { cwd: dir })
     execFileSync('git', [...WHO, 'commit', '-q', '-m', 'init'], { cwd: dir })
   }
   return dir

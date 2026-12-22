@@ -4,12 +4,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { put, tempDir, withEnv } from './devops-test-tmp.mjs'
 import {
   acceptWork, addGoal, allocatedSprintOf, assignWork, createSprint, moveGoal,
 } from './devops-board.mjs'
 import { main as chainMain } from './devops-chain.mjs'
 import { readLog } from './devops-log.mjs'
+import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
@@ -314,7 +315,6 @@ function judged(dest, goal, { security, tree }) {
   })
 }
 
-/** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
 /** The client's denial of the goal's merge report, through `devops-chain deny`. */
 export function clientDenies(dest, goal, reason) {
   chainMain(['deny', reportOf(goal), '--reason', reason, '--dest', dest], { person: true })
@@ -322,14 +322,21 @@ export function clientDenies(dest, goal, reason) {
 
 /** A seat's own Done-chain word (`devops-chain merge-deny` and so on) as DEVOPS_SEAT. */
 export function seatChain(dest, seat, args) {
-  const before = process.env.DEVOPS_SEAT
-  process.env.DEVOPS_SEAT = seat
-  try {
-    return chainMain([...args, '--dest', dest])
-  } finally {
-    if (before === undefined) delete process.env.DEVOPS_SEAT
-    else process.env.DEVOPS_SEAT = before
-  }
+  return withEnv({ DEVOPS_SEAT: seat }, () => chainMain([...args, '--dest', dest]))
+}
+
+/** Writes the file of a running loop whose one sprint is `sprint`, the board's by default. */
+export function seedLoop(dest, sprint = Object.keys(readBoard(dest).sprints)[0]) {
+  put(dest, LOOP_FILE, recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),
+    { sprint, carry: {}, scopes: {}, deferred: [] }))
+  return sprint
+}
+
+/** Writes the team file of `team`, listing `seats` as coders; returns its path in `dest`. */
+export function writeTeamFile(dest, team, seats) {
+  const file = `.devops/teams/${team}.json`
+  put(dest, file, { team, members: seats.map(agent => ({ agent, roles: ['coder'] })) })
+  return file
 }
 
 /** A held Sprint Planning of TEAM that names `ba` as its Business Analyst. */
@@ -347,6 +354,7 @@ export function planningNames(dest, ba) {
 /** The id of the merge report the fixture files for `goal`. */
 const reportOf = goal => `report-${goal.slice(-6)}`
 
+/** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
 function pushed(dest, goal, tree) {
   boardChange(dest, board => {
     board.reports[reportOf(goal)] = {

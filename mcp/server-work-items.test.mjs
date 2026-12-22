@@ -1,18 +1,15 @@
 // Acceptance: the nine MCP tools of the work-item words.
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
 
 import {
   GOAL, GOAL_B, GOAL_C, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, makeProject, patchGoal,
   readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { expectedOrder } from '../scripts/devops-clock-sprint-steps.mjs'
-import { recording } from './mcp-test-client.mjs'
+import { callOnce, openServer } from './mcp-test-client.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { BOARD_FILE } from '../scripts/devops-board.mjs'
 import { CLOCK_FILE, JOINT, indexOf, meetingsOf } from '../scripts/devops-clock.mjs'
@@ -26,7 +23,6 @@ import { ARTIFACTS, REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-r
 import { verdictGaps } from '../scripts/devops-scrum.mjs'
 import { STATUSES } from '../scripts/devops-status.mjs'
 
-const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const TOOL = Object.freeze({
   comment: 'work_comment', hours: 'work_hours', budget: 'work_budget', reassign: 'work_reassign',
   status: 'goal_status', concern: 'goal_concern', closure: 'closure_show', close: 'goal_close',
@@ -45,7 +41,6 @@ const MAX_HOURS = 24
 const MAX_TEXT = 10000
 const MAX_NOTE = 500
 const SHA = 'a'.repeat(40)
-const REQUEST_MS = 8000
 const ARGS_OF = {
   goal_concern: { goal: GOAL, kind: 'found', branch: 'b', commit: SHA },
   goal_close: { goal: GOAL },
@@ -78,64 +73,8 @@ const EXISTING_ORCHESTRATION_ONLY = {
   catalog_finalize: /x is not final/,
 }
 
-function reader(child, waiting) {
-  let buffer = ''
-  child.stdout.setEncoding('utf8')
-  child.stdout.on('data', chunk => {
-    buffer += chunk
-    for (let i = buffer.indexOf('\n'); i !== -1; i = buffer.indexOf('\n')) {
-      const line = buffer.slice(0, i)
-      buffer = buffer.slice(i + 1)
-      try {
-        const message = JSON.parse(line)
-        if (message.id !== undefined && !message.method) waiting.get(message.id)?.(message)
-      } catch {
-        waiting.get('noise')?.(line)
-      }
-    }
-  })
-}
-
-function rpcOf(child, waiting) {
-  const send = message => child.stdin.write(`${JSON.stringify(message)}\n`)
-  let id = 0
-  const rpc = (method, params) => new Promise((resolve, reject) => {
-    id += 1
-    const mine = id
-    const timer = setTimeout(() => reject(new Error(`${method} timed out`)), REQUEST_MS)
-    waiting.set(mine, message => {
-      clearTimeout(timer)
-      resolve(message)
-    })
-    send({ jsonrpc: '2.0', id: mine, method, params })
-  })
-  return { send, rpc }
-}
-
-function client(env, clientName = 'test') {
-  const child = spawn('node', [SERVER], {
-    cwd: os.tmpdir(), env: { PATH: process.env.PATH, ...recording(), ...env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  const waiting = new Map()
-  reader(child, waiting)
-  const { send, rpc } = rpcOf(child, waiting)
-  const call = async (name, args = {}) => {
-    const response = await rpc('tools/call', { name, arguments: args })
-    const text = response.result?.content?.[0]?.text ?? response.error?.message ?? ''
-    return { isError: response.result?.isError === true || response.error !== undefined, text }
-  }
-  const info = { name: clientName, version: '0' }
-  const params = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: info }
-  const close = () => child.kill()
-  return rpc('initialize', params).then(() => {
-    send({ jsonrpc: '2.0', method: 'notifications/initialized' })
-    return { rpc, call, close }
-  }, error => {
-    close()
-    throw error
-  })
-}
+/** A server started with `env` alone, no project roots unless it names them. */
+const client = (env, clientName) => openServer(undefined, undefined, { env, clientName })
 
 async function listed(env) {
   const c = await client(env)
@@ -417,16 +356,16 @@ test('a circle back: thread_open to one seat adds it and costs no ticks', async 
 test('a circle back with needs is routed by Orchestration to a seat in that job', async () => {
   const { dest } = makeProject()
   const ask = { goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'Which one?' }
-  const out = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'coder' })
+  const out = await callOnce(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'coder' })
   assert.equal(out.isError, false, out.text)
   const row = readBoard(dest).threads[JSON.parse(out.text).thread]
   assert.notEqual(row.to, SEAT.coder, 'never the asker')
   assert.equal(readBoard(dest).seatRoles[row.to].current, 'coder')
   assert.deepEqual(row.routed, { by: 'orchestration', needs: 'coder' })
   assert.ok(row.participants.includes(row.to))
-  const none = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'cleaner' })
+  const none = await callOnce(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'cleaner' })
   assert.match(none.text, /no other seat acts as cleaner/)
-  const bad = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'wizard' })
+  const bad = await callOnce(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'wizard' })
   assert.match(bad.text, /not a team job/)
 })
 
@@ -535,7 +474,6 @@ async function qaHandedToSecurity(item) {
  */
 async function signOff(dest, { name, setup, item, method }) {
   const env = { DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.security, ...setup }
-  Object.keys(env).filter(key => env[key] === undefined).forEach(key => delete env[key])
   const c = await client(env, name)
   try {
     const payload = makeHandoff('security-signoff', {
@@ -594,15 +532,6 @@ function waiveUntil(dest, at) {
   fs.writeFileSync(path.join(dest, CLOCK_FILE), JSON.stringify(state))
 }
 
-/** Runs one tool as `seat` on the project at `dest`; `{ isError, text }`. */
-async function callAs(dest, seat, name, args) {
-  let out
-  await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: seat }, async ({ c }) => {
-    out = await c.call(name, { dest, ...args })
-  })
-  return out
-}
-
 /** Names GOAL's QA and Security teams in its sprint's allocation. */
 function allocateJudges(dest) {
   boardChange(dest, board => {
@@ -627,7 +556,7 @@ async function judgedThrough(dest, item) {
       item, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
       reason: 'pass', created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
     })
-    const sent = await callAs(dest, from, 'handoff_send', { caller: from, payload })
+    const sent = await callOnce(dest, from, 'handoff_send', { caller: from, payload })
     assert.equal(sent.isError, false, sent.text)
   }
   const clear = await signOff(dest, { name: 'test', item, method: 'no host command' })
@@ -639,14 +568,14 @@ test('a newer undecided review request stops QA, Security and the pending status
   allocateJudges(dest)
   const item = 'item-3c9e41'
   const created = '2026-11-23T10:00:00Z'
-  const request = () => callAs(dest, SEAT.coder, 'handoff_send', {
+  const request = () => callOnce(dest, SEAT.coder, 'handoff_send', {
     caller: SEAT.coder,
     payload: reviewPayload({ item, created }),
   })
-  const approve = id => callAs(dest, SEAT.lead, 'handoff_lead_decide', {
+  const approve = id => callOnce(dest, SEAT.lead, 'handoff_lead_decide', {
     caller: SEAT.lead, id, decision: 'approve',
   })
-  const hop = (kind, from, fromTeam, to, toTeam) => callAs(dest, from, 'handoff_send', {
+  const hop = (kind, from, fromTeam, to, toTeam) => callOnce(dest, from, 'handoff_send', {
     caller: from,
     payload: makeHandoff(kind, {
       item, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
@@ -657,7 +586,7 @@ test('a newer undecided review request stops QA, Security and the pending status
   const toSecurity = () => hop('qa-to-security', SEAT.qa, 'team-b2b2b2', SEAT.security,
     'team-b3b3b3')
   const clear = () => signOff(dest, { name: 'claude-code', item, method: '/security-review' })
-  const status = async () => JSON.parse((await callAs(dest, ORCHESTRATION, 'goal_status', {
+  const status = async () => JSON.parse((await callOnce(dest, ORCHESTRATION, 'goal_status', {
     goal: GOAL,
   })).text).status
   const idOf = out => JSON.parse(out.text).id
@@ -681,8 +610,8 @@ test('a newer undecided review request stops QA, Security and the pending status
   assert.equal(await status(), 'testing')
   const sign = async seat => {
     const args = { caller: seat, team: TEAM, goal: GOAL }
-    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
-    return merged.isError ? merged : callAs(dest, seat, 'goal_done', args)
+    const merged = await callOnce(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    return merged.isError ? merged : callOnce(dest, seat, 'goal_done', args)
   }
   assert.equal((await sign(SEAT.coder3)).isError, false, 'the peer step')
   const done = await sign(SEAT.lead)
@@ -693,21 +622,21 @@ test('an author-lead is refused; Orchestration lends a seat that decides and sig
   const { dest } = makeProject()
   const members = [{ agent: SEAT.lead, role: 'manager' },
     ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' }))]
-  const opened = await callAs(dest, SEAT.lead, 'team_board_open', {
+  const opened = await callOnce(dest, SEAT.lead, 'team_board_open', {
     team: TEAM, caller: SEAT.lead, members,
   })
   assert.equal(opened.isError, false, opened.text)
   patchGoal(dest, GOAL, { author_agents: [SEAT.lead, SEAT.coder3] })
   const payload = reviewPayload()
-  await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
+  await callOnce(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
   const id = Object.keys(readBoard(dest).handoffs).find(key =>
     readBoard(dest).handoffs[key].payload.kind === 'coder-to-review')
-  const decide = seat => callAs(dest, seat, 'handoff_lead_decide', {
+  const decide = seat => callOnce(dest, seat, 'handoff_lead_decide', {
     caller: seat, id, decision: 'approve',
   })
   const byLead = await decide(SEAT.lead)
   assert.match(byLead.text, new RegExp(`duty_run with signer ${GOAL}`), byLead.text)
-  const lent = await callAs(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  const lent = await callOnce(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
   assert.equal(lent.isError, false, lent.text)
   const loan = readBoard(dest).seatRoles[SEAT.idle].temporary
   assert.equal(readBoard(dest).assignments[loan.work].team, TEAM)
@@ -718,8 +647,8 @@ test('an author-lead is refused; Orchestration lends a seat that decides and sig
   patchGoal(dest, GOAL, { state: 'security', signoffs: [], author_agents: [SEAT.lead] })
   const sign = async seat => {
     const args = { caller: seat, team: TEAM, goal: GOAL }
-    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
-    return merged.isError ? merged : callAs(dest, seat, 'goal_done', args)
+    const merged = await callOnce(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    return merged.isError ? merged : callOnce(dest, seat, 'goal_done', args)
   }
   const peer = await sign(SEAT.coder3)
   assert.equal(peer.isError, false, peer.text)
@@ -742,7 +671,7 @@ async function noJudgingTeam(edit = () => {}) {
   const extra = Object.values(FALLBACK).map(agent => ({ agent, role: 'coder' }))
   const members = [{ agent: SEAT.lead, role: 'manager' },
     ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' })), ...extra]
-  const opened = await callAs(dest, SEAT.lead, 'team_board_open', {
+  const opened = await callOnce(dest, SEAT.lead, 'team_board_open', {
     team: TEAM, caller: SEAT.lead, members,
   })
   assert.equal(opened.isError, false, opened.text)
@@ -760,25 +689,26 @@ async function noJudgingTeam(edit = () => {}) {
 
 const JUDGE_JOBS = ['reviewer', 'qa', 'security']
 const ITEM = 'item-3c9e41'
-const sendTo = (dest, kind, [from, fromTeam], [to, toTeam]) => callAs(dest, from, 'handoff_send', {
-  caller: from,
-  payload: makeHandoff(kind, {
-    item: ITEM, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
-    reason: 'no other team is available', created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
-    ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
-  }),
-})
+const sendTo = (dest, kind, [from, fromTeam], [to, toTeam]) =>
+  callOnce(dest, from, 'handoff_send', {
+    caller: from,
+    payload: makeHandoff(kind, {
+      item: ITEM, goal: GOAL, signedBy: from, fromAgent: from, fromTeam, toAgent: to, toTeam,
+      reason: 'no other team is available', created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
+      ...(kind === 'coder-to-review' ? { review: REVIEW_FIXTURE } : {}),
+    }),
+  })
 
 /** Orchestration gives the fallback judge its row for `job`, and the seat accepts it. */
 async function takesJob(dest, job) {
   const agent = FALLBACK[job]
-  const given = await callAs(dest, ORCHESTRATION, 'work_assign', {
+  const given = await callOnce(dest, ORCHESTRATION, 'work_assign', {
     goal: GOAL, job, agent, team: TEAM, description: `${job} of ${GOAL}`,
   })
   assert.equal(given.isError, false, given.text)
   const id = Object.entries(readBoard(dest).assignments)
     .find(([, row]) => row.agent === agent && row.job === job)[0]
-  const taken = await callAs(dest, agent, 'work_accept', { id, agent })
+  const taken = await callOnce(dest, agent, 'work_accept', { id, agent })
   assert.equal(taken.isError, false, taken.text)
 }
 
@@ -792,7 +722,7 @@ test('with no other team a same-team judge works from handoff_send to goal_done'
   assert.equal(toQa.isError, false, toQa.text)
   const toSecurity = await sendTo(dest, 'qa-to-security', own(FALLBACK.qa), own(FALLBACK.security))
   assert.equal(toSecurity.isError, false, toSecurity.text)
-  const clear = await callAs(dest, FALLBACK.security, 'handoff_send', {
+  const clear = await callOnce(dest, FALLBACK.security, 'handoff_send', {
     caller: FALLBACK.security,
     payload: makeHandoff('security-signoff', {
       item: ITEM, goal: GOAL, signedBy: FALLBACK.security, fromAgent: FALLBACK.security,
@@ -810,9 +740,9 @@ test('with no other team a same-team judge works from handoff_send to goal_done'
   assert.deepEqual(verdictGaps(readBoard(dest), readBoard(dest).goals[GOAL].sprint, GOAL), [])
   for (const seat of [SEAT.coder3, SEAT.lead]) {
     const args = { caller: seat, team: TEAM, goal: GOAL }
-    const merged = await callAs(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
+    const merged = await callOnce(dest, seat, 'goal_merge', { ...args, decision: 'ok' })
     assert.equal(merged.isError, false, merged.text)
-    const signed = await callAs(dest, seat, 'goal_done', args)
+    const signed = await callOnce(dest, seat, 'goal_done', args)
     assert.equal(signed.isError, false, signed.text)
   }
   assert.equal(readBoard(dest).goals[GOAL].state, 'done')
@@ -847,7 +777,7 @@ test('duty lends the same-team fallback, and the lent judge can act and sign', a
     for (const goal of [GOAL_B, GOAL_C]) board.goals[goal].state = 'done'
     board.goals[GOAL].state = 'review'
   })
-  const duty = await callAs(dest, ORCHESTRATION, 'duty_run', { assign: true })
+  const duty = await callOnce(dest, ORCHESTRATION, 'duty_run', { assign: true })
   assert.equal(duty.isError, false, duty.text)
   const [work, row] = Object.entries(readBoard(dest).assignments)
     .find(([, each]) => each.job === 'reviewer')
@@ -856,7 +786,7 @@ test('duty lends the same-team fallback, and the lent judge can act and sign', a
   assert.equal(readBoard(dest).seatRoles[lent].temporary.goal, GOAL)
   const request = await sendTo(dest, 'coder-to-review', [SEAT.coder, TEAM], [lent, TEAM])
   assert.equal(request.isError, false, request.text)
-  const taken = await callAs(dest, lent, 'work_accept', { id: work, agent: lent })
+  const taken = await callOnce(dest, lent, 'work_accept', { id: work, agent: lent })
   assert.equal(taken.isError, false, taken.text)
   const other = Object.values(FALLBACK).find(agent => agent !== lent)
   const passed = await sendTo(dest, 'review-to-qa', [lent, TEAM], [other, TEAM])
@@ -872,27 +802,27 @@ test('a seat lent for one goal cannot act on another; only Orchestration lends',
   const { dest } = makeProject()
   const members = [{ agent: SEAT.lead, role: 'manager' },
     ...[SEAT.coder, SEAT.coder2, SEAT.coder3].map(agent => ({ agent, role: 'coder' }))]
-  await callAs(dest, SEAT.lead, 'team_board_open', { team: TEAM, caller: SEAT.lead, members })
-  const byLead = await callAs(dest, SEAT.lead, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  await callOnce(dest, SEAT.lead, 'team_board_open', { team: TEAM, caller: SEAT.lead, members })
+  const byLead = await callOnce(dest, SEAT.lead, 'duty_run', { signer: GOAL, lend: SEAT.idle })
   assert.match(byLead.text, /Orchestration|orchestration/, byLead.text)
   assert.equal(byLead.isError, true)
-  const lent = await callAs(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
+  const lent = await callOnce(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
   assert.equal(lent.isError, false, lent.text)
   patchGoal(dest, GOAL_B, { author_agents: [SEAT.lead], state: 'security', signoffs: [] })
   const payload = reviewPayload({
     item: 'item-3c9e42', goal: GOAL_B,
     signedBy: SEAT.coder3, fromAgent: SEAT.coder3,
   })
-  await callAs(dest, SEAT.coder3, 'handoff_send', { caller: SEAT.coder3, payload })
+  await callOnce(dest, SEAT.coder3, 'handoff_send', { caller: SEAT.coder3, payload })
   const id = Object.keys(readBoard(dest).handoffs).find(key =>
     readBoard(dest).handoffs[key].payload.goal === GOAL_B
     && readBoard(dest).handoffs[key].payload.kind === 'coder-to-review')
-  const decide = await callAs(dest, SEAT.idle, 'handoff_lead_decide', {
+  const decide = await callOnce(dest, SEAT.idle, 'handoff_lead_decide', {
     caller: SEAT.idle, id, decision: 'approve',
   })
   assert.match(decide.text, /agent-10000b is not a member of team-000001/, decide.text)
   const noTeam = { caller: SEAT.idle, goal: GOAL_B, decision: 'ok' }
-  const merged = await callAs(dest, SEAT.idle, 'goal_merge', noTeam)
+  const merged = await callOnce(dest, SEAT.idle, 'goal_merge', noTeam)
   assert.match(merged.text, /is not a member of team-000001/, merged.text)
 })
 
@@ -999,14 +929,14 @@ test('a comment by a bound seat marks it active on the clock; with no clock noth
   async () => {
   const { dest } = makeProject()
   const comment = { goal: GOAL, text: 'Which parser do we keep?' }
-  const first = await callAs(dest, SEAT.coder, TOOL.comment, comment)
+  const first = await callOnce(dest, SEAT.coder, TOOL.comment, comment)
   assert.equal(first.isError, false, first.text)
   assert.equal(fs.existsSync(path.join(dest, CLOCK_FILE)), false, 'no clock file is started')
   await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
     await c.call('clock_advance', { dest, ticks: 1 })
   })
   assert.equal(readClock(dest).agents[SEAT.coder]?.active, undefined)
-  const again = await callAs(dest, SEAT.coder, TOOL.comment, comment)
+  const again = await callOnce(dest, SEAT.coder, TOOL.comment, comment)
   assert.equal(again.isError, false, again.text)
   assert.equal(readClock(dest).agents[SEAT.coder].active, readClock(dest).now - 1)
 })
@@ -1025,13 +955,13 @@ const activeOf = (dest, seat) => readClock(dest).agents[seat]?.active
 test('a thread opened and a thread reply renew the lease through the server', async () => {
   const dest = await clockedProject()
   const open = { goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'Which one?' }
-  const opened = await callAs(dest, SEAT.coder, 'thread_open', open)
+  const opened = await callOnce(dest, SEAT.coder, 'thread_open', open)
   assert.equal(opened.isError, false, opened.text)
   assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1, 'asking renews the lease')
   assert.equal(activeOf(dest, SEAT.coder2), undefined)
   const thread = JSON.parse(opened.text).thread
   const reply = { thread, agent: SEAT.coder2, body: 'The old one.' }
-  const replied = await callAs(dest, SEAT.coder2, 'thread_reply', reply)
+  const replied = await callOnce(dest, SEAT.coder2, 'thread_reply', reply)
   assert.equal(replied.isError, false, replied.text)
   assert.equal(activeOf(dest, SEAT.coder2), readClock(dest).now - 1, 'answering renews it')
 })
@@ -1040,7 +970,7 @@ test('a hand-off sent by a seat renews its lease through the server', async () =
   const dest = await clockedProject()
   const payload = reviewPayload({ toAgent: SEAT.reviewer })
   assert.equal(activeOf(dest, SEAT.coder), undefined)
-  const sent = await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
+  const sent = await callOnce(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
   assert.equal(sent.isError, false, sent.text)
   assert.equal(activeOf(dest, SEAT.coder), readClock(dest).now - 1)
 })
@@ -1055,10 +985,10 @@ test('a coder is not held by a due capacity meeting; a lead is; unbound is stric
     const strict = await c.call('clock_report', { dest, idle: true, ticks: 1 })
     assert.match(strict.text, GATE_TEXT, 'an unbound server counts every due meeting')
   })
-  const coder = await callAs(dest, SEAT.coder, 'clock_report', { work: work.main, ticks: 2 })
+  const coder = await callOnce(dest, SEAT.coder, 'clock_report', { work: work.main, ticks: 2 })
   assert.equal(coder.isError, false, coder.text)
   assert.equal(JSON.parse(coder.text).recorded, 2)
-  const lead = await callAs(dest, SEAT.lead, 'clock_report', { idle: true, ticks: 1 })
+  const lead = await callOnce(dest, SEAT.lead, 'clock_report', { idle: true, ticks: 1 })
   assert.match(lead.text, GATE_TEXT)
 })
 
@@ -1069,9 +999,10 @@ test('day 10: with the review due, finishing work passes the gate; logging new w
     await c.call('clock_advance', { dest, ticks: 1 })
   })
   waiveUntil(dest, { sprint: 1, day: 10, tick: 2 })
-  const status = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
+  const status = JSON.parse((await callOnce(dest, SEAT.coder, 'clock_status', {})).text)
   assert.deepEqual(status.due.map(m => m.kind), ['review'], 'the joint review is due')
-  const done = await callAs(dest, SEAT.coder, 'work_complete', { id: work.main, agent: SEAT.coder })
+  const finish = { id: work.main, agent: SEAT.coder }
+  const done = await callOnce(dest, SEAT.coder, 'work_complete', finish)
   assert.equal(done.isError, false, `finishing work needs no new log: ${done.text}`)
   assert.equal(readBoard(dest).assignments[work.main].state, 'done')
   const asked = {
@@ -1079,7 +1010,7 @@ test('day 10: with the review due, finishing work passes the gate; logging new w
     work_accept: { id: work.main, agent: SEAT.coder },
   }
   for (const [name, args] of Object.entries(asked)) {
-    const out = await callAs(dest, SEAT.coder, name, args)
+    const out = await callOnce(dest, SEAT.coder, name, args)
     assert.match(out.text, GATE_TEXT, `${name} waits for the review`)
   }
 })
@@ -1111,7 +1042,7 @@ function seedHeld(dest, m, n) {
 async function holdThroughMcp(dest, m, n) {
   const { id, lead } = seedHeld(dest, m, n)
   const args = { caller: lead, id, minutes: 1, attendees: [lead] }
-  const out = await callAs(dest, lead, 'meeting_hold', args)
+  const out = await callOnce(dest, lead, 'meeting_hold', args)
   assert.equal(out.isError, false, out.text)
   assert.equal(JSON.parse(out.text).clockMeeting, m.id)
 }
@@ -1139,18 +1070,23 @@ test('clock tools step a two-team sprint: meetings come due in calendar order', 
     }
   })
   assert.deepEqual(order, expectedOrder([TEAM, OTHER_TEAM]))
-  const after = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
+  const after = JSON.parse((await callOnce(dest, SEAT.coder, 'clock_status', {})).text)
   assert.equal(after.sprint, 2)
   assert.equal(after.due[0].kind, 'capacity', 'sprint 2 opens with its capacity meeting due')
 })
 
-test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
-  async () => {
-  const { dest } = makeProject()
+/** Starts the clock; the returned function reads the board and clock files as text. */
+async function clockedFiles(dest) {
   await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
     await c.call('clock_advance', { dest, ticks: 1 })
   })
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  return () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+}
+
+test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
+  async () => {
+  const { dest } = makeProject()
+  const files = await clockedFiles(dest)
   const before = files()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
     assert.equal(toolOf(tools, 'meeting_brief').annotations.readOnlyHint, true)
@@ -1239,19 +1175,16 @@ test('S-70: a held daily keeps its chance; a later fall names the widest item to
 
 test('a refused write names what failed and leaves every file byte for byte', async () => {
   const { dest, work } = makeProject()
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
-  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
-    await c.call('clock_advance', { dest, ticks: 1 })
-  })
+  const files = await clockedFiles(dest)
   const before = files()
   const route = { id: 'handoff-000000', agent: SEAT.coder, team: TEAM }
-  const routed = await callAs(dest, ORCHESTRATION, 'handoff_route', route)
+  const routed = await callOnce(dest, ORCHESTRATION, 'handoff_route', route)
   assert.equal(routed.isError, true)
   assert.match(routed.text, /unknown handoff: handoff-000000/)
   const range = { work: work.main, amount: 3, low: 5, likely: 4, high: 9 }
-  const budget = await callAs(dest, SEAT.lead, TOOL.budget, range)
+  const budget = await callOnce(dest, SEAT.lead, TOOL.budget, range)
   assert.equal(budget.isError, true)
-  const done = await callAs(dest, SEAT.lead, 'goal_status', { goal: 'goal-000000' })
+  const done = await callOnce(dest, SEAT.lead, 'goal_status', { goal: 'goal-000000' })
   assert.equal(done.isError, true)
   assert.match(done.text, /goal-000000/)
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
@@ -1259,13 +1192,10 @@ test('a refused write names what failed and leaves every file byte for byte', as
 
 test('word_outcome reads the state after an unclear call and writes nothing', async () => {
   const { dest } = makeProject()
-  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
-    await c.call('clock_advance', { dest, ticks: 1 })
-  })
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  const files = await clockedFiles(dest)
   const before = files()
   const ahead = new Date(Date.now() + MINUTE_MS).toISOString()
-  const ask = since => callAs(dest, SEAT.coder, 'word_outcome', { word: 'loop-advance', since })
+  const ask = since => callOnce(dest, SEAT.coder, 'word_outcome', { word: 'loop-advance', since })
   const quiet = await ask(ahead)
   assert.equal(quiet.isError, false, quiet.text)
   const view = JSON.parse(quiet.text)
@@ -1274,19 +1204,22 @@ test('word_outcome reads the state after an unclear call and writes nothing', as
   const past = new Date(Date.now() - MINUTE_MS).toISOString()
   const moved = await ask(past)
   assert.equal(JSON.parse(moved.text).decision, 'hold')
-  const bare = await callAs(dest, SEAT.coder, 'word_outcome', {})
+  const bare = await callOnce(dest, SEAT.coder, 'word_outcome', {})
   assert.equal(bare.isError, true)
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
+/** Calls a tool as a seat, expects it to pass, and returns its JSON. */
+const jsonAs = dest => async (seat, name, args) => {
+  const out = await callOnce(dest, seat, name, args)
+  assert.equal(out.isError, false, `${name}: ${out.text}`)
+  return JSON.parse(out.text)
+}
+
 test('a story is entered, sized, checked by QA and shown to the BA through the tools',
   async () => {
   const { dest } = makeProject()
-  const json = async (seat, name, args) => {
-    const out = await callAs(dest, seat, name, args)
-    assert.equal(out.isError, false, `${name}: ${out.text}`)
-    return JSON.parse(out.text)
-  }
+  const json = jsonAs(dest)
   const epic = await json(SEAT.ba, 'board_story_enter', { title: 'Slugs', level: 'epic' })
   assert.match(epic.id, /^item-[0-9a-f]{6}$/)
   const story = await json(SEAT.lead, 'board_story_enter', {
@@ -1294,7 +1227,7 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
     estimate: { low: 2, likely: 4, high: 6 },
   })
   assert.deepEqual([story.parent, story.kind, story.state], [epic.id, 'virtual', 'entered'])
-  const coder = await callAs(dest, SEAT.coder, 'board_story_enter', { title: 'Mine' })
+  const coder = await callOnce(dest, SEAT.coder, 'board_story_enter', { title: 'Mine' })
   assert.equal(coder.isError, true, 'a coder does not enter stories')
   // Unsized imported and planned stories go elsewhere: Slugs stays sized.
   const other = await json(SEAT.ba, 'board_story_enter', { title: 'Other', level: 'epic' })
@@ -1308,14 +1241,14 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
   })
   assert.equal(again.changed.length, 1)
   assert.match(again.changed[0].what, /status/)
-  const bare = await callAs(dest, SEAT.ba, 'board_story_plan', {})
+  const bare = await callOnce(dest, SEAT.ba, 'board_story_plan', {})
   assert.match(bare.text, /needs an epic/)
   const planned = await json(SEAT.ba, 'board_story_plan', { parent: other.id })
   assert.ok(planned.made.length >= 1, 'the other goals get a virtual story each')
-  const unknown = await callAs(dest, SEAT.lead, 'board_story_resource',
+  const unknown = await callOnce(dest, SEAT.lead, 'board_story_resource',
     { team: TEAM, id: story.id, hash: 'ffffffffffff', why: 'the slug rules' })
   assert.match(unknown.text, /no mind map entry or document has the hash/)
-  const byCoder = await callAs(dest, SEAT.coder, 'board_story_criterion',
+  const byCoder = await callOnce(dest, SEAT.coder, 'board_story_criterion',
     { id: story.id, criterion: 1, ok: true })
   assert.match(byCoder.text, /acting as QA/)
   const view = await json(SEAT.ba, 'board_stories', { budget: 8 })
@@ -1330,18 +1263,14 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
 
 test('a better idea goes lead, then BA, through the tools; the goal keeps going', async () => {
   const { dest } = makeProject()
-  const json = async (seat, name, args) => {
-    const out = await callAs(dest, seat, name, args)
-    assert.equal(out.isError, false, `${name}: ${out.text}`)
-    return JSON.parse(out.text)
-  }
+  const json = jsonAs(dest)
   const goalBefore = readBoard(dest).goals[GOAL].state
   const idea = await json(SEAT.coder, 'idea_raise', { goal: GOAL, text: 'Use a trie' })
   assert.match(idea.id, /^idea-[0-9a-f]{6}$/)
-  const early = await callAs(dest, SEAT.coder, 'idea_lead_decide',
+  const early = await callOnce(dest, SEAT.coder, 'idea_lead_decide',
     { id: idea.id, decision: 'forward' })
   assert.equal(early.isError, true, 'a coder is not the lead')
-  const skip = await callAs(dest, SEAT.ba, 'idea_ba_decide',
+  const skip = await callOnce(dest, SEAT.ba, 'idea_ba_decide',
     { id: idea.id, decision: 'approve', basis: 'the vision' })
   assert.match(skip.text, /with_lead/)
   await json(SEAT.lead, 'idea_lead_decide', { id: idea.id, decision: 'forward' })
@@ -1357,16 +1286,12 @@ test('a better idea goes lead, then BA, through the tools; the goal keeps going'
 
 test('a client message goes to the BA, who answers from the documents first', async () => {
   const { dest } = makeProject()
-  const json = async (seat, name, args) => {
-    const out = await callAs(dest, seat, name, args)
-    assert.equal(out.isError, false, `${name}: ${out.text}`)
-    return JSON.parse(out.text)
-  }
-  const bySeat = await callAs(dest, SEAT.coder, 'client_message', { text: 'Keep accents?' })
+  const json = jsonAs(dest)
+  const bySeat = await callOnce(dest, SEAT.coder, 'client_message', { text: 'Keep accents?' })
   assert.equal(bySeat.isError, true, 'only Orchestration forwards')
   const sent = await json(ORCHESTRATION, 'client_message', { text: 'Keep accents?', goal: GOAL })
   assert.equal(sent.ba, SEAT.ba)
-  const jump = await callAs(dest, SEAT.ba, 'client_message_step',
+  const jump = await callOnce(dest, SEAT.ba, 'client_message_step',
     { id: sent.id, source: 'client', question: 'Keep accents?' })
   assert.match(jump.text, /check docs before client/)
   const done = await json(SEAT.ba, 'client_message_step',
@@ -1410,14 +1335,14 @@ test('schedule_book takes helpers of another team through the tool and lists the
   const dest = await clockedProject()
   const goal = Object.keys(readBoard(dest).goals)[0]
   const args = { team: TEAM, kind: 'daily', day: 6, tick: 32, users: [SEAT.lead], goal }
-  const bad = await callAs(dest, SEAT.lead, 'schedule_book', { ...args, helpers: ['nobody'] })
+  const bad = await callOnce(dest, SEAT.lead, 'schedule_book', { ...args, helpers: ['nobody'] })
   assert.equal(bad.isError, true, 'the schema refuses a helper that is no hash')
-  const own = await callAs(dest, SEAT.lead, 'schedule_book', { ...args, helpers: [SEAT.coder] })
+  const own = await callOnce(dest, SEAT.lead, 'schedule_book', { ...args, helpers: [SEAT.coder] })
   assert.match(own.text, /not a helper/)
   const helper = { ...args, helpers: [SEAT.otherLead] }
-  const made = await callAs(dest, SEAT.lead, 'schedule_book', helper)
+  const made = await callOnce(dest, SEAT.lead, 'schedule_book', helper)
   assert.equal(made.isError, false, made.text)
-  const shown = await callAs(dest, SEAT.lead, 'schedule_status', {})
+  const shown = await callOnce(dest, SEAT.lead, 'schedule_status', {})
   const row = JSON.parse(shown.text).schedule.find(r => r.id === JSON.parse(made.text).booked)
   assert.deepEqual([row.users, row.required], [[SEAT.lead], [SEAT.lead]])
 })
@@ -1425,7 +1350,7 @@ test('schedule_book takes helpers of another team through the tool and lists the
 test('S-39, S-36: the tools hold work on a held story and record the BA check', async () => {
   const { dest } = makeProject()
   setStrictness(dest, { dimension: 'stories', level: '80' })
-  const run = (seat, name, args) => callAs(dest, seat, name, args)
+  const run = (seat, name, args) => callOnce(dest, seat, name, args)
   const epic = await run(SEAT.ba, 'board_story_enter', { title: 'E', level: 'epic' })
   const entered = await run(SEAT.ba, 'board_story_enter',
     { title: 'Strict', goal: GOAL, criteria: ['one'], parent: JSON.parse(epic.text).id })

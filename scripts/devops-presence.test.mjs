@@ -5,7 +5,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { OTHER_TEAM, SEAT, TEAM, makeProject, readBoard } from './devops-acceptance-fixture.mjs'
+import {
+  OTHER_TEAM, SEAT, TEAM, makeProject, readBoard, writeTeamFile,
+} from './devops-acceptance-fixture.mjs'
 import { isFired } from './devops-board.mjs'
 import { readGit } from './devops-closure.mjs'
 import { fireStalled, reissueSeat } from './devops-fire.mjs'
@@ -21,6 +23,7 @@ import {
 } from './devops-presence.mjs'
 import { STALL_ORDER } from './devops-clock.mjs'
 import { vacancies } from './devops-staffing.mjs'
+import { withEnv } from './devops-test-tmp.mjs'
 
 const hex = n => `agent-${n.toString(16).padStart(6, '0')}`
 const AT = '2026-01-01T00:00:00.000Z'
@@ -248,21 +251,31 @@ test('a move to another role is logged as a temporary loan, not a new role', () 
   assert.ok(!note.includes('new-role'))
 })
 
-test('the presence tick re-issues a seat whose session vanished from the team files', () => {
+const seatOf = (agent, primary = 'coder') => ({ agent, primary })
+const SHARED_BA = seatOf(SEAT.ba, 'business-analyst')
+
+/** A staffing plan: TEAM with its lead and `coders`, more teams, and the shared seats. */
+const planOf = (coders, { teams = [], shared = [SHARED_BA] } = {}) => ({
+  teams: [{ team: TEAM, lead: SEAT.lead,
+    seats: [SEAT.lead, ...coders].map(agent => seatOf(agent)) }, ...teams],
+  shared,
+})
+
+/** A project with a staffing plan, whose team file lists the lead and coder2. */
+function projectWithPlan(plan, members = [SEAT.lead, SEAT.coder2]) {
   const { dest } = makeProject()
-  const dir = path.join(dest, '.devops', 'teams')
-  fs.mkdirSync(dir, { recursive: true })
-  const members = [SEAT.lead, SEAT.coder2].map(agent => ({ agent, roles: ['coder'] }))
-  fs.writeFileSync(path.join(dir, `${TEAM}.json`), JSON.stringify({ team: TEAM, members }))
-  const seat = (agent, primary = 'coder') => ({ agent, primary })
-  boardChange(dest, board => {
-    board.staffing = {
-      teams: [{ team: TEAM, lead: SEAT.lead, seats: [seat(SEAT.lead), seat(SEAT.coder),
-        seat(SEAT.coder2)] }],
-      shared: [seat(SEAT.ba, 'business-analyst')],
-    }
-    return { board }
-  })
+  writeTeamFile(dest, TEAM, members)
+  boardChange(dest, board => ({ board: { ...board, staffing: plan } }))
+  return dest
+}
+
+/** The state of a blocker noted on `item`. */
+const blockerOn = item => noteBlocker(emptyBlockers(), {
+  item, by: hex(1), reason: 'waits', at: AT, mint: () => '0000e1',
+}).state
+
+test('the presence tick re-issues a seat whose session vanished from the team files', () => {
+  const dest = projectWithPlan(planOf([SEAT.coder, SEAT.coder2]))
   const out = presenceTick(dest)
   assert.deepEqual(out.reissued.map(row => row.seat), [SEAT.coder])
   assert.deepEqual(out.raised, [], 'the loop BA is live')
@@ -273,24 +286,9 @@ test('the presence tick re-issues a seat whose session vanished from the team fi
   assert.equal(isFired(after, SEAT.lead), false)
 })
 
-/** A project whose team file lists the lead and coder2, with a plan that adds more seats. */
-function projectWithPlan(plan, members = [SEAT.lead, SEAT.coder2]) {
-  const { dest } = makeProject()
-  const dir = path.join(dest, '.devops', 'teams')
-  fs.mkdirSync(dir, { recursive: true })
-  const rows = members.map(agent => ({ agent, roles: ['coder'] }))
-  fs.writeFileSync(path.join(dir, `${TEAM}.json`), JSON.stringify({ team: TEAM, members: rows }))
-  boardChange(dest, board => ({ board: { ...board, staffing: plan } }))
-  return dest
-}
-
-const seatOf = (agent, primary = 'coder') => ({ agent, primary })
-
 test('a shared seat on no team file is re-issued at most once, never again', () => {
-  const dest = projectWithPlan({
-    teams: [{ team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2)] }],
-    shared: [seatOf(SEAT.ba, 'business-analyst'), seatOf(SEAT.qa, 'qa')],
-  })
+  const dest = projectWithPlan(planOf([SEAT.coder2],
+    { shared: [SHARED_BA, seatOf(SEAT.qa, 'qa')] }))
   for (let tick = 0; tick < 3; tick += 1) {
     const out = presenceTick(dest)
     assert.deepEqual(out.reissued, [], `tick ${tick} re-issues nothing`)
@@ -300,25 +298,16 @@ test('a shared seat on no team file is re-issued at most once, never again', () 
 })
 
 test('a team seat whose team file is missing is not judged vanished', () => {
-  const other = 'team-0000ff'
-  const dest = projectWithPlan({
-    teams: [
-      { team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2)] },
-      { team: other, lead: SEAT.coder3, seats: [seatOf(SEAT.coder3), seatOf(SEAT.outsider)] },
-    ],
-    shared: [seatOf(SEAT.ba, 'business-analyst')],
-  })
+  const other = { team: 'team-0000ff', lead: SEAT.coder3,
+    seats: [seatOf(SEAT.coder3), seatOf(SEAT.outsider)] }
+  const dest = projectWithPlan(planOf([SEAT.coder2], { teams: [other] }))
   for (let tick = 0; tick < 3; tick += 1) {
     assert.deepEqual(presenceTick(dest).reissued, [], `tick ${tick} re-issues nothing`)
   }
 })
 
 test('a re-issued seat stays live on later ticks', () => {
-  const dest = projectWithPlan({
-    teams: [{ team: TEAM, lead: SEAT.lead, seats: [
-      seatOf(SEAT.lead), seatOf(SEAT.coder2), seatOf(SEAT.coder)] }],
-    shared: [seatOf(SEAT.ba, 'business-analyst')],
-  })
+  const dest = projectWithPlan(planOf([SEAT.coder2, SEAT.coder]))
   assert.deepEqual(presenceTick(dest).reissued.map(row => row.seat), [SEAT.coder])
   for (let tick = 0; tick < 3; tick += 1) {
     assert.deepEqual(presenceTick(dest).reissued, [], `tick ${tick} re-issues nothing`)
@@ -330,22 +319,15 @@ test('read-only git ignores a hostile GIT_CONFIG and refuses inherited prototype
     assert.throws(() => readGit('/nowhere', [name]), /only reads git state/)
   }
   const { dest } = makeProject()
-  const keep = Object.fromEntries(['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']
-    .map(name => [name, process.env[name]]))
-  Object.assign(process.env, {
+  const hostile = {
     GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'alias.log', GIT_CONFIG_VALUE_0: '!touch hostile',
-  })
-  try {
+  }
+  withEnv(hostile, () => {
     assert.match(readGit(dest, ['rev-parse', '--verify', 'HEAD']), /^[0-9a-f]{40}/)
     assert.equal(fs.existsSync(path.join(dest, 'hostile')), false)
     const [format] = ['--format=%H']
     assert.ok(readGit(dest, ['log', '-1', format, 'HEAD', '--']).trim())
-  } finally {
-    for (const [name, value] of Object.entries(keep)) {
-      if (value === undefined) delete process.env[name]
-      else process.env[name] = value
-    }
-  }
+  })
 })
 
 test('an unreadable or stale main never lets the loop end while a pushed head is unseen', () => {
@@ -403,10 +385,7 @@ test('side work is the backlog goals in no sprint and the ideas still undecided'
 })
 
 test('the side-work rung is reachable through the presence tick, and the claim holds', () => {
-  const dest = projectWithPlan({
-    teams: [{ team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2)] }],
-    shared: [seatOf(SEAT.ba, 'business-analyst')],
-  })
+  const dest = projectWithPlan(planOf([SEAT.coder2]))
   boardChange(dest, board => {
     const goals = { 'goal-00ee01': goalRow('backlog') }
     return { board: { ...board, goals, assignments: {}, sprints: {}, allocations: {} } }
@@ -454,14 +433,8 @@ test('blocked work is parked: a blocker on the work or its goal lets the loop mo
       'work-0000d2': workRow('goal-0000c2', 'coder'),
     },
   })
-  const noted = noteBlocker(emptyBlockers(), {
-    item: 'work-0000d2', by: hex(1), reason: 'waits for the client', at: AT, mint: () => '0000e1',
-  })
-  assert.deepEqual(openUnblockedWork(board, noted.state), ['work-0000d1'])
-  const goalHeld = noteBlocker(emptyBlockers(), {
-    item: 'goal-0000c1', by: hex(1), reason: 'waits', at: AT, mint: () => '0000e2',
-  })
-  assert.deepEqual(openUnblockedWork(board, goalHeld.state), ['work-0000d2'])
+  assert.deepEqual(openUnblockedWork(board, blockerOn('work-0000d2')), ['work-0000d1'])
+  assert.deepEqual(openUnblockedWork(board, blockerOn('goal-0000c1')), ['work-0000d2'])
 })
 
 test('loopDone holds on open work and lets a parked or absent one go', () => {
@@ -482,21 +455,14 @@ test('the loop reads the open work: open work holds a signed loop, a blocker par
   const loop = { ...startLoop({ ba: SEAT.ba, at: AT }), state: 'satisfied' }
   const board = readBoard(dest)
   assert.deepEqual(openUnblockedWork(board), ['work-0000d1'])
-  const parked = noteBlocker(emptyBlockers(), {
-    item: 'work-0000d1', by: SEAT.coder, reason: 'waits', at: AT, mint: () => '0000e3',
-  })
-  assert.deepEqual(openUnblockedWork(board, parked.state), [])
-  const workOpen = openUnblockedWork(board, parked.state)
+  const workOpen = openUnblockedWork(board, blockerOn('work-0000d1'))
+  assert.deepEqual(workOpen, [])
   assert.equal(nextStep(loop, board, { workOpen }).action, 'none')
 })
 
 /** A project whose plan lists a coder the team file lacks, with the team file made a symlink. */
 function projectWithLinkedTeamFile() {
-  const dest = projectWithPlan({
-    teams: [{ team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder2),
-      seatOf(SEAT.coder)] }],
-    shared: [seatOf(SEAT.ba, 'business-analyst')],
-  })
+  const dest = projectWithPlan(planOf([SEAT.coder2, SEAT.coder]))
   const file = path.join(dest, '.devops', 'teams', `${TEAM}.json`)
   const real = path.join(dest, 'elsewhere.json')
   fs.renameSync(file, real)
@@ -517,18 +483,12 @@ test('a failed team-file write re-issues nothing on later ticks and mints no sea
 })
 
 test('a tick that fails on its second team leaves every team file and the BA as they were', () => {
-  const dest = projectWithPlan({
-    teams: [
-      { team: TEAM, lead: SEAT.lead, seats: [seatOf(SEAT.lead), seatOf(SEAT.coder)] },
-      { team: OTHER_TEAM, lead: SEAT.otherLead,
-        seats: [seatOf(SEAT.otherLead), seatOf(SEAT.coder3)] },
-    ],
-    shared: [seatOf(SEAT.ba, 'business-analyst')],
-  }, [SEAT.lead])
+  const second = { team: OTHER_TEAM, lead: SEAT.otherLead,
+    seats: [seatOf(SEAT.otherLead), seatOf(SEAT.coder3)] }
+  const dest = projectWithPlan(planOf([SEAT.coder], { teams: [second] }), [SEAT.lead])
   const dir = path.join(dest, '.devops', 'teams')
   const other = path.join(dir, `${OTHER_TEAM}.json`)
-  const rows = [{ agent: SEAT.otherLead, roles: ['coder'] }]
-  fs.writeFileSync(other, JSON.stringify({ team: OTHER_TEAM, members: rows }))
+  writeTeamFile(dest, OTHER_TEAM, [SEAT.otherLead])
   fs.mkdirSync(`${other}.lock`)
   const files = [path.join(dir, `${TEAM}.json`), other]
   const before = files.map(file => fs.readFileSync(file, 'utf8'))
