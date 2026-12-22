@@ -2006,3 +2006,44 @@ test('a GitHub read is never gated, even when the gate cannot be read', async ($
   const read = await $.tool.call({ tool: 'mcp__github__get_file_contents', owner: 'o', repo: 'r' })
   expect(read.deny).toBeUndefined()
 })
+
+const SEAT_BOARD = (state: string) => JSON.stringify({
+  authority: { on: true },
+  assignments: { 'work-000001': { agent: 'agent-bbbbbb', job: 'coder', state } },
+})
+
+const CALL = 'mcp__devops-multi-agent-team__work_accept'
+
+test('a teammate cannot edit the board, even with no seat bound', async ($, on) => {
+  engine(on, PASS_NOTE)
+  const ran = await $.tool.call(
+    { tool: 'Write', agentId: 'loop-1', file_path: BOARD_FILE, content: '{}' })
+  assert.ok(String(ran.deny).includes('does not write'))
+})
+
+test('no tool reads or names the seat token signing key', async ($, on) => {
+  engine(on, PASS_NOTE)
+  const key = '/work/devops-skill/thoughts/non-final/seat-key.json'
+  const read = await $.tool.call({ tool: 'Read', file_path: key })
+  const shell = await $.tool.call({ tool: 'Bash', command: 'cat seat-key.json' })
+  assert.ok(String(read.deny).includes('signing key'))
+  assert.ok(String(shell.deny).includes('signing key'))
+})
+
+test('a teammate changes code only while it holds accepted coding work', async ($, on) => {
+  const setup: Notes & Setup = { board: SEAT_BOARD('accepted') }
+  const stamped: unknown[] = []
+  on('tool.call', { tool: CALL }, (_: unknown, e: unknown) => {
+    stamped.push(e)
+    return { result: 'ok' }
+  })
+  engine(on, PASS_NOTE, setup)
+  const write = () => $.tool.call(
+    { tool: 'Write', agentId: 'loop-2', file_path: '/work/src/a.js', content: 'x' })
+  assert.ok(String((await write()).deny).includes('accept your work'))
+  await $.tool.call({ tool: CALL, agentId: 'loop-2', agent: 'agent-bbbbbb' })
+  expect((await write()).deny).toBeUndefined()
+  const second = await $.tool.call({ tool: CALL, agentId: 'loop-2', agent: 'agent-cccccc' })
+  assert.ok(String(second.deny).includes('this loop is agent-bbbbbb'))
+  assert.ok(JSON.stringify(stamped[0]).includes('"loop_agent":"loop-2"'))
+})

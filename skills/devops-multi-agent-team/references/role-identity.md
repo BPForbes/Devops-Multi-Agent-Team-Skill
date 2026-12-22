@@ -90,6 +90,13 @@ by every agent on that pod:
   so the server can refuse a call under another team, and hand-offs keep
   `from.team` and `to.team`.
 
+#### Seat tokens
+
+When your brief carries a seat token, pass it as `seat_token` on every server
+call that writes, and give it to no other seat. Leads and the Business Analyst
+hold them; [seat-tokens.md](seat-tokens.md) covers tokens and pointers. A
+teammate without one passes its own seat ID as `as_seat` when tokens are on.
+
 #### Seat setup payload
 
 Spin-up does not set `DEVOPS_SEAT` or `DEVOPS_TEAM` for any seat. It

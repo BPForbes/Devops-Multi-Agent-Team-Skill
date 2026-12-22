@@ -381,6 +381,16 @@ const BY_TOOL = {
     'checkpoint.next': 'What to do next.', 'checkpoint.questions': 'Questions still open.',
     'checkpoint.by': 'Who wrote the checkpoint.', 'checkpoint.files': 'Files it touched.',
   },
+  seat_token_issue: {
+    seat: 'The one lead or analyst seat whose token to replace; leave out for all without one.',
+  },
+  pointer_open: {
+    work: 'The work item whose budget is shared.',
+    team: 'Team hash of the finished team that helps.',
+    seats: 'Seat hashes of that team that will help.',
+    share: 'How much of the work item budget the helpers get, in the budget\'s unit.',
+  },
+  pointer_close: { id: 'Pointer ID (ptr-xxxxxx).' },
   seat_fire: {
     seat: 'Agent hash of the seat to fire.', kind: 'What the seat did (default ignored).',
     order: 'The person\'s own words.', policy: 'The skill rule it put first.',

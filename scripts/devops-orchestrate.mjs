@@ -112,6 +112,11 @@ import {
 } from './devops-vision.mjs'
 import { argOf, isMain } from './devops-main.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
+import { authorityView, closePointer, issueTokens, openHelp, turnOff, verifyToken } from
+  './devops-authority.mjs'
+import { CHANGES_FILE, auditChanges, recordChange } from './devops-changes.mjs'
+import { sealKey } from './devops-jwt.mjs'
+import { noting } from './devops-proof.mjs'
 
 export const mintFresh = prefix => mintId(prefix, {})
 
@@ -125,6 +130,17 @@ export function readState(dest, rel, fallback) {
 
 /** One change to a state file under its lock. The dashboard is the caller's to refresh. */
 function changeFile(dest, rel, fallback, change) {
+  if (rel !== BOARD_FILE || sealKey(dest) === undefined) {
+    return applyChange(dest, rel, fallback, change)
+  }
+  return withLock(projectPath(dest, CHANGES_FILE), () => {
+    const result = applyChange(dest, rel, fallback, change)
+    recordChange(dest, fileOf(dest, rel))
+    return result
+  })
+}
+
+function applyChange(dest, rel, fallback, change) {
   let result
   updateJson(fileOf(dest, rel), fallback, current => {
     const { value, ...rest } = change(current)
@@ -1535,6 +1551,33 @@ const WORDS = {
     renameAnalyst(dest, out.fired)
     return { fired: out.fired, work: out.work, brief: out.brief }
   },
+  'token-issue'({ dest, input }) {
+    const key = sealKey(dest, { create: true })
+    const made = boardChange(dest, board => issueTokens(board, {
+      key, loopBa: analystOf(dest), seat: input.seat,
+    }))
+    return { issued: made.issued }
+  },
+  'token-status'({ dest }) {
+    const view = authorityView(readBoard(dest), { loopBa: analystOf(dest) })
+    return { ...view, changes: auditChanges(dest, fileOf(dest, BOARD_FILE)) }
+  },
+  'token-off'({ dest }) {
+    boardChange(dest, board => ({ board: turnOff(board) }))
+    return { on: false }
+  },
+  'pointer-open'({ dest, input }) {
+    const made = boardChange(dest, board => openHelp(board, {
+      work: input.work, team: input.team, seats: input.seats, share: input.share,
+      by: input.caller, at: now(),
+    }))
+    return { id: made.id }
+  },
+  'pointer-close'({ dest, input }) {
+    boardChange(dest, board => (
+      { board: closePointer(board, { id: input.id, by: input.caller, at: now() }) }))
+    return { id: input.id, closed: true }
+  },
   // Showing the closure level is open; setting it is the person's.
   closure({ dest, input }) {
     if (input.level !== undefined) setClosure(dest, input.level)
@@ -2288,6 +2331,10 @@ const WORD_INPUTS = Object.freeze({
   concern: concernInput,
   close: only('goal'),
   closure: only('level'),
+  'token-issue': only('seat'),
+  'pointer-open': ([work, team, share, ...seats]) => (
+    { work, team, share: numberOf(share), seats }),
+  'pointer-close': only('id'),
   strictness: strictnessInput,
   fire: fireInput,
   duty: dutyInput,
@@ -2355,7 +2402,17 @@ function readInput(file) {
   }
 }
 
-const GLOBAL_OPTIONS = ['--dest', '--as', '--input', '--meeting', '--repo', '--tree']
+const SEAT_FLAG = '--seat-token'
+const GLOBAL_OPTIONS = [
+  '--dest', '--as', '--input', '--meeting', '--repo', '--tree', SEAT_FLAG,
+]
+
+/** The seat `--seat-token` proves, or undefined without the flag. */
+function seatFromToken(options, dest) {
+  const token = argOf(options, SEAT_FLAG)
+  if (token === undefined) return undefined
+  return verifyToken(readBoard(dest), token, { key: sealKey(dest), loopBa: analystOf(dest) })
+}
 
 /** The caller of a command line. */
 function callerFor(argv, env, person) {
@@ -2389,7 +2446,11 @@ export function inputFor(argv, env = process.env) {
   const typed = [...kept, ...body]
   const input = file === undefined ? wordInput(word, typed) : inputFile(file)
   const person = !env.DEVOPS_SEAT && personProof(options, dest, process.env, body)
-  input.caller = callerFor(options, env, person)
+  const seat = seatFromToken(options, dest)
+  const typedAs = argOf(options, '--as')
+  need(seat === undefined || typedAs === undefined || typedAs === seat,
+    `the seat token is for ${seat}; it cannot act as ${typedAs}`)
+  input.caller = seat ?? callerFor(options, env, person)
   requireProof(person || !needsPerson(word, input), word)
   const meeting = argOf(options, '--meeting')
   if (meeting !== undefined) input.meeting = meeting
@@ -2397,7 +2458,7 @@ export function inputFor(argv, env = process.env) {
     const value = argOf(options, `--${key}`)
     if (value !== undefined) input[key] = value
   }
-  return { word, dest, input, person }
+  return { word, dest, input, person, seat }
 }
 
 /** `inputFor`, with a refusal (a forged `--as`, a missing token. */
@@ -2416,8 +2477,8 @@ function loggedInputFor(argv) {
 
 /** The command line: WORD, --dest DIR, then the word's arguments. */
 function main(argv) {
-  const { word, dest, input, person } = loggedInputFor(argv)
-  const result = runWord(dest, word, input, { person })
+  const { word, dest, input, person, seat } = loggedInputFor(argv)
+  const result = noting({ seat }, () => runWord(dest, word, input, { person }))
   console.log(JSON.stringify(person ? result : fenceFields(result)))
   return 0
 }
@@ -2448,7 +2509,9 @@ export function runWord(dest, word, input = {}, { roots, person = false } = {}) 
     const role = guard(readBoard(dest), wordOf(word), input, {
       person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
     })
-    const result = run({ dest, roots, input: { ...input, granted: role } })
+    const note = { actor: caller ?? undefined, what: wordOf(word), goal: input.goal,
+      work: input.work }
+    const result = noting(note, () => run({ dest, roots, input: { ...input, granted: role } }))
     if (ACTIVITY_WORDS.includes(wordOf(word))) markActive(dest, caller)
     recordLog(dest, { word, caller, ok: true })
     return result

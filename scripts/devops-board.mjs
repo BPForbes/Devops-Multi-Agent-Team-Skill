@@ -9,6 +9,7 @@ import { validateEnvelope } from './devops-envelopes.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
 import { hostReviewCommand } from './devops-roles.mjs'
 import { need } from './devops-store.mjs'
+import { addPointer, authorityOn, helpPointer, pointersOf } from './devops-pointers.mjs'
 
 export { need }
 
@@ -1045,12 +1046,34 @@ function briefOf(brief) {
   return stored
 }
 
-/** Gives a seat a piece of work on a goal, with what it has to do. */
-export function assignWork(board, input) {
-  const { goal, job, agent, team, description, by, at, mint } = input
-  const brief = briefOf(input.brief)
-  need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
-  need(isJob(job), `not a job: ${job}`)
+/**
+ * With seat tokens on, a seat another team holds does this team's work only
+ * under a live help pointer; returns that pointer's id.
+ */
+function sharedUnder(board, { agent, team, job, lent }) {
+  if (!authorityOn(board) || lent || JUDGING_JOBS.has(job)) return undefined
+  const own = Object.fromEntries(Object.entries(board.assignments ?? {})
+    .filter(([, row]) => row.pointer === undefined))
+  const teams = Object.values(board.allocations ?? {}).flatMap(a => a.teams ?? [])
+  const homes = [...new Set(teams.map(row => row.team))]
+    .filter(id => teamSeats({ ...board, assignments: own }, id).has(agent))
+  if (homes.length === 0 || homes.includes(team)) return undefined
+  const found = helpPointer(board, { seat: agent, team })
+  need(found !== undefined,
+    `${agent} is on ${homes[0]}: the ${team} lead opens a help pointer for it first`)
+  return found
+}
+
+/** A judging assignment is a review pointer: that seat, that goal, that step. */
+function pointReview(board, { agent, goal, job, team, by, at }) {
+  if (!authorityOn(board) || !JUDGING_JOBS.has(job)) return
+  addPointer(board, mintId('ptr', pointersOf(board)), {
+    kind: 'review', seat: agent, goal, step: job, lead_team: team, by, at,
+  })
+}
+
+/** The seat, team, description and assigner of a new piece of work are well formed. */
+function checkAssignment({ agent, team, description, by }) {
   need(isAgentId(agent), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
   need(String(description ?? '').trim() !== '', 'assigned work needs a description')
@@ -1058,12 +1081,22 @@ export function assignWork(board, input) {
     by === 'orchestration' || isAgentId(by),
     `assigned_by must be orchestration or an agent hash: ${by}`,
   )
+}
+
+/** Gives a seat a piece of work on a goal, with what it has to do. */
+export function assignWork(board, input) {
+  const { goal, job, agent, team, description, by, at, mint } = input
+  const brief = briefOf(input.brief)
+  need(board.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
+  need(isJob(job), `not a job: ${job}`)
+  checkAssignment({ agent, team, description, by })
   const open = workInbox(board, agent).length
   const held = open >= OPEN_WORK_LIMIT
   if (JUDGING_JOBS.has(job) && !isExempt(board, goal, { team, agent, job })) {
     const authors = normalizeBoard(board).goals[goal].authors ?? []
     need(!authors.includes(team), `team ${team} authored this goal and cannot judge it`)
   }
+  const shared = sharedUnder(board, input)
   const next = normalizeBoard(structuredClone(board))
   const id = mintId('work', next.assignments, mint)
   if (JUDGING_JOBS.has(job)) useException(next, goal, { team, agent, job }, { at, by: id })
@@ -1072,7 +1105,9 @@ export function assignWork(board, input) {
     assigned_by: by, assigned_at: at, accepted_at: null, done_at: null,
     ...(held ? { held: { open, limit: OPEN_WORK_LIMIT, at } } : {}),
     ...(brief === undefined ? {} : { brief }),
+    ...(shared === undefined ? {} : { pointer: shared }),
   }
+  pointReview(next, input)
   if (!held) setSeatRole(next, agent, { current: job, doing: description.trim(), since: at })
   return { id, board: next, held }
 }
