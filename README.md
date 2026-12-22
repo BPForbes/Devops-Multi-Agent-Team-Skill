@@ -155,7 +155,7 @@ left alone and a local alternative is printed (`claude mcp add ... --scope local
 Cursor file). Claude Code is left out while the plugin serves it, unless `--client claude` names it. `connect --client claude,cursor,vscode,codex [--npx]` does only the connection; `--npx` runs
 the published package instead of the kit (not tried by me).
 
-**The MCP server carries its own setup script.** When a client connects, the server's instructions include [`mcp/setup-script.md`](mcp/setup-script.md): detect, choose languages and services, plan, ask, apply, check the toolchain, remind about the profile. Any assistant that connects knows how to do the install without further prompting, and the same text is the `setup_project` prompt and the resource `devops://setup`. Edit that file to change how the install is run.
+**The MCP server carries its own setup script.** When a client connects, the server's instructions give the short form of [`mcp/setup-script.md`](mcp/setup-script.md): detect, choose languages and services, plan, ask, apply, check the toolchain, remind about the profile. Any assistant that connects knows how to do the install without further prompting, and the full text is the `setup_project` prompt and the resource `devops://setup`. Edit that file to change how the install is run.
 
 **Or connect it by hand**
 
