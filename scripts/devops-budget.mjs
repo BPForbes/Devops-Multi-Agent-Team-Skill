@@ -5,6 +5,7 @@ import {
 import { Calibration, checkItem, rangeOf } from './math-engine/index.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { isAgentId } from './devops-ids.mjs'
+import { checkShare } from './devops-pointers.mjs'
 
 export const BUDGET_UNITS = Object.freeze(['points', 'hours'])
 export const MAX_LOG_HOURS = 24
@@ -72,6 +73,7 @@ export function setBudget(board, args) {
   const range = rangeFields({ ...args, likely }, new Calibration(board).multipliers)
   const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
   need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
+  checkShare(board, { work, amount, unit })
   const next = normalizeBoard(structuredClone(board))
   next.assignments[work].budget = { unit, amount, ...range, set_by: by, set_at: at }
   return next
@@ -216,6 +218,7 @@ export function reassignWork(board, args) {
   for (const agent of newcomers) {
     const description = `Reassigned from ${work}: ${why}`
     const made = assignWork(next, { goal: row.goal, job: row.job, agent, team: row.team,
+      files: row.files,
       description, by, at, mint })
     need(!made.held, `${agent} already holds ${OPEN_WORK_LIMIT} open pieces of work; the row stays`)
     next = made.board

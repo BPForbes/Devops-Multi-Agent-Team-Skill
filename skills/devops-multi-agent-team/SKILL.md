@@ -182,6 +182,7 @@ Do not commit thoughts. Layout:
 [references/thoughts-layout.md](references/thoughts-layout.md).
 Identity, ask-paths, Coder notify:
 [references/role-identity.md](references/role-identity.md).
+Seat tokens and pointers: [references/seat-tokens.md](references/seat-tokens.md).
 Push JSON: [references/push-json.md](references/push-json.md).
 Do not `git add` anything under `devops-skill/thoughts/` (both folders are in `.gitignore`).
 
