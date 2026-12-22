@@ -2568,7 +2568,7 @@ export const TOOLS = [
           'Default: none; the loop runs until the requested work is done.',
         ].join(' '),
       },
-    }, ['ba', 'tasks']),
+    }, ['tasks']),
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
       onlyOrchestration('starts autopilot')
