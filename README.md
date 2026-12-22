@@ -116,8 +116,11 @@ again finishes it.
 | tools | lists missing tools with their install commands; installs nothing |
 
 It opens no sprint and calls no model. A second run keeps the teams, seats and budgets, and skips
-the teams once a sprint exists. The first [autopilot](skills/devops-multi-agent-team/references/autopilot.md)
-allocation uses the standing teams. `--dry-run` writes nothing and says what each step would do.
+the teams once a sprint exists; a `--budget` given later still replaces the ceiling. The first
+[autopilot](skills/devops-multi-agent-team/references/autopilot.md) allocation uses the standing
+teams, and a team that has had no work is not lent to another. The one team of a project set up
+with no code takes the first part once there is code. `--dry-run` writes nothing and says what
+each step would do.
 
 **One source, no copies.** The skills, agents and commands exist once: in `skills/`, `agents/` and
 `commands/` here, and in the project's `devops-skill/kit/`, which is a plugin for both Claude Code

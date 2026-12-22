@@ -82,7 +82,8 @@ sprint is opened.
 
 **Rerun.** Existing teams, seats, budgets and answers are left alone. The map is
 rebuilt. A new part gets a team if fewer than five have one. In a project that
-already has a sprint, the team step is skipped and says why.
+already has a sprint, the team step is skipped and says why; a `--budget` given
+then still replaces the ceiling.
 
 **`--dry-run`** writes nothing and says what "would" happen.
 
@@ -99,7 +100,9 @@ part. This needs two changes to the planner:
 Review stays as the planner does it now: the review team works when there is one
 authoring team, and authoring teams review each other when there are more. A task
 in a part with no team gets a new one, as today. In a project with no code, every
-task goes to the single authoring team.
+task goes to the single authoring team. Once that project has code, that team
+takes the first part with no team. A team no sprint has given work is not lent to
+another team.
 
 ## 3. The interview
 
