@@ -13,7 +13,14 @@ const QA = 'agent-0c0c0c'
 const GOAL = 'goal-3c9e41'
 const ISSUE = { service: 'GitHub', id: '#71', status: 'open', text: 'Agents circle back' }
 
+const EPIC = 'item-eeeeee'
+const epicRow = () => ({
+  id: EPIC, title: 'Epic', level: 'epic', parent: null, goal: null, kind: 'virtual',
+  issue: null, counterpart: 'none', criteria: [], estimate: null, resources: [], notices: [],
+})
+
 const board = () => ({
+  stories: { [EPIC]: epicRow() },
   goals: { [GOAL]: { title: 'Safe slugs' }, 'goal-4d5e6f': { title: 'Route titles' } },
   seatRoles: { [QA]: { current: 'qa' }, [BA]: { current: 'business-analyst' } },
 })
@@ -27,7 +34,10 @@ function counter() {
   }
 }
 
-const enter = (from, extra) => enterStory(from, { by: BA, title: 'Slugs', at: AT, ...extra })
+const enter = (from, extra = {}) => enterStory(from, {
+  by: BA, title: 'Slugs', at: AT,
+  ...((extra.level ?? 'story') === 'story' ? { parent: EPIC } : {}), ...extra,
+})
 
 test('the board mints the item hash and keeps the parent, criteria and estimate', () => {
   const epic = enter(board(), { title: 'Epic', level: 'epic' })
@@ -39,7 +49,7 @@ test('the board mints the item hash and keeps the parent, criteria and estimate'
   assert.deepEqual([row.parent, row.goal, row.kind, row.issue], [epic.id, GOAL, 'virtual', null])
   assert.deepEqual(row.criteria, [{ text: 'Slugs keep unicode', check: null }])
   assert.deepEqual(row.estimate, { low: 2.8, likely: 4, high: 7, cold: true })
-  assert.equal(board().stories, undefined, 'the given board is untouched')
+  assert.deepEqual(Object.keys(board().stories), [EPIC], 'the given board is untouched')
 })
 
 test('a bad entry is refused by name', () => {
@@ -57,7 +67,7 @@ test('a bad entry is refused by name', () => {
 
 test('an imported issue is a real story with its external id and item hash', () => {
   const first = importIssues(board(), {
-    issues: [{ ...ISSUE, title: 'Circle back' }], by: BA, rule: 'none', at: AT,
+    issues: [{ ...ISSUE, title: 'Circle back', parent: EPIC }], by: BA, rule: 'none', at: AT,
   })
   const [id] = first.entered
   const row = first.board.stories[id]
@@ -68,7 +78,8 @@ test('an imported issue is a real story with its external id and item hash', () 
 })
 
 test('a change in an issue status or text is reported to the BA', () => {
-  const first = importIssues(board(), { issues: [{ ...ISSUE, title: 'T' }], by: BA, at: AT })
+  const issues = [{ ...ISSUE, title: 'T', parent: EPIC }]
+  const first = importIssues(board(), { issues, by: BA, at: AT })
   const [id] = first.entered
   const moved = { ...ISSUE, title: 'T', status: 'closed', text: 'Agents circle back twice' }
   const again = importIssues(first.board, { issues: [moved], by: BA, at: AT })
@@ -82,7 +93,8 @@ test('a change in an issue status or text is reported to the BA', () => {
 
 test('a goal with no story gets a virtual one; a goal with one is left alone', () => {
   const one = enter(board(), { goal: GOAL })
-  const planned = planStories(one.board, { by: BA, rule: 'none', at: AT, mint: counter() })
+  const planned = planStories(one.board,
+    { parent: EPIC, by: BA, rule: 'none', at: AT, mint: counter() })
   assert.equal(planned.made.length, 1)
   const made = planned.board.stories[planned.made[0]]
   assert.deepEqual([made.goal, made.title, made.kind], ['goal-4d5e6f', 'Route titles', 'virtual'])
@@ -186,7 +198,8 @@ test('estimates roll up as expected points and variances; a counterpart adds its
 
 test('an unsized story leaves the chance of fitting unknown', () => {
   const project = enter(board(), { level: 'project' })
-  const leaf = enter(project.board, { parent: project.id })
+  const epic = enter(project.board, { level: 'epic', parent: project.id })
+  const leaf = enter(epic.board, { parent: epic.id })
   const sum = rollUp(leaf.board.stories, project.id)
   assert.equal(sum.unsized, 1)
   assert.equal(fitChance(sum, 10), null)
@@ -214,4 +227,26 @@ test('S-36: the BA records its own check beside the QA check, without moving the
   assert.equal(after.board.stories[story.id].criteria[0].ba.by, BA)
   assert.throws(() => baCheckCriterion(story.board, { ...check, by: QA }), /Business Analyst/)
   assert.throws(() => baCheckCriterion(story.board, { ...check, ok: false }), /needs a note/)
+})
+
+test('S-35: a new story is refused without an epic, however it is made', () => {
+  const how = /needs an epic: give `parent`/
+  const project = enter(board(), { level: 'project' })
+  assert.throws(() => enter(board(), { parent: null }), how)
+  assert.throws(() => enter(project.board, { parent: project.id }), how)
+  const issues = [{ ...ISSUE, title: 'T' }]
+  assert.throws(() => importIssues(board(), { issues, by: BA, at: AT }), how)
+  assert.throws(() => planStories(board(), { by: BA, at: AT }), how)
+  assert.ok(enter(board(), { level: 'task', parent: null }).id, 'only stories need one')
+})
+
+test('S-35: a stored story with no epic still loads and is listed as needing one', () => {
+  const old = board()
+  old.stories['item-aaaaaa'] = { ...epicRow(), id: 'item-aaaaaa', level: 'story' }
+  const view = storiesView(old, { budget: 8 })
+  assert.deepEqual(view.needs_epic, ['item-aaaaaa'])
+  assert.equal(view.stories.length, 2)
+  const issue = { ...ISSUE, title: 'T' }
+  const linked = linkIssue(old, { id: 'item-aaaaaa', issue, by: BA, at: AT })
+  assert.deepEqual(importIssues(linked, { issues: [issue], by: BA, at: AT }).entered, [])
 })

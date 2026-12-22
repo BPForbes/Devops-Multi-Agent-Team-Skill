@@ -41,7 +41,7 @@ export const OUTPUT_SHAPES = Object.freeze({
   },
   board_stories: {
     awaiting_review: 'array', held: 'array', notices: 'array', sent_back: 'array',
-    stories: 'array',
+    needs_epic: 'array', stories: 'array',
   },
   board_story_criterion: { id: 'scalar', sent_back: 'object', state: 'scalar' },
   board_story_enter: {

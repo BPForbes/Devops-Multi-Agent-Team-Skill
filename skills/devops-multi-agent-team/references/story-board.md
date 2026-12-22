@@ -30,6 +30,13 @@ The levels are `task`, `story`, `epic` and `project`. A story's `parent` is
 the item hash one level or more above it. A parent that is not above is
 refused.
 
+Every story needs an epic. A new `story` is refused unless its `parent` is an
+epic, however it is made: `board_story_enter` and `board_story_import` (each
+issue) take `parent`, and `board_story_plan` takes one `parent` for the
+stories it makes. Enter the epic first with `level: "epic"`. Tasks, epics and
+projects need no parent. Stories stored before this rule still load;
+`board_stories` lists them under `needs_epic`.
+
 An estimate is in points: `likely`, or `low`, `likely` and `high` together.
 With `likely` alone the cold-start range is stored (0.7 and 1.75 times
 likely). A story with children has no number of its own: its total is the
