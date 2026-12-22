@@ -12,7 +12,7 @@ import { runWord, stampClosedWork } from './devops-orchestrate.mjs'
 import { roleEntry } from './devops-roles.mjs'
 import { spentTicks } from './devops-run-budget.mjs'
 import { put, readJson, tempDir } from './devops-test-tmp.mjs'
-import { boxOf, goalBudget, mvtPoint } from './math-engine/index.mjs'
+import { StopRule, boxOf, goalBudget } from './math-engine/index.mjs'
 
 const CODER = 'agent-0a0a0a'
 const BA = 'agent-0d0d0d'
@@ -93,7 +93,7 @@ test('S-16: a flat range is its own budget, with finite figures', () => {
   assert.equal(out.budget, 5)
   assert.equal(out.buffer_limit, 5)
   assert.ok(Object.values(out).every(Number.isFinite), JSON.stringify(out))
-  assert.equal(mvtPoint(0, 5, boxOf(flat)).c, 5, 'the chance jumps at the flat value')
+  assert.equal(new StopRule(boxOf(flat)).mvtPoint(0, 5).c, 5, 'the chance jumps at the flat value')
 })
 
 test('S-16: the planning brief takes a goal estimated low = likely = high', () => {

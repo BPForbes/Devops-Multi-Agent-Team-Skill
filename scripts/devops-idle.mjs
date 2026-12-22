@@ -1,6 +1,6 @@
 // The one idle algorithm (S-59): the first rung that gives an idle seat work.
 // Pure rules: the callers say who is idle and what is free.
-import { closedItems, itemEstimate, rangeMultipliers } from './math-engine/index.mjs'
+import { Calibration } from './math-engine/index.mjs'
 
 /** The order an idle seat looks for work in; the first rung that applies is taken. */
 export const IDLE_ORDER = Object.freeze(['own-team', 'busiest-team', 'side-work', 'new-role'])
@@ -128,9 +128,9 @@ export function openSideWork(board) {
   const spike = Object.entries(board.ideas ?? {})
     .filter(([, idea]) => OPEN_IDEAS.has(idea.state))
     .map(([id]) => ({ id, kind: 'spike' }))
-  const multipliers = rangeMultipliers(closedItems(board))
+  const measured = new Calibration(board)
   return [...refine, ...spike].map(item => {
-    const sigma = itemEstimate(board, item.id, multipliers)?.sigma
+    const sigma = measured.itemEstimate(item.id)?.sigma
     return sigma === undefined ? item : { ...item, sigma }
   }).sort((a, b) => (b.sigma ?? -1) - (a.sigma ?? -1) || a.id.localeCompare(b.id))
 }

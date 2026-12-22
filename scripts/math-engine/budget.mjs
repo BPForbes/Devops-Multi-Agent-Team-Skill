@@ -1,27 +1,10 @@
-import { Estimator } from './estimator.mjs'
 import { CLOCK_CONFIG } from '../devops-clock.mjs'
 import { need } from '../devops-board.mjs'
-import { boxConfidence, boxOf, capacityFor, efficiency, isFlat } from './box.mjs'
-import { bufferLimit } from './mvt.mjs'
+import { ConfidenceBox, boxOf } from './box.mjs'
+import { StopRule } from './mvt.mjs'
 import {
   DEFAULT_CONFIDENCE, ROUND_UP_TOLERANCE, checkRange, pointsOf, suggest, ticksOf,
 } from './range.mjs'
-import { bestBudget, gainOf } from './refine.mjs'
-
-/**
- * The budget at `confidence` over a box, with what it buys: its percent, the
- * corner floor and ceiling, and the efficiency of the next point.
- */
-export function boxBudget(box, confidence = DEFAULT_CONFIDENCE) {
-  const budget = capacityFor(confidence, box)
-  const at = boxConfidence(budget, box)
-  return {
-    budget, ticks: Math.ceil(budget * CLOCK_CONFIG.ticksPerPoint - ROUND_UP_TOLERANCE),
-    confidence: isFlat(box) ? 1 : confidence,
-    floor: at.low, ceiling: at.high, kind: at.kind,
-    efficiency: efficiency(budget, box), buffer_limit: bufferLimit(box),
-  }
-}
 
 const endsOf = value => (Array.isArray(value) ? value : [value, value])
 
@@ -39,19 +22,10 @@ export function boxOfEnds({ low, likely, high }) {
 const SCALE = 100
 const upTo = value => Math.ceil(value * SCALE - ROUND_UP_TOLERANCE) / SCALE
 
-/** What a budget of `amount` buys over `box`, in shares from 0 to 1. */
-function buysOf(amount, box) {
-  const at = boxConfidence(amount, box)
-  return {
-    floor: at.low, ceiling: at.high, bound: at.kind, efficiency: efficiency(amount, box),
-    buffer_limit: bufferLimit(box), next_point: gainOf(amount, box),
-  }
-}
-
 /** A suggested budget over a box: the averaged Z decides the amount. */
 function suggestOverBox({ low, likely, high, confidence = DEFAULT_CONFIDENCE, unit = 'points' }) {
   need(low !== undefined && high !== undefined, 'low and high come together')
-  const amount = upTo(capacityFor(confidence, boxOfEnds({ low, likely, high })))
+  const amount = upTo(new ConfidenceBox(boxOfEnds({ low, likely, high })).capacityFor(confidence))
   return {
     unit, amount, points: pointsOf(amount, unit), ticks: ticksOf(amount, unit),
     percent: Math.round(confidence * SCALE * SCALE) / SCALE, low, likely, high, cold: false,
@@ -68,21 +42,36 @@ export function budgetAdvice({ value, cost, ...args }, multipliers) {
   need((value === undefined) === (cost === undefined), 'value and cost come together')
   const paired = [args.low, args.likely, args.high].some(Array.isArray)
   const made = paired ? suggestOverBox(args) : suggest(args, multipliers)
-  const box = paired ? boxOfEnds(made) : boxOf(made)
-  const buys = made.high === made.low ? {} : buysOf(made.amount, box)
-  const best = value === undefined ? {} : { best: bestBudget({ value, cost }, box) }
+  const budget = new Budget(paired ? boxOfEnds(made) : boxOf(made))
+  const buys = budget.flat ? {} : budget.buys(made.amount)
+  const best = value === undefined ? {} : { best: budget.bestBudget({ value, cost }) }
   return { ...made, ...buys, ...best }
 }
 
-/** The budget at a confidence over a box, with what it buys. */
-export class Budget extends Estimator {
+/** The budget at a confidence over a box, and what a budget buys. */
+export class Budget extends ConfidenceBox {
   constructor(box, confidence = DEFAULT_CONFIDENCE) {
-    super('budget')
-    this.box = box
+    super(box, 'budget')
     this.confidence = confidence
   }
 
   estimate() {
-    return boxBudget(this.box, this.confidence)
+    const budget = this.capacityFor(this.confidence)
+    const at = this.at(budget)
+    return {
+      budget, ticks: Math.ceil(budget * CLOCK_CONFIG.ticksPerPoint - ROUND_UP_TOLERANCE),
+      confidence: this.flat ? 1 : this.confidence,
+      floor: at.low, ceiling: at.high, kind: at.kind,
+      efficiency: this.efficiencyAt(budget), ...new StopRule(this.box).estimate(),
+    }
+  }
+
+  /** What a budget of `amount` buys, in shares from 0 to 1. */
+  buys(amount) {
+    const at = this.at(amount)
+    return {
+      floor: at.low, ceiling: at.high, bound: at.kind, efficiency: this.efficiencyAt(amount),
+      ...new StopRule(this.box).estimate(), next_point: this.gainOf(amount),
+    }
   }
 }
