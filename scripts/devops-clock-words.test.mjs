@@ -83,7 +83,7 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
 test('a work item closed on the clock stores its actual ticks on the board, once', () => {
   const { dest, work } = makeProject()
   started(dest)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 3 })
   assert.equal(readBoard(dest).assignments[work.main].actual, undefined, 'still open')
   call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 1, done: true })
@@ -123,10 +123,7 @@ test('lockstep: the clock waits on every working seat; a slow seat comes back de
 
 test('a seat that asks or comments is not idle: its mark keeps it off the delayed list', () => {
   const { dest, work } = makeProject()
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
-  for (const team of [TEAM, OTHER_TEAM]) {
-    personCall(dest, 'clock-waive', { meeting: planningId(team), reason: 'test sprint' })
-  }
+  waiveDayOne(dest)
   call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
   for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 5 })
   clockTouch(dest, SEAT.coder)
@@ -430,7 +427,7 @@ test('the activity mark never fails the word it follows, and marks seat hashes o
   const { dest } = makeProject()
   started(dest)
   const goal = Object.keys(readBoard(dest).goals)[0]
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   call(dest, 'comment', SEAT.coder, { goal, text: 'a question' })
   assert.equal(readClock(dest).agents[SEAT.coder].active, readClock(dest).now - 1)
   call(dest, 'comment', ORCHESTRATION, { goal, text: 'a note' })
