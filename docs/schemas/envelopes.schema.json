@@ -104,6 +104,20 @@
       "type": "string",
       "pattern": "^agent-[0-9a-f]{6}$"
     },
+    "signer": {
+      "description": "Who signs or sends: a seat, the client or Orchestration.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentHash"
+        },
+        {
+          "const": "client"
+        },
+        {
+          "const": "orchestration"
+        }
+      ]
+    },
     "teamHash": {
       "type": "string",
       "pattern": "^team-[0-9a-f]{6}$"
@@ -558,17 +572,7 @@
           "$ref": "#/$defs/goalHash"
         },
         "signed_by": {
-          "oneOf": [
-            {
-              "$ref": "#/$defs/agentHash"
-            },
-            {
-              "const": "client"
-            },
-            {
-              "const": "orchestration"
-            }
-          ]
+          "$ref": "#/$defs/signer"
         },
         "from": {
           "type": "object",
@@ -583,17 +587,7 @@
               "$ref": "#/$defs/job"
             },
             "agent": {
-              "oneOf": [
-                {
-                  "$ref": "#/$defs/agentHash"
-                },
-                {
-                  "const": "client"
-                },
-                {
-                  "const": "orchestration"
-                }
-              ]
+              "$ref": "#/$defs/signer"
             },
             "team": {
               "$ref": "#/$defs/teamHash"
@@ -808,8 +802,7 @@
               "$ref": "#/$defs/job"
             },
             "work": {
-              "type": "string",
-              "pattern": "^work-[0-9a-f]{6}$"
+              "$ref": "#/$defs/workId"
             }
           }
         },

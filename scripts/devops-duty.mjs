@@ -7,7 +7,7 @@ import { standardRoles } from './devops-roles.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
 import { isLead } from './devops-teams.mjs'
 import {
-  JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, allocatedSprintOf, assignWork, completeWork,
+  JUDGING_JOBS, OPEN_WORK_STATES, addAuthor, assignWork, completeWork,
   didAs, goalAuthors, isExempt, judgedBefore, movedTeam, need, recordFallback,
   isFired, normalizeBoard, releaseWork, roleView, stakesOn, successorOf, teamSeats as seatsOn,
   wasAssigned,
