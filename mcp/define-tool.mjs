@@ -5,6 +5,11 @@ import { defineShape } from './output-shapes.mjs'
 /** The declared format of a tool that returns an object with no keys, by design. */
 export const NO_RESULT = Object.freeze({})
 
+/** A closed object schema: these properties, the `required` ones, and no others. */
+export const inputs = (properties, required) => ({
+  type: 'object', properties, ...(required ? { required } : {}), additionalProperties: false,
+})
+
 const declared = new WeakSet()
 
 /** A tool that names its result format in `output` (a key to kind map, or NO_RESULT). */

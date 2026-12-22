@@ -84,7 +84,7 @@ test('every word of the orchestrator is reachable from a hook set or is MCP-only
 
 test('each MCP-only word is run by a tool in the MCP server', () => {
   const server = fs.readFileSync(path.join(root, 'mcp', 'server.mjs'), 'utf8')
-  const unused = MCP_ONLY.filter(word => !server.includes(`runWord(projectDir(args), '${word}'`))
+  const unused = MCP_ONLY.filter(word => !server.includes(`run: word('${word}')`))
   assert.deepEqual(unused, [], 'the MCP-only list names a word no tool runs')
   assert.deepEqual(MCP_ONLY.filter(word => !hasWord(word)), [], 'a listed word does not exist')
 })
