@@ -384,6 +384,7 @@ export class Calibration extends Estimator {
     return capacityRecord({
       seats, focus: focusFactor(board, { team }), velocity: velocityOf(board, team),
       shared: sharedGoals(board, sprint, team),
+      ceiling: board.project?.budgets?.perSeat ?? undefined,
     })
   }
 
