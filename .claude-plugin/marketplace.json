@@ -1,5 +1,6 @@
 {
   "name": "devops-multi-agent-team",
+  "description": "The DevOps multi-agent team plugin for Claude Code: a full delivery team with QA and Security gates before every push.",
   "owner": { "name": "bpforbes" },
   "plugins": [
     {

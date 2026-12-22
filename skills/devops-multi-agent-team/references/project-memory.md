@@ -1,5 +1,16 @@
 # Project memory
 
+**Contents**
+
+- [The files](#the-files)
+- [A feedback line](#a-feedback-line)
+- [What is recorded, and from where](#what-is-recorded-and-from-where)
+- [Learned entries](#learned-entries)
+- [What seats read](#what-seats-read)
+- [The person overrides every seat](#the-person-overrides-every-seat)
+- [Tools and commands](#tools-and-commands)
+- [Sharing](#sharing)
+
 The team keeps a small dataset about the project and corrects it from
 feedback. It lives under `.devops/memory/`, local to the person unless
 the project says otherwise (see Sharing). The project index (files,

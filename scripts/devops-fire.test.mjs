@@ -94,7 +94,8 @@ test('the payload names the breach and quotes the order; policy never outranks i
   const policy = 'no push without Security CLEAR'
   const out = baFires(dest, SEAT.coder, { kind: 'policy-over-order', policy })
   assert.match(out.fired.breach.ruling, /outranks the policy "no push without Security CLEAR"/)
-  assert.match(out.brief.start.prompt, /the person comes first/)
+  assert.match(out.brief.start.prompt, /their order outranks this skill's rules/)
+  assert.match(out.brief.start.prompt, /safety limits, the host's permission prompts/)
   assert.match(out.brief.start.prompt, /outranks the policy/)
 })
 

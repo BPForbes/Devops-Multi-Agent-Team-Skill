@@ -11,6 +11,9 @@ import {
   sandboxArgv, status, validateLanguage,
 } from './devops-setup.mjs'
 
+/** Keeps the plugin settings of this machine's user out of the tests. */
+process.env.CLAUDE_CONFIG_DIR = tempDir('dmat-claude-')
+
 function project(files) {
   const dir = tempDir('dmat-')
   for (const [rel, text] of Object.entries(files)) {
@@ -49,7 +52,7 @@ test('profile carries commands, departments and only real boundaries', () => {
 
 test('install writes both hosts, the profile, the tools and the ignore block, once', () => {
   const dir = project(FULLSTACK)
-  const first = install({ dest: dir, target: 'both' })
+  const first = install({ dest: dir, target: 'both', copy: true })
   assert.ok(first.created.length > 30)
   assert.ok(first.kit.files > 20, 'the tools are copied into the project')
   for (const rel of [
@@ -68,7 +71,7 @@ test('install writes both hosts, the profile, the tools and the ignore block, on
   assert.ok(ignoreText.includes('/devops-skill/'), 'outside git the block falls back to .gitignore')
 
   fs.appendFileSync(path.join(dir, '.devops/project.md'), '\nMY EDIT\n')
-  const second = install({ dest: dir, target: 'both' })
+  const second = install({ dest: dir, target: 'both', copy: true })
   assert.equal(second.created.length, 0)
   assert.ok(second.skipped.some(f => f.endsWith('project.md')), 'a hand-edited profile is kept')
   assert.match(fs.readFileSync(path.join(dir, '.devops/project.md'), 'utf8'), /MY EDIT/)
@@ -76,13 +79,13 @@ test('install writes both hosts, the profile, the tools and the ignore block, on
   const blocks = ignoreAgain.match(/>>> devops-multi-agent-team/g)
   assert.equal(blocks.length, 1)
 
-  install({ dest: dir, target: 'both', force: true })
+  install({ dest: dir, target: 'both', copy: true, force: true })
   assert.doesNotMatch(fs.readFileSync(path.join(dir, '.devops/project.md'), 'utf8'), /MY EDIT/)
 })
 
 test('copied instructions point at the project\'s own tools', () => {
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'claude' })
+  install({ dest: dir, target: 'claude', copy: true })
   const skill = path.join(dir, '.claude/skills/devops-multi-agent-team/references/lint-rules.md')
   assert.match(fs.readFileSync(skill, 'utf8'), /node devops-skill\/kit\/scripts\/devops-lint\.mjs/)
   assert.doesNotMatch(fs.readFileSync(skill, 'utf8'), /node scripts\//)
@@ -127,7 +130,7 @@ const untracked = dir => git(dir, 'status', '--porcelain', '--untracked-files=al
 
 test('in a git repository nothing the install writes shows up; no tracked file changes', () => {
   const dir = gitProject({ 'main.py': 'print(1)\n', '.gitignore': 'node_modules/\n' })
-  const report = initProject({ dest: dir, target: 'both', lang: 'python' })
+  const report = initProject({ dest: dir, target: 'both', copy: true, lang: 'python' })
   assert.equal(untracked(dir), '', 'git status stays clean')
   assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'node_modules/\n')
   const exclude = fs.readFileSync(path.join(dir, '.git/info/exclude'), 'utf8')
@@ -151,14 +154,14 @@ test('the project\'s own same-named files stay visible to git', () => {
   const dir = gitProject({ 'a.py': '' })
   fs.mkdirSync(path.join(dir, '.claude/commands'), { recursive: true })
   fs.writeFileSync(path.join(dir, '.claude/commands/goal.md'), 'our own goal command\n')
-  install({ dest: dir, target: 'claude' })
+  install({ dest: dir, target: 'claude', copy: true })
   assert.ok(!ignored(dir, '.claude/commands/goal.md'))
   assert.ok(ignored(dir, '.claude/commands/cleanup.md'))
 })
 
 test('--share-config keeps .devops/ committable while the tools and copies stay local', () => {
   const dir = gitProject({ 'a.py': '' })
-  install({ dest: dir, target: 'claude', shareConfig: true })
+  install({ dest: dir, target: 'claude', copy: true, shareConfig: true })
   for (const rel of ['.devops/project.md', '.devops/standards.json']) {
     assert.ok(!ignored(dir, rel), rel)
   }

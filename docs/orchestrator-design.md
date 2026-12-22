@@ -1,9 +1,10 @@
 <!-- docs-new: orchestrator (server, team lead, seat profile, envelopes; design, partly built) -->
 # Orchestrator and management layer: design
 
-Status: design, partly built. Built in this stack: the store (phase 2), work
-items (phase 4, with the item's job from phase 5) and team boards (phase 12).
-The other phases are design only; their first code was removed as unused and
+Status: design, partly built. Built in this stack: the store's locks and
+atomic writes (from phase 2; the event log is design only), work items
+(phase 4, with the item's job from phase 5) and team boards (phase 12). The
+other phases are design only; their first code was removed as unused and
 is not planned yet.
 
 Read the schemas in `docs/schemas/envelopes.schema.json`. The envelopes
@@ -200,7 +201,7 @@ a handoff or a commit.
   `assignment.expired` event, and triggers a one-on-one (section 5.3).
 - A seat that holds the clock for 3 ticks past its lease (the clock lists it
   as `delayed`) is fired and replaced in the same `clock-advance`
-  (`references/scrum-meetings.md`, The shared clock); the lead place goes by
+  (`references/meeting-clock.md`); the lead place goes by
   the rule `fireSeat` uses.
 - The presence tick (`presenceTick`) runs on each advance and each clock
   advance that lists a delayed seat. It re-issues every planned seat that is
@@ -407,11 +408,10 @@ reassigns blocked work. A standup is skipped when no seat's state
 changed since the last standup. Skipped standups are logged as skipped,
 with the reason.
 
-Both standup paths share one rule, `finishedSince` in
+The tick standup above is design only; the board Daily Scrum
+(`meeting_hold`, kind `daily`) is built. Its rule is `finishedSince` in
 `devops-meetings.mjs`: work done now that was not done at the baseline.
-The tick path takes its baseline from the last standup's state
-signature. The board Daily Scrum (`meeting_hold`, kind `daily`) raises
-each piece of work once. Work is already raised when a held daily of
+It raises each piece of work once. Work is already raised when a held daily of
 any team lists it in `work_done`, or when its `done_at` is no later
 than the baseline: the previous sprint's last daily (else this
 sprint's first Sprint Planning), so work finished between sprints is
@@ -420,13 +420,13 @@ team's daily as a guest raises nothing there and keeps its own work
 for its team's daily. Old dailies without `work_done` count through
 `held_at`: the newest one the seat attended moves its baseline. One
 finished at the same moment was already raised.
-The board path refuses a daily that leaves out a seat now on the team
+The board refuses a daily that leaves out a seat now on the team
 with work not yet raised, or whose update's `done` does not name the
 work id. The held record stores `work_done` as `{ agent, work, goal }`
 rows. "Work done" means a seat's assignment finished, in any job. A
 seat moved to another team raises work it finished before the move at
 its new team's next daily, unless its old team's daily already did;
-no team's later daily hides the work. Both paths match a whole id
+no team's later daily hides the work. An update names a whole id
 (`namesId`): `item-1` is not named by `item-10`.
 
 ### 5.3 One-on-one
@@ -1087,8 +1087,7 @@ skill protocol, seats and the mod obey the human.
   at most two quantifiers and no quantifier on a group that holds one.
 - Store locks: locks are not broken by default. With a stale age, a lock is taken
   over only when its writer is gone, through a takeover claim that one contender
-  holds. Every write names its fence. Event links are computed under the lock so
-  concurrent writers cannot fork the chain.
+  holds. Every write names its fence.
 - Untrusted text: strings a seat or the repo wrote are fenced at one choke point
   for tool results; the stored board keeps the original text.
 - Publication setting: only `.git/config` is read for a guarding setting, since
@@ -1255,8 +1254,6 @@ the no-file-access rule). Names and tests carry the rest.
 
 - `devops-allocation.mjs`: turn what the research seats found about a task into
   teams and seats (`references/allocation-research.md`).
-- `devops-assign.mjs`: assignment (sections 4 and 16). The server picks the
-  least-loaded eligible seat for an item and grants it as primary or secondary.
 - `devops-autopilot.mjs`: autopilot for the first sprint (`references/autopilot.md`).
   Tasks are measured against the mind map, planned into one team per module,
   steered by the Business Analyst, then allocated in one step.
@@ -1266,9 +1263,6 @@ the no-file-access rule). Names and tests carry the rest.
   no sensitive path changed (section 16.19).
 - `devops-comments.mjs`: a new doc names its system in its first lines (the
   docs-new marker).
-- `devops-digest.mjs`: human communication (section 6). The human is interrupted
-  only for a gate, a human-only decision, or a failure past its retries. Everything
-  else goes into one digest per sprint, and a human reply answers a question by id.
 - `devops-duty.mjs`: idle seats take temporary work and return to their role when
   it ends.
 - `devops-envelopes.mjs`: typed seat envelopes, validated against
@@ -1284,22 +1278,18 @@ repeated in several files (section 16.19 names the enforcement files).
 Module headers and rules moved out of the code. Code keeps a single purity or
 persistence line per file, and the sign-off and identity rules in short form.
 
-- `devops-goals.mjs`: goal hashes and the goal memory file (`references/goal-hashes.md`).
 - `devops-handoff.mjs`: handoff payloads, the JSON bodies Orchestration routes
   between seats (`references/handoff-payloads.md`).
-- `devops-help.mjs`: the help ladder, closing answers and question routing
-  (sections 3b and 7). A seat asks the cheapest source first. An answer is usable
-  only when a different seat closed it with evidence on the current tree.
-- `devops-identity.mjs`: identity, sender and path rules (sections 10 and 10.1).
-  Any seat may send the work it reports: checkins, updates, handoffs, help and
-  questions.
+- `devops-identity.mjs`: the tools a role may not use (section 10): the manager
+  cannot push, approve or change gates.
 - `devops-items.mjs`: the work item state machine and intake (sections 4 and 16).
   Every state the manager may escalate to blocked from is listed in
   `ESCALATABLE`. A sign-off covers the work it reviewed only on the way out
   (`in_security`, `ready_for_human`, `done`). Any other move may change the work,
   so the next review must sign off again.
 - `devops-log.mjs`: the recent log of words run on the project, a ring buffer on disk.
-- `devops-meetings.mjs`: check-ins, standups and one-on-ones (section 5).
+- `devops-meetings.mjs`: the check-in vocabulary, the meeting limits and the
+  finished work a daily raises (sections 5.1, 5.2 and 5.9).
 - `devops-messages.mjs`: how JSON is passed to agents (`references/messages.md`).
   `default` sends a payload as one message. `batches` sends a long list as a
   sequence of messages, each holding up to `batchSize` items and its place in the
@@ -1342,8 +1332,7 @@ nothing, or leaves persistence to the caller.
   sprint (`devops-lru.mjs`).
 - `devops-status.mjs`: the client's status words for a work item (a goal),
   derived from the board.
-- `devops-store.mjs`: atomic writes, locks and an idempotent event log (sections
-  4.3 and 9).
+- `devops-store.mjs`: atomic writes, locks and fenced JSON updates (section 4.3).
 - `devops-teams.mjs`: per-team boards (sections 3 and 10). Each team keeps its
   own board.
 - `devops-clock.mjs`: the shared [day, tick] virtual clock, its meeting calendar,
@@ -1458,8 +1447,10 @@ at depth 1 with the teammate as parent. The subagent returned the probe token.
 The host's `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` was left as it was. An
 earlier headless run (`claude -p`, 2026-12-21) started no teammate. Limits: one
 level of nesting and no team inside a team; a subagent acts through the binding
-of the teammate that started it (route A below). Not shown: that the launch
-plan's `env` reaches a teammate. The evidence is in
+of the teammate that started it (route A below). The launch
+plan's `env` does not reach a teammate: Claude Code's Agent tool has no such
+setting (checked against its documentation on 2026-12-22), so each prompt names
+the seat to pass as `caller`. The evidence is in
 `devops-skill/thoughts/non-final/spike-nesting.md`, which git ignores.
 
 **Choice.** One teammate per allocation row of the latest sprint, in row
@@ -1476,6 +1467,14 @@ and `seat.setup` plus one `seat.profile` per seat, each checked by
 lent to or by it (4.1b); a seat lent away is off its list and a seat lent to
 it is on it. The binding is route A
 (`references/role-identity.md`, Seat setup payload).
+
+**How a teammate starts.** There is no create-team call. With agent teams on,
+an `Agent` call that has a `name` (and no `isolation`) starts a teammate. A
+teammate's own subagents run in the foreground: Claude Code refuses one whose
+agent file sets `background: true`, so `scripts/sync-agents.mjs` leaves that
+field out. Each member's prompt names the member's own seat. On an unbound
+server that `caller` is a claim, and a tool without `caller` acts for
+Orchestration.
 
 **What the server can check under route A.** The server cannot tell a lead
 from its subagents: they share one process environment. So a server started

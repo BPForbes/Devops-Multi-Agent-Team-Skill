@@ -2,7 +2,7 @@
 import { mintId, teamRowOf } from './devops-board.mjs'
 import { timeOf } from './devops-meetings.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
-import { need } from './devops-store.mjs'
+import { filled, need } from './devops-store.mjs'
 
 export const STALL_STANDUPS = 2
 export const FEEDBACK_MEETINGS = ['daily', 'refinement']
@@ -17,8 +17,6 @@ export const MAX_REWORK_LIMIT = 10
 export const LADDER = Object.freeze(['research', 'circle-back', 'raise'])
 const LEAD_RUNGS = LADDER.slice(0, -1)
 export const VISION_SOURCES = Object.freeze(['client', 'ba', 'lead'])
-
-const filled = text => typeof text === 'string' && text.trim() !== ''
 
 /** The newest vision note on a goal, or undefined. */
 export const latestVision = goal => (goal?.vision ?? []).at(-1)

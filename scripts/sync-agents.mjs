@@ -62,7 +62,12 @@ function yamlFolded(key, text) {
 
 const frontmatter = (fields, body) => `---\n${fields.join('\n')}\n---\n\n${body}`
 
-/** The `agents/<name>.md` file, in the plugin and in a project's .claude folder. */
+/**
+ * The `agents/<name>.md` file, in the plugin and in a project's .claude folder.
+ * `is_background` is for Cursor, which loads it too. `background: true` is left
+ * out: subagents run in the background without it, and a teammate cannot start
+ * one whose file sets it.
+ */
 export function renderClaudeAgent(role, body) {
   const fields = [
     `name: ${agentNameOf(role.id)}`, `role: ${role.id}`,

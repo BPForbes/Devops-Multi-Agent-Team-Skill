@@ -207,6 +207,25 @@ test('/devops brief runs from any origin; push aliases need the person', async (
   expect(state.get('pushAuthorized')).toBe('a'.repeat(40))
 })
 
+test('/devops setup cursor writes Cursor\'s files through the setup script', async ($, on) => {
+  const runs: string[][] = []
+  engine(on, { text: '', runs })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  const run = (args: string) => $.command.run({
+    command: 'devops', args, origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 100 },
+  })
+  await run('setup cursor --copy --dry-run --force')
+  await run('setup claude --copy --dry-run')
+  const [cursor, claude] = runs.filter(argv => argv.some(a => a.endsWith('devops-setup.mjs'))
+    && !argv.includes('detect'))
+  expect(cursor?.slice(2)).toEqual(
+    ['setup', 'cursor', '--dest', '/work', '--copy', '--dry-run', '--json'])
+  expect(claude?.slice(2)).toEqual(
+    ['init', '--plugin', '--dest', '/work', '--dry-run', '--json'])
+  expect((await run('setup')).text).toContain('/devops setup cursor')
+})
+
 test('/devops skill modes return orchestration cards with tools', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -278,7 +297,7 @@ test('an agent cannot switch a check off or write config; it may read config', a
   })
   const refusedWords = [
     'comments off', 'monitor off', 'config set lineLength.code 120',
-    'config rule long-code-line off', 'setup claude',
+    'config rule long-code-line off', 'setup claude', 'setup cursor',
   ]
   for (const args of refusedWords) {
     expect((await run(args)).text).toContain('only the person can run it')

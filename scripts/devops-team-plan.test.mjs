@@ -70,12 +70,15 @@ test('each team teammate is named from the team hash and bound to its lead', () 
   assert.ok(team.prompt.endsWith(`\n${leadBriefLine(team.team)}`)
     || team.prompt.includes(leadBriefLine(team.team)))
   assert.match(team.prompt, /Start one subagent per seat/)
+  assert.match(team.prompt, /leave out `name` and `run_in_background`/)
   assert.match(team.prompt, /meetingBrief/)
   assert.match(team.prompt, /Do not recompute/)
   assert.match(team.prompt, /budget, TE and sigma/)
   assert.ok(team.seats.length > 0)
   for (const seat of team.seats) {
-    assert.deepEqual(seat.env, team.env, 'Route A: subagents act through the lead')
+    assert.deepEqual(seat.env, team.env, 'Route A: the server is bound to the lead')
+    assert.ok(seat.prompt.includes(`Pass caller ${seat.agent} on every devops tool call.`),
+      'each member names its own seat, not the lead')
     assert.match(seat.prompt, /meetingBrief/)
     assert.match(seat.prompt, /Do not recompute/)
   }

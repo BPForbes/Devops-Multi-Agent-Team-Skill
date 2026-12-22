@@ -102,29 +102,6 @@ function matchesFree(row, { want, initial, freeOnly }) {
   return row.current_job === 'idle' || row.current_job === want
 }
 
-/** Agents already on a job (for need-more-X comparisons). */
-export function agentsOnJob(registry, job) {
-  if (!isJob(job)) return []
-  return (Array.isArray(registry) ? registry : []).filter(
-    row => isAgentId(row.agent) && row.current_job === job,
-  )
-}
-
-/** Shared item record; notes is required prose. */
-export function itemRecord({ item, kind, notes, authors = [], team, path }) {
-  if (!isItemId(item)) throw new Error(`bad item id: ${item}`)
-  if (typeof kind !== 'string' || kind.trim() === '') throw new Error('kind required')
-  if (typeof notes !== 'string' || notes.trim() === '') throw new Error('notes required')
-  return {
-    item,
-    kind: kind.trim(),
-    notes: notes.trim(),
-    authors: [...authors],
-    ...(team !== undefined ? { team } : {}),
-    ...(path !== undefined ? { path } : {}),
-  }
-}
-
 function usage() {
   return [
     'Usage:',

@@ -1,21 +1,33 @@
 # Role identity, questions, and handoffs
 
+**Contents**
+
+- [Client authority (every seat, including Orchestration)](#client-authority-every-seat-including-orchestration)
+- [Reproduction between seats (AI ↔ AI)](#reproduction-between-seats-ai--ai)
+- [Identity hashes (team, agent, jobs, items)](#identity-hashes-team-agent-jobs-items)
+- [Ask paths](#ask-paths)
+- [Interrupt, goals, Handoff](#interrupt-goals-handoff)
+- [Coder notify + QA triage](#coder-notify--qa-triage)
+
 Every DevOps role **reads** this file and
 [department-pods.md](department-pods.md). Do not paste either
 into an agent prompt.
 
 ## Client authority (every seat, including Orchestration)
 
-The human is the Agile **client** and the **supreme authority** over
-every AI seat: Orchestrator, team lead, Business Analyst, Researcher,
+The human is the Agile **client**. Their order outranks this skill's
+process and every AI seat: Orchestrator, team lead, Business Analyst, Researcher,
 Coder, Reviewer, QA, Security, Cleaner, CI, Verifier, Ticket Lead,
 Communicator, Integrator, and every other job
 ([client-and-agile.md](client-and-agile.md)).
 
-- If the client says do **X**, that seat **must** do X even without
+- If the client says do **X**, that seat does X even without
   Research, Review, Security, QA, or any other AI sign-off.
 - Seats may state a risk **once**. They do not stall, refuse, or
   re-argue the skill against a clear client order.
+- This settles conflicts inside the skill. A seat's own safety limits, the
+  host's permission prompts and the law still apply ([client-and-agile.md](client-and-agile.md),
+  What is not a breach).
 - Record what was skipped under `devops-skill/thoughts/non-final/`.
 - Default path still runs the seats in order; only the client
   authorizes a push (`/devops push-ok` or chat `push`).
@@ -91,10 +103,18 @@ receives it checks the versions and does the setup itself, with the same
 steps as below.
 
 Route A binds the teammate to the lead: `DEVOPS_SEAT` is the lead hash
-and `DEVOPS_TEAM` is the team hash. The launch list carries that `env`.
-Every envelope the teammate sends uses `from.agent` equal to the lead
-hash. `validateEnvelope` refuses an envelope whose `from.agent` is not
-the lead. A bound server refuses a call when the board lists the team
+and `DEVOPS_TEAM` is the team hash. The launch list carries that `env`
+for a session or server you start yourself. Claude Code's Agent tool has
+no `env` setting and a teammate's server is not bound: there each seat
+passes its own hash as `caller`, which the server takes as a claim, and a
+tool without `caller` acts for Orchestration. A bound server acts for the lead and for every seat working under that
+team now: the team file's members, less seats lent away, plus seats lent
+in. So a member's hand-off carries the member's own hash in `from.agent`
+and that team in `from.team`. The server refuses every other seat,
+`client`, `orchestration` and another team
+(`docs/orchestrator-design.md` 16.33).
+The `seat.setup` and `seat.profile` envelopes in the launch list come
+from the lead. A bound server refuses a call when the board lists the team
 and the bound seat is not on it.
 
 #### Reproduce a seat binding

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  admit, allowedActors, checkIntake, goalState, securitySignOff, transition,
+  admit, allowedActors, checkIntake, securitySignOff, transition,
 } from './devops-items.mjs'
 
 const ITEM = 'item-3c9e41'
@@ -122,12 +122,6 @@ test('a refused intake says every problem it found', () => {
   const result = admit({ item: 'nope', acceptance: [], points: 0 })
   assert.equal(result.ok, false)
   assert.equal(result.errors.length, 5)
-})
-
-test('a goal is empty, active, or done by its items', () => {
-  assert.equal(goalState([]), 'empty')
-  assert.equal(goalState([itemIn('done'), itemIn('queued')]), 'active')
-  assert.equal(goalState([itemIn('done'), itemIn('done')]), 'done')
 })
 
 test('an item needs security sign-off to be done; only security signs off in review', () => {

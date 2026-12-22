@@ -33,10 +33,10 @@ node scripts/devops-setup.mjs install --dest ~/my-project --target both
 1. **Detect** looks for strong markers (`Cargo.toml`, `go.mod`, `*.csproj`,
    `tsconfig.json`, `.github/workflows`, ...) and file extensions, to depth
    five, skipping `node_modules`, `target`, `.git` and similar.
-2. **Install** copies the skill, the nine agents and the commands into
-   `.cursor/` and/or `.claude/`, copies `languages.json` and this file into
-   `.devops/`, writes `.devops/project.md` for the detected languages,
-   creates `devops-skill/thoughts/final/` and `non-final/` and adds the
+2. **Install** copies the tools into `devops-skill/kit/`, the plugin that
+   supplies the skill, agents and commands to Claude Code and Cursor (`--copy`
+   puts full copies in `.cursor/` and `.claude/`), adds the rules,
+   writes `.devops/project.md` for the detected languages, creates `devops-skill/thoughts/final/` and `non-final/` and adds the
    gitignore block. It never overwrites a file that differs unless you pass
    `--force`; `--dry-run` shows what would change.
 3. **You finish the profile.** The generator fills in what is knowable

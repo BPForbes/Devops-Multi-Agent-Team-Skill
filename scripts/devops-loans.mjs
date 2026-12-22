@@ -1,13 +1,11 @@
 // What the board says about seat loans (S-69): the live lends between teams,
 // the seats each team lent or was lent, and who may never be lent. Pure reads.
 import {
-  OPEN_WORK_STATES, isFired, movedTeam, normalizeBoard, successorOf,
+  LIVE_WORK_STATES, isFired, movedTeam, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import { isLend } from './devops-handoff.mjs'
 import { workLeft } from './devops-progress.mjs'
 import { jobOfSeat } from './devops-seats.mjs'
-
-const LIVE_ROW = new Set([...OPEN_WORK_STATES, 'held'])
 
 /**
  * The seat's loan marker while the loan's work row is still open, else
@@ -16,7 +14,8 @@ const LIVE_ROW = new Set([...OPEN_WORK_STATES, 'held'])
 export function openLoan(board, seat) {
   const mark = board.seatRoles?.[seat]?.temporary
   const row = mark === undefined ? undefined : board.assignments?.[mark.work]
-  return row !== undefined && row.agent === seat && LIVE_ROW.has(row.state) ? mark : undefined
+  const live = row !== undefined && row.agent === seat && LIVE_WORK_STATES.has(row.state)
+  return live ? mark : undefined
 }
 
 /** Every lend hand-off on the board not yet returned, as [id, row]. */

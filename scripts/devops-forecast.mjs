@@ -3,8 +3,8 @@
 // Pure: the board and the effort records are passed in.
 import { humanMinutesFromPoints, observedRatio } from './devops-effort.mjs'
 import {
-  COMMIT_CONFIDENCE, ITEMS_NEEDED, budgetAt, geometricMean, pert, refineGain,
-  seatSprintPoints, sensitivityOf, simulate, splitBuffer, roundTo,
+  COMMIT_CONFIDENCE, ITEMS_NEEDED, Refinement, Simulation, geometricMean, pert,
+  seatSprintPoints, splitBuffer, roundTo,
 } from './math-engine/index.mjs'
 
 const TENTHS = 10
@@ -26,8 +26,9 @@ export function spreadFigures({ low, likely, high }) {
  */
 export function refineFirst(sized) {
   return sized.map(({ goal, range }) => {
-    const { cut_high: high, cut_likely: likely, first } = refineGain(range)
-    const slope = sensitivityOf(range, budgetAt(range, COMMIT_CONFIDENCE))
+    const refinement = new Refinement(range)
+    const { cut_high: high, cut_likely: likely, first } = refinement.estimate()
+    const slope = refinement.sensitivityAt(refinement.budgetAt(COMMIT_CONFIDENCE))
     return {
       goal, ...spreadFigures(range), gain_high: roundTo(high),
       gain_likely: roundTo(likely), narrow_first: first,
@@ -60,10 +61,10 @@ export function simulatedCommit(board, record, sized) {
   const items = sized.map(({ goal, range }) => ({
     id: goal, range, after: board.goals[goal]?.depends_on ?? [],
   }))
-  const out = simulate({
+  const out = new Simulation({
     items, capacity: record.plan_points, sigmaC: record.sigma_c ?? 0,
     span: Number.isFinite(record.f) ? record.f * seatSprintPoints() : undefined,
-  })
+  }).estimate()
   return {
     percent: percentOf(out.fits),
     longest_path: out.path_fits === null ? null : percentOf(out.path_fits), runs: out.runs,

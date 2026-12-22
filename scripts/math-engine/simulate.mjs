@@ -79,31 +79,30 @@ function runOnce(order, random) {
 }
 
 /**
- * The chance `items` ({ id, range, after }) fit. `fits` is the chance their
- * total fits `capacity` with spread `sigmaC`; `path_fits` the chance the
- * longest path through `after` ends within `span`, the points one seat has.
- * Items are drawn independently.
+ * A simulated plan: `items` ({ id, range, after }) against `capacity` with
+ * spread `sigmaC`, and `span`, the points one seat has.
  */
-export function simulate({ items, capacity, sigmaC = 0, span, runs = SIMULATION_RUNS }) {
-  const random = randomFrom(SEED)
-  const order = inOrder(items)
-  let [fits, paths] = [0, 0]
-  for (let run = 0; run < runs; run += 1) {
-    const { total, path } = runOnce(order, random)
-    if (total <= capacity + sigmaC * normalFrom(random)) fits += 1
-    if (path <= span) paths += 1
-  }
-  return { fits: fits / runs, path_fits: span === undefined ? null : paths / runs, runs }
-}
-
-/** A simulated plan. */
 export class Simulation extends Estimator {
   constructor(plan) {
     super('simulation')
     this.plan = plan
   }
 
+  /**
+   * `fits` is the chance the items' total fits the capacity, `path_fits` the
+   * chance the longest path through `after` ends within the span. Items are
+   * drawn independently.
+   */
   estimate() {
-    return simulate(this.plan)
+    const { items, capacity, sigmaC = 0, span, runs = SIMULATION_RUNS } = this.plan
+    const random = randomFrom(SEED)
+    const order = inOrder(items)
+    let [fits, paths] = [0, 0]
+    for (let run = 0; run < runs; run += 1) {
+      const { total, path } = runOnce(order, random)
+      if (total <= capacity + sigmaC * normalFrom(random)) fits += 1
+      if (path <= span) paths += 1
+    }
+    return { fits: fits / runs, path_fits: span === undefined ? null : paths / runs, runs }
   }
 }

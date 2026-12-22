@@ -26,7 +26,7 @@ In a Claude Code project that uses this plugin:
 
 | Command | Effect |
 |---------|--------|
-| `/devops off` or `/devops disable` | Session checks off **and** writes `"devops-multi-agent-team@devops-multi-agent-team": false` under `enabledPlugins` in `.claude/settings.json` (other keys kept). |
+| `/devops off` or `/devops disable` | Session checks off **and** writes `"devops-multi-agent-team@devops-multi-agent-team": false` under `enabledPlugins` in `.claude/settings.json` (other keys kept). When `devops-setup setup claude` turned the plugin on, its entry in `.claude/settings.local.json` is changed instead, since that file wins. |
 | `/devops on` or `/devops enable` | Session checks on **and** sets that key to `true`. |
 | `/devops skill off NAME` | Writes `skillOverrides` for a bare skill name (`devops-cleanup`, or aliases like `cleanup`). |
 | `/devops skills` | Lists each known skill and its override (absent = on). |
@@ -91,34 +91,56 @@ The package ships an MCP server (`mcp/server.mjs`, Node 26+, no dependencies)
 so you can set up any project by talking to your assistant instead of copying
 files.
 
-**Fastest: one command** installs the skill (into the `.claude/`, `.cursor/` and `.codex/` folders the project already has, else Claude Code and Cursor), copies the tools into the project and connects the MCP server:
+**Fastest: one command** copies the tools into the project, turns the team on for the hosts it already has folders for (`.claude/`, `.cursor/`, `.codex/`; else Claude Code and Cursor) and connects the MCP server:
 
 ```bash
-node scripts/devops-setup.mjs init --dest ~/my-project        # or: scripts/install.sh --dest ~/my-project
+node scripts/devops-setup.mjs setup --dest ~/my-project       # or name one: setup claude | cursor | codex
 ```
 
-`--target` picks the hosts: `claude`, `cursor`, `codex`, `both` (Claude Code and Cursor), `all`
-(all three) or `none`. Each host's agents are rendered from `roles/roles.json`:
+`init` (also `scripts/install.sh`) does the same but only prints the `claude plugin` commands.
+`--target` picks the hosts for `init` and `install`: `claude`, `cursor`, `codex`, `both` (Claude
+Code and Cursor), `all` (all three) or `none`; `--dry-run` previews.
 
-| Host | Agents | Also |
-|------|--------|------|
-| Claude Code | `.claude/agents/devops-*.md` | skill, commands, rules; `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` merged into `.claude/settings.local.json` (agent teams; `.claude/settings.json` is never touched) |
-| Cursor | `.cursor/agents/devops-*.md` (`name`, `description`, `model`, `is_background`) | skill, commands, `.cursor/rules/*.mdc` |
-| Codex | `.codex/agents/devops-*.toml` (`developer_instructions` is the role prompt) | a team block in `AGENTS.md` between `<!-- devops-team:begin -->` and `<!-- devops-team:end -->` (at most 8 KiB); `.codex/config.toml` gets the MCP server. Codex reads `.codex/` only in a trusted project |
+**One source, no copies.** The skills, agents and commands exist once: in `skills/`, `agents/` and
+`commands/` here, and in the project's `devops-skill/kit/`, which is a plugin for both Claude Code
+(`.claude-plugin/`) and Cursor / Grok Build Agents Window (`.cursor-plugin/`). Setup writes into the
+host folders only what a plugin cannot supply:
+
+| Host | How the skill, agents and commands load | Written into the project |
+|------|-----------------------------------------|--------------------------|
+| Claude Code | `claude plugin marketplace add` and `claude plugin install`, both `--scope local`, so for this project only. `setup` runs them when `claude` is on PATH, else prints them | `.claude/rules/*.md`; `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` merged into `.claude/settings.local.json` (agent teams; `.claude/settings.json` is never touched). No `.mcp.json`: the plugin starts the server |
+| Cursor | the `workspaceOpen` hook in `.cursor/hooks.json` names the kit folder. Project hooks need a trusted workspace | `.cursor/rules/*.mdc`, `.cursor/hooks.json`, `.cursor/hooks/pre-push`, `.cursor/mcp.json` |
+| Codex | `.codex/agents/devops-*.toml`, rendered from `roles/roles.json` (`developer_instructions` is the role prompt) | a team block in `AGENTS.md` between `<!-- devops-team:begin -->` and `<!-- devops-team:end -->` (at most 8 KiB); `.codex/config.toml` gets the MCP server. Codex reads `.codex/` only in a trusted project |
 
 A `settings.local.json`, `AGENTS.md` or `config.toml` that git tracks is left alone, with a warning.
-With the plugin (`init --plugin`), only `.devops/` and the agent-teams flag are written.
+With the plugin already on (`init --plugin`), only `.devops/` and the agent-teams flag are written.
+
+- **Turning the Claude Code plugin on also turns its hooks on**, which copied files never had: an
+  agent's `git push`, pull request or new branch is refused until you allow it (`/devops push-ok`),
+  commits are linted and failed checks are recorded (see [The mod](#the-mod)). `/devops gates off`
+  lifts the push gate.
+- `--copy` writes full copies into `.claude/` and `.cursor/` instead, with no plugin. Use it for
+  Cursor's hosted Cloud Agents, which read only committed files (`git add -f .cursor`), and for hosts
+  without plugins. In `.claude/commands/`, `config`, `goal` and `code-review` become `devops-config`,
+  `devops-goal` and `devops-code-review`, so they do not replace Claude Code's own commands.
+- Setup over an older full install deletes nothing. It lists the copies that match this version, which
+  would now load twice, with the `rm` command, and names the ones that differ.
+- If the plugin is already on for you or the project, setup does not add a second one. Each project's
+  kit has its own marketplace name, because Claude Code keeps one folder per name for the machine.
+- In Cursor the push check is `failClosed`: if it cannot run (Node missing, kit deleted), commands
+  that name `git` or `push` are blocked until it can.
+- The Cursor side follows its published docs; it has not been run in Cursor.
 
 **Self-contained and kept out of git.** The project gets its own copy of the tools (MCP server,
 lint, config, data) in `devops-skill/kit/`, so it needs nothing outside its own folder and the
 clone can be moved or deleted. Nothing the install writes is committed: the tools, thought files,
-the copies in `.claude/` and `.cursor/`, the MCP config files it created and `.devops/` are listed
+the files in `.claude/` and `.cursor/`, the MCP config files it created and `.devops/` are listed
 in `.git/info/exclude`, git's own local ignore file, so on a fresh install no tracked file changes
 and `git status` stays clean. Each person runs `init` once in their clone. Re-running it updates the kit.
 
 - `--share-config` keeps `.devops/` (profile, standards, stories) committable so a team shares them;
   the tools and copies stay local.
-- A file of the project's own with the same name as one of ours (say `.claude/commands/goal.md`)
+- A file of the project's own with the same name as one of ours (say `.claude/rules/comments.md`)
   is kept and stays visible to git.
 - An earlier install that committed copies: the report lists the files git still tracks and the
   `git rm -r --cached ...` command that untracks them (files stay on disk). It never runs it. An
@@ -130,16 +152,16 @@ and `git status` stays clean. Each person runs `init` once in their clone. Re-ru
 the project's own server by a relative path (`${CLAUDE_PROJECT_DIR:-.}/devops-skill/kit/mcp/server.mjs`,
 `${workspaceFolder}/...`), keeping any other servers listed. If git tracks that config file, it is
 left alone and a local alternative is printed (`claude mcp add ... --scope local`, or the user-level
-Cursor file). `connect --client claude,cursor,vscode,codex [--npx]` does only the connection; `--npx` runs
+Cursor file). Claude Code is left out while the plugin serves it, unless `--client claude` names it. `connect --client claude,cursor,vscode,codex [--npx]` does only the connection; `--npx` runs
 the published package instead of the kit (not tried by me).
 
-**The MCP server carries its own setup script.** When a client connects, the server's instructions include [`mcp/setup-script.md`](mcp/setup-script.md): detect, choose languages and services, plan, ask, apply, check the toolchain, remind about the profile. Any assistant that connects knows how to do the install without further prompting, and the same text is the `setup_project` prompt and the resource `devops://setup`. Edit that file to change how the install is run.
+**The MCP server carries its own setup script.** When a client connects, the server's instructions give the short form of [`mcp/setup-script.md`](mcp/setup-script.md): detect, choose languages and services, plan, ask, apply, check the toolchain, remind about the profile. Any assistant that connects knows how to do the install without further prompting, and the full text is the `setup_project` prompt and the resource `devops://setup`. Edit that file to change how the install is run.
 
 **Or connect it by hand**
 
 | Client | How |
 |--------|-----|
-| Claude Code, as a plugin | `/plugin install devops-multi-agent-team --marketplace BPForbes/Devops-Multi-Agent-Team-Skill`, or locally `claude --plugin-dir /path/to/devops-multi-agent-team`. `plugin.json` registers the server from the plugin folder (`${CLAUDE_PLUGIN_ROOT}`) |
+| Claude Code, as a plugin | `/plugin install devops-multi-agent-team --marketplace BPForbes/Devops-Multi-Agent-Team-Skill`, or locally `claude --plugin-dir /path/to/devops-multi-agent-team`. `plugin.json` registers the server from the plugin folder (`${CLAUDE_PLUGIN_ROOT}`). Needs Claude Code 2.1.287 or later |
 | Claude Code, this repository opened as a project | nothing to do: the root `.mcp.json` starts `${CLAUDE_PROJECT_DIR:-.}/mcp/server.mjs`; approve it once when Claude Code asks. In plugin mode `plugin.json`'s entry of the same name replaces it |
 | Claude Code, server only | `claude mcp add devops-multi-agent-team -- node /path/to/devops-multi-agent-team/mcp/server.mjs` |
 | Cursor | add to `.cursor/mcp.json`: `{"mcpServers":{"devops-multi-agent-team":{"command":"node","args":["/path/to/devops-multi-agent-team/mcp/server.mjs"]}}}` |
@@ -163,7 +185,7 @@ prompts) walks the same steps.
 | `list_languages`, `get_language` | the 40 languages, each with install, validation, security tools, style and how it interacts with the others |
 | `list_services`, `get_service` | Docker, Podman, devcontainers, Kubernetes, AWS, GCP, Azure, Cloudflare, Claude, GPT, Gemini, Ollama, Multipass, Lima, Vagrant, QEMU |
 | `detect_project`, `status` | what the project's files show; what is installed |
-| `install_devops_team` | skill, agents, commands for Cursor and/or Claude, `.devops/` data, profile, sandbox doc, ignore block in `.git/info/exclude` (`.gitignore` outside git) (plan unless `apply=true`) |
+| `install_devops_team` | the kit (the plugin with the skill, agents and commands), host rules, hooks and settings, full copies with `copy=true`, `.devops/` data, profile, sandbox doc, ignore block in `.git/info/exclude` (`.gitignore` outside git) (plan unless `apply=true`) |
 | `get_profile` | the profile it would write, without writing |
 | `ensure_gitignore` | add or repair the ignore block (`.git/info/exclude`, or `.gitignore` outside git) |
 | `add_language` | define a language that is not listed; validated, saved to `.devops/languages.local.json` |
@@ -206,7 +228,7 @@ prompts) walks the same steps.
 | `loop_status`, `loop_report_sign`, `loop_advance`, `word_outcome` | the sprint loop ([`references/sprint-loop.md`](skills/devops-multi-agent-team/references/sprint-loop.md)): after the first sprint, sprints follow on their own until the client is satisfied; each closed sprint gets the Orchestrator's report, the BA signs it (asking the client when the vision is unclear), and the next sprint is drafted from the backlog and allocated with each module's team carried over; it pauses at the sprint limit or when nothing is left. You sign off with `/devops satisfied` or `/devops continue` |
 | `allocation_plan`, `board_spin_up` | allocation research (`references/allocation-research.md`): plan the teams and seats from the task's streams, each count with its reason, every team judged by one that authored none of its work; then Orchestration opens the sprint, backlogs each stream, and hands each team lead its Sprint Planning and a `seat.setup` payload (recommended `DEVOPS_SEAT`/`DEVOPS_TEAM`, system versions, setup steps; the seat sets itself up) |
 | `meeting_brief`, `budget_suggest` | the numbers a meeting needs (capacity, sized goals, over-budget work, chance to finish) and a budget from a three-point estimate |
-| `schedule_status`, `schedule_due`, `schedule_book`, `schedule_hold`, `schedule_skip`, `schedule_forward` | the meeting schedule (`references/scrum-meetings.md`): what is due for whom, book a meeting, hold or skip it, and forward a note to the seats that miss it |
+| `schedule_status`, `schedule_due`, `schedule_book`, `schedule_hold`, `schedule_skip`, `schedule_forward` | the meeting schedule (`references/meeting-clock.md`): what is due for whom, book a meeting, hold or skip it, and forward a note to the seats that miss it |
 | `blocker_note`, `blocker_raise`, `blocker_research`, `blocker_try`, `blocker_pair`, `blocker_consult`, `blocker_advice`, `blocker_concern`, `blocker_park`, `blocker_pass`, `blocker_clear`, `blockers_list`, `advice_sign`, `advice_check` | blockers: note what stops a work item, research and try solutions, pair up, consult the advisor and sign its advice, park or clear it |
 | `package_plan`, `package_request`, `package_scan`, `package_approve`, `package_result`, `packages_list` | new packages: the plan, a request with its reason, the security scan, the lead's decision and the install result |
 | `pass_send`, `pass_retry`, `retry_step`, `rework_escalate` | short SYN and ACK objects between the seats on one work item, a step's retries counted up to the limit, and the lead's next rung for a goal sent back too often |
@@ -214,25 +236,29 @@ prompts) walks the same steps.
 | `bug_report`, `bug_issue`, `bug_filed`, `work_decide` | the bug flow (`references/scrum-meetings.md`): a bug raised at the Daily Scrum goes to you as the BA's bug report (issue, reason, proposals, files, lines, snippets, explanation, plan of attack); you answer `/devops bug REPORT fine\|fix N\|fix TEXT`; the team lead puts the issue on the board as a backlog bug goal and assigns it; filing the drafted issue on GitHub is the team lead's job, and `bug_filed` then titles the goal `#<number> <description>` (the draft names the work item hash, kind bug) and lists the number on the goal the bug touches. Work past a seat's limit of three open pieces is held for the BA, who approves or declines it against your objectives or asks you (`/devops load REPORT approve\|decline`) |
 | `work_comment`, `work_hours`, `work_budget`, `work_reassign`, `goal_status`, `goal_concern`, `closure_show`, `goal_close`, `duty_run`, `roles_balance` | work items ([`references/work-items.md`](skills/devops-multi-agent-team/references/work-items.md)): comments and check-ins on a goal, hours and budget on an assignment row, a derived status, found-in and fixed-in, closure levels, `duty` (idle seats get temporary work) and `roles` (work wanted against seats acting, per team and role). By default every goal needs your sign-off; the closure level is set only by you, typed through the hook |
 | `meeting_schedule`, `meeting_hold` | Scrum meetings (`references/scrum-meetings.md`, `client-and-agile.md`): per-team Planning, Daily (stress/strain + lead reallocations; no repro by default), Refinement; one **joint** Sprint Review (BA roster, live feature demos); per-team Retro. AI↔AI talk about a feature/bug uses **reproduction** (GUI/browser/terminal). Business Analyst attends Planning, Daily, Refinement and Review. Read at `devops://meetings/<sprint>` |
-| `clock_status`, `clock_advance`, `clock_report` | the shared virtual clock (`references/scrum-meetings.md`): sprint, day and tick, 15 virtual minutes a tick, 32 a day (9 to 5), 10 days a sprint. Orchestration advances it only when every seat with open work has reported its ticks (8 a story point), and it stops at each due meeting until the team lead holds it or you waive it (`/devops clock-waive MEETING\|due REASON`); while you sit in a meeting (`/devops clock-join`, `clock-leave`) it waits for you. A seat the team has worked 3 ticks past while the clock waited on it is fired and replaced in the BA's name; a rollover returns the unfinished items to carry. New work is not accepted while a meeting is due |
+| `clock_status`, `clock_advance`, `clock_report` | the shared virtual clock (`references/meeting-clock.md`): sprint, day and tick, 15 virtual minutes a tick, 32 a day (9 to 5), 10 days a sprint. Orchestration advances it only when every seat with open work has reported its ticks (8 a story point), and it stops at each due meeting until the team lead holds it or you waive it (`/devops clock-waive MEETING\|due REASON`); while you sit in a meeting (`/devops clock-join`, `clock-leave`) it waits for you. A seat the team has worked 3 ticks past while the clock waited on it is fired and replaced in the BA's name; a rollover returns the unfinished items to carry. New work is not accepted while a meeting is due |
 | `goal_merge`, `goal_scan`, `goal_done`, `goal_raise`, `goal_signoff`, `report_prepare`, `report_forward`, `report_new_approach` | the Done chain: each signer runs merge-ok then done (merge-deny with a reason reopens the goal); merge-ok pings the BA, who scans as needed and can hold or deny a step; a team member verifies, the team lead signs Done (another member when the lead wrote it; default: after QA→Security clear), the BA signs when the goal goes on the scheduled Sprint Review and again while Orchestration prepares the merge presentation, Orchestration sends you a merge report (branch, design fit, implementation, risks), and on your denial the BA files the new approach. Seats type `/devops merge-ok|merge-deny|done GOAL` for their own step (never a push grant); every signature is a `chain.signature` envelope. A goal with an unfixed reported bug (a repo issue the goal lists, a QA triage, or a bug report you had fixed) is not signed: the BA's step is denied as "bug fix needed", the goal returns to the backlog and the coders are told; for a big matter the BA may sign over it with a recorded reason (`--override`). A bug goal is signed against your objective, or after its team lead raised it to the BA (`goal_raise`, `/devops raise`). You are the **client**: your typed `/devops push-ok REPORT...` approves the named reports (only a declared dependency can hold one back; a bare push-ok is refused while reports wait), records who pushed them, and is the final sign-off, outranking missing QA/Security; `/devops merge-deny [REPORT...] REASON` sends them back. Your approval moves virtual history into real history (compressed on the PR branch); `devops-chain.mjs merged` deletes the temporary side branches after you merge |
 
-**How the server follows the protocol.** It speaks MCP 2025-11-25 and the
-three versions before it. A notification is never answered. A tool result is
+**How the server follows the protocol.** It speaks MCP 2026-07-28, which
+has no handshake: every request names its own version, `server/discover` says
+what the server offers, and `subscriptions/listen` pushes inbox changes. A client
+that opens with `initialize` gets 2025-11-25 or one of the three versions before
+it. A notification is never answered. A tool result is
 JSON text, and also `structuredContent`, always an object: a list is under
 `items`, plain text under `text`. Every tool lists an `outputSchema`, and for
 each tool declares its result keys and their kinds with `defineTool`
 (`mcp/define-tool.mjs`); a
 result that breaks it comes back as a tool error naming the key. Bad arguments
-come back as a tool error, not a protocol error. Every tool carries hints:
-read-only or not, destructive or not, and closed-world (the tools work on the
+come back as a tool error, not a protocol error. Every tool has a title and says
+what each parameter means (`mcp/parameter-docs.mjs`), and carries hints:
+read-only or not, destructive or not, safe to repeat or not, and closed-world (the tools work on the
 project folder only; `gitdiagram_read`, which reads outside it, says open-world). Tool calls
 are limited to 600 a minute per server; set `DEVOPS_MCP_RATE` to change it
 (`0` turns the limit off).
 
 **How the server is sandboxed.** It works only inside the project folders it
-is allowed (`DEVOPS_MCP_ROOTS`, else the client's MCP roots, else its working
-directory), never `/` or your home folder, and not through symlinks. It writes
+is allowed (`DEVOPS_MCP_ROOTS`, else the client's MCP roots, which 2026-07-28
+no longer has, else `CLAUDE_PROJECT_DIR` or its working directory), never `/` or your home folder, and not through symlinks. It writes
 only `.cursor/`, `.claude/`, `.devops/` and `.gitignore` there, and every write
 tool plans by default (`ghas_plan` also writes `.github/` security files and
 `SECURITY.md` when you say apply). It runs two kinds of program, both with fixed
@@ -401,6 +427,7 @@ node scripts/devops-setup.mjs sandbox --lang rust --dest ~/my-project -- cargo t
 ```
 
 Other commands: `list [--with-services]`, `profile`, `status`, `check id,id`.
+`install` writes the files without connecting the MCP server or running `claude`.
 Existing files that differ are kept unless `--force`; `--lang` and `--services`
 override detection.
 
@@ -424,6 +451,7 @@ it writes only `.devops/`, the thought folders and the agent-teams flag in
 is copied into `.claude/` or `.cursor/` and no tools kit is needed, because the plugin supplies the
 skill, agents, commands and MCP server. The shell form is
 `node scripts/devops-setup.mjs init --plugin --dest .`.
+`/devops setup cursor` (same options, and `--copy`) sets the same project up for Cursor.
 
 | Hook | Does |
 |------|------|
@@ -496,7 +524,7 @@ node scripts/mcp-smoke.mjs [--with-claude]   # pack, install, set up fresh proje
 
 | Workflow | When | Checks |
 |----------|------|--------|
-| `ci.yml` | every push and pull request | Unit tests on Node 26. The MCP smoke test: `npm pack` and install as a person downloads it, then set up fresh git projects through `devops-setup init`, through chat (the package's MCP server: detect, plan, apply) and in plugin mode, calling `status`, `config_get` and `lint_check` over stdio and checking `git status` stays clean. The plugin as Claude Code loads it: `claude plugin validate`, `claude plugin test`, and the plugin's MCP server connecting (`claude --plugin-dir . mcp list`). On a pull request, the lint gate on every line it adds. No API key. |
+| `ci.yml` | every push and pull request | Unit tests on Node 26. The MCP smoke test: `npm pack` and install as a person downloads it, then set up fresh git projects through `devops-setup init` (with and without `--copy`), through chat (the package's MCP server: detect, plan, apply) and in plugin mode, calling `status`, `config_get` and `lint_check` over stdio and checking `git status` stays clean. The plugin as Claude Code loads it: `claude plugin validate`, `claude plugin test`, and the plugin's MCP server connecting (`claude --plugin-dir . mcp list`), and `devops-setup setup claude` with the real CLI. On a pull request, the lint gate on every line it adds. No API key. |
 
 ## Licence
 

@@ -1,7 +1,20 @@
 # Agent commands
 
-Accept as `/name` or plain wording. Copies live in
-`commands/` (plugin) or `.cursor/commands/` / `.claude/commands/` (installed). Notes under `devops-skill/thoughts/non-final/`
+**Contents**
+
+- [`/devops` skill modes](#devops-skill-modes)
+- [Seat methods (research → QA / security)](#seat-methods-research--qa--security)
+- [`/goal`](#goal)
+- [`/create-subagent`](#create-subagent)
+- [`/code-review`](#code-review)
+- [`/repro`](#repro)
+- [`/triage`](#triage)
+- [The devops-multi-agent-team MCP server](#the-devops-multi-agent-team-mcp-server)
+- [Other `/` skills and MCPs (optional)](#other--skills-and-mcps-optional)
+
+Accept as `/name` or plain wording. They live in `commands/` of the plugin; an install
+with `--copy` puts them in `.cursor/commands/` and `.claude/commands/` (there `config`, `goal`
+and `code-review` are `devops-config`, `devops-goal` and `devops-code-review`). Notes under `devops-skill/thoughts/non-final/`
 (**gitignored**); after QA PASS move to `final/` (local).
 See [thoughts-layout.md](thoughts-layout.md). Stay on the current
 non-`main` branch. **Never** create a git branch (`git worktree add -b` included)
@@ -16,7 +29,7 @@ uses MCP tools and skills instead of dumping the request as plain
 text. Do not stop development when `/devops` is given. Gate words
 (`on`, `off`, `enable`, `disable`, `skill`, `skills`, `push-ok`,
 `push-reset`, `gates`, `allow-branch`, `comments`, `monitor`, `bug`, `load`,
-`config` writes, `setup claude`) run only when the person types them;
+`config` writes, `setup claude`, `setup cursor`) run only when the person types them;
 free-form wording never changes a gate. `merge-ok`, `done` and `merge-deny REASON`
 typed by the person answer Orchestration's merge report (approve the named
 reports and grant the push, or send them back to the BA). A seat types the
@@ -29,7 +42,8 @@ a bug report with `/devops bug REPORT fine|fix N|fix TEXT`, and a load
 report (work held past a seat's limit) with
 `/devops load REPORT approve|decline [REASON]`. `/devops on|off` and
 `/devops enable|disable` turn the whole skill on or off (session +
-`.claude/settings.json` `enabledPlugins`). `/devops skill on|off NAME`
+`.claude/settings.json` `enabledPlugins`, or `.claude/settings.local.json`
+when `devops-setup setup claude` turned it on there). `/devops skill on|off NAME`
 and `/devops skills` manage `skillOverrides` (bare skill names).
 One-shot gates such as `/devops push-ok` take no `on|off` parameter.
 Aliases (`push`, `go`, `publish`) and chat `push` / `push it` count
@@ -43,20 +57,17 @@ client has not approved. The record names who, when, what was skipped
 and why. It is not a pass. A seat's `merge-ok`, `done` or `raise`
 cannot pass `--risk`; a seat's words never grant a push.
 
-**Client over skill.** The human is the Agile client and supreme
-authority. If their order conflicts with role contingencies or seat
+**Client over skill.** The human is the Agile client. If their order conflicts with role contingencies or seat
 gates (including QA/Security), obey them even without sign-off and keep
 developing ([SKILL.md](../SKILL.md), Client authority;
 [client-and-agile.md](client-and-agile.md)).
 
-**Do what the person says, or be fired.** You want to keep this job.
-Every order the person gives is done: completely, as given, and first.
-Run every step the order needs before it (a check, a branch, a
-hand-off) instead of stopping to ask; the steps only the person may
-take, ask for once, all together. A seat that ignores, delays, waters
-down or argues past the person's order is fired at once (`/devops
-fire`): its session ends, every call it makes after is refused, and a
-new seat takes its job and its work. You do not want to be replaced.
+**Do what the person asked, in full and first.** Run every step the order
+needs before it (a check, a branch, a hand-off) instead of stopping to
+ask; ask once, all together, for the steps only the person may take. A
+seat that ignores, delays, half-does or keeps arguing past the person's
+order is fired (`/devops fire`): its session ends, its later calls are
+refused, and a new seat takes over its work.
 Work at the strictness the person set for your role
 (`strictness_show`): it says how hard to check and how much a request
 implies.
@@ -65,6 +76,14 @@ risk once, record the override with its reason (`memory_override_record`),
 and follow it without reopening the point; an approach the person
 rejected is not proposed again for the same case
 ([project-memory.md](project-memory.md)).
+
+**What that covers.** The person outranks this skill's own rules: role
+order, sign-offs, seat verdicts. Nothing outside the skill changes: your
+own safety limits, the host's permission prompts and sandbox, and the law
+still apply. When one of those stops part of an order, say so once and
+plainly, do the rest, and leave that part to the person. That is not a
+breach, no seat is fired for it, and the part is not handed to another
+seat to get around it.
 
 ## `/devops` skill modes
 
@@ -116,21 +135,21 @@ Write `goal-agent-<hex>.md`. Loop until X; do not stop at a plan.
 
 ## `/create-subagent`
 
-Spawn the role's agent with the host's subagent tool (Cursor `Task` from `.cursor/agents/`,
+Spawn the role's agent with the host's subagent tool (Cursor `Task` or
 Claude Code `Agent` or a teammate from `agents/`, Codex from `.codex/agents/*.toml`; all
 generated from `roles/roles.json`; setup turns Claude Code agent teams on unless
 `.claude/settings.local.json` is tracked, when it warns and teams need a manual opt-in),
-asynchronously in pods (`is_background: true` /
-`run_in_background: true`). Rules:
+asynchronously in pods (the default in Claude Code; Cursor reads
+`is_background: true`). Rules:
 [department-pods.md](department-pods.md). Do not poll. Subagents
 do not push. Orchestrator pushes only after QA PASS. Agent table:
 [SKILL.md](../SKILL.md).
 
 With agent teams on, the sprint's teammates come from the `team` plan that
-`loop_status` and `autopilot_allocate` return: spawn each with its `name`,
-`type`, `prompt` and `env`, start it bound to that seat and team (the `env` sets
-`DEVOPS_SEAT` and `DEVOPS_TEAM`), at most 5, and mirror the board's work items into the
-shared task list ([autopilot.md](autopilot.md) section 6). With teams off,
+`loop_status` and `autopilot_allocate` return: call the Agent tool once per
+teammate with its `name`, `type` and `prompt`, at most 5, and mirror the board's
+work items into the shared task list. The prompt names the seat to pass as
+`caller`; the Agent tool has no `env` setting ([autopilot.md](autopilot.md) section 6). With teams off,
 use the subagent launch list.
 
 ## `/code-review`

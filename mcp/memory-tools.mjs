@@ -5,7 +5,7 @@ import {
   recordHandoff, recordOverride, rejectedFor,
 } from '../scripts/devops-memory-log.mjs'
 import { reindexPaths } from '../scripts/devops-memory-index.mjs'
-import { defineTool } from './define-tool.mjs'
+import { defineTool, inputs } from './define-tool.mjs'
 
 const { short: SHORT, line: LINE, finding: FINDING, reason: REASON } = TEXT_LIMITS
 const MAX_LIST = 200
@@ -33,16 +33,11 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         'The person\'s overrides go through memory_override_record. Set falsePositive when',
         'you report that a lint rule fired wrongly; the person is told when it repeats.',
       ].join(' '),
-      inputSchema: {
-        type: 'object',
-        properties: {
-          dest, source: { enum: SEAT_SOURCES }, outcome: { enum: SEAT_OUTCOMES },
-          rule: line(SHORT), finding: line(FINDING), file: line(FINDING), cause: { enum: CAUSES },
-          reason: line(REASON), ref: line(LINE), falsePositive: { type: 'boolean' },
-        },
-        required: ['source', 'outcome'],
-        additionalProperties: false,
-      },
+      inputSchema: inputs({
+        dest, source: { enum: SEAT_SOURCES }, outcome: { enum: SEAT_OUTCOMES },
+        rule: line(SHORT), finding: line(FINDING), file: line(FINDING), cause: { enum: CAUSES },
+        reason: line(REASON), ref: line(LINE), falsePositive: { type: 'boolean' },
+      }, ['source', 'outcome']),
       annotations: write,
       run: args => recordFeedback(projectDir(args), {
         ...pick(args, ENTRY_FIELDS),
@@ -56,15 +51,11 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         'Read the project\'s feedback log, newest first, with the false-positive flags standing',
         'and, when `case` is named, the approaches the person rejected for that case.',
       ].join(' '),
-      inputSchema: {
-        type: 'object',
-        properties: {
-          dest, source: { enum: SOURCES }, rule: line(SHORT), file: line(FINDING),
-          case: line(SHORT),
-          limit: { type: 'integer', minimum: 1, maximum: MAX_LIST },
-        },
-        additionalProperties: false,
-      },
+      inputSchema: inputs({
+        dest, source: { enum: SOURCES }, rule: line(SHORT), file: line(FINDING),
+        case: line(SHORT),
+        limit: { type: 'integer', minimum: 1, maximum: MAX_LIST },
+      }),
       annotations: read,
       run: args => ({
         entries: listFeedback(projectDir(args), pick(args, ['source', 'rule', 'file', 'limit'])),
@@ -79,11 +70,7 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         'Read what the project learned from real pushes: each entry names its commit, seat and',
         'date and the command that removes it.',
       ].join(' '),
-      inputSchema: {
-        type: 'object',
-        properties: { dest, limit: { type: 'integer', minimum: 1, maximum: MAX_LIST } },
-        additionalProperties: false,
-      },
+      inputSchema: inputs({ dest, limit: { type: 'integer', minimum: 1, maximum: MAX_LIST } }),
       annotations: read,
       run: args => ({ learned: listLearned(projectDir(args), pick(args, ['limit'])) }),
     }),
@@ -95,16 +82,11 @@ export function memoryTools({ dest, projectDir, seatCaller }) {
         'it without reopening it. `approach` stores the approach they rejected for this `case`',
         'so it is not proposed again. A seat\'s report is marked as not typed by the person.',
       ].join(' '),
-      inputSchema: {
-        type: 'object',
-        properties: {
-          dest, reason: { type: 'string', minLength: 1, maxLength: REASON }, case: line(SHORT),
-          of: { enum: SEAT_SOURCES }, rule: line(SHORT), file: line(FINDING),
-          approach: line(FINDING),
-        },
-        required: ['reason'],
-        additionalProperties: false,
-      },
+      inputSchema: inputs({
+        dest, reason: { type: 'string', minLength: 1, maxLength: REASON }, case: line(SHORT),
+        of: { enum: SEAT_SOURCES }, rule: line(SHORT), file: line(FINDING),
+        approach: line(FINDING),
+      }, ['reason']),
       annotations: write,
       run: args => recordOverride(projectDir(args), {
         ...pick(args, ['reason', 'case', 'of', 'rule', 'file', 'approach']), who: seatCaller(),

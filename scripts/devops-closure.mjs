@@ -7,6 +7,7 @@ import {
   changedPaths, choiceOf, commitOf, mergeBase, publicationOf, setChoice, treeOf,
 } from './devops-publication.mjs'
 import { reportedBugs, verdictGaps } from './devops-scrum.mjs'
+import { filled } from './devops-store.mjs'
 
 export const CLOSURE_KEY = 'devops.closure'
 /** The levels, strictest first: what may close without the person grows to the right. */
@@ -246,8 +247,6 @@ export function derivedPaths(dest, row, supplied) {
   }
   return derived
 }
-
-const filled = value => typeof value === 'string' && value.trim() !== ''
 
 /** The check records a `check` entry may name: QA's hand-off to Security and a clear sign-off. */
 const CHECK_RECORDS = Object.freeze({

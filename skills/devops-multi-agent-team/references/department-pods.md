@@ -1,5 +1,20 @@
 # Department pods
 
+**Contents**
+
+- [Research → Coder](#research--coder)
+- [Reviewer primary](#reviewer-primary)
+- [Finish the line, then pass notes](#finish-the-line-then-pass-notes)
+- [QA primary](#qa-primary)
+- [Send-back (review)](#send-back-review)
+- [Send-back (QA triage)](#send-back-qa-triage)
+- [Orchestrator duties](#orchestrator-duties)
+- [Team sizing (per work item)](#team-sizing-per-work-item)
+- [Seat rotation (a finished seat takes another role)](#seat-rotation-a-finished-seat-takes-another-role)
+- [Team board and cross-team communication](#team-board-and-cross-team-communication)
+- [Standing advisory seats](#standing-advisory-seats)
+- [Multiple teams, independent review](#multiple-teams-independent-review)
+
 A **department** is a subject matter named by a function word, never
 a letter, and never an agent. Agents are told apart by **agent hash**,
 **team hash**, **initial job** and **current job**
@@ -90,8 +105,8 @@ helping on another item.
 
 ## Orchestrator duties
 
-- Spawn `/create-subagent` (`Task`, `run_in_background: true`) so
-  pods overlap. Do not poll background subagents.
+- Spawn `/create-subagent` in the background (the default) so pods
+  overlap. Do not poll background subagents.
 - Do not start a department's Coder before its Researcher is done (new work).
 - **Spawn waves**: stand up each item's team in waves
   (Researchers, then Coders when briefs exist, then Reviewers, Security
@@ -150,8 +165,7 @@ an item's life). Across several items the total is the sum of their
 teams and follows the work; there is no fixed total. Use fewer seats
 on a small item. **Cost and merge conflicts decide the headcount**,
 and the Orchestrator says which in the Handoff when it staffs below
-the ceiling. A seat is a background subagent
-(`run_in_background: true`); do not poll it.
+the ceiling. A seat is a background subagent; do not poll it.
 
 - Keep at least one seat on any function that has ready work, and
   at most three per function **per item** (except the mint above the

@@ -124,10 +124,3 @@ export function admit(body) {
   }
   return { ok: true, item }
 }
-
-/** A goal is done when all its items are done, empty with no items, else active. */
-export function goalState(items) {
-  if (items.length === 0) return 'empty'
-  if (items.every(item => item.state === 'done')) return 'done'
-  return 'active'
-}

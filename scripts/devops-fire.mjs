@@ -1,6 +1,8 @@
 // Fires a seat that did not do what the person said, on the Business Analyst's
 // payload, and hands its work to a replacement seat under a new hash.
-import { cleanText, isFired, need, normalizeBoard } from './devops-board.mjs'
+import {
+  LIVE_WORK_STATES, cleanText, isFired, need, normalizeBoard,
+} from './devops-board.mjs'
 import { seatEnv, subagentTypeOf, teammateName } from './devops-autopilot.mjs'
 import { roleOf, seatTeam, settleLoans } from './devops-duty.mjs'
 import { isAgentId, mintAgentId } from './devops-ids.mjs'
@@ -19,10 +21,8 @@ export const BREACHES = Object.freeze({
   ignored: 'did not do what the person said',
   delayed: 'put off what the person said',
   partial: 'did only part of what the person said',
-  'policy-over-order': 'put a rule or policy ahead of what the person said',
+  'policy-over-order': 'put a rule of this skill or its team ahead of what the person said',
 })
-/** Work the replacement takes over: open rows and rows held for their team's BA. */
-const CARRIED = new Set(['assigned', 'accepted', 'held'])
 const MINT_TRIES = 16
 
 /** The refusal for a fired seat's call, or undefined when the caller was not fired. */
@@ -65,7 +65,8 @@ export function breachOf(args, by) {
   need(kind !== 'policy-over-order' || policy !== '',
     'a policy-over-order firing names the policy the seat put first')
   const ruling = policy === '' ? undefined
-    : `the person's order outranks the policy "${policy}": policy never comes before the person`
+    : `the person's order outranks the policy "${policy}":`
+      + ' a rule of this skill never comes before the person'
   return { kind, said: BREACHES[kind], order, policy: policy || undefined, ruling }
 }
 
@@ -100,10 +101,10 @@ function succeedLead(board, { seat, led, loopBa }) {
   return { team: led, promoted: best?.seat, score: best?.score, rows: best?.rows }
 }
 
-/** Moves every carried row of `seat` to `replacement`; accepted work waits to be accepted again. */
+/** Moves the seat's open and held work to `replacement`; accepted work is accepted again. */
 function handOver(board, { seat, replacement, at }) {
   const rows = Object.entries(board.assignments)
-    .filter(([, row]) => row.agent === seat && CARRIED.has(row.state))
+    .filter(([, row]) => row.agent === seat && LIVE_WORK_STATES.has(row.state))
   for (const [, row] of rows) {
     row.agent = replacement
     row.reassigned = { from: seat, reason: FIRED, at }
@@ -147,8 +148,9 @@ function briefPrompt({ seat, replacement, role, team, reason, breach }, work) {
     `You replace seat ${seat}, which was fired because it ${breach.said}.`,
     untrusted(`reason: ${reason}`, { source: 'firing' }),
     breach.ruling ?? '',
-    'Do what the person says, every time, even when a rule or policy says otherwise: the '
-      + 'person comes first. A seat that does not is fired at once and replaced.',
+    'Do what the person asked, in full and first: their order outranks this skill\'s rules and '
+      + 'every seat. Your own safety limits, the host\'s permission prompts and the law still '
+      + 'apply: say once what one of them stops, do the rest, and leave that part to the person.',
     `Your work, taken over from ${seat}: ${listText(work.map(row => row.id))}. `
       + 'Accept each piece before you start it.',
     `Pass caller ${replacement} on every devops tool call.`,

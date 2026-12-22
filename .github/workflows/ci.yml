@@ -83,6 +83,6 @@ jobs:
         with:
           node-version: 26
       - name: Install the Claude Code CLI
-        run: npm install --global @anthropic-ai/claude-code
+        run: npm install --global @anthropic-ai/claude-code@2.1.355
       - name: Validate, run the mod's tests, start the plugin's MCP server
         run: node scripts/mcp-smoke.mjs --with-claude

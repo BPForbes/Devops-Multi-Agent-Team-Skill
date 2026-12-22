@@ -1,5 +1,12 @@
 # Virtual PR and virtual git
 
+**Contents**
+
+- [The idea](#the-idea)
+- [Lifecycle](#lifecycle)
+- [Invariants (a reviewer or QA seat can check each one)](#invariants-a-reviewer-or-qa-seat-can-check-each-one)
+- [Publication gate, push scope, and BA documents](#publication-gate-push-scope-and-ba-documents)
+
 The whole policy in one place. The detail lives in the files linked from
 each step; this page is the map and the invariants. Nothing here is
 optional: it is how the team keeps the real branch free of churn while
@@ -40,7 +47,7 @@ exist; the real branch stays clean until the work is approved.
 3. **Virtual review.** The Coder writes Push JSON and a Handoff before the
    first review. Reviewers compare the JSON to the side-branch tree against
    `<integration-base>`. Then Security, then QA
-   ([SKILL.md](../SKILL.md), Reviewer entrypoint).
+   ([review-route.md](review-route.md)).
 4. **Nothing reaches the publication branch** and no real PR is opened or
    updated until Security is Clear, QA records `Publish gate: PASS`, and the
    person types `/devops push-ok` (or "push") on the tree. The publication
@@ -50,7 +57,7 @@ exist; the real branch stays clean until the work is approved.
    not an author re-approves the integrated tree
    ([department-pods.md](department-pods.md), Team board). Only mechanical
    conflicts are resolved by the Orchestrator, who then counts as an Author.
-6. **Compress and push once (IMPORTANT).** Virtual history moves into
+6. **Compress and push once.** Virtual history moves into
    real history only when the person approves the merge reports for it
    (`/devops push-ok REPORT...`, or `merge-ok` / `done` naming them;
    [scrum-meetings.md](scrum-meetings.md), Done). The PR branch the person
@@ -65,7 +72,7 @@ exist; the real branch stays clean until the work is approved.
    -m "merge: …"`. Never a silent fast-forward. If the project has a
    one-release-file-per-PR rule, fold the duplicates into the single PR-owned
    file (the profile's "Release rules").
-8. **Delete the side branches after the merge (IMPORTANT).** The
+8. **Delete the side branches after the merge.** The
    temporary virtual-git branches (`local/` and `side/` refs, the `side/`
    ones also on origin, and side worktrees) are kept until the person merges
    the real PR, never deleted before.

@@ -1,5 +1,19 @@
 # Clean-code topics: how to deal with each
 
+**Contents**
+
+- [Function design](#function-design)
+- [Unit tests](#unit-tests)
+- [Boundaries](#boundaries)
+- [Error handling](#error-handling)
+- [Objects and data](#objects-and-data)
+- [Formatting](#formatting)
+- [Comments](#comments)
+- [SOLID and design](#solid-and-design)
+- [Classes](#classes)
+- [Checks](#checks)
+- [Not covered](#not-covered)
+
 A topic-by-topic guide that extends [clean-code.md](clean-code.md) and
 [oop-principles.md](oop-principles.md). The topic list follows the lesson titles of the
 s4.codes "Clean Code" series (www.s4.codes, @s4.codes on TikTok), grouped the way the

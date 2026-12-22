@@ -1,5 +1,13 @@
 # Stories on the board
 
+**Contents**
+
+- [The tools](#the-tools)
+- [Levels and the roll-up](#levels-and-the-roll-up)
+- [Real and virtual stories](#real-and-virtual-stories)
+- [Resources](#resources)
+- [QA's check, the BA's check and review](#qas-check-the-bas-check-and-review)
+
 The board holds one entry for each task, story, epic and project
 (`board.stories`). Status, send-backs, issue links and story points live
 there and nowhere else. This is separate from the change-proposal files in

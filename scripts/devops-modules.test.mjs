@@ -14,6 +14,9 @@ import {
 import { readDraft, readLedger, migrateLegacyState } from './devops-orchestrate.mjs'
 import { parseSemver, tagCreate, tagHistory, tagPlan } from './devops-tags.mjs'
 
+/** Keeps the plugin settings of this machine's user out of the tests. */
+process.env.CLAUDE_CONFIG_DIR = tempDir('dmat-claude-')
+
 function project(files) {
   const dir = tempDir('dmat-mod-', { real: true })
   for (const [rel, text] of Object.entries(files)) {
@@ -204,6 +207,13 @@ test('ghas plan: files for the detected languages and ecosystems, kept when pres
   const codeql = fs.readFileSync(path.join(dir, '.github/workflows/codeql.yml'), 'utf8')
   assert.match(codeql, /language: csharp\n\s+build-mode: none/)
   assert.match(codeql, /permissions:\n  contents: read/)
+  const review = fs.readFileSync(path.join(dir, '.github/workflows/dependency-review.yml'), 'utf8')
+  const used = (codeql + review).match(/uses: .*/g)
+  const pinned = /^uses: ([\w/-]+)@[0-9a-f]{40} # v(\d+)\.\d+\.\d+$/
+  assert.deepEqual(used.map(line => pinned.exec(line)?.slice(1, 3).join(' v')), [
+    'actions/checkout v7', 'github/codeql-action/init v4', 'github/codeql-action/analyze v4',
+    'actions/checkout v7', 'actions/dependency-review-action v5',
+  ])
   assert.match(fs.readFileSync(path.join(dir, '.github/dependabot.yml'), 'utf8'), /package-ecosystem: "nuget"\n\s+directory: "\/api"/)
   assert.ok(fs.existsSync(path.join(dir, 'SECURITY.md')))
   const commands = fs.readFileSync(path.join(dir, '.devops/ghas/commands.md'), 'utf8')
@@ -221,7 +231,7 @@ test('ghas plan: files for the detected languages and ecosystems, kept when pres
 
 test('install ships the reuse and comment rules for both hosts and the docs section in the profile', () => {
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'both', lang: 'python' })
+  install({ dest: dir, target: 'both', copy: true, lang: 'python' })
   assert.match(fs.readFileSync(path.join(dir, '.cursor/rules/reuse-before-implement.mdc'), 'utf8'), /alwaysApply: true/)
   assert.ok(fs.existsSync(path.join(dir, '.claude/rules/comments.md')))
   assert.ok(fs.existsSync(path.join(dir, '.claude/agents/devops-coder.md')))
@@ -271,7 +281,7 @@ test('install creates the story catalog with a project code; local unless shared
   const dir = project({ 'a.py': '' })
   const named = path.join(tempDir('dmat-mod-'), `${path.basename(dir)}-ProjectX`)
   fs.renameSync(dir, named)
-  install({ dest: named, target: 'claude' })
+  install({ dest: named, target: 'claude', copy: true })
   const catalog = JSON.parse(fs.readFileSync(path.join(named, '.devops/stories/catalog.json'), 'utf8'))
   assert.deepEqual(catalog.stories, [])
   assert.match(catalog.project.code, /^[A-Z]{2,4}$/)
@@ -283,7 +293,7 @@ test('install creates the story catalog with a project code; local unless shared
   assert.ok(ignored(named), 'nothing the install writes is committed by default')
   const shared = project({ 'a.py': '' })
   execFileSyncGit(shared, ['init', '-q'])
-  install({ dest: shared, target: 'claude', shareConfig: true })
+  install({ dest: shared, target: 'claude', copy: true, shareConfig: true })
   assert.ok(!ignored(shared), 'with shareConfig the catalog is committed')
 })
 
@@ -293,7 +303,7 @@ function execFileSyncGit(dir, args) {
 
 test('auto picks the host folders a project already has, and falls back to both', () => {
   const onlyCursor = project({ 'a.py': '', '.cursor/rules/x.mdc': 'x' })
-  install({ dest: onlyCursor })
+  install({ dest: onlyCursor, copy: true })
   assert.ok(fs.existsSync(path.join(onlyCursor, '.cursor/skills/devops-multi-agent-team/SKILL.md')))
   assert.ok(!fs.existsSync(path.join(onlyCursor, '.claude')))
   const neither = project({ 'a.py': '' })
@@ -339,7 +349,7 @@ test('connect never writes through a symlink out of the project', () => {
 
 test('install ships every skill, including cleanup, with its agent and command', () => {
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'both' })
+  install({ dest: dir, target: 'both', copy: true })
   for (const host of ['.cursor', '.claude']) {
     assert.ok(fs.existsSync(path.join(dir, host, 'skills/devops-cleanup/SKILL.md')))
     assert.ok(fs.existsSync(path.join(dir, host, 'skills/devops-cleanup/references/cleanup-rules.md')))
@@ -360,7 +370,7 @@ test('the clean-code standard is installed as a rule, a reference and part of th
   assert.match(read('agents/devops-reviewer.md'), /clean-code\.md/)
   assert.match(read('agents/devops-cleaner.md'), /clean-code\.md/)
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'both' })
+  install({ dest: dir, target: 'both', copy: true })
   assert.ok(fs.existsSync(path.join(dir, '.cursor/rules/clean-code.mdc')))
   assert.ok(fs.existsSync(path.join(dir, '.claude/rules/clean-code.md')))
   assert.ok(fs.existsSync(path.join(dir, '.claude/skills/devops-multi-agent-team/references/clean-code.md')))
@@ -377,7 +387,7 @@ test('the OOP principles are documented with the video examples and wired into t
   for (const agent of ['coder', 'reviewer', 'cleaner', 'researcher']) assert.match(read(`agents/devops-${agent}.md`), /oop-principles|extension points/, agent)
   assert.match(read('skills/devops-cleanup/references/cleanup-rules.md'), /Types and inheritance/)
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'claude' })
+  install({ dest: dir, target: 'claude', copy: true })
   assert.ok(fs.existsSync(path.join(dir, '.claude/skills/devops-multi-agent-team/references/oop-principles.md')))
   assert.match(fs.readFileSync(path.join(dir, '.devops/project.md'), 'utf8'), /Extension points/)
 })
@@ -387,7 +397,7 @@ test('the clean-code topics page covers the series groups, states its limits and
   const doc = fs.readFileSync(path.join(root, 'skills/devops-multi-agent-team/references/clean-code-topics.md'), 'utf8')
   for (const part of ['Wrap third-party code', 'Write try-catch first', 'The special case pattern', 'The Law of Demeter', 'Feature envy', 'Hidden classes', 'F.I.R.S.T.', 'The three laws of TDD', 'Strategic closure', 'Overengineering', 'Only the lesson titles', 's4.codes']) assert.ok(doc.includes(part), part)
   const dir = project({ 'a.py': '' })
-  install({ dest: dir, target: 'claude' })
+  install({ dest: dir, target: 'claude', copy: true })
   assert.ok(fs.existsSync(path.join(dir, '.claude/skills/devops-multi-agent-team/references/clean-code-topics.md')))
 })
 
@@ -405,11 +415,12 @@ test('Lean 4 is a language entry and an optional formal check with a review-roun
   assert.match(read('skills/devops-multi-agent-team/references/qa-publish-policy.md'), /The Lean gate/)
   assert.match(read('agents/devops-quality-engineer.md'), /Lean gate/)
   assert.match(read('templates/project.md'), /Lean default/)
-  assert.match(read('skills/devops-multi-agent-team/SKILL.md'), /Lean to specify and prove/)
+  const route = read('skills/devops-multi-agent-team/references/review-route.md')
+  assert.match(route, /Lean to specify and prove/)
   assert.match(read('skills/devops-cleanup/SKILL.md'), /## Lean \(optional\)/)
   assert.match(read('templates/project.md'), /Formal check rounds/)
   const dir = project({ 'lean-toolchain': 'leanprover/lean4:v4.9.0\n', 'Foo.lean': 'def x := 1\n' })
-  install({ dest: dir, target: 'claude', lang: 'lean' })
+  install({ dest: dir, target: 'claude', copy: true, lang: 'lean' })
   assert.match(fs.readFileSync(path.join(dir, '.devops/project.md'), 'utf8'), /Lean 4/)
   assert.ok(fs.existsSync(path.join(dir, '.claude/skills/devops-multi-agent-team/references/formal-check.md')))
 })

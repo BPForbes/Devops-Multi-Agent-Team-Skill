@@ -3,11 +3,11 @@
 // access; the board is passed in.
 import { Estimator } from './estimator.mjs'
 import {
-  FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, deliveredPoints, teamIn,
-  velocityOf,
+  FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, capacityRecord,
+  deliveredPoints, sharedGoals, teamIn, velocityOf,
 } from './capacity.mjs'
 import { CLOCK_CONFIG, chargedTicks } from '../devops-clock.mjs'
-import { COLD_HIGH, COLD_LOW, pert, rangeOf } from './range.mjs'
+import { COLD_HIGH, COLD_LOW, RangeEstimate, pert, rangeOf } from './range.mjs'
 
 const MINUTES_PER_HOUR = 60
 /** Hours of one story point: 8 ticks of 15 minutes. */
@@ -90,22 +90,6 @@ function ideaRange(board, id) {
     ?? (points > 0 ? { likely: points } : undefined)
 }
 
-/**
- * TE and sigma of an item in points: a work row's budget, else a goal's newest
- * given range, else the cold start around its points. An idea takes the range
- * it was raised with, else its goal's. Null with no estimate.
- */
-export function itemEstimate(board, id, multipliers = rangeMultipliers(closedItems(board))) {
-  const rows = board.assignments ?? {}
-  const row = rows[id] ?? Object.values(rows).find(entry => entry.item === id)
-  const points = board.goals?.[id]?.points
-  const given = ideaRange(board, id) ?? givenRange(board, id)
-    ?? (points > 0 ? { likely: points } : undefined)
-  const range = row === undefined
-    ? given && rangeOf(given, multipliers) : estimateOf(row, multipliers)
-  return range ? pert(range.low, range.likely, range.high) : null
-}
-
 /** True for a stamped actual that nothing may replace. */
 export const isFinal = actual => actual !== undefined && actual.provisional !== true
 
@@ -120,7 +104,7 @@ export function stampActual(board, { work, item, goalSpans = [] }) {
   const row = board.assignments?.[work]
   if (row === undefined || item?.end === undefined || isFinal(row.actual)) return board
   const estimate = row.actual === undefined
-    ? estimateOf(row, rangeMultipliers(closedItems(board))) : row.actual.estimate
+    ? estimateOf(row, new Calibration(board).multipliers) : row.actual.estimate
   const next = structuredClone(board)
   next.assignments[work].actual = {
     ticks: item.ticks, points: item.points, start: item.start.clock, end: item.end.clock,
@@ -270,12 +254,6 @@ export function correlation(items) {
   return labelled(clamp(top / bottom, 0, RHO_MAX), have)
 }
 
-/** The correlation once measured; undefined while it is only the placeholder (no correlation). */
-export function measuredRho(items) {
-  const rho = correlation(items)
-  return rho.source === MEASURED ? rho.value : undefined
-}
-
 /**
  * The cold-start multipliers of likely: the 10th and 90th percentile of
  * actual over likely. A measured pair that does not straddle 1 is rejected
@@ -351,46 +329,77 @@ export function farFromPeers(sized) {
 }
 
 /**
- * Every measured figure with its label: f per team, the rest over the whole
- * project. Derived from the board on each call; nothing is stored.
- * `sprint` names a sprint still open whose retro is running.
+ * The figures measured from a board's closed work, read once on first use.
+ * `team` and `sprint` scope the ones that belong to a team; `sprint` may be
+ * one still open whose retro is running. Nothing is stored on the board.
  */
-export function calibrationFor(board, { team, sprint } = {}) {
-  const items = closedItems(board)
-  const capacity = capacityOf(board, sprint, team)?.capacity_points
-  return {
-    f: focusFactor(board, { team, sprint }),
-    sigma_c: capacitySpread(board, { team, capacity }),
-    rho: correlation(items),
-    multipliers: rangeMultipliers(items),
-    split_cutoff: splitCutoff(items),
-    ratio_by_job: ratioByJob(board),
-    items: items.length,
-    unmeasured: unmeasuredCount(board),
-  }
-}
-
-/**
- * The closed items of `team` in `sprint` with their z-scores, and those more
- * than FAR_Z sigmas from the estimate (to re-estimate at refinement).
- */
-export function sprintScoresOf(board, { team, sprint }) {
-  const items = closedItems(board).filter(item => item.sprint === sprint && item.team === team)
-    .map(({ work, goal, points, te, z }) => ({ work, goal, points, te: te ?? null, z: z ?? null }))
-  const far = items.filter(item => item.z !== null && Math.abs(item.z) > FAR_Z)
-    .map(item => item.work)
-  return { items, far_from_estimate: far }
-}
-
-/** Every measured figure of one team and sprint, derived from the board. */
 export class Calibration extends Estimator {
-  constructor(board, scope = {}) {
+  #items
+  #multipliers
+
+  constructor(board, { team, sprint } = {}) {
     super('calibration')
-    this.board = board
-    this.scope = scope
+    Object.assign(this, { board, team, sprint })
   }
 
+  get items() {
+    this.#items ??= closedItems(this.board)
+    return this.#items
+  }
+
+  get multipliers() {
+    this.#multipliers ??= rangeMultipliers(this.items)
+    return this.#multipliers
+  }
+
+  get splitCutoff() {
+    return splitCutoff(this.items)
+  }
+
+  /** The correlation; undefined while it is only the placeholder (no correlation). */
+  get measuredRho() {
+    const rho = correlation(this.items)
+    return rho.source === MEASURED ? rho.value : undefined
+  }
+
+  /** Every measured figure with its label: f and sigma_C of the team, the rest of the project. */
   estimate() {
-    return calibrationFor(this.board, this.scope)
+    const { board, team, sprint, items } = this
+    const capacity = capacityOf(board, sprint, team)?.capacity_points
+    return {
+      f: focusFactor(board, { team, sprint }),
+      sigma_c: capacitySpread(board, { team, capacity }),
+      rho: correlation(items),
+      multipliers: this.multipliers,
+      split_cutoff: this.splitCutoff,
+      ratio_by_job: ratioByJob(board),
+      items: items.length,
+      unmeasured: unmeasuredCount(board),
+    }
+  }
+
+  /** The team's capacity record for `seats` in the sprint; f counts closed sprints only. */
+  capacityRecord(seats) {
+    const { board, team, sprint } = this
+    return capacityRecord({
+      seats, focus: focusFactor(board, { team }), velocity: velocityOf(board, team),
+      shared: sharedGoals(board, sprint, team),
+    })
+  }
+
+  /**
+   * TE and sigma of an item in points: a work row's budget, else a goal's
+   * newest given range, else the cold start around its points. An idea takes
+   * the range it was raised with, else its goal's. Null with no estimate.
+   */
+  itemEstimate(id) {
+    const { board, multipliers } = this
+    const rows = board.assignments ?? {}
+    const row = rows[id] ?? Object.values(rows).find(entry => entry.item === id)
+    const points = board.goals?.[id]?.points
+    const given = ideaRange(board, id) ?? givenRange(board, id)
+      ?? (points > 0 ? { likely: points } : undefined)
+    const range = row === undefined ? given : estimateOf(row, multipliers)
+    return range ? new RangeEstimate(range, multipliers).estimate() : null
   }
 }

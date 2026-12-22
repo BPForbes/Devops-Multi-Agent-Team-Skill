@@ -38,8 +38,8 @@ them (or opens Settings → Code security):
 
 ## Rules
 
-- Actions in the generated workflows are referenced by tag; pin them to full
-  commit SHAs before relying on them (Dependabot keeps the pins fresh).
+- Actions in the generated workflows are pinned to full commit SHAs, with the
+  release in a comment. Keep them pinned; Dependabot keeps the pins fresh.
 - Never weaken the query suite, a path filter or a required check to get
   green. Findings are fixed, or recorded in a register with an owner, a
   reason and a review date.

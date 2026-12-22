@@ -121,7 +121,7 @@ const SPECS: ModeSpec[] = [
       'full|loop: research→implement→review→security→qa→docs until Clear + PASS.',
       'When QA PASS and Security Clear: Orchestrator notifies the human for push;',
       'do not push yourself: ask for typed /devops push-ok. If the client orders a push or',
-      'skip sooner, obey at once and record the skipped gate; never report it as passed.',
+      'skip sooner, do it at once and record the skipped gate; never report it as passed.',
       'Seats use /devops question|mind-map|reuse|review|repro the same way humans do.',
     ],
     command: 'commands/stage.md',
@@ -150,7 +150,8 @@ const SPECS: ModeSpec[] = [
     aliases: ['meeting', 'scrum'],
     modes: ['capacity', 'planning', 'daily', 'refinement', 'review', 'retro'],
     defaultMode: 'daily',
-    skill: 'Scrum meetings; client (human) is supreme (client-and-agile.md, scrum-meetings.md)',
+    skill: 'Scrum meetings; the client (human) outranks every seat'
+      + ' (client-and-agile.md, scrum-meetings.md)',
     tools: [
       'meeting_schedule', 'meeting_hold', 'goal_merge', 'goal_scan', 'goal_done',
       'goal_signoff', 'report_prepare', 'report_forward', 'report_new_approach',
@@ -310,7 +311,7 @@ export function takeModeFlag(
 ): { mode: string; rest: string } {
   const match = MODE_FLAG.exec(args)
   if (match === null) return { mode: fallback, rest: args.trim() }
-  const wanted = match[1].toLowerCase()
+  const wanted = (match[1] ?? '').toLowerCase()
   const mode = allowed.includes(wanted) ? wanted : fallback
   const rest = `${args.slice(0, match.index)} ${args.slice(match.index + match[0].length)}`
     .replace(/\s+/g, ' ')
@@ -372,6 +373,8 @@ const COMMAND_HELP: string[] = [
   '/devops setup        how to install the skill and profile in this project',
   '/devops setup claude [--dry-run] [--share-config] (you) set this project up for Claude Code:',
   '                     only .devops/ and the thought folders; the plugin supplies the rest',
+  '/devops setup cursor [--copy] [--dry-run] [--share-config] (you) set it up for Cursor:',
+  '                     rules, hooks and MCP config; the skill loads from devops-skill/kit/',
   '/devops brief [TOPIC | role NAME]  one section of the skill, or a seat\'s brief',
   '/devops push-ok | push | go | publish   (you) allow ONE push on this tree; human word is',
   '                     final (overrides missing QA/Security; recorded). Chat "push" too,',

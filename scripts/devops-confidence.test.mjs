@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  COLD_HIGH, COLD_LOW, DEFAULT_CONFIDENCE, averageZ, averageZGrid, boxBudget, boxConfidence,
-  boxOf, budgetAt, bufferLimit, capacityFor, density, efficiency, erf, mvtPoint, pert, phi,
-  suggest, zLine, zOf, zScore,
+  Budget, COLD_HIGH, COLD_LOW, ConfidenceBox, DEFAULT_CONFIDENCE, RangeEstimate, StopRule,
+  averageZ, averageZGrid, boxOf, density, erf, pert, phi, suggest, zOf, zScore,
 } from './math-engine/index.mjs'
 
 const NEAR = 1e-3
@@ -45,12 +44,12 @@ test('pert: TE (O+4M+P)/6 and sigma (P-O)/6', () => {
 })
 
 test('budgetAt: the 4-point example gives 5.025 at 85%', () => {
-  near(budgetAt({ low: 2.8, likely: 4, high: 7 }, PHI_AT_Z_85), 5.025)
+  near(new RangeEstimate({ low: 2.8, likely: 4, high: 7 }).budgetAt(PHI_AT_Z_85), 5.025)
 })
 
 test('budgetAt grows with confidence and equals TE at 50%', () => {
   const range = { low: 2, likely: 4, high: 9 }
-  const levels = [0.5, 0.7, 0.85, 0.95].map(level => budgetAt(range, level))
+  const levels = [0.5, 0.7, 0.85, 0.95].map(level => new RangeEstimate(range).budgetAt(level))
   near(levels[0], pert(2, 4, 9).te, TIGHT)
   for (let i = 1; i < levels.length; i += 1) assert.ok(levels[i] > levels[i - 1])
 })
@@ -101,6 +100,8 @@ const BOXES = [
   { o: [10, 20], m: [25, 30], p: [40, 60] },
 ]
 const CELLS = 600
+const TAB = new ConfidenceBox(BOX)
+const STOP = new StopRule(BOX)
 
 /** Averaged Z by a midpoint sum over CELLS x CELLS cells of o and p (Z is linear in m). */
 function bruteAverageZ(x, box) {
@@ -139,36 +140,35 @@ test('S-16: the corner bounds and Jensen kind follow the tab', () => {
     [24, 0.827, 0.631, 0.968, 'upper bound'],
     [26.3, 0.950, 0.818, 0.998, 'upper bound']]
   for (const [x, center, low, high, kind] of rows) {
-    const at = boxConfidence(x, BOX)
+    const at = TAB.at(x)
     assert.deepEqual([at.center, at.low, at.high].map(v => Math.round(v * 1000) / 1000),
       [center, low, high])
     assert.equal(at.kind, kind)
   }
-  const flipped = boxConfidence(10, BOX)
+  const flipped = TAB.at(10)
   assert.equal(flipped.kind, 'lower bound')
 })
 
 test('S-16: capacityFor, the MVT point, efficiency and the buffer limit', () => {
-  assert.ok(Math.abs(capacityFor(0.85, BOX) - 24.31) < 0.01)
-  assert.ok(Math.abs(capacityFor(0.95, BOX) - 26.29) < 0.01)
-  const { a, s } = zLine(BOX)
+  assert.ok(Math.abs(TAB.capacityFor(0.85) - 24.31) < 0.01)
+  assert.ok(Math.abs(TAB.capacityFor(0.95) - 26.29) < 0.01)
+  const { a, s } = TAB.line
   assert.ok(Math.abs(s - 0.3068) < 1e-4)
   assert.ok(Math.abs(a + s * 24 - averageZ(24, BOX)) < 1e-9, 'Z-bar is a line in x')
-  const { c, average } = mvtPoint(20, 24, BOX)
+  const { c, average } = STOP.mvtPoint(20, 24)
   assert.ok(Math.abs(c - 22.45) < 0.01)
-  assert.ok(Math.abs(average - (boxConfidence(24, BOX).center - boxConfidence(20, BOX).center) / 4)
-    < 1e-12)
-  assert.ok(Math.abs(efficiency(24, BOX) - 0.64) < 0.01)
-  assert.ok(Math.abs(efficiency(-a / s, BOX) - 1) < 1e-12, 'efficiency peaks where Z-bar is 0')
-  assert.ok(Math.abs(efficiency(bufferLimit(BOX), BOX) - 0.5) < 1e-9)
-  assert.throws(() => bufferLimit(BOX, 1), /between 0 and 1/)
-  assert.throws(() => mvtPoint(24, 20, BOX), /ends above/)
+  assert.ok(Math.abs(average - (TAB.at(24).center - TAB.at(20).center) / 4) < 1e-12)
+  assert.ok(Math.abs(TAB.efficiencyAt(24) - 0.64) < 0.01)
+  assert.ok(Math.abs(TAB.efficiencyAt(-a / s) - 1) < 1e-12, 'efficiency peaks where Z-bar is 0')
+  assert.ok(Math.abs(TAB.efficiencyAt(STOP.bufferLimit()) - 0.5) < 1e-9)
+  assert.throws(() => new StopRule(BOX, 1).bufferLimit(), /between 0 and 1/)
+  assert.throws(() => STOP.mvtPoint(24, 20), /ends above/)
 })
 
 test('S-16: a single range is a box with no width; its 85% budget is TE + 1.036 sigma', () => {
   const range = { low: 2.8, likely: 4, high: 7 }
-  const out = boxBudget(boxOf(range))
-  assert.ok(Math.abs(out.budget - budgetAt(range, DEFAULT_CONFIDENCE)) < 1e-6)
+  const out = new Budget(boxOf(range)).estimate()
+  assert.ok(Math.abs(out.budget - new RangeEstimate(range).budgetAt(DEFAULT_CONFIDENCE)) < 1e-6)
   assert.ok(Math.abs(out.budget - 5.03) < 0.01)
   assert.equal(out.ticks, 41)
   assert.equal(out.kind, 'upper bound')
@@ -179,35 +179,36 @@ const FLAT = Object.freeze({ low: 0.7, likely: 0.7, high: 0.7 })
 
 test('a flat range is certain in every box function', () => {
   const box = boxOf(FLAT)
-  const out = boxBudget(box, PHI_AT_Z_85)
+  const flat = new ConfidenceBox(box)
+  const out = new Budget(box, PHI_AT_Z_85).estimate()
   assert.deepEqual(
     [out.budget, out.ticks, out.confidence, out.floor, out.ceiling, out.efficiency,
       out.buffer_limit],
     [0.7, 6, 1, 1, 1, 0, 0.7])
-  assert.equal(capacityFor(0.5, box), 0.7)
-  assert.equal(bufferLimit(box), 0.7)
-  assert.throws(() => capacityFor(1, box), /between 0 and 1/)
+  assert.equal(flat.capacityFor(0.5), 0.7)
+  assert.equal(new StopRule(box).bufferLimit(), 0.7)
+  assert.throws(() => flat.capacityFor(1), /between 0 and 1/)
   for (const [x, chance] of [[0.5, 0], [0.7, 1], [2, 1]]) {
-    const at = boxConfidence(x, box)
+    const at = flat.at(x)
     assert.deepEqual([at.center, at.low, at.high], [chance, chance, chance])
-    assert.equal(efficiency(x, box), 0)
+    assert.equal(flat.efficiencyAt(x), 0)
     const zs = [at.zbar, averageZ(x, box), averageZGrid(x, box), zScore(x, 0.7, 0.7, 0.7)]
     assert.ok(zs.every(z => Number.isFinite(z) && Math.sign(z) === (chance === 1 ? 1 : -1)))
   }
-  const { a, s } = zLine(box)
+  const { a, s } = flat.line
   assert.ok(Number.isFinite(a) && s === 0)
 })
 
 test('the MVT point of a flat range is where the chance jumps, else the nearer end', () => {
-  const box = boxOf(FLAT)
-  assert.deepEqual(mvtPoint(0.2, 1.2, box), { c: 0.7, roots: [0.7], average: 1 })
-  assert.deepEqual(mvtPoint(1, 2, box), { c: 1, roots: [1], average: 0 })
-  assert.deepEqual(mvtPoint(0.1, 0.5, box), { c: 0.5, roots: [0.5], average: 0 })
+  const flat = new StopRule(boxOf(FLAT))
+  assert.deepEqual(flat.mvtPoint(0.2, 1.2), { c: 0.7, roots: [0.7], average: 1 })
+  assert.deepEqual(flat.mvtPoint(1, 2), { c: 1, roots: [1], average: 0 })
+  assert.deepEqual(flat.mvtPoint(0.1, 0.5), { c: 0.5, roots: [0.5], average: 0 })
 })
 
 test('a flat range gets its own value as the budget, at 100%', () => {
   assert.deepEqual(pert(0.7, 0.7, 0.7), { te: 0.7, sigma: 0 })
-  assert.equal(budgetAt(FLAT, PHI_AT_Z_85), 0.7)
+  assert.equal(new RangeEstimate(FLAT).budgetAt(PHI_AT_Z_85), 0.7)
   const out = suggest(FLAT)
   assert.deepEqual([out.amount, out.percent, out.confidence], [0.7, 100, DEFAULT_CONFIDENCE])
 })

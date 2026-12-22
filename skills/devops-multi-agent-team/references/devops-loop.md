@@ -1,5 +1,17 @@
 # DevOps development loop — detailed checklists
 
+**Contents**
+
+- [1. Planner](#1-planner)
+- [2. Researcher / Architect](#2-researcher--architect)
+- [3. Coder](#3-coder)
+- [3b. Documentation & Research (online media)](#3b-documentation--research-online-media)
+- [3c. Reviewers (entrypoint before QA)](#3c-reviewers-entrypoint-before-qa)
+- [4. Security (after Satisfied)](#4-security-after-satisfied)
+- [5. QA](#5-qa)
+- [6–11. Later passes](#611-later-passes)
+- [Interrupt routing](#interrupt-routing)
+
 Use with the orchestrator loop. Persist `/goal`, review threads, and
 `/repro` notes under `devops-skill/thoughts/non-final/` (local; do
 not commit). After QA PASS, move closed thoughts to `final/`
@@ -115,8 +127,8 @@ turns the skill off.
 
 Human interrupts (including non-gate `/devops` skill modes) are
 **final directives**: do them and do not stop the development loop.
-If a human order conflicts with this skill's role contingencies, obey
-the human (Development bypass in [SKILL.md](../SKILL.md)). Free-form
+If a human order conflicts with this skill's role contingencies, the
+order wins (Development bypass in [SKILL.md](../SKILL.md)). Free-form
 words never change a gate; gate words run only when the person types
 them. Ask-paths: [role-identity.md](role-identity.md). Stop → halt;
 leave plan/code consistent; do not push. Push / open PR → blocked

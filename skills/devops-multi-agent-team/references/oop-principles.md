@@ -1,5 +1,14 @@
 # Single purpose, closed for modification, substitutable children
 
+**Contents**
+
+- [1. Single purpose](#1-single-purpose)
+- [2. Open for extension, closed for modification](#2-open-for-extension-closed-for-modification)
+- [3. Substitutable children (Liskov)](#3-substitutable-children-liskov)
+- [How the three fit together](#how-the-three-fit-together)
+- [Checks](#checks)
+- [Source notes](#source-notes)
+
 Three rules for functions and class hierarchies. They sit under
 [clean-code.md](clean-code.md) and are checked by Reviewers and by the cleanup
 scan (`cleanup_scan`, goals `split` and `oop`).

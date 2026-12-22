@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 
 import { mintId, need } from './devops-board.mjs'
 import {
-  checkRange, closedItems, pert, phi, rangeMultipliers, rangeOf, roundTo,
+  Calibration, checkRange, pert, phi, rangeOf, roundTo,
 } from './math-engine/index.mjs'
 import { isGoalId, isItemId } from './devops-ids.mjs'
 
@@ -63,7 +63,7 @@ function criteriaOf(list) {
 function estimateOf(board, estimate) {
   if (estimate === undefined || estimate === null) return null
   checkRange(estimate)
-  const { low, likely, high, cold } = rangeOf(estimate, rangeMultipliers(closedItems(board)))
+  const { low, likely, high, cold } = rangeOf(estimate, new Calibration(board).multipliers)
   return { low, likely, high, cold }
 }
 
