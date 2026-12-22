@@ -198,6 +198,40 @@ export async function markToolCall(text, env = process.env) {
   return true
 }
 
+const TURN_OPENS = Object.freeze(['UserPromptSubmit', 'SubagentStart'])
+const TURN_EVENTS = Object.freeze([
+  ...TURN_OPENS, 'Stop', 'SubagentStop', 'StopFailure', 'SessionEnd',
+])
+
+/** The turn change a hook input stands for; SessionEnd closes every turn. */
+function turnOf({ hook_event_name: event, agent_id: agent }) {
+  const open = TURN_OPENS.includes(event)
+  if (event === 'SessionEnd') return { open, active: false }
+  return { open, key: agent ?? 'main' }
+}
+
+/**
+ * S-23: thinking makes no tool call, so a bound seat's open turn is recorded
+ * on the clock from the hook that starts it to the one that ends it.
+ */
+export async function markTurn(text, env = process.env) {
+  const input = JSON.parse(text)
+  if (!isAgentId(env.DEVOPS_SEAT ?? '')) return false
+  if (!TURN_EVENTS.includes(input.hook_event_name)) return false
+  const { clockTurn } = await import('./devops-orchestrate.mjs')
+  clockTurn(destOf(input, env), env.DEVOPS_SEAT, turnOf(input))
+  return true
+}
+
+/** The turn-only entry point: it prints nothing and never fails the session. */
+async function turn() {
+  try {
+    await markTurn(fs.readFileSync(0, 'utf8'))
+  } catch {
+    // A clock that cannot take the turn leaves the shorter stall limit.
+  }
+}
+
 /** The PostToolUse entry point: a mark that fails never fails the call. */
 async function alive() {
   try {
@@ -211,6 +245,8 @@ async function alive() {
 async function hook() {
   try {
     const text = fs.readFileSync(0, 'utf8')
+    // First, so a transcript that cannot be read still closes the turn.
+    await markTurn(text)
     const record = recordStop(text)
     await markThinking(destOf(JSON.parse(text)), record)
   } catch {
@@ -219,14 +255,15 @@ async function hook() {
 }
 
 const USAGE = 'usage: devops-effort usage --transcript FILE --from ISO --to ISO'
-  + ' | devops-effort hook | devops-effort alive'
+  + ' | devops-effort hook | devops-effort alive | devops-effort turn'
 
 if (isMain(import.meta.url)) {
   try {
     const [word, ...rest] = process.argv.slice(2)
-    need(['usage', 'hook', 'alive'].includes(word), USAGE)
+    need(['usage', 'hook', 'alive', 'turn'].includes(word), USAGE)
     if (word === 'hook') await hook()
     else if (word === 'alive') await alive()
+    else if (word === 'turn') await turn()
     else console.log(JSON.stringify(usage(rest)))
   } catch (error) {
     console.error(`devops-effort: ${error.message}`)

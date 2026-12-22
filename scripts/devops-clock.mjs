@@ -410,12 +410,37 @@ export function touch(state, seat) {
 }
 
 /**
+ * The longest a seat with an open turn may stay silent before it counts as
+ * idle: a crashed or interrupted turn never closes, so it is bounded.
+ */
+export const THINKING_TICKS = STALL_TICKS * 2 * 2
+
+/**
+ * Opens or closes one turn of `seat` (S-23): `key` names the session's own
+ * turn or one subagent's; closing with no key closes them all. `active` false
+ * leaves the activity mark as it was.
+ */
+export function setTurn(state, seat, { key, open, active = true }) {
+  const next = active ? touch(state, seat) : structuredClone(state)
+  const row = next.agents[seat] ?? { through: -1, held: 0 }
+  const others = key === undefined ? [] : (row.turns ?? []).filter(k => k !== key)
+  const turns = open ? [...others, key] : others
+  next.agents[seat] = { ...row, turns }
+  if (turns.length === 0) delete next.agents[seat].turns
+  return next
+}
+
+/** How many quiet ticks a seat is allowed: more while it has a turn open. */
+const quietLimit = row => (row.turns?.length > 0 ? THINKING_TICKS : STALL_TICKS)
+
+/**
  * The seats that held the clock: `held` is how many ticks the rest of the team
  * has worked (or waited, idle) past the tick the clock stopped at. Blocked calls
  * that move nothing add nothing. A seat is listed as delayed, with the fire
  * payload the BA sends, once it held the clock STALL_TICKS ticks and showed no
  * activity (see touch) for as long: a seat that is asking, answering or
- * logging is not idle.
+ * logging is not idle. A seat with a turn open is thinking, so it is listed
+ * only after THINKING_TICKS with no activity.
  */
 function stalledSeats(next, seats, working, config) {
   const front = Math.max(-1, ...working.filter(s => !seats.includes(s))
@@ -425,7 +450,7 @@ function stalledSeats(next, seats, working, config) {
   for (const seat of seats) {
     next.agents[seat] = { ...(next.agents[seat] ?? { through: -1 }), held }
     const quiet = front - (next.agents[seat].active ?? -Infinity)
-    if (held < STALL_TICKS || quiet < STALL_TICKS) continue
+    if (held < STALL_TICKS || quiet < quietLimit(next.agents[seat])) continue
     const reason = `held the shared clock at ${labelOf(next.now, config)} `
       + `while the team worked ${held} ticks past it`
     delayed.push({ seat, held, fire: { seat, kind: 'delayed', reason, order: STALL_ORDER } })
