@@ -632,8 +632,8 @@ export function subagentTypeOf(role) {
 
 /**
  * The environment that binds a server or session you start yourself to a seat
- * and team. Claude Code's Agent tool cannot set it, so every prompt also names
- * the seat to pass as `caller`.
+ * and team. The host cannot set it on a seat it starts, so the text that starts a
+ * seat also names the hash to pass as `caller`.
  */
 export const seatEnv = (seat, team) => ({ DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM: team })
 

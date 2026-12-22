@@ -150,7 +150,8 @@ const SPECS: ModeSpec[] = [
     aliases: ['meeting', 'scrum'],
     modes: ['capacity', 'planning', 'daily', 'refinement', 'review', 'retro'],
     defaultMode: 'daily',
-    skill: 'Scrum meetings; the client (human) outranks every seat (client-and-agile.md, scrum-meetings.md)',
+    skill: 'Scrum meetings; the client (human) outranks every seat'
+      + ' (client-and-agile.md, scrum-meetings.md)',
     tools: [
       'meeting_schedule', 'meeting_hold', 'goal_merge', 'goal_scan', 'goal_done',
       'goal_signoff', 'report_prepare', 'report_forward', 'report_new_approach',

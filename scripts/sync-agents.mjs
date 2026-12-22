@@ -64,9 +64,9 @@ const frontmatter = (fields, body) => `---\n${fields.join('\n')}\n---\n\n${body}
 
 /**
  * The `agents/<name>.md` file, in the plugin and in a project's .claude folder.
- * Cursor loads it too and reads `is_background`. Claude Code already starts
- * subagents in the background, and refuses a teammate's subagent whose file sets
- * `background: true`, so that field is left out.
+ * `is_background` is for Cursor, which loads it too. `background: true` is left
+ * out: subagents run in the background without it, and a teammate cannot start
+ * one whose file sets it.
  */
 export function renderClaudeAgent(role, body) {
   const fields = [

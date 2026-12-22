@@ -45,7 +45,7 @@ export function isModern({ id, method, params }) {
   return MODERN_ONLY.has(method) || metaOf(params)[VERSION_KEY] !== undefined
 }
 
-/** Why a request of this revision is refused, as a JSON-RPC error, or undefined. */
+/** The JSON-RPC error that refuses a request of this revision, or undefined. */
 export function modernError({ method, params }, supported) {
   const meta = metaOf(params)
   const requested = meta[VERSION_KEY]

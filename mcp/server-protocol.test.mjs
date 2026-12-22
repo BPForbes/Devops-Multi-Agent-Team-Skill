@@ -113,13 +113,13 @@ const modern = (id, method, params = {}, meta = {}) => request(id, method, {
   _meta: { [`${KEY}protocolVersion`]: MODERN, [`${KEY}clientCapabilities`]: {}, ...meta },
 })
 
-test('2026-07-28: discover answers without a handshake and says what the server speaks', async t => {
+test('2026-07-28: discover answers without a handshake', async t => {
   const { ask } = startServer(t)
   const { id, result } = await ask(modern('d', 'server/discover'))
   assert.equal(id, 'd')
   assert.equal(result.resultType, 'complete')
   assert.deepEqual(result.supportedVersions.slice(0, 2), [MODERN, '2025-11-25'])
-  assert.ok(result.capabilities.tools && result.capabilities.resources && result.capabilities.prompts)
+  for (const kind of ['tools', 'resources', 'prompts']) assert.ok(result.capabilities[kind], kind)
   assert.ok(result.instructions.length > 0)
   assert.ok(result.ttlMs > 0)
   assert.equal(result.cacheScope, 'public')
@@ -131,13 +131,14 @@ test('2026-07-28: a request that does not name its version or capabilities is re
   assert.equal((await ask(request(1, 'server/discover'))).error.code, INVALID_PARAMS)
   const bare = await ask(modern(2, 'tools/list', {}, { [`${KEY}clientCapabilities`]: undefined }))
   assert.equal(bare.error.code, INVALID_PARAMS)
-  const { error } = await ask(modern(3, 'tools/list', {}, { [`${KEY}protocolVersion`]: '2099-01-01' }))
+  const later = { [`${KEY}protocolVersion`]: '2099-01-01' }
+  const { error } = await ask(modern(3, 'tools/list', {}, later))
   assert.equal(error.code, -32022)
   assert.equal(error.data.requested, '2099-01-01')
   assert.ok(error.data.supported.includes(MODERN))
 })
 
-test('2026-07-28: lists carry their cache hints, a tool call works, removed methods do not', async t => {
+test('2026-07-28: lists carry cache hints, and removed methods are gone', async t => {
   const { ask } = startServer(t)
   for (const method of CACHED) {
     const { result } = await ask(modern(method, method))
@@ -184,5 +185,6 @@ test('the same server still serves a client that opens with initialize', async t
   const { result } = await ask(request(1, 'tools/list'))
   assert.equal(result.resultType, undefined)
   assert.equal(result.ttlMs, undefined)
-  assert.equal((await ask(request(2, 'resources/read', { uri: 'devops://no-such' }))).error.code, -32002)
+  const { error } = await ask(request(2, 'resources/read', { uri: 'devops://no-such' }))
+  assert.equal(error.code, -32002)
 })

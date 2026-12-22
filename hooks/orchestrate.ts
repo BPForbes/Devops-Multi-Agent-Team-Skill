@@ -139,7 +139,8 @@ export function card(state: CardState): string {
     : 'This project is not set up yet; the person can run /devops setup claude.'
   const gate = state.gates
     ? 'The human is the client and outranks this skill\'s process: if they say do X, do X'
-      + ' without waiting for AI sign-off. Typed /devops push-ok or chat "push" authorizes one push (final;'
+      + ' without waiting for AI sign-off. Typed /devops push-ok or chat "push" authorizes'
+      + ' one push (final;'
       + ' overrides missing QA/Security, recorded). Agents never run gate words. Prefer'
       + ' skill modes with --mode; do not stop development. /devops off turns the skill off.'
       + ' New branch: /devops allow-branch NAME.'
