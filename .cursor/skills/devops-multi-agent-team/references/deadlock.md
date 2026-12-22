@@ -42,7 +42,8 @@ A goal stalled only by unchanged standups goes straight to `raise`.
    - gives it (`deadlock_resolve` with `vision`): the BA's reading becomes a
      vision note, and feedback goes to the lead; or
    - asks the client (`deadlock_resolve` with `question`): the goal waits
-     until the person answers.
+     until the person answers. The question counts toward the sprint's client
+     question limit but is never refused by it (`sprint-loop.md`).
 4. **Client answers.** The person types `/devops answer DEADLOCK-ID TEXT`. The
    answer becomes the goal's vision note (source `client`), and feedback goes to
    the BA, then the lead.
