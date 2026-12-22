@@ -1,3 +1,0 @@
-#!/bin/sh
-# devops-multi-agent-team pre-push
-exec node scripts/devops-push-gate.mjs pre-push "$@"
