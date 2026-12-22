@@ -216,7 +216,7 @@ Clear does not authorize a push either.
 - **Gate words are the person's alone.** `on`, `off`, `enable`,
   `disable`, `skill`, `skills`, `push-ok`, `push-reset`, `gates`,
   `allow-branch`, `comments`, `monitor`, `config` writes and
-  `setup claude` run only as commands the person types. Typed by the
+  `setup claude|cursor` run only as commands the person types. Typed by the
   person, `push-ok REPORT...`, `merge-ok`, `done` and
   `merge-deny REASON` answer the merge report; a seat types `merge-ok`,
   `merge-deny` or `done` with a goal for its own step, which never

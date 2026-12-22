@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  AGENT_TEAMS_ENV, LOCAL_SETTINGS_REL, readSettings, setEnv,
+  AGENT_TEAMS_ENV, LOCAL_SETTINGS_REL, PLUGIN_NAME, enabledPluginIds, readSettings, setEnv,
 } from './devops-claude-settings.mjs'
 import { isMain } from './devops-main.mjs'
 import { memoryExcludes } from './devops-memory-store.mjs'
@@ -560,7 +561,16 @@ export const THOUGHTS_FINAL = 'devops-skill/thoughts/final'
 export const THOUGHTS_NON_FINAL = 'devops-skill/thoughts/non-final'
 export const KIT_DIR = 'devops-skill/kit'
 const KIT_SERVER = `${KIT_DIR}/mcp/server.mjs`
-const KIT_LEAVE_OUT = new Set(['.claude-plugin', '.mcp.json', 'hooks', 'types'])
+/** The package's own MCP config: its path holds only in the package. */
+const KIT_LEAVE_OUT = new Set(['.mcp.json'])
+/** Folders whose script paths are rewritten for a project that runs from the kit. */
+const KIT_PROMPTS = new Set(['skills', 'agents', 'commands'])
+const CLAUDE_MANIFESTS = '.claude-plugin'
+const MARKETPLACE = 'marketplace.json'
+const CURSOR_MANIFEST = '.cursor-plugin/plugin.json'
+const PLUGIN_DIR_SCRIPT = 'devops-plugin-dir.mjs'
+const MARKET_HASH_CHARS = 8
+const KIT_PLUGIN_ID = /@devops-multi-agent-team-[0-9a-f]{8}$/
 const OWN_SKILLS = ['devops-multi-agent-team', 'devops-cleanup', 'project-mindmap']
 const MODE_LOCAL = '# mode: local-only (nothing the install wrote is committed)'
 const MODE_SHARED = '# mode: share-config (.devops/ is committed; tools and copies stay local)'
@@ -579,6 +589,7 @@ const POINTER_RESERVE = 512
 const CODEX_TRUST = 'Codex reads .codex/ only in a trusted project: '
   + 'trust this folder when Codex asks'
 const TEST_FILE = /\.test\.(mjs|js|ts)$/
+const MARKETPLACE_FILE = /^marketplace\.json$/
 const TRACKED_SHOWN = 5
 const CLAUDE_ROOT = '${CLAUDE_PROJECT_DIR:-.}'
 const WORKSPACE = '${workspaceFolder}'
@@ -647,60 +658,92 @@ export function ignoreFile(dest) {
   return { file: path.resolve(dest, exclude), local: true, prefix: prefix ? `/${prefix}` : '' }
 }
 
-/** Whether a host file is ours: missing, or the same as the copy the install writes. */
+/** Whether a host file is there and the same as the text the install writes. */
 function isOwnCopy(target, expected) {
-  return !lexists(target) || fs.readFileSync(target, 'utf8') === expected
+  return lexists(target) && fs.readFileSync(target, 'utf8') === expected
 }
 
-const scriptPaths = text => text.replace(/\bnode scripts\//g, `node ${KIT_DIR}/scripts/`)
-const packagePaths = text => text.replaceAll(`node ${KIT_DIR}/scripts/`, 'node scripts/')
-const hostPaths = dest => (fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
-  ? packagePaths
-  : text => text)
+const isPackage = dest => fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
+/** A package script by its path from the root, not part of a longer path. */
+const SCRIPT_PATH = /(?<![\w/>.-])scripts\/(?=devops-|sync-|math-engine\b)/g
+const scriptPaths = text => text.replace(SCRIPT_PATH, `${KIT_DIR}/scripts/`)
+const packagePaths = text => text.replaceAll(`${KIT_DIR}/scripts/`, 'scripts/')
+const hostPaths = dest => (isPackage(dest) ? packagePaths : text => text)
 /** Codex gets no skills folder, so its prompts link to the skill in the kit. */
 const kitLinks = text => scriptPaths(text).replace(/\.\.\/skills\//g, `${KIT_DIR}/skills/`)
+
+/** Commands whose copy in .claude/commands/ would replace a built-in of the host. */
+const CLAUDE_BUILTINS = ['config', 'goal', 'code-review']
+const ANY_BUILTIN = `(?:${CLAUDE_BUILTINS.join('|')})`
+const BUILTIN_WORD = new RegExp(`(?<![\\w./-])/(?=${ANY_BUILTIN}(?![\\w/-]))`, 'g')
+const BUILTIN_NAME = new RegExp(`^name: (?=${ANY_BUILTIN}$)`, 'm')
+const claudeLinks = text => scriptPaths(text).replace(BUILTIN_WORD, '/devops-')
+  .replace(BUILTIN_NAME, 'name: devops-')
+const claudeCommand = name => (
+  CLAUDE_BUILTINS.includes(name.replace(/\.md$/, '')) ? `devops-${name}` : name)
 
 function cursorRule(name, body) {
   const description = body.split('\n')[0].replace(/^#\s*/, '')
   return `---\ndescription: ${description}\nglobs:\n  - "**/*"\nalwaysApply: true\n---\n\n${body}`
 }
 
-/** How each host folder renders the registry, and whether it gets skills, commands and rules. */
+/** How each host renders the registry; `shared` hosts load the plugin and get rules. */
 const HOSTS = Object.freeze({
-  '.claude': { ext: '.md', render: renderClaudeAgent, links: scriptPaths, shared: true },
+  '.claude': { ext: '.md', render: renderClaudeAgent, links: claudeLinks, shared: true },
   '.cursor': { ext: '.md', render: renderCursorAgent, links: scriptPaths, shared: true },
   '.codex': { ext: '.toml', render: renderCodexAgent, links: kitLinks, shared: false },
 })
 
 /** One seat file per registry role, rendered for the host. */
-function agentFiles(host) {
-  const { ext, render, links } = HOSTS[host]
+function agentFiles(host, links) {
+  const { ext, render } = HOSTS[host]
   return registryRoles().map(role => ({
     rel: `${host}/agents/${agentNameOf(role.id)}${ext}`,
     text: render(role, links(agentBody(role, PACKAGE_ROOT))),
   }))
 }
 
-/** The commands and rules the install writes into the .claude or .cursor folder. */
-function sharedFiles(host) {
-  const names = fs.readdirSync(path.join(PACKAGE_ROOT, 'commands')).filter(f => f.endsWith('.md'))
-  const files = names.map(name => ({
-    rel: `${host}/commands/${name}`,
-    text: scriptPaths(fs.readFileSync(path.join(PACKAGE_ROOT, 'commands', name), 'utf8')),
-  }))
-  const rules = fs.readdirSync(path.join(PACKAGE_ROOT, 'rules')).filter(f => f.endsWith('.md'))
-  for (const rule of rules) {
-    const body = fs.readFileSync(path.join(PACKAGE_ROOT, 'rules', rule), 'utf8')
-    const name = rule.replace(/\.md$/, '')
-    const rel = host === '.cursor' ? `${host}/rules/${name}.mdc` : `${host}/rules/${rule}`
-    files.push({ rel, text: host === '.cursor' ? cursorRule(name, body) : body })
-  }
-  return files
+/** A directory entry's path from `root`, with forward slashes. */
+const relativeEntry = (root, entry) => path
+  .relative(root, path.join(entry.parentPath, entry.name)).split(path.sep).join('/')
+
+/** Files below a package folder, relative to that folder. */
+function packageFiles(dir) {
+  return fs.readdirSync(path.join(PACKAGE_ROOT, dir), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => relativeEntry(path.join(PACKAGE_ROOT, dir), entry))
 }
 
-/** The agents, commands and rules the install writes into one host folder, with their text. */
-function hostFiles(host) {
-  return [...agentFiles(host), ...(HOSTS[host].shared ? sharedFiles(host) : [])]
+const packageText = (dir, name) => fs.readFileSync(path.join(PACKAGE_ROOT, dir, name), 'utf8')
+
+/** The rules one host folder gets; no plugin supplies them. */
+function ruleFiles(host) {
+  return packageFiles('rules').map(rule => {
+    const name = rule.replace(/\.md$/, '')
+    const body = packageText('rules', rule)
+    if (host !== '.cursor') return { rel: `${host}/rules/${rule}`, text: body }
+    return { rel: `${host}/rules/${name}.mdc`, text: cursorRule(name, body) }
+  })
+}
+
+/** The skills, agents and commands one host folder gets with --copy; else the plugin has them. */
+function copyFiles(host, links = HOSTS[host].links) {
+  const agents = agentFiles(host, links)
+  if (!HOSTS[host].shared) return agents
+  const commandName = links === claudeLinks ? claudeCommand : name => name
+  const skills = packageFiles('skills').map(name => ({
+    rel: `${host}/skills/${name}`, text: links(packageText('skills', name)),
+  }))
+  const commands = packageFiles('commands').map(name => ({
+    rel: `${host}/commands/${commandName(name)}`, text: links(packageText('commands', name)),
+  }))
+  return [...skills, ...agents, ...commands]
+}
+
+/** The files the install writes into one host folder, with their text. */
+function hostFiles(host, { copy }) {
+  const shared = HOSTS[host].shared
+  return [...(copy || !shared ? copyFiles(host) : []), ...(shared ? ruleFiles(host) : [])]
 }
 
 /** Shared rules for AGENTS.md: whole rule files while they fit the budget, then pointers. */
@@ -775,13 +818,16 @@ function enableAgentTeams(dest, { opts, report }) {
 function ownedPaths(dest, { shareConfig }) {
   const owned = ['devops-skill/', ...(shareConfig ? [] : ['.devops/'])]
   for (const host of Object.keys(HOSTS).filter(h => lexists(path.join(dest, h)))) {
-    if (HOSTS[host].shared) owned.push(...OWN_SKILLS.map(skill => `${host}/skills/${skill}/`))
-    const own = hostFiles(host).filter(f => isOwnCopy(path.join(dest, f.rel), f.text))
+    const skills = OWN_SKILLS.map(skill => `${host}/skills/${skill}/`)
+    owned.push(...skills.filter(rel => lexists(path.join(dest, rel))))
+    const own = hostFiles(host, { copy: true })
+      .filter(f => !f.rel.startsWith(`${host}/skills/`))
+      .filter(f => isOwnCopy(path.join(dest, f.rel), f.text))
     owned.push(...own.map(f => f.rel))
     if (host === '.cursor') {
       const hooks = path.join(dest, '.cursor/hooks.json')
       const prePush = path.join(dest, '.cursor/hooks/pre-push')
-      if (isOwnCopy(hooks, cursorHooksText(dest))) owned.push('.cursor/hooks.json')
+      if (ownHookTexts(dest).some(text => isOwnCopy(hooks, text))) owned.push('.cursor/hooks.json')
       if (isOwnCopy(prePush, prePushText(dest))) owned.push('.cursor/hooks/pre-push')
     }
   }
@@ -951,19 +997,28 @@ function installKit(dest, opts) {
   const kit = path.join(dest, KIT_DIR)
   const kitReport = { created: [], replaced: [], skipped: [], same: [] }
   const kitPath = lexists(kit) ? fs.realpathSync(kit) : kit
-  if (fs.realpathSync(PACKAGE_ROOT) === kitPath) return kitReport
+  const kitOpts = { ...opts, force: true }
+  const market = path.join(kit, CLAUDE_MANIFESTS, MARKETPLACE)
+  if (fs.realpathSync(PACKAGE_ROOT) === kitPath) {
+    writeText(market, marketplaceText(dest), kitOpts, kitReport)
+    return kitReport
+  }
   const pkg = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
-  const kitOpts = { ...opts, force: true, skip: TEST_FILE }
   for (const entry of ['package.json', ...pkg.files.filter(f => !KIT_LEAVE_OUT.has(f))]) {
     const source = path.join(PACKAGE_ROOT, entry)
     if (!lexists(source)) continue
     const target = path.join(kit, entry)
-    if (fs.statSync(source).isDirectory()) copyTree(source, target, kitOpts, kitReport)
+    const skip = entry === CLAUDE_MANIFESTS ? MARKETPLACE_FILE : TEST_FILE
+    const transform = KIT_PROMPTS.has(entry) ? scriptPaths : undefined
+    const treeOpts = { ...kitOpts, skip, transform }
+    if (fs.statSync(source).isDirectory()) copyTree(source, target, treeOpts, kitReport)
     else copyFile(source, target, kitOpts, kitReport)
   }
+  writeText(market, marketplaceText(dest), kitOpts, kitReport)
   const wanted = Object.keys(pkg.dependencies ?? {})
   for (const [name, dir] of runtimeDependencies(PACKAGE_ROOT, wanted)) {
-    copyTree(dir, path.join(kit, 'node_modules', name), kitOpts, kitReport)
+    const to = path.join(kit, 'node_modules', name)
+    copyTree(dir, to, { ...kitOpts, skip: TEST_FILE }, kitReport)
   }
   return kitReport
 }
@@ -974,17 +1029,104 @@ const kitSummary = kitReport => ({
   changed: kitReport.created.length + kitReport.replaced.length,
 })
 
-function copyToHosts(dest, hosts, { opts, report, skipRules }) {
+/**
+ * The marketplace name of a project's kit. The host keeps one folder per
+ * marketplace name for the whole machine, so each project needs its own name.
+ */
+function marketplaceName(dest) {
+  if (isPackage(dest)) return PLUGIN_NAME
+  const hash = createHash('sha256').update(fs.realpathSync(dest)).digest('hex')
+  return `${PLUGIN_NAME}-${hash.slice(0, MARKET_HASH_CHARS)}`
+}
+
+function marketplaceText(dest) {
+  const own = JSON.parse(packageText(CLAUDE_MANIFESTS, MARKETPLACE))
+  return `${JSON.stringify({ ...own, name: marketplaceName(dest) }, null, 2)}\n`
+}
+
+const kitPluginId = dest => `${PLUGIN_NAME}@${marketplaceName(dest)}`
+
+/** Whether the plugin is on for `dest`; another project's kit does not count. */
+const pluginOn = dest => enabledPluginIds(dest)
+  .some(id => id === kitPluginId(dest) || !KIT_PLUGIN_ID.test(id))
+
+/** The two commands that turn the plugin on for this project only. */
+function pluginCommands(dest) {
+  const dir = isPackage(dest) ? PACKAGE_ROOT : path.join(dest, KIT_DIR)
+  return [
+    ['claude', 'plugin', 'marketplace', 'add', dir, '--scope', 'local'],
+    ['claude', 'plugin', 'install', kitPluginId(dest), '--scope', 'local'],
+  ]
+}
+
+const pluginShell = dest => [['cd', dest], ...pluginCommands(dest)]
+  .map(argv => argv.map(quote).join(' ')).join(' && ')
+
+/** The skill folders whose every file is in `rels`, then the other files. */
+function removable(dest, host, rels) {
+  const known = new Set(rels)
+  const whole = OWN_SKILLS.map(skill => `${host}/skills/${skill}`).filter(dir => {
+    const full = path.join(dest, dir)
+    if (!lexists(full)) return false
+    return fs.readdirSync(full, { recursive: true, withFileTypes: true })
+      .filter(entry => !entry.isDirectory())
+      .every(entry => known.has(relativeEntry(dest, entry)))
+  })
+  return [...whole, ...rels.filter(rel => !whole.some(dir => rel.startsWith(`${dir}/`)))]
+}
+
+/** Names the copies an earlier full install left, which now load twice; deletes nothing. */
+function reportOldCopies(dest, hosts, report) {
+  const paths = hostPaths(dest)
+  for (const host of hosts) {
+    const written = [...copyFiles(host), ...copyFiles(host, scriptPaths)]
+      .filter(f => lexists(path.join(dest, f.rel)))
+    const isSame = f => isOwnCopy(path.join(dest, f.rel), paths(f.text))
+    const same = [...new Set(written.filter(isSame).map(f => f.rel))]
+    const others = [...new Set(written.map(f => f.rel))].filter(rel => !same.includes(rel))
+    if (same.length > 0) {
+      report.warnings.push(`${host}: ${same.length} file(s) from an earlier full install load `
+        + 'next to the plugin. Not run: to remove them, '
+        + `rm -r -- ${removable(dest, host, same).map(quote).join(' ')}`)
+    }
+    if (others.length > 0) {
+      const more = others.length > TRACKED_SHOWN ? ', ...' : ''
+      report.warnings.push(`${host}: ${others.length} file(s) with the team's names differ from `
+        + 'this version (older, or your own), so they were left for you to check: '
+        + `${others.slice(0, TRACKED_SHOWN).join(', ')}${more}`)
+    }
+  }
+}
+
+const PLUGIN_HOOKS = 'the Claude Code plugin also runs its hooks, which copied files never did: '
+  + "an agent's git push, pull request or new branch is refused until you allow it "
+  + '(/devops push-ok, after QA), commits are linted and failed checks are recorded. '
+  + '/devops gates off lifts the push gate; --copy installs without the hooks'
+const PLUGIN_AND_COPY = 'the Claude Code plugin is already on here, so with --copy each skill, '
+  + 'agent and command loads twice'
+const CURSOR_TRUST = 'Cursor / Grok Build loads the skill, agents and commands through '
+  + '.cursor/hooks.json (workspaceOpen): trust this workspace and reload it. Hosted Cloud Agents '
+  + 'read only committed files: use --copy for them'
+
+/** What a slim install leaves to the plugin: how to turn it on, and copies it replaces. */
+function planPlugins(dest, { hosts, plugin, copy }, report) {
+  const claude = hosts.includes('.claude')
+  if (claude && copy && pluginOn(dest)) report.warnings.push(PLUGIN_AND_COPY)
+  if (copy) return
+  if (hosts.includes('.cursor')) report.warnings.push(CURSOR_TRUST)
+  if (claude && !pluginOn(dest)) {
+    report.warnings.push(PLUGIN_HOOKS)
+    report.commands.push(pluginShell(dest))
+  }
+  const watched = plugin ? ['.claude'] : hosts.filter(host => HOSTS[host].shared)
+  reportOldCopies(dest, watched, report)
+}
+
+function copyToHosts(dest, hosts, { opts, report, skipRules, copy }) {
   const skipped = file => skipRules.some(rule => file.rel.includes(`/rules/${rule}.`))
   const paths = hostPaths(dest)
   for (const host of hosts) {
-    const skills = HOSTS[host].shared ? fs.readdirSync(path.join(PACKAGE_ROOT, 'skills')) : []
-    for (const skill of skills) {
-      const to = path.join(dest, host, 'skills', skill)
-      const transform = paths === packagePaths ? packagePaths : scriptPaths
-      copyTree(path.join(PACKAGE_ROOT, 'skills', skill), to, { ...opts, transform }, report)
-    }
-    for (const file of hostFiles(host).filter(f => !skipped(f))) {
+    for (const file of hostFiles(host, { copy }).filter(f => !skipped(f))) {
       writeText(path.join(dest, file.rel), paths(file.text), opts, report)
     }
   }
@@ -1031,7 +1173,6 @@ function makeThoughtDirs(dest, { opts, report }) {
   }
 }
 
-/** Install the team into a project: copies into the host folders, the tools in devops-skill/kit/. */
 /** The languages to install. */
 function chooseLanguages(dest, config, { lang, found, report }) {
   const candidates = detectLanguages(dest, config, found)
@@ -1049,26 +1190,32 @@ const PRE_PUSH_MARK = '# devops-multi-agent-team pre-push'
 
 /** Script path the Cursor hooks call: this package, or the installed kit. */
 function hookScript(dest, name) {
-  const here = fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
-  return here ? `scripts/${name}` : `${KIT_DIR}/scripts/${name}`
+  return isPackage(dest) ? `scripts/${name}` : `${KIT_DIR}/scripts/${name}`
 }
 
-function cursorHookMap(dest) {
+/** The Cursor hooks; without the copies, workspaceOpen loads the plugin folder. */
+function cursorHookMap(dest, { copy }) {
   const gate = hookScript(dest, 'devops-team-gate.mjs')
   const effort = hookScript(dest, 'devops-effort.mjs')
   const push = hookScript(dest, 'devops-push-gate.mjs')
+  const load = { workspaceOpen: [{ command: `node ${hookScript(dest, PLUGIN_DIR_SCRIPT)}` }] }
   return {
+    ...(copy ? {} : load),
     stop: [{ command: `node ${effort} hook` }],
     subagentStop: [{ command: `node ${effort} hook` }],
     subagentStart: [{ command: `node ${gate} TaskCreated` }],
-    beforeShellExecution: [{ command: `node ${push} hook`, matcher: 'git|push' }],
+    beforeShellExecution: [
+      { command: `node ${push} hook`, matcher: 'git|push', failClosed: true },
+    ],
   }
 }
 
 /** Cursor / Grok Build hooks that call the existing team-gate, effort and push-gate scripts. */
-function cursorHooksText(dest) {
-  return `${JSON.stringify({ version: 1, hooks: cursorHookMap(dest) }, null, 2)}\n`
+function cursorHooksText(dest, { copy }) {
+  return `${JSON.stringify({ version: 1, hooks: cursorHookMap(dest, { copy }) }, null, 2)}\n`
 }
+
+const ownHookTexts = dest => [true, false].map(copy => cursorHooksText(dest, { copy }))
 
 function prePushText(dest) {
   const script = hookScript(dest, 'devops-push-gate.mjs')
@@ -1076,8 +1223,17 @@ function prePushText(dest) {
 }
 
 /** Writes .cursor/hooks.json and the git pre-push fallback when the hook slot is free. */
-function writeCursorHooks(dest, io) {
-  writeText(path.join(dest, '.cursor/hooks.json'), cursorHooksText(dest), io.opts, io.report)
+function writeCursorHooks(dest, { copy }, io) {
+  const hooks = path.join(dest, '.cursor/hooks.json')
+  const current = lexists(hooks) ? fs.readFileSync(hooks, 'utf8') : ''
+  const force = io.opts.force || ownHookTexts(dest).includes(current)
+  writeText(hooks, cursorHooksText(dest, { copy }), { ...io.opts, force }, io.report)
+  if (!copy && current !== '' && !force && !current.includes(PLUGIN_DIR_SCRIPT)) {
+    const { workspaceOpen } = cursorHookMap(dest, { copy })
+    io.report.warnings.push('.cursor/hooks.json is your own and was kept, so Cursor does not '
+      + `load the team yet: add "workspaceOpen": ${JSON.stringify(workspaceOpen)} to its hooks, `
+      + 'or use --copy')
+  }
   const hook = path.join(dest, '.cursor/hooks/pre-push')
   writeText(hook, prePushText(dest), io.opts, io.report)
   if (!io.opts.dryRun && lexists(hook)) fs.chmodSync(hook, 0o755)
@@ -1100,22 +1256,24 @@ function installGitPrePush(dest, { opts, report }) {
 }
 
 /** Writes each host folder, the Codex team block and the teams flag. */
-function writeHosts(dest, { target, plugin, skipRules }, io) {
+function writeHosts(dest, { target, plugin, skipRules, copy }, io) {
   const hosts = hostFolders(dest, target)
   if (!hosts) throw new Error(`--target must be one of ${TARGET_NAMES.join(', ')} (got ${target})`)
   const refused = registryError()
   if (refused !== undefined) io.report.warnings.push(`no agents written: ${refused}`)
-  copyToHosts(dest, hosts, { ...io, skipRules })
-  if (hosts.includes('.cursor')) writeCursorHooks(dest, io)
+  copyToHosts(dest, hosts, { ...io, skipRules, copy })
+  if (hosts.includes('.cursor')) writeCursorHooks(dest, { copy }, io)
   if (hosts.includes('.codex')) writeAgentsBlock(dest, { ...io, skipRules })
   if (hosts.includes('.claude') || plugin) enableAgentTeams(dest, io)
   if (hosts.length > 0) installGitPrePush(dest, io)
+  planPlugins(dest, { hosts, plugin, copy }, io.report)
 }
 
+/** Install the team into a project: its host files, and the tools in devops-skill/kit/. */
 export function install(options) {
   const { dest: destInput, roots, target = 'auto', lang = 'auto', services = 'auto' } = options
   const { sandbox = true, skipRules = [], force = false, dryRun = false, shareConfig } = options
-  const { kit = true } = options
+  const { kit = true, copy = false } = options
   const dest = resolveDest(destInput, roots)
   const report = {
     dest, created: [], replaced: [], skipped: [], same: [], warnings: [], commands: [],
@@ -1131,7 +1289,7 @@ export function install(options) {
   report.languages = selected.map(l => l.id)
   report.services = chosen.map(s => s.id)
   const io = { opts, report }
-  writeHosts(dest, { target, plugin: options.plugin, skipRules }, io)
+  writeHosts(dest, { target, plugin: options.plugin, skipRules, copy }, io)
   if (kit) report.kit = kitSummary(installKit(dest, opts))
   writeProjectData(dest, { config, selected, servicesConfig, services: chosen, sandbox }, io)
   makeThoughtDirs(dest, io)
@@ -1167,7 +1325,7 @@ function serverFor(client, { npx, dest }) {
   }
   if (client === 'claude') return { command: 'node', args: [`${CLAUDE_ROOT}/${KIT_SERVER}`] }
   const env = { DEVOPS_MCP_ROOTS: WORKSPACE, DEVOPS_AGENT_TEAMS: '1' }
-  const own = dest !== undefined && fs.realpathSync(dest) === fs.realpathSync(PACKAGE_ROOT)
+  const own = dest !== undefined && isPackage(dest)
   const server = own ? `${WORKSPACE}/mcp/server.mjs` : `${WORKSPACE}/${KIT_SERVER}`
   return { command: 'node', args: [server], env }
 }
@@ -1286,10 +1444,28 @@ function connectCodex({ dest, npx, dryRun, report }) {
   writeConfig(target, `${gap}${table}\n`)
 }
 
-/** Connect the MCP server for each client in the project's own config files. */
-export function connectClients({ dest: destInput, clients = 'auto', npx = false, dryRun = false }) {
+const PLUGIN_SERVER = 'the Claude Code plugin provides the MCP server'
+
+/** Leaves the server to the plugin, and names an entry that would start a second. */
+function leaveToPlugin(dest, report) {
+  report.skipped.push(`${MCP_FILES.claude}: ${PLUGIN_SERVER}`)
+  if (isPackage(dest)) return
+  const servers = readConfig(path.join(dest, MCP_FILES.claude), MCP_FILES.claude).mcpServers
+  if (servers?.[SERVER_NAME] === undefined) return
+  report.warnings.push(`${MCP_FILES.claude} also starts this server, so Claude Code would run `
+    + `two: remove its "${SERVER_NAME}" entry`)
+}
+
+/**
+ * Connect the MCP server for each client in the project's own config files.
+ * With `auto`, .mcp.json is left alone when the plugin starts the server.
+ */
+export function connectClients(options) {
+  const { dest: destInput, clients = 'auto', npx = false, dryRun = false, slim = false } = options
   const dest = resolveDest(destInput)
-  const hosts = hostFolders(dest, 'auto').map(h => h.slice(1))
+  const byPlugin = clients === 'auto'
+    && (slim || hostInstalls(dest).claude.startsWith('plugin'))
+  const hosts = (options.hosts ?? hostFolders(dest, 'auto')).map(h => h.slice(1))
   const wanted = clients === 'auto' ? hosts : clients.split(',').map(c => c.trim()).filter(Boolean)
   const unknown = wanted.filter(c => !CLIENTS.includes(c))
   if (unknown.length > 0) {
@@ -1299,7 +1475,8 @@ export function connectClients({ dest: destInput, clients = 'auto', npx = false,
   const opts = { dryRun, root: dest }
   if (!npx) report.kit = kitSummary(installKit(dest, opts))
   for (const client of wanted) {
-    if (client === 'codex') connectCodex({ dest, npx, dryRun, report })
+    if (client === 'claude' && byPlugin) leaveToPlugin(dest, report)
+    else if (client === 'codex') connectCodex({ dest, npx, dryRun, report })
     else connectOne(client, { dest, npx, dryRun, report })
   }
   const ignoreReport = { created: [], replaced: [], same: [], warnings: [], commands: [] }
@@ -1310,17 +1487,54 @@ export function connectClients({ dest: destInput, clients = 'auto', npx = false,
   return report
 }
 
-/** One step: install the skill (host folders auto-detected) and connect the MCP server. */
-/** One step: install and connect. */
+/** One step: install and connect the MCP server. */
 export function initProject(options) {
   if (options.plugin) {
     const installed = install({ ...options, target: 'none', kit: false })
-    const skipped = ['the Claude Code plugin provides the MCP server']
+    const skipped = [PLUGIN_SERVER]
     return { installed, connected: { written: [], kept: [], skipped, commands: [], warnings: [] } }
   }
   const installed = install({ ...options, target: options.target ?? 'auto' })
-  const { dest, clients = 'auto', npx, dryRun } = options
-  return { installed, connected: connectClients({ dest, clients, npx, dryRun }) }
+  const { dest, clients = 'auto', npx, dryRun, copy } = options
+  const written = hostFolders(installed.dest, options.target ?? 'auto')
+  const hosts = TARGETS.all
+    .filter(host => written.includes(host) || lexists(path.join(installed.dest, host)))
+  const connected = connectClients({ dest, clients, npx, dryRun, hosts, slim: !copy })
+  return { installed, connected }
+}
+
+const CLAUDE_TIMEOUT_MS = 120000
+
+/** Runs pluginCommands in `dest`; returns what went wrong, if anything. */
+function runPluginCommands(dest) {
+  const run = argv => spawnSync(argv[0], argv.slice(1), {
+    cwd: dest, encoding: 'utf8', timeout: CLAUDE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  if (run(['claude', '--version']).status !== 0) return 'the claude command is not on PATH'
+  for (const argv of pluginCommands(dest)) {
+    const ran = run(argv)
+    if (ran.status !== 0) {
+      const why = `${ran.stderr ?? ''}${ran.stdout ?? ''}`.trim() || `${ran.error?.message}`
+      return `"${argv.map(quote).join(' ')}" failed: ${why}`
+    }
+  }
+  return undefined
+}
+
+/** Turns the plugin on when the install asked for it, else leaves the command in the report. */
+function turnPluginOn(installed) {
+  const { dest, commands, warnings, dryRun } = installed
+  const at = commands.indexOf(pluginShell(dest))
+  if (at === -1 || dryRun) return
+  const problem = trackedPaths(dest, [LOCAL_SETTINGS_REL]).length > 0
+    ? `git tracks ${LOCAL_SETTINGS_REL}, which the commands change`
+    : runPluginCommands(dest)
+  if (problem !== undefined) {
+    warnings.push(`the Claude Code plugin is not on yet: ${problem}`)
+    return
+  }
+  commands.splice(at, 1)
+  installed.pluginEnabled = true
 }
 
 const ID_COLUMN = 14
@@ -1332,6 +1546,7 @@ const NEXT_STEP = [
 ].join(' ')
 
 function printConnection({ installed, connected }) {
+  const { warnings = [], commands = [], pluginEnabled } = installed ?? {}
   if (installed) {
     const { created, replaced, skipped } = installed
     const languages = installed.languages.join(', ') || '(none)'
@@ -1339,13 +1554,15 @@ function printConnection({ installed, connected }) {
     console.log(`Installed: ${counts}. Languages: ${languages}`)
   }
   const lines = [
+    ...(pluginEnabled ? [`Claude Code plugin on for this project (${LOCAL_SETTINGS_REL})`] : []),
     ...connected.written.map(f => `MCP server written: ${f}`),
     ...connected.kept.map(f => `MCP server already set: ${f}`),
     ...connected.skipped.map(s => `Skipped: ${s}`),
     ...connected.commands.map(c => `Run instead: ${c}`),
-    ...connected.warnings.map(w => `warning: ${w}`),
+    ...commands.map(c => `Run yourself to turn the Claude Code plugin on: ${c}`),
+    ...[...warnings, ...connected.warnings].map(w => `warning: ${w}`),
   ]
-  for (const line of [...lines, NEXT_STEP]) console.log(line)
+  for (const line of new Set([...lines, NEXT_STEP])) console.log(line)
 }
 
 /** Whether .claude/settings.local.json sets the teams env flag. */
@@ -1357,14 +1574,37 @@ function agentTeamsOn(dest) {
   }
 }
 
+const LOADED = new Set(['plugin', 'copy'])
+
+/**
+ * How each plugin host gets the skill, agents and commands: `plugin`, `copy`
+ * or `none`; `plugin-off` when the project files wait for the plugin.
+ */
+function hostInstalls(dest) {
+  const has = rel => lexists(path.join(dest, rel))
+  const unloaded = host => {
+    if (has(`${host}/skills/${PLUGIN_NAME}/SKILL.md`)) return 'copy'
+    return ruleFiles(host).some(f => has(f.rel)) ? 'plugin-off' : 'none'
+  }
+  const hooks = path.join(dest, '.cursor/hooks.json')
+  const manifest = isPackage(dest) ? CURSOR_MANIFEST : `${KIT_DIR}/${CURSOR_MANIFEST}`
+  const loads = has(manifest) && lexists(hooks)
+    && fs.readFileSync(hooks, 'utf8').includes(PLUGIN_DIR_SCRIPT)
+  return {
+    claude: pluginOn(dest) ? 'plugin' : unloaded('.claude'),
+    cursor: loads ? 'plugin' : unloaded('.cursor'),
+  }
+}
+
 export function status(destInput, roots) {
   const dest = resolveDest(destInput, roots)
   const has = rel => lexists(path.join(dest, rel))
-  const skill = 'skills/devops-multi-agent-team/SKILL.md'
+  const installs = hostInstalls(dest)
   return {
     dest,
-    cursor: has(`.cursor/${skill}`),
-    claude: has(`.claude/${skill}`),
+    cursor: LOADED.has(installs.cursor),
+    claude: LOADED.has(installs.claude),
+    installs,
     codex: has(`.codex/agents/${agentNameOf('coder')}.toml`),
     agentTeams: agentTeamsOn(dest),
     profile: has('.devops/project.md'),
@@ -1394,6 +1634,7 @@ function parseArgs(argv) {
     else if (a === '--npx') args.npx = true
     else if (a === '--share-config') args.shareConfig = true
     else if (a === '--plugin') args.plugin = true
+    else if (a === '--copy') args.copy = true
     else if (a === '--skip-rules') args.skipRules = own[++i].split(',').filter(Boolean)
     else if (a === '--no-sandbox') args.sandbox = false
     else if (a === '--force') args.force = true
@@ -1411,10 +1652,14 @@ const HELP = `devops-setup <command> [options]
   list [--with-services]     print the languages (and services) this package knows
   detect                     print the languages and services found under --dest
   profile                    print the .devops/project.md the installer would write
+  setup [claude|cursor|codex]
+                             init for that host (default: --target), then turn the Claude Code
+                             plugin on for this project with the claude CLI, when it is on PATH
   init                       install (host folders auto-detected) AND connect the MCP server, in one step
-  install                    render the agents from roles/roles.json and copy the skill,
-                             commands, profile and sandbox doc into --dest, the tools into
-                             devops-skill/kit/; Claude: agent teams on in
+  install                    write the tools into devops-skill/kit/, a plugin that supplies the
+                             skill, agents and commands to Claude Code and Cursor, and into
+                             --dest what a plugin cannot: rules, hooks, settings, profile and
+                             sandbox doc; Claude: agent teams on in
                              .claude/settings.local.json; Codex: .codex/agents/ and a team
                              block in AGENTS.md; all kept out of git locally
   connect                    point .mcp.json, .cursor/mcp.json, .vscode/mcp.json and
@@ -1434,6 +1679,8 @@ options: --dest DIR (default: cwd)
                          default: nothing the install writes is committed)
          --plugin (Claude Code with the plugin installed: write only .devops/, the agent-teams
                    flag and the ignore block)
+         --copy (also copy the skills, agents and commands into .claude/ and .cursor/: for
+                 hosted Cloud Agents and hosts without plugins; no plugin hooks in Claude Code)
          --no-sandbox  --force  --dry-run  --json
 `
 
@@ -1474,11 +1721,25 @@ function installCommand(args) {
     if (report[key].length > 0) console.log(`${report[key].length} file(s) ${verb} ${key}${why}`)
   }
   for (const w of report.warnings) console.log(`warning: ${w}`)
+  for (const c of report.commands) console.log(`Run yourself: ${c}`)
   console.log('Next: open .devops/project.md and fill the "Fill in by hand" section.')
 }
 
 function connectCommand(args) {
   const out = args._[0] === 'init' ? initProject(args) : { connected: connectClients(args) }
+  return reportConnection(args, out)
+}
+
+function setupCommand(args) {
+  const [, target = args.target] = args._
+  const hosts = TARGET_NAMES.filter(name => name !== 'none')
+  if (!hosts.includes(target)) throw new Error(`setup takes one of: ${hosts.join(', ')}`)
+  const out = initProject({ ...args, target })
+  turnPluginOn(out.installed)
+  return reportConnection(args, out)
+}
+
+function reportConnection(args, out) {
   return args.json ? console.log(JSON.stringify(out)) : printConnection(out)
 }
 
@@ -1502,6 +1763,7 @@ const COMMANDS = {
   profile: profileCommand,
   install: installCommand,
   init: connectCommand,
+  setup: setupCommand,
   connect: connectCommand,
   status: args => toJson(status(args.dest)),
   check: args => toJson(checkToolchain(args.dest, (args._[1] ?? '').split(',').filter(Boolean))),

@@ -7,6 +7,9 @@ import test from 'node:test'
 import { tempDir } from './devops-test-tmp.mjs'
 import { connectClients, hostFolders, initProject, install, status } from './devops-setup.mjs'
 
+/** Keeps the plugin settings of this machine's user out of the tests. */
+process.env.CLAUDE_CONFIG_DIR = tempDir('dmat-claude-')
+
 const SETTINGS = '.claude/settings.local.json'
 const TEAMS = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
 const BLOCK_BYTES = 8192
@@ -42,7 +45,7 @@ test('the targets name their host folders; both keeps Claude Code and Cursor', (
 
 test('claude writes the agents and turns agent teams on, keeping existing settings', () => {
   const dir = project({ [SETTINGS]: '{"permissions":{"allow":["Bash(ls)"]},"env":{"A":"b"}}' })
-  install({ dest: dir, target: 'claude', kit: false })
+  install({ dest: dir, target: 'claude', copy: true, kit: false })
   assert.match(read(dir, '.claude/agents/devops-quality-engineer.md'), /^role: qa$/m)
   const settings = settingsOf(dir)
   assert.deepEqual(settings.permissions, { allow: ['Bash(ls)'] })
@@ -54,7 +57,7 @@ test('claude writes the agents and turns agent teams on, keeping existing settin
 
 test('cursor writes Cursor agents and no Claude settings', () => {
   const dir = project()
-  install({ dest: dir, target: 'cursor', kit: false })
+  install({ dest: dir, target: 'cursor', copy: true, kit: false })
   const coder = read(dir, '.cursor/agents/devops-coder.md')
   assert.match(coder, /^name: devops-coder\ndescription: >-\n/m)
   assert.match(coder, /^model: inherit\nis_background: true\n---\n/m)
@@ -64,7 +67,7 @@ test('cursor writes Cursor agents and no Claude settings', () => {
 
 test('cursor writes hooks that call the existing gate, effort and push-gate scripts', () => {
   const dir = project()
-  install({ dest: dir, target: 'cursor', kit: false })
+  install({ dest: dir, target: 'cursor', copy: true, kit: false })
   const hooks = JSON.parse(read(dir, '.cursor/hooks.json'))
   assert.equal(hooks.version, 1)
   assert.match(hooks.hooks.stop[0].command, /devops-effort\.mjs hook$/)
@@ -109,7 +112,7 @@ test('codex writes TOML agents and one team block in AGENTS.md, kept on a rerun'
 
 test('all writes every host; a plugin install adds only the teams flag to .devops/', () => {
   const dir = project()
-  install({ dest: dir, target: 'all', kit: false })
+  install({ dest: dir, target: 'all', copy: true, kit: false })
   for (const rel of ['.claude/agents/devops-coder.md', '.cursor/agents/devops-coder.md',
     '.codex/agents/devops-coder.toml', 'AGENTS.md', SETTINGS]) assert.ok(has(dir, rel), rel)
   const plugin = project()

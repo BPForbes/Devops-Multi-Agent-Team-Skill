@@ -372,6 +372,8 @@ const COMMAND_HELP: string[] = [
   '/devops setup        how to install the skill and profile in this project',
   '/devops setup claude [--dry-run] [--share-config] (you) set this project up for Claude Code:',
   '                     only .devops/ and the thought folders; the plugin supplies the rest',
+  '/devops setup cursor [--copy] [--dry-run] [--share-config] (you) set it up for Cursor:',
+  '                     rules, hooks and MCP config; the skill loads from devops-skill/kit/',
   '/devops brief [TOPIC | role NAME]  one section of the skill, or a seat\'s brief',
   '/devops push-ok | push | go | publish   (you) allow ONE push on this tree; human word is',
   '                     final (overrides missing QA/Security; recorded). Chat "push" too,',

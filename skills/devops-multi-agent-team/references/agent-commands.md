@@ -1,7 +1,8 @@
 # Agent commands
 
-Accept as `/name` or plain wording. Copies live in
-`commands/` (plugin) or `.cursor/commands/` / `.claude/commands/` (installed). Notes under `devops-skill/thoughts/non-final/`
+Accept as `/name` or plain wording. They live in `commands/` of the plugin; an install
+with `--copy` puts them in `.cursor/commands/` and `.claude/commands/` (there `config`, `goal`
+and `code-review` are `devops-config`, `devops-goal` and `devops-code-review`). Notes under `devops-skill/thoughts/non-final/`
 (**gitignored**); after QA PASS move to `final/` (local).
 See [thoughts-layout.md](thoughts-layout.md). Stay on the current
 non-`main` branch. **Never** create a git branch (`git worktree add -b` included)
@@ -16,7 +17,7 @@ uses MCP tools and skills instead of dumping the request as plain
 text. Do not stop development when `/devops` is given. Gate words
 (`on`, `off`, `enable`, `disable`, `skill`, `skills`, `push-ok`,
 `push-reset`, `gates`, `allow-branch`, `comments`, `monitor`, `bug`, `load`,
-`config` writes, `setup claude`) run only when the person types them;
+`config` writes, `setup claude`, `setup cursor`) run only when the person types them;
 free-form wording never changes a gate. `merge-ok`, `done` and `merge-deny REASON`
 typed by the person answer Orchestration's merge report (approve the named
 reports and grant the push, or send them back to the BA). A seat types the
@@ -29,7 +30,8 @@ a bug report with `/devops bug REPORT fine|fix N|fix TEXT`, and a load
 report (work held past a seat's limit) with
 `/devops load REPORT approve|decline [REASON]`. `/devops on|off` and
 `/devops enable|disable` turn the whole skill on or off (session +
-`.claude/settings.json` `enabledPlugins`). `/devops skill on|off NAME`
+`.claude/settings.json` `enabledPlugins`, or `.claude/settings.local.json`
+when `devops-setup setup claude` turned it on there). `/devops skill on|off NAME`
 and `/devops skills` manage `skillOverrides` (bare skill names).
 One-shot gates such as `/devops push-ok` take no `on|off` parameter.
 Aliases (`push`, `go`, `publish`) and chat `push` / `push it` count
@@ -116,7 +118,7 @@ Write `goal-agent-<hex>.md`. Loop until X; do not stop at a plan.
 
 ## `/create-subagent`
 
-Spawn the role's agent with the host's subagent tool (Cursor `Task` from `.cursor/agents/`,
+Spawn the role's agent with the host's subagent tool (Cursor `Task` or
 Claude Code `Agent` or a teammate from `agents/`, Codex from `.codex/agents/*.toml`; all
 generated from `roles/roles.json`; setup turns Claude Code agent teams on unless
 `.claude/settings.local.json` is tracked, when it warns and teams need a manual opt-in),

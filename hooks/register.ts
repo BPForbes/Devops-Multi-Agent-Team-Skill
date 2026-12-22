@@ -18,7 +18,9 @@ import {
   helpCatalog, interpretSkillIntent, isGateWord, isSkillWord, orchestrationCard, parseSkillMode,
   scriptArgsFor, scriptNameFor, skillWords, type SkillMode,
 } from './modes'
-import { BRIEF_SPEC, BRIEF_TOOL, briefFor, card, readStandards, setupClaude } from './orchestrate'
+import {
+  BRIEF_SPEC, BRIEF_TOOL, briefFor, card, isSetupHost, readStandards, setupHost,
+} from './orchestrate'
 import { read, type GitCall, type Reading } from './shell'
 import {
   MEMORY_SCRIPT, MEMORY_USAGE, OVERRIDE_USAGE, flagNote, lintRows, memoryCommand, overrideArgs,
@@ -86,7 +88,7 @@ function isPersonOnly(word: string, rest: string): boolean {
   if (word === 'closure') return shellWords(rest).length > 0
   if (word === 'strictness') return withoutFlags(shellWords(rest), ['--role']).length > 0
   if (word === 'memory') return shellWords(rest)[0] === 'forget'
-  return word === 'setup' && rest.split(/\s+/)[0] === 'claude'
+  return word === 'setup' && isSetupHost(rest.split(/\s+/)[0])
 }
 
 function personOnlyText(word: string): string {
@@ -1391,8 +1393,9 @@ export const register: Register = on => {
           : found.map(f => `${f.id.padEnd(14)} ${f.layers.join(',').padEnd(18)} ${f.evidence.join('; ')}`).join('\n'),
       }
     }
-    if (word === 'setup' && rest.split(/\s+/)[0] === 'claude') {
-      return { text: await setupClaude($, rest.split(/\s+/).slice(1)) }
+    if (word === 'setup' && isSetupHost(rest.split(/\s+/)[0])) {
+      const [host = '', ...flags] = rest.split(/\s+/)
+      return { text: await setupHost($, host, flags) }
     }
     if (word === 'brief') {
       const [first, ...others] = rest.split(/\s+/).filter(Boolean)
@@ -1404,9 +1407,11 @@ export const register: Register = on => {
         text: [
           'Claude Code with this plugin: /devops setup claude (add --dry-run to preview,' +
             ' --share-config to commit .devops/). It writes only .devops/ and the thought folders.',
+          'Cursor / Grok Build: /devops setup cursor (same options, and --copy for full copies in' +
+            ' .cursor/, which hosted Cloud Agents need).',
           'Easiest: ask me "set up the DevOps team in this project" (MCP server devops-multi-agent-team; I plan first and write only after you agree).',
           'Or one command from a shell (installs and connects the MCP server):',
-          `  node ${$.plugin.root}/scripts/devops-setup.mjs init --dest .`,
+          `  node ${$.plugin.root}/scripts/devops-setup.mjs setup --dest .`,
           '--dry-run previews; --lang rust,typescript chooses languages; --target cursor|claude|both overrides the auto-detected host folders.',
           'It copies the tools into devops-skill/kit/ and keeps everything it writes out of git',
           '(.git/info/exclude). --share-config commits .devops/ so the team shares the profile.',

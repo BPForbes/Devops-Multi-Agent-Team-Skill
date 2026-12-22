@@ -33,6 +33,7 @@
   "license": "MIT",
   "files": [
     ".claude-plugin",
+    ".cursor-plugin",
     ".mcp.json",
     "LANGUAGES.md",
     "LICENSE",
@@ -144,6 +145,7 @@
     "scripts/devops-scrum.mjs",
     "scripts/devops-team-gate.mjs",
     "scripts/devops-push-gate.mjs",
+    "scripts/devops-plugin-dir.mjs",
     "scripts/devops-chain.mjs",
     "standards.json",
     "advisor.json",

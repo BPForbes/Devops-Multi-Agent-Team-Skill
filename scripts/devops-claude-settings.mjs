@@ -4,12 +4,14 @@
  * `.claude/settings.local.json` (env).
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { assertInside, resolveDest } from './devops-setup.mjs'
 import { isMain } from './devops-main.mjs'
 import { writeConfig } from './devops-store.mjs'
 
-export const PLUGIN_ID = 'devops-multi-agent-team@devops-multi-agent-team'
+export const PLUGIN_NAME = 'devops-multi-agent-team'
+export const PLUGIN_ID = `${PLUGIN_NAME}@${PLUGIN_NAME}`
 export const SETTINGS_REL = path.join('.claude', 'settings.json')
 export const LOCAL_SETTINGS_REL = path.join('.claude', 'settings.local.json')
 export const AGENT_TEAMS_ENV = 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'
@@ -63,6 +65,29 @@ export function readSettings(dest, rel = SETTINGS_REL) {
   }
   if (!isPlainObject(parsed)) throw new Error(`${rel} must be a JSON object`)
   return parsed
+}
+
+/** This plugin's `enabledPlugins` entries in one settings file, from any marketplace. */
+function pluginEntries(dir, rel) {
+  let map
+  try {
+    map = readSettings(dir, rel).enabledPlugins
+  } catch {
+    return {}
+  }
+  const ours = Object.entries(map ?? {}).filter(([id]) => id.startsWith(`${PLUGIN_NAME}@`))
+  return Object.fromEntries(ours)
+}
+
+/** The ids of this plugin that are on for `dest`: local over project over user settings. */
+export function enabledPluginIds(dest) {
+  const user = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
+  const merged = {
+    ...pluginEntries(user, 'settings.json'),
+    ...pluginEntries(dest, SETTINGS_REL),
+    ...pluginEntries(dest, LOCAL_SETTINGS_REL),
+  }
+  return Object.keys(merged).filter(id => merged[id] === true)
 }
 
 function enabledPluginProblems(map) {
@@ -122,7 +147,8 @@ function writeSettings(dest, settings, rel = SETTINGS_REL) {
 export function showSettings(destInput, { roots } = {}) {
   const dest = resolveDest(destInput, roots)
   const settings = readSettings(dest)
-  const enabled = settings.enabledPlugins?.[PLUGIN_ID]
+  const enabled = Object.values(pluginEntries(dest, LOCAL_SETTINGS_REL))[0]
+    ?? settings.enabledPlugins?.[PLUGIN_ID]
   const overrides = settings.skillOverrides ?? {}
   const skills = Object.fromEntries(
     KNOWN_SKILLS.map(name => [name, overrides[name] ?? 'on']),
@@ -142,22 +168,28 @@ export function showSettings(destInput, { roots } = {}) {
 
 /**
  * Set `enabledPlugins[PLUGIN_ID]` to true (enable) or false (disable).
+ * An entry in the local settings file (from `devops-setup setup claude`)
+ * wins over the project file, so when there is one it is the one changed.
  * Keeps every other key in the file. Plans unless `apply`.
  */
 export function setPluginEnabled(destInput, { enabled, apply = false, roots } = {}) {
   if (typeof enabled !== 'boolean') throw new Error('enabled must be true or false')
   const dest = resolveDest(destInput, roots)
-  const before = readSettings(dest)
+  const local = Object.keys(pluginEntries(dest, LOCAL_SETTINGS_REL))
+  const rel = local.length > 0 ? LOCAL_SETTINGS_REL : SETTINGS_REL
+  const ids = local.length > 0 ? local : [PLUGIN_ID]
+  const before = readSettings(dest, rel)
   const after = structuredClone(before)
-  after.enabledPlugins = { ...(after.enabledPlugins ?? {}), [PLUGIN_ID]: enabled }
+  const flags = Object.fromEntries(ids.map(id => [id, enabled]))
+  after.enabledPlugins = { ...(after.enabledPlugins ?? {}), ...flags }
   const problems = validateSettings(after)
   const changed = JSON.stringify(before) !== JSON.stringify(after)
   const written = apply && changed && problems.length === 0
-  if (written) writeSettings(dest, after)
+  if (written) writeSettings(dest, after, rel)
   return {
     dest,
-    file: SETTINGS_REL,
-    pluginId: PLUGIN_ID,
+    file: rel,
+    pluginId: ids.join(', '),
     enabled,
     changed,
     problems,
@@ -228,8 +260,8 @@ function describePlugin(result) {
         + (result.enabled
           ? ''
           : ' To re-enable after unload: edit that file'
-            + ` ("${PLUGIN_ID}": true), or run`
-            + ` \`claude plugin enable ${PLUGIN_ID}\`.`)
+            + ` ("${result.pluginId}": true), or run`
+            + ` \`claude plugin enable ${result.pluginId}\`.`)
       : '')
 }
 

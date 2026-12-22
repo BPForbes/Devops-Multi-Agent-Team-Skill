@@ -205,6 +205,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-seats.mjs': 'people',
   'devops-seats.test.mjs': 'people',
   'devops-security33.test.mjs': 'permissions-handoff',
+  'devops-plugin-dir.mjs': 'setup-config',
+  'devops-plugin.test.mjs': 'setup-config',
   'devops-setup-hosts.test.mjs': 'setup-config',
   'devops-setup.mjs': 'setup-config',
   'devops-setup.test.mjs': 'setup-config',
