@@ -5,6 +5,15 @@ import { assertInside, detectLanguages, lexists, loadLanguages, resolveDest, wal
 import { isMain } from './devops-main.mjs'
 import { writeConfig } from './devops-store.mjs'
 
+/** The actions the generated workflows use, each pinned to the commit of its release tag. */
+const ACTIONS = {
+  checkout: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+  codeqlInit: 'github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7',
+  codeqlAnalyze: 'github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7',
+  dependencyReview:
+    'actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1',
+}
+
 const BUILD_MODE = { 'python': 'none', 'javascript-typescript': 'none', 'ruby': 'none', 'rust': 'none', 'actions': 'none', 'csharp': 'none', 'java-kotlin': 'none', 'cpp': 'autobuild', 'go': 'autobuild', 'swift': 'autobuild' }
 
 // A pattern starting with "*" matches a file-name suffix.
@@ -29,10 +38,25 @@ function ecosystemsIn(files, hasWorkflows) {
   return found
 }
 
+const CODEQL_STEPS = `      - name: Check out the code
+        uses: ${ACTIONS.checkout}
+
+      - name: Initialize CodeQL
+        uses: ${ACTIONS.codeqlInit}
+        with:
+          languages: \${{ matrix.language }}
+          build-mode: \${{ matrix.build-mode }}
+          queries: security-and-quality
+
+      - name: Analyze
+        uses: ${ACTIONS.codeqlAnalyze}
+        with:
+          category: "/language:\${{ matrix.language }}"
+`
+
 function codeqlWorkflow(languages, branch) {
   const rows = languages.map(language => `          - language: ${language}\n            build-mode: ${BUILD_MODE[language] ?? 'none'}\n            runner: ${language === 'swift' ? 'macos-latest' : 'ubuntu-latest'}`).join('\n')
   return `# Use this workflow or GitHub's default setup for code scanning, not both.
-# Pin the actions to full commit SHAs.
 name: CodeQL
 
 on:
@@ -61,21 +85,7 @@ jobs:
         include:
 ${rows}
     steps:
-      - name: Check out the code
-        uses: actions/checkout@v4
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
-        with:
-          languages: \${{ matrix.language }}
-          build-mode: \${{ matrix.build-mode }}
-          queries: security-and-quality
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@v3
-        with:
-          category: "/language:\${{ matrix.language }}"
-`
+${CODEQL_STEPS}`
 }
 
 const DEPENDENCY_REVIEW = `# Needs the dependency graph, which is on by default for public repositories.
@@ -93,10 +103,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
-        uses: actions/checkout@v4
+        uses: ${ACTIONS.checkout}
 
       - name: Review dependency changes
-        uses: actions/dependency-review-action@v4
+        uses: ${ACTIONS.dependencyReview}
         with:
           fail-on-severity: high
 `
@@ -232,7 +242,6 @@ export function ghasPlan(destInput, { branch = 'main', apply = false, force = fa
   if (!found.files.some(f => /^(\.github\/)?SECURITY\.md$/i.test(f)) && !lexists(path.join(dest, 'SECURITY.md'))) files.push(['SECURITY.md', SECURITY_MD])
   files.push(['.devops/ghas/commands.md', commandsDoc(remote(dest), branch, codeql, checks)])
   files.push(['.devops/ghas/ruleset.json', ruleset(checks)])
-  warnings.push('workflow actions are referenced by tag; pin them to full commit SHAs before relying on them')
   if (branch === 'main') warnings.push('assumed the default branch is "main"; pass branch if it is not')
 
   const plan = files.map(([rel, text]) => {

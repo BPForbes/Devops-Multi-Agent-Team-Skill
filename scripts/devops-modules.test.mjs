@@ -207,6 +207,13 @@ test('ghas plan: files for the detected languages and ecosystems, kept when pres
   const codeql = fs.readFileSync(path.join(dir, '.github/workflows/codeql.yml'), 'utf8')
   assert.match(codeql, /language: csharp\n\s+build-mode: none/)
   assert.match(codeql, /permissions:\n  contents: read/)
+  const review = fs.readFileSync(path.join(dir, '.github/workflows/dependency-review.yml'), 'utf8')
+  const used = (codeql + review).match(/uses: .*/g)
+  const pinned = /^uses: ([\w/-]+)@[0-9a-f]{40} # v(\d+)\.\d+\.\d+$/
+  assert.deepEqual(used.map(line => pinned.exec(line)?.slice(1, 3).join(' v')), [
+    'actions/checkout v7', 'github/codeql-action/init v4', 'github/codeql-action/analyze v4',
+    'actions/checkout v7', 'actions/dependency-review-action v5',
+  ])
   assert.match(fs.readFileSync(path.join(dir, '.github/dependabot.yml'), 'utf8'), /package-ecosystem: "nuget"\n\s+directory: "\/api"/)
   assert.ok(fs.existsSync(path.join(dir, 'SECURITY.md')))
   const commands = fs.readFileSync(path.join(dir, '.devops/ghas/commands.md'), 'utf8')
