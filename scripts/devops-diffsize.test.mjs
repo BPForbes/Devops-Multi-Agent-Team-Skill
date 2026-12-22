@@ -15,16 +15,7 @@ test('numstat lines add up; a binary file counts as a file with no lines', () =>
 })
 
 test('diffSize reads a real repository and refuses a range or an option', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'diffsize-'))
-  const git = args => execFileSync('git', args, { cwd: root, stdio: 'ignore' })
-  git(['init', '-q'])
-  git(['config', 'user.email', 'a@b.c'])
-  git(['config', 'user.name', 'a'])
-  fs.writeFileSync(path.join(root, 'a.txt'), 'one\n')
-  git(['add', '.'])
-  git(['commit', '-q', '-m', 'one'])
-  fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n')
-  git(['commit', '-q', '-am', 'two'])
+  const root = twoCommits(dir => fs.writeFileSync(path.join(dir, 'a.txt'), 'one\ntwo\nthree\n'))
   const size = diffSize(root, { from: 'HEAD~1', to: 'HEAD' })
   assert.deepEqual(size, { files: 1, added: 2, removed: 0, binary: 0, lines: 2 })
   assert.throws(() => diffSize(root, { from: 'HEAD~1..HEAD', to: 'HEAD' }), /plain ref/)

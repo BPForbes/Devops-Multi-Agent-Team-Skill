@@ -112,6 +112,27 @@ test('a link is refused, never replaced, so .claude/settings.local.json stays a 
 })
 
 /** The person-owned files: where each is, what it holds before, and the call that rewrites it. */
+/** One test per file: the write is refused and the file keeps its bytes. */
+function refusedWriteTests(list, makeProject) {
+  for (const [rel, run, seed] of list) {
+    test(`a refused write leaves ${rel} byte for byte, with no temp file`, () => {
+      const dir = makeProject()
+      const file = path.join(dir, rel)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, seed)
+      const refused = refuseRename(rel.split('/').at(-1))
+      try {
+        assert.throws(() => run(dir), new RegExp(REFUSED))
+      } finally {
+        mock.restoreAll()
+      }
+      assert.ok(refused.length > 0, `the write of ${rel} was attempted`)
+      assert.ok(Buffer.compare(fs.readFileSync(file), seed) === 0, `${rel} changed`)
+      assert.deepEqual(leftovers(dir), [])
+    })
+  }
+}
+
 const WRITES = [
   ['.devops/standards.json', dir => changeSetting(dir, {
     op: 'set', path: 'defaults.function.maxLines', value: '40', apply: true }), KEPT_STANDARDS],
@@ -128,23 +149,7 @@ const WRITES = [
     name: AGENT_TEAMS_ENV, value: '1', apply: true }), KEPT_JSON],
 ]
 
-for (const [rel, run, seed] of WRITES) {
-  test(`a refused write leaves ${rel} byte for byte, with no temp file`, () => {
-    const dir = project()
-    const file = path.join(dir, rel)
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, seed)
-    const refused = refuseRename(rel.split('/').at(-1))
-    try {
-      assert.throws(() => run(dir), new RegExp(REFUSED))
-    } finally {
-      mock.restoreAll()
-    }
-    assert.ok(refused.length > 0, `the write of ${rel} was attempted`)
-    assert.ok(Buffer.compare(fs.readFileSync(file), seed) === 0, `${rel} changed`)
-    assert.deepEqual(leftovers(dir), [])
-  })
-}
+refusedWriteTests(WRITES, project)
 
 /** A project with one commit and a tag, for the tag history. */
 function taggedProject() {
@@ -173,23 +178,7 @@ const GENERATED_WRITES = [
     { summary: {} }, { save: true }), KEPT_JSON],
 ]
 
-for (const [rel, run, seed] of GENERATED_WRITES) {
-  test(`a refused write leaves ${rel} byte for byte, with no temp file`, () => {
-    const dir = taggedProject()
-    const file = path.join(dir, rel)
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, seed)
-    const refused = refuseRename(rel.split('/').at(-1))
-    try {
-      assert.throws(() => run(dir), new RegExp(REFUSED))
-    } finally {
-      mock.restoreAll()
-    }
-    assert.ok(refused.length > 0, `the write of ${rel} was attempted`)
-    assert.ok(Buffer.compare(fs.readFileSync(file), seed) === 0, `${rel} changed`)
-    assert.deepEqual(leftovers(dir), [])
-  })
-}
+refusedWriteTests(GENERATED_WRITES, taggedProject)
 
 test('a refused write leaves the version record as it was', () => {
   const dir = project()

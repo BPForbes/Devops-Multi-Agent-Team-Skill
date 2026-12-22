@@ -3,12 +3,10 @@
 // step and attempt gives the same answer, and a success clears the step.
 import path from 'node:path'
 
-import { need } from './devops-store.mjs'
+import { filled, need } from './devops-store.mjs'
 
 export const RETRIES_FILE = path.join('.devops', 'retries.json')
 export const emptyRetries = () => ({ steps: {} })
-
-const filled = text => typeof text === 'string' && text.trim() !== ''
 
 /**
  * Counts one more attempt of `step`. Up to `limit` retries are allowed; the

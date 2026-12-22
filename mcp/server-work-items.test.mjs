@@ -11,6 +11,7 @@ import {
   GOAL, GOAL_B, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, makeProject, patchGoal, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
 import { expectedOrder } from '../scripts/devops-clock-sprint-steps.mjs'
+import { recording } from './mcp-test-client.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { BOARD_FILE } from '../scripts/devops-board.mjs'
 import { CLOCK_FILE, JOINT, indexOf, meetingsOf } from '../scripts/devops-clock.mjs'
@@ -108,10 +109,6 @@ function rpcOf(child, waiting) {
   })
   return { send, rpc }
 }
-
-/** Forwards the shape recording switch to the server child. */
-const recording = () => (process.env.DEVOPS_RECORD_SHAPES
-  ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
 
 function client(env, clientName = 'test') {
   const child = spawn('node', [SERVER], {
