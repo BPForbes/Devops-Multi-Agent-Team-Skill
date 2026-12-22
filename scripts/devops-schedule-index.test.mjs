@@ -2,13 +2,25 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  clashIndexed, clashScan, dueIndexed, dueScan, forwardIndexed, indexFor, scheduleIndex,
+  clashIndexed, dueIndexed, forwardIndexed, indexFor, scheduleIndex,
 } from './devops-schedule-index.mjs'
 import { dueFor } from './devops-schedule-load.mjs'
 
 const SEATS = ['agent-000001', 'agent-000002', 'agent-000003', 'agent-000004', 'agent-000005']
 const SPRINT_TICKS = 320
 const BOOKINGS = 600
+
+/** The answer of dueIndexed by scanning every row. */
+const dueScan = (rows, seat, now) => rows
+  .filter(row => ['due', 'upcoming'].includes(row.status) && row.start <= now
+    && (row.users ?? []).includes(seat))
+  .sort((a, b) => a.start - b.start)
+
+/** The answer of clashIndexed by scanning every row. */
+const clashScan = (rows, seat, { start, ticks }) => rows
+  .filter(row => row.status !== 'waived' && (row.users ?? []).includes(seat))
+  .sort((a, b) => a.start - b.start)
+  .find(row => row.start < start + ticks && start < row.start + row.ticks)
 
 /** A seeded generator, so a failure repeats. */
 function random(seed) {

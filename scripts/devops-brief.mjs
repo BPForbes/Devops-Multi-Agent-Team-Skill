@@ -7,7 +7,7 @@ import {
   capacityLeft, commitChance, deliveredPoints, efficiency as efficiencyAt, estimateOf,
   farFromPeers, focusFactor, goalBudget, isFlat, measuredRho, mvtPoint, oversizedGoals,
   pert, pointsOf, rangeMultipliers, rangeOf, sharedGoals, splitCutoff, sprintScoresOf,
-  suggest, velocityOf,
+  suggest, teamIn, velocityOf,
 } from './math-engine/index.mjs'
 import { pointsForTicks } from './devops-clock.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
@@ -90,8 +90,7 @@ function stopFigures(board, where, goal, multipliers) {
  * and the stop figures of its range estimate (S-62).
  */
 function candidates(board, where, multipliers) {
-  const row = (board.allocations[where.sprint]?.teams ?? []).find(t => t.team === where.team)
-  return (row?.goals ?? []).filter(goal => board.goals[goal]?.state !== 'done').map(goal => {
+  return openGoals(board, where).map(goal => {
     const points = board.goals[goal]?.points
     if (points === undefined) return { goal, points: null, suggested: null }
     const { amount, low, high } = suggest({ likely: points }, multipliers)
@@ -109,15 +108,13 @@ const sizedGoals = board => Object.entries(board.goals ?? {})
 
 /** The team's goals that sit far from the peers of every sized goal. */
 function teamFlags(board, where) {
-  const row = (board.allocations[where.sprint]?.teams ?? []).find(t => t.team === where.team)
-  const mine = new Set(row?.goals ?? [])
+  const mine = new Set(teamIn(board, where)?.goals ?? [])
   return farFromPeers(sizedGoals(board)).filter(flag => mine.has(flag.goal))
 }
 
 /** The team's open goals of the sprint. */
-const openGoals = (board, { sprint, team }) =>
-  ((board.allocations[sprint]?.teams ?? []).find(t => t.team === team)?.goals ?? [])
-    .filter(goal => board.goals[goal]?.state !== 'done')
+const openGoals = (board, where) => (teamIn(board, where)?.goals ?? [])
+  .filter(goal => board.goals[goal]?.state !== 'done')
 
 const PERCENT = 100
 

@@ -23,10 +23,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [18, 22]
+        node: [26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2
         with:
           node-version: ${{ matrix.node }}
       - name: Install dependencies
@@ -51,10 +51,10 @@ jobs:
     name: MCP install and server smoke test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2
         with:
-          node-version: 22
+          node-version: 26
       - name: Pack, install, set up projects, talk to the MCP servers
         run: node scripts/mcp-smoke.mjs
 
@@ -63,12 +63,12 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2
         with:
-          node-version: 22
+          node-version: 26
       - name: Built-in rules on every line the pull request adds
         run: >-
           node scripts/devops-lint.mjs check
@@ -78,10 +78,10 @@ jobs:
     name: Claude Code plugin (manifest, mod tests, plugin MCP server)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2
         with:
-          node-version: 22
+          node-version: 26
       - name: Install the Claude Code CLI
         run: npm install --global @anthropic-ai/claude-code
       - name: Validate, run the mod's tests, start the plugin's MCP server
