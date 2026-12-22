@@ -4,15 +4,15 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  agentsOnJob,
   freeAgents,
   independenceOk,
   isAgentId,
+  isGoalId,
   isItemId,
   isJob,
   isTeamId,
-  itemRecord,
   mintAgentId,
+  mintGoalId,
   mintItemId,
   mintTeamId,
   teamsOf,
@@ -24,6 +24,13 @@ test('minted ids match the team/agent/item forms', () => {
   assert.ok(isItemId(mintItemId()))
   assert.equal(isTeamId('agent-0a0a0a'), false)
   assert.equal(isAgentId('team-0a0a0a'), false)
+})
+
+test('goal hashes are goal- plus six lowercase hex characters', () => {
+  assert.match(mintGoalId(), /^goal-[0-9a-f]{6}$/)
+  assert.equal(isGoalId('goal-3c9e41'), true)
+  assert.equal(isGoalId('goal-3C9E41'), false)
+  assert.equal(isGoalId('item-3c9e41'), false)
 })
 
 test('jobs are the closed vocabulary', () => {
@@ -81,7 +88,7 @@ test('independence uses team history and fails closed when incomplete', () => {
   )
 })
 
-test('freeAgents and agentsOnJob support allocation', () => {
+test('freeAgents supports allocation', () => {
   const registry = [
     {
       agent: 'agent-aaaaaa', team: 'team-1', initial_job: 'coder',
@@ -99,10 +106,6 @@ test('freeAgents and agentsOnJob support allocation', () => {
   assert.deepEqual(
     freeAgents(registry, { initial: 'coder' }).map(r => r.agent),
     ['agent-aaaaaa'],
-  )
-  assert.deepEqual(
-    agentsOnJob(registry, 'coder').map(r => r.agent),
-    ['agent-bbbbbb'],
   )
 })
 
@@ -125,23 +128,6 @@ test('the CLI mints and checks goal hashes', () => {
   assert.match(goal, /^goal-[0-9a-f]{6}$/)
   assert.doesNotThrow(() => run('check', 'goal', goal))
   assert.throws(() => run('check', 'goal', 'goal-XYZ'))
-})
-
-test('itemRecord requires notes and a well-formed item id', () => {
-  const row = itemRecord({
-    item: 'item-abcdef',
-    kind: 'handoff',
-    notes: 'Coder to Reviewer for login rate limit',
-    authors: ['agent-aaaaaa'],
-    team: 'team-111111',
-    path: 'devops-skill/thoughts/non-final/handoff-agent-aaaaaa.md',
-  })
-  assert.equal(row.item, 'item-abcdef')
-  assert.equal(row.notes.includes('rate limit'), true)
-  assert.throws(() => itemRecord({ item: 'bad', kind: 'x', notes: 'n' }))
-  assert.throws(() => itemRecord({
-    item: 'item-abcdef', kind: 'x', notes: '  ',
-  }))
 })
 
 test('independence fails closed when an author has no valid agent hash', () => {

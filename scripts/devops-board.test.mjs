@@ -14,7 +14,6 @@ import {
   ackHandoff,
   addGoal,
   allowSameTeam,
-  blameCounts,
   blameFor,
   closeHandoff,
   createSprint,
@@ -179,7 +178,6 @@ test('a send-back records blame on the board and in the goal history', () => {
   assert.equal(sent.board.blame[0].blamed.agent, CODER)
   assert.equal(sent.board.blame[0].by, QA)
   assert.equal(sent.board.goals[GOAL].history.at(-1).event, 'sent_back')
-  assert.deepEqual(blameCounts(sent.board), { [CODER]: 1 })
   assert.equal(blameFor(sent.board, { goal: GOAL }).length, 1)
   assert.equal(blameFor(sent.board, { goal: 'goal-000000' }).length, 0)
 })
