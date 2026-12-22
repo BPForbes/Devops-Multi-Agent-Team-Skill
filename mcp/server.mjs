@@ -3007,7 +3007,8 @@ export const TOOLS = [
     description: [
       'The Business Analyst parks a marked blocker for the client with a `question`. Only that',
       'item waits: the shared clock and the other goals keep moving. The asks in a sprint',
-      'follow the sprints level (1 low, 3 mid, none limited above).',
+      'follow the sprints level (1 low, 3 mid, none limited above). Deadlock questions and',
+      'report `askClient` count too, but are never refused; the same words count once.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -3303,10 +3304,10 @@ export const TOOLS = [
   defineTool({
     name: 'loop_status',
     output: {
-      ba: 'scalar', client: 'any', deferred: 'array', limit: 'any', moves: 'array',
-      next: 'object', pause: 'any', progress: 'object', reports: 'object', reworkLimit: 'scalar',
-      sprints: 'array', started: 'scalar', state: 'scalar', team: 'object',
-      waivers: 'object',
+      ba: 'scalar', client: 'any', client_asks: 'object', deferred: 'array', limit: 'any',
+      moves: 'array', next: 'object', pause: 'any', progress: 'object', reports: 'object',
+      reworkLimit: 'scalar', sprints: 'array', started: 'scalar', state: 'scalar',
+      team: 'object', waivers: 'object',
     },
     description: [
       'The sprint loop: running, paused (why) or satisfied; its sprints, the sprint limit,',
@@ -3316,7 +3317,7 @@ export const TOOLS = [
       'deferred, a finished team in `finished`), else the subagent launch list. `progress`',
       'is each team\'s p, signed over allocated goals, and `open` the teams still below 1;',
       '`moves` are the seats lent between teams now: end the seat\'s subagent on one team,',
-      'start it on the other.',
+      'start it on the other. `client_asks`: questions counted this sprint.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -4675,7 +4676,10 @@ const storyCriteria = { type: 'array', items: storyText, maxItems: STORY_LIST_IT
 const storyTeam = { type: 'string', description: 'The team hash of the lead who plans this.' }
 const storyFields = {
   title: storyText, level: { type: 'string', enum: [...STORY_LEVELS] },
-  parent: { type: 'string', description: 'The item hash one level up.' },
+  parent: {
+    type: 'string',
+    description: 'The item hash one level or more up. Required for a story: its epic.',
+  },
   criteria: storyCriteria, estimate: storyEstimate,
 }
 
@@ -4709,7 +4713,8 @@ const STORY_TOOLS = [
     },
     description: [
       'Enter one story on the board (S-38). The board mints its item hash (item-<6 hex>) and',
-      'stores the parent hash, the acceptance criteria and the estimate. A story made here is',
+      'stores the parent hash, the acceptance criteria and the estimate. A story (the default',
+      'level) is refused without `parent`, the item hash of its epic. A story made here is',
       'virtual; the `stories` strictness says when it needs a real issue as its counterpart',
       '(none, before review, or before any work, when it is entered as held).',
     ].join(' '),
@@ -4740,7 +4745,8 @@ const STORY_TOOLS = [
     output: { changed: 'array', entered: 'array' },
     description: [
       'Import real issues the caller read from Git or GitHub (S-32, S-36). A new issue becomes a',
-      'real story with its external id and its item hash. An issue already on the board is',
+      'real story with its external id and its item hash; a new one needs `parent`, its epic',
+      '(or a `level` other than story). An issue already on the board is',
       'compared: a change of status or text is returned and noted for the BA. Posts nothing.',
     ].join(' '),
     inputSchema: {
@@ -4777,13 +4783,15 @@ const STORY_TOOLS = [
     output: { made: 'array' },
     description: [
       'Make a virtual story for each goal that has none (S-32): the named goals, else every',
-      'goal on the board. Goals that already have a story are left as they are.',
+      'goal on the board. Goals that already have a story are left as they are. The new',
+      'stories go under the epic `parent`; without it nothing is made.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
         dest, team: storyTeam,
         goals: { type: 'array', items: { type: 'string' }, maxItems: STORY_LIST_ITEMS },
+        parent: { type: 'string', description: 'The item hash of the epic for the new stories.' },
       },
       additionalProperties: false,
     },
@@ -4792,7 +4800,8 @@ const STORY_TOOLS = [
       let out
       boardChange(args, board => {
         out = planStories(board, {
-          goals: args.goals, by: seatCaller(), rule: counterpartRule(args), at: now(),
+          goals: args.goals, parent: args.parent, by: seatCaller(),
+          rule: counterpartRule(args), at: now(),
         })
         return { board: out.board }
       })
@@ -4894,13 +4903,14 @@ const STORY_TOOLS = [
     name: 'board_stories',
     output: {
       awaiting_review: 'array', held: 'array', notices: 'array', sent_back: 'array',
-      stories: 'array',
+      needs_epic: 'array', stories: 'array',
     },
     description: [
       'The stories on the board (S-34, S-35): each with its state, issue link, criteria checks,',
       'pulled resources and roll-up (expected points, hours and variance summed from its',
       'children). Lists the stories awaiting the BA\'s review, the held and sent-back ones and',
-      'the notices of issue changes. With `budget` (points), each top story shows its chance of',
+      'the notices of issue changes, and in `needs_epic` stored stories with no epic. With',
+      '`budget` (points), each top story shows its chance of',
       'fitting it. Changes nothing.',
     ].join(' '),
     inputSchema: {

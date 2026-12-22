@@ -12,7 +12,7 @@ import {
 import {
   CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, closeItem, dueMeetings,
   earlyHoldRefusal, initialClock, itemView, join, leave, markHeld, meetingsOf, touch,
-  normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
+  normalizeClock, positionOf, report, setTurn, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief, weighBlockers } from './devops-brief.mjs'
 import {
@@ -75,7 +75,7 @@ import { clientAnswersMessage } from './devops-client-route.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import {
-  asksAllowed, bandOf, continuesEachSprint, setStrictness, strictnessOf, strictnessView,
+  continuesEachSprint, sprintAsksAllowed, setStrictness, strictnessOf, strictnessView,
 } from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
@@ -91,6 +91,7 @@ import {
   answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
   raiseBlockers, sameDayRaise, seatsOn,
 } from './devops-blockers.mjs'
+import { askCount, askSprint } from './devops-client-asks.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installPlan, installResult, leadDecision,
   pendingInstalls, requestPackage, scanPackage,
@@ -100,6 +101,7 @@ import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, memberSeatsOf, scheduleOf, showRow,
 } from './devops-schedule-load.mjs'
+import { keptWhileUnchanged } from './devops-schedule-cache.mjs'
 import {
   bookMeeting, holdBooked, notesFor, recordForward, recordSkip,
 } from './devops-schedule.mjs'
@@ -326,6 +328,25 @@ function scheduleRows(dest, state) {
   return scheduleOf(state, { board, teams, rowsOf })
 }
 
+/**
+ * What schedule-due looks up: the clock and its schedule rows, the same
+ * objects until a state file they came from changes (S-08), so the rows'
+ * index is reused too.
+ */
+export const dueState = dest => keptWhileUnchanged(dest, rel => fileOf(dest, rel), read => {
+  const board = normalizeBoard(read(BOARD_FILE) ?? emptyBoard())
+  const clock = normalizeClock(read(CLOCK_FILE) ?? initialClock())
+  const teams = clockTeams(board, positionOf(clock.now).sprint)
+  const rowsOf = team => read(teamRel(team))?.members
+  return { clock, rows: scheduleOf(clock, { board, teams, rowsOf }), notes: new Map() }
+})
+
+/** The notes forwarded to `seat`, found once per seat for one due state. */
+function keptNotes({ clock, rows, notes }, seat) {
+  if (!notes.has(seat)) notes.set(seat, notesFor(clock, rows, seat))
+  return notes.get(seat)
+}
+
 /** The open board sprint `team` is allocated to (any open one for the joint review). */
 function boardSprintOf(board, team) {
   const open = Object.entries(board.allocations ?? {})
@@ -364,6 +385,12 @@ export function clockTouch(dest, seat) {
   if (touch(stored, seat).agents[seat].active === stored.agents[seat]?.active) return
   changeFile(dest, CLOCK_FILE, initialClock(),
     current => ({ value: touch(normalizeClock(current), seat) }))
+}
+
+/** Records a seat's turn opening or closing (see setTurn), once a clock exists. */
+export function clockTurn(dest, seat, turn) {
+  if (storedClock(dest) === undefined) return
+  clockChange(dest, current => ({ value: setTurn(current, seat, turn) }))
 }
 
 /**
@@ -503,6 +530,13 @@ export function personPause(dest) {
   return asked.length > 0 ? `${asked.length} deadlock question(s) for the client` : undefined
 }
 
+/** S-58: the client questions counted this sprint, against the limit. */
+function clientAsks(dest) {
+  const blockers = readState(dest, BLOCKERS_FILE, emptyBlockers())
+  const records = { blockers, board: readBoard(dest), loop: readLoop(dest) }
+  return askCount(records, sprintAsksAllowed(dest))
+}
+
 /** The brief note for a meeting the clock just marked held. */
 export function meetingNote(dest, meetingId) {
   const meeting = readBoard(dest).meetings?.[meetingId]
@@ -542,9 +576,12 @@ export const ledgerChange = (dest, change) => stateChange(
 )
 
 /** A team's own board file. */
-export const teamFile = (dest, team) => {
+export const teamFile = (dest, team) => fileOf(dest, teamRel(team))
+
+/** A team file's path inside the project. */
+function teamRel(team) {
   need(/^team-[0-9a-f]{6}$/.test(team ?? ''), 'team must look like team-<hex>')
-  return fileOf(dest, path.join(TEAM_DIR, `${team}.json`))
+  return path.join(TEAM_DIR, `${team}.json`)
 }
 
 /** One team-board change: `change` returns { board, error }; an error is thrown. */
@@ -1269,14 +1306,14 @@ const WORDS = {
   },
   // What the seat attends now, the notes it still owes and those sent to it.
   'schedule-due'({ dest, input }) {
-    const clock = readClock(dest)
-    const rows = scheduleRows(dest, clock)
-    const due = dueFor(rows, input.caller, clock.now)
-    const notes = notesFor(clock, rows, input.caller)
-    return {
+    const state = dueState(dest)
+    const due = dueFor(state.rows, input.caller, state.clock.now)
+    const notes = keptNotes(state, input.caller)
+    // A copy: a caller cannot change the kept rows.
+    return structuredClone({
       attend: due.attend.map(showRow), forward: due.forward.map(showRow),
       ...(notes.length === 0 ? {} : { notes }),
-    }
+    })
   },
   // An attendee skips a meeting: stores the `skipped` fact.
   'schedule-skip'({ dest, input }) {
@@ -1622,7 +1659,10 @@ const WORDS = {
     const board = readBoard(dest)
     const next = nextStep(loop, board, stepContext(dest, repoOf(dest, input)))
     const progress = loopProgress(board)
-    return { ...shown, next, progress, moves: liveMoves(board), team: teamPlanNow(dest) }
+    return {
+      ...shown, next, progress, moves: liveMoves(board), team: teamPlanNow(dest),
+      client_asks: clientAsks(dest),
+    }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -1634,6 +1674,7 @@ const WORDS = {
         }),
       }
     })
+    writeDashboard(dest)
     return { signed: input.sprint, next: advanceLoop(dest, roots, repoOf(dest, input)) }
   },
   // The client lifts one sprint gate for one team in one sprint (16.31).
@@ -1684,12 +1725,14 @@ const WORDS = {
     }))
   },
   'deadlock-resolve'({ dest, input }) {
-    return boardChange(dest, board => ({
+    const out = boardChange(dest, board => ({
       board: resolveDeadlock(board, {
         id: input.id, ba: input.caller, analyst: analystOf(dest), vision: input.vision,
-        question: input.question, at: now(),
+        question: input.question, sprint: askSprint(readLoop(dest)), at: now(),
       }),
     }))
+    writeDashboard(dest)
+    return out
   },
   'deadlock-forward'({ dest, input }) {
     const board = readBoard(dest)
@@ -1903,10 +1946,11 @@ const WORDS = {
   'blocker-park'({ dest, input }) {
     const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
     need(open !== undefined, `${input.work} has no open blocker`)
-    const sprint = readLoop(dest)?.sprints.at(-1) ?? 'none'
-    const allowed = asksAllowed(bandOf(strictnessOf(dest, 'sprints', 'ba')))
+    const others = { board: readBoard(dest), loop: readLoop(dest) }
+    const sprint = askSprint(others.loop)
+    const allowed = sprintAsksAllowed(dest)
     blockersChange(dest, state => ({ state: parkBlocker(state, {
-      id: open.id, sprint, question: input.question, allowed, at: now() }) }))
+      id: open.id, sprint, question: input.question, allowed, others, at: now() }) }))
     writeDashboard(dest)
     return { blocker: open.id, state: 'parked', sprint }
   },

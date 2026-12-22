@@ -84,6 +84,9 @@ const ASKS_BY_BAND = Object.freeze({ low: 1, mid: 3 })
 /** The client asks one sprint allows at a level: 1 low, 3 mid, no limit above that. */
 export const asksAllowed = band => ASKS_BY_BAND[band] ?? Infinity
 
+/** The client asks one sprint allows in `dest`, at the BA's `sprints` level. */
+export const sprintAsksAllowed = dest => asksAllowed(bandOf(strictnessOf(dest, 'sprints', 'ba')))
+
 /** The git config key of a dimension, or of one role's override of it. */
 const keyOf = (dimension, role) => (role === undefined
   ? `${STRICTNESS_KEY}.${dimension}` : `${STRICTNESS_KEY}.${role}.${dimension}`)

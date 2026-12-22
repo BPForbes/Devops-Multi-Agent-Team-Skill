@@ -48,6 +48,13 @@ function checkParent(stories, level, parent) {
   need(above, `a ${level} cannot sit under a ${stories[parent].level}`)
 }
 
+/** The client's ruling: every story sits under an epic. */
+const HOW_EPIC = 'a story needs an epic: give `parent`, the item hash of an epic '
+  + '(enter one with board_story_enter and level "epic")'
+
+const lacksEpic = (stories, { level, parent }) => level === 'story'
+  && stories[parent]?.level !== 'epic'
+
 function criteriaOf(list) {
   need(Array.isArray(list) && list.every(c => typeof c === 'string' && c.trim() !== ''),
     'acceptance criteria are a list of non-empty text')
@@ -77,6 +84,7 @@ function checkEntry(stories, { title, level, parent, goal, kind }) {
   need(STORY_KINDS.includes(kind), `story kinds: ${STORY_KINDS.join(', ')}`)
   need(goal === null || isGoalId(goal), `not a goal hash: ${goal}`)
   checkParent(stories, level, parent)
+  need(!lacksEpic(stories, { level, parent }), HOW_EPIC)
 }
 
 /**
@@ -191,15 +199,16 @@ export function importIssues(board, { issues, ...rest }) {
   return state
 }
 
-/** Makes a virtual story for each named goal (or every goal) that has none. */
-export function planStories(board, { goals, by, rule, at, mint }) {
+/** Makes a virtual story under epic `parent` for each named (or every) goal that has none. */
+export function planStories(board, { goals, parent = null, by, rule, at, mint }) {
   const ids = goals ?? Object.keys(board.goals ?? {})
   for (const goal of ids) need(board.goals?.[goal] !== undefined, `unknown goal: ${goal}`)
   const covered = new Set(Object.values(storiesOf(board)).map(story => story.goal))
   const state = { board, made: [] }
   for (const goal of ids.filter(id => !covered.has(id))) {
     const title = board.goals[goal].title ?? goal
-    const made = enterStory(state.board, { by, title, goal, kind: 'virtual', rule, at, mint })
+    const made = enterStory(state.board,
+      { by, title, goal, parent, kind: 'virtual', rule, at, mint })
     state.board = made.board
     state.made.push(made.id)
   }
@@ -321,7 +330,8 @@ const rowOf = (stories, story, budget) => ({
 /**
  * The stories on the board: every row with its state and roll-up, the ones
  * awaiting the BA's review, the held and sent-back ones, the BA's notices of
- * issue changes, and for each top story the chance of fitting `budget`.
+ * issue changes, for each top story the chance of fitting `budget`, and the
+ * stored stories that still need an epic.
  */
 export function storiesView(board, { budget } = {}) {
   const stories = storiesOf(board)
@@ -332,5 +342,6 @@ export function storiesView(board, { budget } = {}) {
   return {
     stories: rows, awaiting_review: inState('ready_for_review'), held: inState('held'),
     sent_back: inState('sent_back'), notices,
+    needs_epic: rows.filter(row => lacksEpic(stories, row)).map(row => row.id),
   }
 }

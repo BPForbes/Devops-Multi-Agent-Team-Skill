@@ -154,6 +154,12 @@ Most of the loop runs without the person. Two things bring them in:
   while the team waits. The clock moves again once the person answers. A
   blocker the BA parked (`blocker_park`) holds nothing and is listed under
   "Waiting for the client" on the dashboard.
+- **The client question limit.** A sprint allows 1 ask at a low `sprints`
+  level (the BA's), 3 at mid, and any number above. Parked blockers, deadlock
+  questions and report `askClient` all count. Only `blocker_park` is refused at
+  the limit; a deadlock question or `askClient` still reaches the client and
+  holds the clock. The same words count once a sprint. `loop_status`
+  (`client_asks`) and the dashboard show the count, which may exceed the limit.
 - **Strictness.** `sprints` strictness (`/devops strictness sprints LEVEL`)
   sets how far sprints run alone. At 66 or below (50 by default), sprints
   follow one another until the work is done. Above 66, the loop pauses after
