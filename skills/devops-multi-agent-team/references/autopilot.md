@@ -97,13 +97,16 @@ The reply's **launch list** names every seat with:
 
 - its team and module, and its roles;
 - the subagent that plays its job (`devops-multi-agent-team:devops-coder`, ...);
-- the settings that bind it (`DEVOPS_SEAT`, `DEVOPS_TEAM`);
+- the settings that bind a server you start for it (`DEVOPS_SEAT`,
+  `DEVOPS_TEAM`);
 - the work it was given.
 
 It also gives each **lead's brief**, the client's specification for every
 goal its team builds, and the BA. The Orchestrator spawns one subagent per
-seat from that list, with its settings and its brief or work, and the leads
-hold Sprint Planning. The server does not start subagents itself.
+seat that has work from that list, with its brief or work and the line `Pass
+caller <agent> on every devops tool call.`, and the leads hold Sprint
+Planning. Claude Code's Agent tool cannot pass the settings, so `caller` is
+what names the seat there. The server does not start subagents itself.
 `autopilot_status` shows the draft, its questions, its plan and, once
 allocated, the launch list.
 
@@ -119,15 +122,19 @@ teammate per team, up to 5, teams past the cap as `deferred`, and teams whose
 goals the client signed as `finished`. The
 Orchestrator:
 
-1. creates the team and spawns each teammate with the Agent tool, its `name`,
-   its `type` (`plugin`, or `installed` when the agents were copied into
-   `.claude/agents`), its `prompt` and its `env` (`DEVOPS_SEAT`,
-   `DEVOPS_TEAM`);
+1. calls the Agent tool once per teammate with its `name`, its `type`
+   (`plugin`, or `installed` when the agents were copied into
+   `.claude/agents`) and its `prompt`. There is no separate step to create a
+   team: with agent teams on, a named `Agent` call starts a teammate, unless
+   it also passes `isolation`. The call takes no `env`; the prompt names the
+   seat to pass as `caller`. A subagent you do not want as a teammate gets
+   no `name`;
 2. mirrors the board's work into the shared task list: one task per work item
    (`work-xxxxxx` in the subject) and one per goal's done (`goal-xxxxxx`);
 3. keeps at most 5 teammates, and starts a deferred team when a slot frees
    (read `team` again from `loop_status`). Each teammate then starts one
-   subagent per seat on its team. The teammate reads meeting figures from
+   subagent per seat with work on its team, in the foreground and in one
+   message: Claude Code refuses a teammate's background subagent. The teammate reads meeting figures from
    `meeting_brief` (`meetingBrief`) and does not recompute a formula; it
    passes each subagent the slice of the brief for its role;
 4. when a team is in `finished`, lets its teammate end its run and starts a
@@ -156,5 +163,4 @@ launch list and the subagent launch above applies. Limits:
 
 To move a seat to another team, stop its teammate after it wrote its
 checkpoint, run `seat_move` (or `/devops seat-move`), and have the new team's
-lead spawn a teammate from the returned `brief` (`name`, `type`, `prompt`,
-`env`); [work-items.md](work-items.md), Moving a seat to another team.
+lead spawn a teammate from the returned `brief` (`name`, `type`, `prompt`); [work-items.md](work-items.md), Moving a seat to another team.

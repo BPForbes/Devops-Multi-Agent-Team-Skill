@@ -13,7 +13,7 @@
 
 Read this file. Do not paste it into agent prompts.
 
-The **client (human)** is the supreme authority
+The **client (human)** outranks every AI seat
 ([client-and-agile.md](client-and-agile.md)). Meetings organise AI work;
 they never override a clear client order, and they never change a gate.
 
@@ -349,7 +349,7 @@ client's push-ok is not held by a scan.
    The BA notes the feedback on the mind map (`mindmap_note`); the
    Researcher still builds and structures the map.
 
-**IMPORTANT: virtual history into real history.** The client's approval
+**Virtual history into real history.** The client's approval
 (push-ok, merge-ok or done naming merge reports) is what allows the
 virtual history of those items (side worktrees, `local/` refs, review
 threads) to move into real history. When it moves, the PR branch the

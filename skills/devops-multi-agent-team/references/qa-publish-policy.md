@@ -33,8 +33,8 @@ QA's `Publish gate: PASS`, Security's `Security: CLEAR`, and the
 person's typed one-shot `/devops push-ok` (no `on|off` parameter;
 aliases `push` / `go` / `publish`, or chat `push` / `push it`).
 
-**Client (human) override.** The human is the Agile **client** and the
-supreme authority over every AI seat
+**Client (human) override.** The human is the Agile **client** and
+outranks every AI seat
 ([client-and-agile.md](client-and-agile.md)). Their push authorization
 is final and overrides a missing or mismatched QA PASS or Security
 CLEAR so the mod does not deadlock development. Each override is
@@ -50,7 +50,7 @@ That risk is not a PASS or a CLEAR.
 **Skill off.** `/devops off` or `/devops disable` turns the whole skill
 off: session checks stop, and `.claude/settings.json` sets
 `enabledPlugins` for `devops-multi-agent-team@devops-multi-agent-team`
-to `false`. Agents must still obey the client's orders over every AI
+to `false`. The client's orders outrank every AI
 seat while the skill is on ([SKILL.md](../SKILL.md), Client authority).
 `/devops on|enable`
 restores the skill while the plugin is loaded. After unload, set that

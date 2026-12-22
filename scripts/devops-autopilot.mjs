@@ -630,7 +630,11 @@ export function subagentTypeOf(role) {
   return { plugin: `${PLUGIN}:${installed}`, installed }
 }
 
-/** The environment that binds a teammate to its seat and team. */
+/**
+ * The environment that binds a server or session you start yourself to a seat
+ * and team. Claude Code's Agent tool cannot set it, so every prompt also names
+ * the seat to pass as `caller`.
+ */
 export const seatEnv = (seat, team) => ({ DEVOPS_SEAT: seat ?? null, DEVOPS_TEAM: team })
 
 /** A member's registry role. A team file may give only `manager` or `assignee`. */
@@ -669,7 +673,7 @@ function seatStart(board, entry, { team, lead, sprint, row }) {
   return {
     agent: entry.agent, role, type: subagentTypeOf(role),
     prompt: teammateBrief(board, {
-      role, team, seat: lead, sprint, row, lead: isLead([entry], entry.agent),
+      role, team, seat: entry.agent, sprint, row, lead: isLead([entry], entry.agent),
     }),
     env: seatEnv(lead, team),
   }
@@ -714,6 +718,11 @@ function workingSeats(team, { known, lends }) {
 export const rosterSeats = (board, team, known) =>
   new Set(workingSeats(team, { known, lends: liveLends(board) }).map(entry => entry.agent))
 
+const SEAT_START_RULE = 'Start each with the Agent tool from its row in `seats` of your entry in '
+  + 'loop_status: its `type` as the subagent type and its `prompt`. Put them in one message so '
+  + 'they run side by side, and leave out `name` and `run_in_background`: a teammate\'s subagents '
+  + 'run in the foreground. A seat with nothing to do yet can start when it gets work.'
+
 const LOAN_RULE = 'Seat loans: read `moves` in your entry of loop_status (team.teammates) after '
   + 'each turn. A move whose end names your team: end that seat\'s subagent. A move whose start '
   + 'names your team: start one subagent for that seat in its job, then acknowledge the lend '
@@ -739,7 +748,7 @@ function teamPrompt(team, { lead, sprint, seats, progress, moves }) {
   const names = seats.map(seat => `${seat.role} ${seat.agent}`).join(', ')
   return [
     `You are team ${team} on sprint ${sprint}, lead seat ${lead}.`,
-    `Start one subagent per seat: ${names || 'none'}.`,
+    `Start one subagent per seat: ${names || 'none'}.`, SEAT_START_RULE,
     `Pass caller ${lead} on every devops tool call.`,
     ...ownDuties(team),
     briefSliceFor('manager'),

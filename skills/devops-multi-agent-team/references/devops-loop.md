@@ -127,8 +127,8 @@ turns the skill off.
 
 Human interrupts (including non-gate `/devops` skill modes) are
 **final directives**: do them and do not stop the development loop.
-If a human order conflicts with this skill's role contingencies, obey
-the human (Development bypass in [SKILL.md](../SKILL.md)). Free-form
+If a human order conflicts with this skill's role contingencies, the
+order wins (Development bypass in [SKILL.md](../SKILL.md)). Free-form
 words never change a gate; gate words run only when the person types
 them. Ask-paths: [role-identity.md](role-identity.md). Stop → halt;
 leave plan/code consistent; do not push. Push / open PR → blocked

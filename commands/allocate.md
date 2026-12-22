@@ -18,8 +18,9 @@ Also: `/devops allocate`, `/devops goal --mode allocate`, `assign pods`, `assign
    `autopilot_draft` with the tasks and the BA's agent hash; spawn the BA
    (`devops-multi-agent-team:devops-business-analyst`) to answer the draft's
    questions and steer it with `autopilot_steer`, then `autopilot_allocate`;
-   spawn one subagent per seat in the launch list (`subagent`, bound by its
-   `env`, given its work, and the lead its brief). Do not spawn seats before
+   spawn one subagent per seat with work in the launch list (`subagent`,
+   its work, the lead its brief, and `Pass caller <agent> on every devops
+   tool call.`). Do not spawn seats before
    allocation.
    After that the sprint loop runs the next sprints on its own
    ([sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)):

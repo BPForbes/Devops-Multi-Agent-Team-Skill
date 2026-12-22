@@ -57,7 +57,7 @@ exist; the real branch stays clean until the work is approved.
    not an author re-approves the integrated tree
    ([department-pods.md](department-pods.md), Team board). Only mechanical
    conflicts are resolved by the Orchestrator, who then counts as an Author.
-6. **Compress and push once (IMPORTANT).** Virtual history moves into
+6. **Compress and push once.** Virtual history moves into
    real history only when the person approves the merge reports for it
    (`/devops push-ok REPORT...`, or `merge-ok` / `done` naming them;
    [scrum-meetings.md](scrum-meetings.md), Done). The PR branch the person
@@ -72,7 +72,7 @@ exist; the real branch stays clean until the work is approved.
    -m "merge: …"`. Never a silent fast-forward. If the project has a
    one-release-file-per-PR rule, fold the duplicates into the single PR-owned
    file (the profile's "Release rules").
-8. **Delete the side branches after the merge (IMPORTANT).** The
+8. **Delete the side branches after the merge.** The
    temporary virtual-git branches (`local/` and `side/` refs, the `side/`
    ones also on origin, and side worktrees) are kept until the person merges
    the real PR, never deleted before.

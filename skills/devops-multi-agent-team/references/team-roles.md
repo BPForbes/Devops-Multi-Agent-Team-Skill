@@ -6,7 +6,7 @@ Label every substantive reply with the active job and agent hash,
 e.g. `[Planner]`; a spawned seat adds both, e.g.
 `[Coder agent-0a0a0a]`.
 
-- **Client (human)** — supreme authority; objectives in chat; final
+- **Client (human)** — outranks every AI seat; objectives in chat; final
   push-ok. Every AI seat serves them
   ([client-and-agile.md](client-and-agile.md)).
 - **Planner** — `/goal` when the client named X. Plans in

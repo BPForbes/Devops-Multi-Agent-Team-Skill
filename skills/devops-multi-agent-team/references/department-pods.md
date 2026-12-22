@@ -105,8 +105,8 @@ helping on another item.
 
 ## Orchestrator duties
 
-- Spawn `/create-subagent` (`Task`, `run_in_background: true`) so
-  pods overlap. Do not poll background subagents.
+- Spawn `/create-subagent` in the background (the default) so pods
+  overlap. Do not poll background subagents.
 - Do not start a department's Coder before its Researcher is done (new work).
 - **Spawn waves**: stand up each item's team in waves
   (Researchers, then Coders when briefs exist, then Reviewers, Security
@@ -165,8 +165,7 @@ an item's life). Across several items the total is the sum of their
 teams and follows the work; there is no fixed total. Use fewer seats
 on a small item. **Cost and merge conflicts decide the headcount**,
 and the Orchestrator says which in the Handoff when it staffs below
-the ceiling. A seat is a background subagent
-(`run_in_background: true`); do not poll it.
+the ceiling. A seat is a background subagent; do not poll it.
 
 - Keep at least one seat on any function that has ready work, and
   at most three per function **per item** (except the mint above the
