@@ -1,6 +1,5 @@
 // S-08: fast schedule lookups. The schedule is indexed once per tick; each
-// seat's lookup is then a binary search, O(log k) for its k meetings. The
-// scanning versions stay beside them as the reference the tests compare.
+// seat's lookup is then a binary search, O(log k) for its k meetings.
 
 const OPEN = new Set(['due', 'upcoming'])
 
@@ -51,11 +50,6 @@ export function dueIndexed(index, seat) {
   return list.rows.slice(0, upperBound(list.starts, index.now))
 }
 
-/** The same answer by scanning every row: the reference for dueIndexed. */
-export const dueScan = (rows, seat, now) => rows
-  .filter(row => OPEN.has(row.status) && row.start <= now && (row.users ?? []).includes(seat))
-  .sort((a, b) => a.start - b.start)
-
 /**
  * The first meeting of `seat` that overlaps [start, start + ticks), or
  * undefined. Every meeting starting before the window ends is a candidate;
@@ -68,9 +62,3 @@ export function clashIndexed(index, seat, { start, ticks }) {
   if (before === 0 || list.ends[before - 1] <= start) return undefined
   return list.rows.slice(0, before).find(row => row.start + row.ticks > start)
 }
-
-/** The same answer by scanning every row: the reference for clashIndexed. */
-export const clashScan = (rows, seat, { start, ticks }) => rows
-  .filter(row => takesTime(row) && (row.users ?? []).includes(seat))
-  .sort((a, b) => a.start - b.start)
-  .find(row => row.start < start + ticks && start < row.start + row.ticks)

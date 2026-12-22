@@ -38,26 +38,26 @@ Every build, test and scan a seat runs goes through the container below, not the
 
 ### JavaScript
 
-Image: `node:22-slim`. Pin it by digest in your project before relying on it.
+Image: `node:26-slim`. Pin it by digest in your project before relying on it.
 
 ```text
 # deps (network on)
-docker run --rm --init --network bridge --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:22-slim sh -c '<dependency install command>'
+docker run --rm --init --network bridge --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:26-slim sh -c '<dependency install command>'
 
 # build / test / scan (network off)
-docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:22-slim sh -c '<one validate command>'
+docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:26-slim sh -c '<one validate command>'
 ```
 
 ### TypeScript
 
-Image: `node:22-slim`. Pin it by digest in your project before relying on it.
+Image: `node:26-slim`. Pin it by digest in your project before relying on it.
 
 ```text
 # deps (network on)
-docker run --rm --init --network bridge --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:22-slim sh -c '<dependency install command>'
+docker run --rm --init --network bridge --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:26-slim sh -c '<dependency install command>'
 
 # build / test / scan (network off)
-docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:22-slim sh -c '<one validate command>'
+docker run --rm --init --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 --user 65532:65532 --tmpfs /tmp:rw,noexec,nosuid,size=512m -e HOME=/tmp -v /path/to/worktree:/work:rw -w /work node:26-slim sh -c '<one validate command>'
 ```
 
 ### Shell (bash/sh)

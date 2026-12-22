@@ -47,13 +47,16 @@ export function rawPoints(seats, config = CLOCK_CONFIG) {
   return pointsForTicks(ticks, config)
 }
 
+/** The row the sprint's allocation gives a team, or undefined. */
+export const teamIn = (board, { sprint, team }) =>
+  board.allocations?.[sprint]?.teams?.find(t => t.team === team)
+
 /**
  * Points of the team's goals that were done in the sprint. A goal returned to
  * the backlog and finished in a later sprint counts there, not here.
  */
 export function deliveredPoints(board, sprint, team) {
-  const row = board.allocations?.[sprint]?.teams.find(t => t.team === team)
-  return (row?.goals ?? [])
+  return (teamIn(board, { sprint, team })?.goals ?? [])
     .map(goal => board.goals[goal])
     .filter(goal => goal?.state === 'done' && goal.sprint === sprint)
     .reduce((sum, goal) => sum + (goal.points ?? 0), 0)
@@ -69,16 +72,13 @@ function sampleSd(values, mean) {
 /** Mean and sd of delivered points over the last three closed sprints; null before that. */
 export function velocityOf(board, team) {
   const closed = Object.entries(board.sprints ?? {})
-    .filter(([id, row]) => row.status === 'closed' && teamPlayed(board, id, team))
+    .filter(([id, row]) => row.status === 'closed' && teamIn(board, { sprint: id, team }))
     .slice(-VELOCITY_SPRINTS)
   if (closed.length < VELOCITY_SPRINTS) return null
   const points = closed.map(([id]) => deliveredPoints(board, id, team))
   const mean = points.reduce((sum, p) => sum + p, 0) / points.length
   return { sprints: closed.map(([id]) => id), points, mean, sd: sampleSd(points, mean) }
 }
-
-const teamPlayed = (board, sprint, team) =>
-  (board.allocations?.[sprint]?.teams ?? []).some(t => t.team === team)
 
 /** Plan against the smaller of capacity and mean velocity; capacity alone before velocity. */
 export const planAgainst = (capacity, velocityMean) =>
