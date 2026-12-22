@@ -1465,17 +1465,16 @@ A teammate can start subagents. "No nested teams" means no team inside a
 team. It does not stop a teammate from starting one subagent per role or
 seat on its own team.
 
-**Spike record (S-64).** Tried once on 2026-12-21 and not shown: no run has yet
-seen an agent-team teammate start a subagent. The run was headless
-(`claude -p`, version 2.1.354, `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`). The
-session's named agent started as a plain subagent (`local_agent`, depth 1), not
-as a teammate, and it had no Agent tool, so it started nothing. The host also
-set `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, which was left as it was. So
-"yes, a teammate starts subagents" rests only on the client's decision of
-2026-12-16. Limits of the design: one level of nesting and no team inside a
-team; a subagent acts through the binding of the teammate that started it
-(route A below). Still to do: repeat it in an interactive agent-team session on
-a host whose spawn depth allows it. The evidence is in
+**Spike record (S-64).** Shown on 2026-12-22: an agent-team teammate started a
+subagent and got its result back. The run was an interactive session (version
+2.1.354, `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`). The session's transcripts
+record the teammate as `in_process_teammate` at spawn depth 0, and its subagent
+at depth 1 with the teammate as parent. The subagent returned the probe token.
+The host's `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` was left as it was. An
+earlier headless run (`claude -p`, 2026-12-21) started no teammate. Limits: one
+level of nesting and no team inside a team; a subagent acts through the binding
+of the teammate that started it (route A below). Not shown: that the launch
+plan's `env` reaches a teammate. The evidence is in
 `devops-skill/thoughts/non-final/spike-nesting.md`, which git ignores.
 
 **Choice.** One teammate per allocation row of the latest sprint, in row
