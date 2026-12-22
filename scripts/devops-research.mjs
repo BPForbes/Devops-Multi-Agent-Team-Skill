@@ -32,6 +32,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-board.test.mjs': 'board-state',
   'devops-budget.mjs': 'words-comms',
   'devops-budget.test.mjs': 'words-comms',
+  'devops-confidence.mjs': 'words-comms',
+  'devops-confidence.test.mjs': 'words-comms',
   'devops-caller.test.mjs': 'permissions-handoff',
   'devops-catalog.mjs': 'mindmap-research',
   'devops-catalog.test.mjs': 'mindmap-research',

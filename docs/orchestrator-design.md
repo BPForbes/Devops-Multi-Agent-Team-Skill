@@ -819,6 +819,9 @@ same change.
    is an arbitrary, agreed unit of virtual time. A team lead may set one row's
    budget in hours instead, and the assignee then logs hours
    ([work-items.md](../skills/devops-multi-agent-team/references/work-items.md)).
+   A budget may also carry a low, likely, high and a confidence; `budget_suggest`
+   (`scripts/devops-confidence.mjs`, PERT) turns them into the `amount` that
+   over-budget checks use.
 3. **Cycles and turns.** A **cycle** runs research to security, once through
    the whole chain. A **turn** is one hand-off hop, for example coder to
    reviewer. Every send-back adds one turn to the count, because it sends work
