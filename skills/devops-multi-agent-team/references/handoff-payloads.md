@@ -83,15 +83,15 @@ the addressee can acknowledge or close.
 | `review-to-qa` | Reviewer | QA | QA's pod differs |
 | `qa-to-security` | QA | Security | Security's pod differs |
 | `security-signoff` | Security | BA | `result` is `clear` or `blocked` |
-
-A `qa-to-security` item arrives on the Security team's board already
-`in_security` (also on a resend after a send-back), so a team of Security seats
-alone can sign it off. Every other hand-off arrives `queued`.
 | `ba-signoff` | BA | Orchestration | pass; carries artifacts |
 | `ba-send-back` | BA | Coder | the pods differ; send-back |
 | `human-signoff` | Human | Orchestration | pass; the signature stays `chain.signature` |
 | `human-send-back` | Human | Coder | send-back |
 | `seat-lend` | Orchestration | the receiving team's lead | the teams differ; moves a seat, never an item |
+
+A `qa-to-security` item arrives on the Security team's board already
+`in_security` (also on a resend after a send-back), so a team of Security seats
+alone can sign it off. Every other hand-off arrives `queued`.
 
 Only a seat holding the sending job may file a kind with `handoff_send`: a
 work row for that job on the goal in `from.team` (research, coder, reviewer,
