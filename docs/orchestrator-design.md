@@ -1295,7 +1295,7 @@ nothing, or leaves persistence to the caller.
   command takes a Stop or SubagentStop hook input and appends one record
   (tokens and active time since the session's last record) to
   `.devops/effort.jsonl`.
-- `devops-calibration.mjs`: each closed item's actual ticks beside its
+- `math-engine/calibration.mjs`: each closed item's actual ticks beside its
   estimate, and the figures a retro measures from closed work (f, sigma_C,
   rho, range multipliers, split cutoff), each labelled placeholder or
   measured. Derived from the board on every call.

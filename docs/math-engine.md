@@ -15,11 +15,10 @@ from `estimate()`.
 | `capacity.mjs` | capacity record, commit chance | `Capacity` |
 | `calibration.mjs` | figures measured from closed work | `Calibration` |
 
-The classes call the same functions the old modules exported, so the numbers
-are identical; `scripts/math-engine.test.mjs` pins that. `devops-confidence`,
-`devops-capacity` and `devops-calibration` re-export the engine and are
-removed once nothing imports them. `devops-budget` keeps the work-row
-bookkeeping (budgets set, hours logged); its maths is in the engine.
+The classes call the functions their modules export, so the numbers
+are identical; `scripts/math-engine.test.mjs` pins that. `devops-budget`
+keeps the work-row bookkeeping (budgets set, hours logged); its maths is in
+the engine.
 
 ## Add an estimator
 
