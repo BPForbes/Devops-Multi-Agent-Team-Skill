@@ -522,8 +522,8 @@ export function profileIds(dest) {
  * The profile's languages whose tool is not on this machine, each with its
  * install lines. A language with no version check is not counted.
  */
-export function missingTools(dest, { check = checkToolchain } = {}) {
-  const ids = profileIds(dest)
+export function missingTools(dest, { check = checkToolchain, also = [] } = {}) {
+  const ids = [...new Set([...profileIds(dest), ...also])]
   if (ids.length === 0) return []
   const byId = new Map(loadLanguages(dest).languages.map(l => [l.id, l]))
   return check(dest, ids).filter(row => row.checked === true && row.installed === false)
@@ -1645,6 +1645,7 @@ function parseArgs(argv) {
     else if (a === '--share-config') args.shareConfig = true
     else if (a === '--plugin') args.plugin = true
     else if (a === '--budget') args.budget = Number(own[++i])
+    else if (a.startsWith('--budget=')) args.budget = Number(a.slice('--budget='.length))
     else if (a === '--copy') args.copy = true
     else if (a === '--skip-rules') args.skipRules = own[++i].split(',').filter(Boolean)
     else if (a === '--no-sandbox') args.sandbox = false
@@ -1760,7 +1761,7 @@ async function setupCommand(args) {
   const out = initProject({ ...args, target, lang: setupLanguages(args) })
   turnPluginOn(out.installed)
   const { dest, budget, dryRun } = args
-  out.project = provision(dest, { budget, dryRun })
+  out.project = provision(dest, { budget, dryRun, languages: out.installed.languages })
   if (out.project.steps.some(step => step.status === 'failed')) process.exitCode = 1
   return reportConnection(args, out)
 }

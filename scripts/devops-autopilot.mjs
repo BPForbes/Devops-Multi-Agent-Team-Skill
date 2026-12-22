@@ -1,6 +1,8 @@
 // Pure rules: the server reads the map and persists the draft and the board.
 import { RISKS, planAllocation, setupPayload, spinUp } from './devops-allocation.mjs'
-import { WHOLE_PROJECT, standingCarry } from './devops-project.mjs'
+import {
+  WHOLE_PROJECT, handOverStanding, handOverWhole, standingCarry,
+} from './devops-project.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
@@ -477,14 +479,16 @@ export function allocateAutopilot(board, draft, options) {
     taken[id] = true
     return id
   }
-  const carried = { ...carry, ...standingCarry(board) }
+  const parts = draft.plan.teams.filter(team => team.module !== null).map(carryKey)
+  const held = handOverStanding(board, parts)
+  const carried = handOverWhole({ ...carry, ...standingCarry(board) }, parts)
   const teams = mintTeams(draft.plan, mintHash, carried)
   const goalOf = id => draft.tasks.find(task => task.id === id).goal ?? mintHash('goal')
   const goals = Object.fromEntries(draft.plan.teams.filter(t => t.authors)
     .flatMap(t => t.authors.streams).map(id => [id, goalOf(id)]))
   const leads = Object.fromEntries(Object.entries(teams)
     .map(([name, t]) => [name, { team: t.team, lead: t.lead }]))
-  const spun = spinUp(board, draft.plan, {
+  const spun = spinUp(held, draft.plan, {
     name: draft.title, weeks: draft.weeks, goals, teams: leads, at, mint, versions,
   })
   checkAllocation(spun, { draft, teams, ...options })

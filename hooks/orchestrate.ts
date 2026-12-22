@@ -6,6 +6,8 @@ import { untrusted } from './untrusted'
 
 export const BRIEF_TOOL = 'devops_brief'
 const TIMEOUT = 20000
+/** Setup also maps the code and checks toolchains, which a large project slows. */
+const SETUP_TIMEOUT = 120000
 
 /** Where the skill's Markdown lives in the plugin, and the short name each file is shown under. */
 const DOC_DIRS: [string, string][] = [
@@ -178,7 +180,7 @@ const SETUP_FLAGS: Record<string, string[]> = {
 /** The words of a `/devops setup` the script takes for `host`, `--budget N` among them. */
 function setupFlags(host: string, flags: string[]): string[] {
   const at = flags.indexOf('--budget')
-  const budget = at === -1 ? [] : flags.slice(at, at + 2)
+  const budget = at === -1 ? flags.filter(f => f.startsWith('--budget=')) : flags.slice(at, at + 2)
   return [...flags.filter(f => SETUP_FLAGS[host]?.includes(f)), ...budget]
 }
 
@@ -226,7 +228,7 @@ export async function setupHost(
   const wanted = setupFlags(host, flags)
   const words = ['setup', host, ...(host === 'claude' ? ['--plugin'] : [])]
   const command = ['node', script, ...words, '--dest', root, ...wanted, '--json']
-  const ran = await $.process.run(command, { timeoutMs: TIMEOUT }).catch(() => undefined)
+  const ran = await $.process.run(command, { timeoutMs: SETUP_TIMEOUT }).catch(() => undefined)
   if (ran === undefined) return 'The setup script could not run.'
   try {
     return describeSetup(JSON.parse(ran.stdout) as SetupReport, host)

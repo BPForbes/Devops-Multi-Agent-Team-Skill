@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { BOARD_FILE, emptyBoard } from './devops-board.mjs'
 import { readBoard, teamFile } from './devops-orchestrate.mjs'
 import { describeProvision, provision } from './devops-provision.mjs'
+import { idleSeats } from './devops-duty.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { put, readJson, tempDir } from './devops-test-tmp.mjs'
 
@@ -113,4 +114,77 @@ test('the command refuses a budget that is not a number', () => {
   assert.equal(ran.status, 1)
   assert.match(ran.stderr, /a number above 0/)
   assert.deepEqual(fs.readdirSync(dir), ['src'])
+})
+
+const SPRINT = { 'sprint-000001': { name: 'one', status: 'active', goals: [] } }
+const add = (dir, rel, text = 'export const x = 1\n') => {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+  fs.writeFileSync(path.join(dir, rel), text)
+}
+
+test('a budget given once a sprint exists is still recorded', () => {
+  const dir = project()
+  put(dir, BOARD_FILE, { ...emptyBoard(), sprints: SPRINT })
+  const report = provision(dir, { budget: 5 })
+  assert.equal(statuses(report).budgets, 'done')
+  assert.equal(readBoard(dir).project.budgets.perSeat, 5)
+})
+
+test('a budget given later caps the standing teams that are there', () => {
+  const dir = project()
+  provision(dir)
+  const board = readBoard(dir)
+  put(dir, BOARD_FILE, { ...board, sprints: SPRINT })
+  assert.equal(statuses(provision(dir, { budget: 5 })).budgets, 'done')
+  const points = Object.values(readBoard(dir).project.budgets.teams)
+  assert.deepEqual(points, [10, 5, 5, 5])
+})
+
+test('the team of an empty project takes the first real part, and all five get one', () => {
+  const dir = project({ 'README.md': '# Notes\n' })
+  provision(dir)
+  const first = teamsOn(dir).project
+  for (const part of ['api', 'web', 'db', 'auth', 'cli']) add(dir, `${part}/a.js`)
+  provision(dir)
+  const teams = teamsOn(dir)
+  assert.equal(teams.project, undefined)
+  assert.equal(teams.api.team, first.team)
+  assert.deepEqual(['api', 'auth', 'cli', 'db', 'web'].filter(part => !teams[part]), [])
+})
+
+test('the message names a part that has no team', () => {
+  const dir = project()
+  for (const part of ['b', 'c', 'd', 'e', 'f']) add(dir, `${part}/a.js`)
+  const report = provision(dir)
+  assert.match(describeProvision(report), /no team yet for src/)
+})
+
+const absent = (dest, ids) => ids.map(id => ({ id, checked: true, installed: false, reason: 'no' }))
+
+test('the tools step counts a language the files show, before any profile lists it', () => {
+  const dir = project()
+  const report = provision(dir, { dryRun: true, check: absent })
+  assert.match(describeProvision(report), /missing javascript/)
+})
+
+test('the tools step says when the profile does not list a language', () => {
+  const dir = project()
+  add(dir, '.devops/project.md', '# Profile\n')
+  const report = provision(dir, { check: absent })
+  assert.match(describeProvision(report), /not in \.devops\/project\.md: javascript/)
+})
+
+test('a standing team that has never had work is not lent out', () => {
+  const dir = project()
+  provision(dir)
+  const board = readBoard(dir)
+  assert.deepEqual(idleSeats(board, knownSeats(dir, board).seats), [])
+})
+
+test('--budget=N is read, and a budget that is not finite is refused', () => {
+  const dir = project()
+  assert.throws(() => provision(dir, { budget: Infinity }), /a number above 0/)
+  assert.equal(setup(dir, 'cursor', '--budget=-1').status, 1)
+  assert.equal(setup(dir, 'cursor', '--budget=10').status, 0)
+  assert.equal(readBoard(dir).project.budgets.perSeat, 10)
 })
