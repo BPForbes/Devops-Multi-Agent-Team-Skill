@@ -1,0 +1,279 @@
+// Pure measurement of closed work (stage 4): each closed item's actual ticks
+// beside its estimate, and the figures a retro measures from them. No file
+// access; the board is passed in.
+import {
+  FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, deliveredPoints, teamIn,
+  velocityOf,
+} from './devops-capacity.mjs'
+import { CLOCK_CONFIG, chargedTicks } from './devops-clock.mjs'
+import { COLD_HIGH, COLD_LOW, pert, rangeOf } from './devops-confidence.mjs'
+
+const MINUTES_PER_HOUR = 60
+/** Hours of one story point: 8 ticks of 15 minutes. */
+const HOURS_PER_POINT = CLOCK_CONFIG.ticksPerPoint * CLOCK_CONFIG.tickMinutes / MINUTES_PER_HOUR
+/** Closed items the range multipliers and the split cutoff need. */
+export const ITEMS_NEEDED = 8
+/** Closed sprints the correlation needs. */
+export const RHO_SPRINTS = 3
+/** Placeholder correlation between the items of one sprint. */
+export const RHO_PLACEHOLDER = 0.3
+const RHO_MAX = 0.95
+/** The measured split cutoff is never below this. */
+export const CUTOFF_FLOOR = 0.25
+const LOW_PERCENTILE = 0.1
+const HIGH_PERCENTILE = 0.9
+const CUTOFF_PERCENTILE = 0.75
+/** A measured focus factor stays inside these bounds. */
+const FOCUS_MIN = 0.05
+const FOCUS_MAX = 1
+/** An item this many sigmas from its estimate is listed for the retro. */
+export const FAR_Z = 2
+/** The newest closed items read; older ones no longer describe the team. */
+export const MAX_CLOSED = 200
+
+const PLACEHOLDER = 'placeholder'
+const MEASURED = 'measured'
+
+/**
+ * A work row's estimate in points: low, likely and high. An hours budget is
+ * converted at 2 hours a point. A budget stored with no range (an old call)
+ * takes its amount as likely with the cold-start range, marked `cold`; that
+ * range uses `multipliers` (measured ones, else the placeholders). Null when
+ * the row has no budget.
+ */
+export function estimateOf(row, multipliers) {
+  const budget = row?.budget
+  if (budget === undefined) return null
+  const scale = budget.unit === 'hours' ? 1 / HOURS_PER_POINT : 1
+  const likely = budget.likely ?? budget.amount
+  const range = rangeOf({ low: budget.low, likely, high: budget.high }, multipliers)
+  return {
+    unit: budget.unit, low: range.low * scale, likely: range.likely * scale,
+    high: range.high * scale, cold: range.cold || budget.cold === true,
+  }
+}
+
+/** True for a stamped actual that nothing may replace. */
+export const isFinal = actual => actual !== undefined && actual.provisional !== true
+
+/**
+ * Stores a closed clock item's actual ticks on its work row, beside the
+ * estimate in force. The board is what the retro and the briefs read, and
+ * the clock file can be absent, so the board keeps its own copy. The first
+ * close wins: a second call changes nothing, unless the first was provisional
+ * (closed by completion); then the ticks refresh and the estimate stays.
+ */
+export function stampActual(board, { work, item, goalSpans = [] }) {
+  const row = board.assignments?.[work]
+  if (row === undefined || item?.end === undefined || isFinal(row.actual)) return board
+  const estimate = row.actual === undefined
+    ? estimateOf(row, rangeMultipliers(closedItems(board))) : row.actual.estimate
+  const next = structuredClone(board)
+  next.assignments[work].actual = {
+    ticks: item.ticks, points: item.points, start: item.start.clock, end: item.end.clock,
+    clock_sprint: item.end.sprint, sprint: board.goals?.[row.goal]?.sprint ?? '',
+    estimate, goal_charged_ticks: chargedTicks(goalSpans),
+    ...(item.provisional ? { provisional: true } : {}),
+  }
+  return next
+}
+
+/** TE, sigma, z, the actual over likely ratio and the spread of one closed item. */
+function scoreOf(actual) {
+  const estimate = actual.estimate
+  if (estimate === null || estimate === undefined) return {}
+  const { te, sigma } = pert(estimate.low, estimate.likely, estimate.high)
+  return {
+    te, sigma, z: sigma > 0 ? (actual.points - te) / sigma : null,
+    ratio: actual.points / estimate.likely, spread: sigma / te, cold: estimate.cold,
+  }
+}
+
+/**
+ * The closed items: work rows that carry `actual`, oldest first, each with
+ * its estimate and z-score when it had a budget. Only the newest MAX_CLOSED
+ * are returned.
+ */
+export function closedItems(board) {
+  return Object.entries(board.assignments ?? {})
+    .filter(([, row]) => row.actual !== undefined)
+    .sort(([, a], [, b]) => closeOrder(a.actual, b.actual))
+    .map(([work, row]) => ({
+      work, goal: row.goal, team: row.team, sprint: row.actual.sprint,
+      ticks: row.actual.ticks, points: row.actual.points, estimate: row.actual.estimate,
+      ...scoreOf(row.actual),
+    }))
+    .slice(-MAX_CLOSED)
+}
+
+/** Orders two stamped actuals by the clock position where each closed. */
+function closeOrder(a, b) {
+  const at = actual => [actual.clock_sprint ?? 0, actual.end?.[0] ?? 0, actual.end?.[1] ?? 0]
+  const [x, y] = [at(a), at(b)]
+  return (x[0] - y[0]) || (x[1] - y[1]) || (x[2] - y[2])
+}
+
+/** Done work rows that cannot be measured: no actual ticks, or no estimate. */
+export const unmeasuredCount = board => Object.values(board.assignments ?? {})
+  .filter(row => row.state === 'done' && (row.actual === undefined || row.actual.estimate === null))
+  .length
+
+/** The value at fraction `p` of `values` by linear interpolation (R-7). */
+export function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b)
+  if (sorted.length === 0) return undefined
+  const at = (sorted.length - 1) * p
+  const below = Math.floor(at)
+  const above = Math.min(sorted.length - 1, below + 1)
+  return sorted[below] + (sorted[above] - sorted[below]) * (at - below)
+}
+
+const sourced = ({ have, needs, ...rest }) => ({
+  source: have >= needs ? MEASURED : PLACEHOLDER, needs, have, ...rest,
+})
+const labelled = (value, have) => ({ value, ...sourced(have) })
+
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
+
+/** The record of the capacity meeting `team` held in `sprint`, if any. */
+function capacityOf(board, sprint, team) {
+  return Object.values(board.meetings ?? {}).find(m => m.kind === 'capacity'
+    && m.state === 'held' && m.sprint === sprint && m.team === team)?.record
+}
+
+/** The sprints `team` can measure f on: closed ones, and `current` (its retro runs). */
+function focusSprints(board, team, current) {
+  return Object.entries(board.sprints ?? {})
+    .filter(([id, row]) => (row.status === 'closed' || id === current)
+      && capacityOf(board, id, team)?.raw_points > 0)
+    .map(([id]) => id).slice(-VELOCITY_SPRINTS)
+}
+
+/** True when every goal `team` finished in `sprint` has points: its delivery can be counted. */
+function sized(board, sprint, team) {
+  return (teamIn(board, { sprint, team })?.goals ?? []).map(goal => board.goals[goal])
+    .filter(goal => goal?.state === 'done' && goal.sprint === sprint)
+    .every(goal => goal.points !== undefined)
+}
+
+/**
+ * The focus factor f of `team`: delivered points over raw points R, the mean
+ * of its last three sprints with a capacity record (one is enough). The plan
+ * text divides by capacity points, which already hold f; raw points are used.
+ * A sprint with a done goal that was never sized is left out and counted in
+ * `unsized_sprints`: its delivery would read as too low.
+ */
+export function focusFactor(board, { team, sprint }) {
+  const all = focusSprints(board, team, sprint)
+  const sprints = all.filter(id => sized(board, id, team))
+  const have = { have: sprints.length, needs: 1, unsized_sprints: all.length - sprints.length }
+  if (sprints.length === 0) return labelled(FOCUS_PLACEHOLDER, have)
+  const shares = sprints.map(id =>
+    deliveredPoints(board, id, team) / capacityOf(board, id, team).raw_points)
+  const mean = shares.reduce((sum, share) => sum + share, 0) / shares.length
+  return labelled(clamp(mean, FOCUS_MIN, FOCUS_MAX), have)
+}
+
+/**
+ * The capacity spread sigma_C of `team`: the sample deviation of its last
+ * three velocities, else the placeholder share of `capacity` (null when no
+ * capacity is known). Velocities count closed sprints only, so a sprint whose
+ * retro is running joins at the next one.
+ */
+export function capacitySpread(board, { team, capacity }) {
+  const velocity = velocityOf(board, team)
+  const have = { have: velocity === null ? 0 : VELOCITY_SPRINTS, needs: VELOCITY_SPRINTS }
+  const share = capacity === undefined ? null : SIGMA_C_SHARE * capacity
+  return labelled(velocity === null ? share : velocity.sd, have)
+}
+
+/** The z-scores of the closed items of each sprint with two or more of them. */
+function sprintScores(items) {
+  const bySprint = new Map()
+  for (const item of items) {
+    if (item.z === null || item.z === undefined) continue
+    bySprint.set(item.sprint, [...(bySprint.get(item.sprint) ?? []), item.z])
+  }
+  return [...bySprint.values()].filter(scores => scores.length >= 2)
+}
+
+/**
+ * The correlation rho between the items of one sprint:
+ * sum(S^2 - n) / sum n(n - 1), where S is a sprint's summed z-scores and n
+ * its item count. Kept between 0 and RHO_MAX.
+ */
+export function correlation(items) {
+  const sprints = sprintScores(items)
+  const have = { have: sprints.length, needs: RHO_SPRINTS }
+  if (sprints.length < RHO_SPRINTS) return labelled(RHO_PLACEHOLDER, have)
+  let top = 0
+  let bottom = 0
+  for (const scores of sprints) {
+    const sum = scores.reduce((total, z) => total + z, 0)
+    top += sum ** 2 - scores.length
+    bottom += scores.length * (scores.length - 1)
+  }
+  return labelled(clamp(top / bottom, 0, RHO_MAX), have)
+}
+
+/**
+ * The cold-start multipliers of likely: the 10th and 90th percentile of
+ * actual over likely. A measured pair that does not straddle 1 is rejected
+ * and the placeholders stay.
+ */
+export function rangeMultipliers(items) {
+  const ratios = items.filter(item => item.ratio !== undefined).map(item => item.ratio)
+  const have = { have: ratios.length, needs: ITEMS_NEEDED }
+  const cold = { low: COLD_LOW, high: COLD_HIGH }
+  if (ratios.length < ITEMS_NEEDED) return { ...cold, ...sourced(have) }
+  const low = percentile(ratios, LOW_PERCENTILE)
+  const high = percentile(ratios, HIGH_PERCENTILE)
+  if (!(low > 0 && low < 1 && high > 1)) {
+    return { ...cold, ...sourced(have), source: PLACEHOLDER, rejected: { low, high } }
+  }
+  return { low, high, ...sourced(have) }
+}
+
+/**
+ * The split-or-spike cutoff: the 75th percentile of sigma/TE over closed
+ * items with a given range, never below CUTOFF_FLOOR. Cold-start ranges all
+ * share one spread, so they are left out.
+ */
+export function splitCutoff(items) {
+  const spreads = items.filter(item => item.spread !== undefined && item.cold !== true)
+    .map(item => item.spread)
+  const have = { have: spreads.length, needs: ITEMS_NEEDED }
+  if (spreads.length < ITEMS_NEEDED) return labelled(SPLIT_CUTOFF, have)
+  return labelled(Math.max(CUTOFF_FLOOR, percentile(spreads, CUTOFF_PERCENTILE)), have)
+}
+
+/**
+ * Every measured figure with its label: f per team, the rest over the whole
+ * project. Derived from the board on each call; nothing is stored.
+ * `sprint` names a sprint still open whose retro is running.
+ */
+export function calibrationFor(board, { team, sprint } = {}) {
+  const items = closedItems(board)
+  const capacity = capacityOf(board, sprint, team)?.capacity_points
+  return {
+    f: focusFactor(board, { team, sprint }),
+    sigma_c: capacitySpread(board, { team, capacity }),
+    rho: correlation(items),
+    multipliers: rangeMultipliers(items),
+    split_cutoff: splitCutoff(items),
+    items: items.length,
+    unmeasured: unmeasuredCount(board),
+  }
+}
+
+/**
+ * The closed items of `team` in `sprint` with their z-scores, and those more
+ * than FAR_Z sigmas from the estimate (to re-estimate at refinement).
+ */
+export function sprintScoresOf(board, { team, sprint }) {
+  const items = closedItems(board).filter(item => item.sprint === sprint && item.team === team)
+    .map(({ work, goal, points, te, z }) => ({ work, goal, points, te: te ?? null, z: z ?? null }))
+  const far = items.filter(item => item.z !== null && Math.abs(item.z) > FAR_Z)
+    .map(item => item.work)
+  return { items, far_from_estimate: far }
+}

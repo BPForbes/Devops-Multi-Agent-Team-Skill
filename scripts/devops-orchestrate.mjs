@@ -8,12 +8,16 @@ import {
   BOARD_FILE, OPEN_WORK_STATES, emptyBoard, isFired, mintId, normalizeBoard, successorOf,
 } from './devops-board.mjs'
 import {
-  CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, dueMeetings, initialClock, join, leave,
-  earlyHoldRefusal, markHeld,
-  normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
+  CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, closeItem, dueMeetings,
+  earlyHoldRefusal, initialClock, itemView, join, leave, markHeld, meetingsOf, touch,
+  normalizeClock, positionOf, report, setTurn, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
+import { meetingBrief } from './devops-brief.mjs'
+import {
+  closedItems, isFinal, rangeMultipliers, stampActual,
+} from './devops-calibration.mjs'
 import { capacitySeats } from './devops-capacity.mjs'
-import { GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
+import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
 import {
@@ -291,6 +295,69 @@ export function clockNow(dest) {
 }
 
 /**
+ * Marks `seat` active on the clock (S-23). Written only when the clock was
+ * started here and the mark would move; the dashboard is left alone.
+ */
+export function clockTouch(dest, seat) {
+  const stored = storedClock(dest)
+  if (stored === undefined) return
+  if (touch(stored, seat).agents[seat].active === stored.agents[seat]?.active) return
+  changeFile(dest, CLOCK_FILE, initialClock(),
+    current => ({ value: touch(normalizeClock(current), seat) }))
+}
+
+/** Records a seat's turn opening or closing (see setTurn), once a clock exists. */
+export function clockTurn(dest, seat, turn) {
+  if (storedClock(dest) === undefined) return
+  clockChange(dest, current => ({ value: setTurn(current, seat, turn) }))
+}
+
+/**
+ * Marks a seat active after a word that shows it is not idle. Only a seat
+ * hash is marked, and the mark never fails the word it follows: the word's
+ * own change is already written.
+ */
+function markActive(dest, caller) {
+  if (!isAgentId(caller)) return
+  try {
+    clockTouch(dest, caller)
+  } catch {
+    // A clock that cannot take the mark leaves the word's result as it is.
+  }
+}
+
+/**
+ * Copies a closed clock item's actual ticks onto its work row (S-20). The
+ * clock is read first and the board written after, so the two locks are
+ * never held together. Safe to repeat: the first final close wins. Nothing
+ * happens with no clock file or while the item is open.
+ */
+export function stampClosedWork(dest, work) {
+  const clock = storedClock(dest)
+  const item = clock?.items?.[work]
+  if (item?.end === undefined) return
+  if (isFinal(readBoard(dest).assignments?.[work]?.actual)) return
+  boardChange(dest, board => {
+    const goal = board.assignments?.[work]?.goal
+    const goalSpans = Object.entries(clock.items)
+      .filter(([id]) => board.assignments?.[id]?.goal === goal)
+      .flatMap(([, other]) => other.spans ?? [])
+    return { board: stampActual(board, { work, item: itemView(work, item), goalSpans }) }
+  })
+}
+
+/**
+ * S-20: completing work closes its clock item too, when it has recorded ticks,
+ * then stamps the row. No clock file or no ticks: nothing is recorded.
+ */
+export function closeCompletedWork(dest, work) {
+  if (storedClock(dest)?.items?.[work] !== undefined) {
+    clockChange(dest, current => ({ value: closeItem(current, work) }))
+  }
+  stampClosedWork(dest, work)
+}
+
+/**
  * The refusal for new work while a clock meeting is due that takes `seat`
  * (a coder is not held by a leads-only capacity meeting; with no seat every
  * due meeting counts). Undefined when the clock was never started here (no
@@ -521,12 +588,38 @@ export function capacitySeatsFor(dest, meetingId) {
   const board = readBoard(dest)
   const meeting = board.meetings?.[meetingId]
   if (meeting?.kind !== 'capacity') return undefined
-  const ba = analystFor(board, meeting.team, { loopBa: analystOf(dest) })
-  const lead = leadOf(board, meeting.team)
+  return teamCapacitySeats(dest, board, meeting.team)
+}
+
+/** The seats `team`'s capacity counts, read from the team files; its lead is always one. */
+function teamCapacitySeats(dest, board, team) {
+  const ba = analystFor(board, team, { loopBa: analystOf(dest) })
+  const lead = leadOf(board, team)
   const { seats } = knownSeats(dest, board)
-  const counted = capacitySeats(seats, { team: meeting.team, lead, ba })
+  const counted = capacitySeats(seats, { team, lead, ba })
   return counted.some(seat => seat.agent === lead)
     ? counted : [{ agent: lead, role: 'lead' }, ...counted]
+}
+
+/**
+ * The meeting a brief is for: a board meeting id, a clock meeting id (its
+ * team's open sprint), or a kind and a team (the team's open sprint unless
+ * one is named).
+ */
+function briefTarget(dest, board, { id, kind, team, sprint }) {
+  const onBoard = id === undefined ? undefined : board.meetings?.[id]
+  if (onBoard !== undefined) {
+    return { kind: onBoard.kind, team: onBoard.team, sprint: onBoard.sprint }
+  }
+  const stored = id === undefined ? undefined : storedClock(dest)
+  const row = stored && meetingsOf(stored, clockScope(dest).teams).find(m => m.id === id)
+  need(id === undefined || row !== undefined, `unknown meeting: ${id}`)
+  const where = row ?? { kind, team }
+  const named = where.kind !== undefined && where.team !== undefined
+  need(named, 'name a meeting id, or a kind and a team')
+  const open = sprint ?? boardSprintOf(board, where.team)
+  need(open !== undefined, `team ${where.team} has no open sprint`)
+  return { kind: where.kind, team: where.team, sprint: open }
 }
 
 /** `mayJudge` bound to the seats registered on the project's team boards. */
@@ -853,6 +946,7 @@ const WORDS = {
       const { state, ...rest } = made
       return { value: state, ...rest }
     })
+    if (out.item?.end !== undefined) stampClosedWork(dest, input.work)
     return { ...out, clock: clockNow(dest).text }
   },
   // The person waives a clock meeting, or every due one with "due".
@@ -872,6 +966,14 @@ const WORDS = {
       value: join(current, { teams, meeting: input.meeting, at: now() }).state,
     }))
     return { joined: input.meeting, clock: clockNow(dest).text }
+  },
+  // The brief for one meeting, read-only: nothing is stored or waits on it.
+  'meeting-brief'({ dest, input }) {
+    const board = readBoard(dest)
+    const where = briefTarget(dest, board, input)
+    const lead = where.kind === 'capacity' && leadOf(board, where.team) !== undefined
+    const seats = lead ? teamCapacitySeats(dest, board, where.team) : undefined
+    return meetingBrief(board, { ...where, seats })
   },
   // The derived schedule of the sprint, read-only: nothing is stored for it.
   schedule({ dest }) {
@@ -1057,8 +1159,8 @@ const WORDS = {
     return { work: input.work, budget: out.budget }
   },
   // Read-only: a suggested budget from a likely value and an optional range.
-  'budget-suggest'({ input }) {
-    return suggest(input)
+  'budget-suggest'({ dest, input }) {
+    return suggest(input, rangeMultipliers(closedItems(readBoard(dest))))
   },
   // The stalled goals come from the board the change holds, inside the lock.
   reassign({ dest, input }) {
@@ -1482,6 +1584,12 @@ function workItemInput(word, words) {
   }
 }
 
+/** `meeting-brief ID`, or `meeting-brief KIND TEAM [SPRINT]`. */
+function briefInput([first, team, sprint]) {
+  if (team === undefined) return { id: first }
+  return { kind: first, team, ...(sprint === undefined ? {} : { sprint }) }
+}
+
 /** A comma list typed as one word. */
 const listOf = text => text.split(',').map(part => part.trim()).filter(Boolean)
 
@@ -1509,6 +1617,7 @@ function clockInput(word, words) {
     case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
     case 'schedule-forward':
       return { meeting: first, ...(rest.length > 0 ? { note: rest.join(' ') } : {}) }
+    case 'meeting-brief': return briefInput(words)
     case 'schedule-book': return bookInput(words)
     case 'schedule-hold':
       return { meeting: first, ...(rest[0] ? { attended: listOf(rest[0]) } : {}) }
@@ -1678,6 +1787,7 @@ export function runWord(dest, word, input = {}, { roots, person = false } = {}) 
       person, loopBa: analystOf(dest), mayJudge: judgeFor(dest),
     })
     const result = run({ dest, roots, input: { ...input, granted: role } })
+    if (ACTIVITY_WORDS.includes(wordOf(word))) markActive(dest, caller)
     recordLog(dest, { word, caller, ok: true })
     return result
   } catch (error) {

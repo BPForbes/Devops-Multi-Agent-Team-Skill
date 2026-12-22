@@ -77,7 +77,9 @@ The lead also:
   hour), and the retro on day 10 after the joint review. Hold each with
   `meeting_hold`; the clock does not move past a due meeting until it is held
   or the person waives it (`/devops clock-waive`). Quote `clock_status` for the
-  day; never state one yourself.
+  day; never state one yourself. Before a meeting, read `meeting_brief` (by
+  the meeting's id, or its kind and the team): it gives the numbers that
+  meeting works with and changes nothing.
 - **Answers for the client's vision.** The lead is held responsible for
   delivering it through this team's goals, and for the team's overruns and
   stalls.

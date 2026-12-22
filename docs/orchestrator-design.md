@@ -1214,7 +1214,15 @@ nothing, or leaves persistence to the caller.
   `clock_report`). The prompt hook runs `devops-clock-line.mjs`, which prints
   `clockLine` of the same view.
 - `devops-effort.mjs`: agent active time and tokens read from a session
-  transcript, and the rolling observed ratio (calibration only).
+  transcript, and the rolling observed ratio (calibration only). Its `hook`
+  command takes a Stop or SubagentStop hook input and appends one record
+  (tokens and active time since the session's last record) to
+  `.devops/effort.jsonl`.
+- `devops-calibration.mjs`: each closed item's actual ticks beside its
+  estimate, and the figures a retro measures from closed work (f, sigma_C,
+  rho, range multipliers, split cutoff), each labelled placeholder or
+  measured. Derived from the board on every call.
+- `devops-brief.mjs`: the read-only `meeting_brief` for each meeting kind.
 - `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).
 
 ## 16.29 Comments moved out of hooks

@@ -69,8 +69,9 @@ tick 1 and its daily at tick 17, so meetings already held keep their ids.
 and keep working through its 4 ticks (lead 268 working ticks a sprint,
 coder 272). `meeting_hold` stores a record the server computes from the
 team file seats, never typed by the lead: each seat's working ticks, raw
-points R (ticks over 8), the focus factor f (0.8, a placeholder until
-measured), capacity C = f x R, sigma_C (10% of C, placeholder), velocity
+points R (ticks over 8), the focus factor f (0.8 until a retro measures
+it), capacity C = f x R, sigma_C (10% of C until three velocities exist,
+then their sample deviation), velocity
 (mean and sample sd of the last 3 closed sprints, once there are 3) and
 `plan_points` = the smaller of C and the mean velocity. The BA floats
 between teams and is not counted in C; a BA wanted by several teams at
@@ -87,7 +88,9 @@ goal's refined points. `commit.budgets` gives each goal its 85% budget
 (`capacityFor` over its range, in points and ticks), the corner floor, the
 efficiency of the next point (1 at the most a point can buy, 0.5 at the
 buffer limit) and `buffer_limit`, past which each point buys under half the
-best gain. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
+best gain. The capacity brief lists `oversized`: goals whose 85% budget is
+more than one coder can do in a sprint (272 ticks, 34 points), to split or
+spike. The maths is `scripts/devops-confidence.mjs` (the PERT confidence
 tab of the plan).
 
 **Log, then attend.** While a meeting that takes a seat is due, that seat's
@@ -97,8 +100,60 @@ stays open so the day 10 review never deadlocks. The gate keys on the
 bound seat; an unbound server counts every due meeting. `clock_status`
 lists each due meeting's items of concern: blockers and work done since the
 last daily, unsized and split-or-spike goals for refinement (an item whose
-range has sigma/TE above 0.35 is flagged), done goals for the review and
-retro. The clock stores who attended each meeting, by hash.
+range has sigma/TE above the split cutoff is flagged), done goals for the
+review, and for the retro the team's closed items with their z-scores. The
+clock stores who attended each meeting, by hash.
+
+**Brief.** `meeting_brief` (read-only) gives the lead the numbers for one
+meeting: its items of concern and, by kind, the capacity preview, the
+candidate goals with a suggested budget each, work over budget, the split
+cutoff, or the measured figures. It takes a meeting id (board or clock), or
+a kind and a team. It changes nothing and no tool waits on it.
+
+**Actual against estimate.** When a seat reports a work item done on the
+clock, the item's actual ticks are stored on its work row beside the
+estimate in force (the first close wins). `work_complete` also closes an
+item that has recorded ticks, at its last tick and adding none; ticks
+reported after that (deferred ones) still count, until a `done` report
+makes the close final. An item with no recorded tick gets no actual. A
+budget with no range takes the measured multipliers once they exist. An
+item with a budget gets a z-score: (actual points - TE) / sigma. The
+dashboard lists the newest closed items.
+
+**What a retro measures.** Each figure stays a placeholder until closed
+work can replace it, and is labelled `placeholder` or `measured` with what
+it needs and has:
+
+| Figure | Placeholder | Measured from | Needs |
+| --- | --- | --- | --- |
+| Focus factor f (per team) | 0.8 | delivered points over raw points R, mean of the last 3 sprints | 1 sprint with a capacity record |
+| sigma_C (per team) | 10% of C | sample deviation of the last 3 velocities | 3 closed sprints |
+| rho | 0.3 | sum(S^2 - n) / sum n(n - 1) over sprints, S the summed z-scores of a sprint's n items | 3 sprints with 2 items or more |
+| Range multipliers | 0.7 and 1.75 | 10th and 90th percentile of actual over likely | 8 closed items |
+| Split cutoff | 0.35 | 75th percentile of sigma/TE, at least 0.25 | 8 closed items with a given range |
+
+The retro record stores them (`measured`) with the team's per-item
+z-scores and the items more than 2 sigmas from their estimate. Capacity,
+planning, refinement and new budgets read the measured values once they
+exist. rho is reported; the commit chance does not use it yet.
+
+**Idle seats.** A seat is listed for firing when it held the clock for 3
+ticks and showed no activity for as long. Logging or finishing work,
+comments, threads and hand-offs each mark the seat active, so a seat that
+is asking or circling back is not idle. A bound seat (`DEVOPS_SEAT`) also
+renews its mark with any tool call in its session (`PostToolUse`) and any
+write tool of the server (read-only tools write nothing), so a long turn of
+work is not idle. The stop hook renews
+it too: each turn a seat ends (`Stop`, `SubagentStop`) marks it and records
+its tokens and active time in `.devops/effort.jsonl`. A seat that only
+reasons is covered by its open turn: `UserPromptSubmit` and `SubagentStart`
+open one, `Stop`, `SubagentStop`, `StopFailure` and `SessionEnd` close it.
+While a turn is open the seat may be silent for 12 ticks, not 3; the bound
+frees the clock from a turn that crashed or was interrupted.
+The clock only lists the seat, with the payload (`seat`, `kind`,
+`reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
+logs the fired seat, its team, its replacement (same role) and the work
+handed off.
 
 **Holding early.** `meeting_hold` may hold a meeting before it is due only
 when each attendee with open work has logged every tick up to its start (ticks

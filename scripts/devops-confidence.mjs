@@ -77,14 +77,20 @@ export function checkRange({ low, likely, high }) {
   need(likely <= high, 'likely is at most high')
 }
 
-/** The range given, or the cold-start placeholders around `likely` with `cold: true`. */
-export function rangeOf({ low, likely, high }) {
+const COLD = Object.freeze({ low: COLD_LOW, high: COLD_HIGH })
+
+/**
+ * The range given, or the cold-start range around `likely` with `cold: true`.
+ * `multipliers` ({ low, high }) are the measured ones once enough items have
+ * closed, else the placeholders.
+ */
+export function rangeOf({ low, likely, high }, multipliers = COLD) {
   checkRange({ low, likely, high })
   if (low !== undefined) return { low, likely, high, cold: false }
   const floor = 1 / SCALE
   return {
-    low: Math.max(floor, roundTo(likely * COLD_LOW)), likely, high: roundTo(likely * COLD_HIGH),
-    cold: true,
+    low: Math.max(floor, roundTo(likely * multipliers.low)), likely,
+    high: Math.max(likely, roundTo(likely * multipliers.high)), cold: true,
   }
 }
 
@@ -101,9 +107,10 @@ const pointsOf = (amount, unit) => (unit === 'hours'
   ? ceilTo(amount * ticksPerHour() / CLOCK_CONFIG.ticksPerPoint) : amount)
 
 /** A suggested budget for a likely value, with the cold start when no range is given. */
-export function suggest({ likely, low, high, confidence = DEFAULT_CONFIDENCE, unit = 'points' }) {
+export function suggest(args, multipliers) {
+  const { likely, low, high, confidence = DEFAULT_CONFIDENCE, unit = 'points' } = args
   need(CONFIDENCE_UNITS.includes(unit), `a budget is counted in ${CONFIDENCE_UNITS.join(' or ')}`)
-  const range = rangeOf({ low, likely, high })
+  const range = rangeOf({ low, likely, high }, multipliers)
   const amount = ceilTo(budgetAt(range, confidence))
   // `confidence` stays the one asked for, which work_budget can store.
   const reached = range.low === range.high ? 1 : confidence
