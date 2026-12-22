@@ -67,7 +67,7 @@ interface Setup {
   echoArgv?: boolean
   security?: string; git?: Record<string, string | undefined>; cwd?: string | null
   runs?: string[][]
-  envs?: Array<{ argv: string[]; env?: Record<string, string> }>
+  envs?: Array<{ argv: string[]; env?: Record<string, string>; timeoutMs?: number }>
   chainRefuses?: string
   chainWaiting?: string
   gate?: string
@@ -108,11 +108,11 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
   on('command.register', () => ({ value: { command: 'devops' } }))
   on('tool.register', () => ({ value: { tool: 'mcp__devops-multi-agent-team__devops_brief' } }))
   on('ui.status', () => ({ value: undefined }))
-  type Run = { argv?: string[]; init?: { env?: Record<string, string> } }
+  type Run = { argv?: string[]; init?: { env?: Record<string, string>; timeoutMs?: number } }
   on('process.run', (_: unknown, e: Run) => {
     const argv = e.argv ?? []
     runs?.push(argv)
-    setup.envs?.push({ argv, env: e.init?.env })
+    setup.envs?.push({ argv, env: e.init?.env, timeoutMs: e.init?.timeoutMs })
     if (argv[0] === 'git') return { value: fakeGit(argv, git) }
     if (argv.some(a => a.endsWith('devops-orchestrate.mjs')) && argv[2] === 'publication') {
       const stdout = gate === undefined ? undefined : `${gate}\n`
@@ -2126,4 +2126,17 @@ test('/devops setup claude runs the whole setup and lists its steps', async ($, 
   expect(ran).toContain('--plugin')
   expect(ran.join(' ')).toContain('--budget 10')
   expect(out.text).toContain('made 4 teams')
+})
+
+test('/devops setup passes --budget=N and gives the script two minutes', async ($, on) => {
+  const envs: Array<{ argv: string[]; timeoutMs?: number }> = []
+  engine(on, undefined, { envs, setupOut: SETUP_REPORT })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await $.command.run({
+    command: 'devops', args: 'setup claude --budget=10', origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 100 },
+  })
+  const ran = envs.find(run => run.argv[2] === 'setup')
+  expect(ran?.argv).toContain('--budget=10')
+  expect(ran?.timeoutMs).toBe(120000)
 })

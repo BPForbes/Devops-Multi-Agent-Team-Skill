@@ -690,6 +690,12 @@ export function deliverModule(dest, roots, { work, module }) {
   return deliver(dest, roots, { work, row, slice: { job: row.job, unknown: [], entries: [entry] } })
 }
 
+/** setup's Business Analyst, or the seat that replaced it once it was fired. */
+const standingAnalyst = board => {
+  const ba = board.project?.ba
+  return ba === undefined ? undefined : successorOf(board, ba)
+}
+
 /** The Business Analyst of the loop, or of the draft before it. */
 /** The loop's Business Analyst, or the seat that replaced it once it was fired. */
 export const analystOf = dest => {
@@ -1392,7 +1398,7 @@ const WORDS = {
       if (current !== null && (current.state !== 'steering' || !input.replace)) {
         throw new Error(`a draft is already ${current.state}; pass replace while it is steering`)
       }
-      const ba = input.ba ?? readBoard(dest).project?.ba
+      const ba = input.ba ?? standingAnalyst(readBoard(dest))
       const drafted = draftAutopilot(map, {
         title: input.title, tasks: input.tasks, weeks: input.weeks, ba, mapStale, waivers,
       })

@@ -712,7 +712,8 @@ function installAndProvision(args) {
     skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }),
     force: optionalBool(args, 'force', false), dryRun,
   })
-  return { ...report, project: provision(dest, { budget: args.budget, dryRun, roots }) }
+  const options = { budget: args.budget, dryRun, roots, languages: report.languages }
+  return { ...report, project: provision(dest, options) }
 }
 
 /** The tool registry; exported so a test can add a tool that fails in an unusual way. */

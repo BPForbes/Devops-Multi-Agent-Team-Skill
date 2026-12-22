@@ -10,19 +10,37 @@ export const WHOLE_PROJECT = 'project'
 const JUDGE_TEAMS = Object.freeze({ R1: 'reviewer', Q1: 'qa', S1: 'security' })
 const AUTHOR_JOBS = Object.freeze(['coder', 'researcher'])
 
-/** The parts of the code that get a team: most files first, then by name. */
-export function codeParts(map) {
+/** Every part of the code: most files first, then by name. */
+export function rankedParts(map) {
   const sized = Object.entries(map?.modules ?? {})
     .map(([name, module]) => ({ name, files: module.files?.length ?? 0 }))
     .filter(part => part.files > 0)
   if (sized.length === 0) return [WHOLE_PROJECT]
   return sized.sort((a, b) => b.files - a.files || a.name.localeCompare(b.name))
-    .slice(0, MAX_STANDING).map(part => part.name)
+    .map(part => part.name)
 }
+
+/** The parts of the code that get a team. */
+export const codeParts = map => rankedParts(map).slice(0, MAX_STANDING)
 
 export const standingCarry = board => board?.project?.teams ?? {}
 
 export const standingTeamIds = board => Object.values(standingCarry(board)).map(t => t.team)
+
+/** A project that had no code hands its one team to the first real part with none. */
+export function handOverWhole(teams, parts) {
+  const { [WHOLE_PROJECT]: whole, ...rest } = teams
+  const heir = parts.find(part => rest[part] === undefined)
+  if (whole === undefined || heir === undefined || parts.includes(WHOLE_PROJECT)) return teams
+  return { ...rest, [heir]: { ...whole, module: heir } }
+}
+
+/** The board with that hand-over made among its standing teams. */
+export function handOverStanding(board, parts) {
+  if (board.project?.teams === undefined) return board
+  const teams = handOverWhole(board.project.teams, parts)
+  return { ...board, project: { ...board.project, teams } }
+}
 
 function takenIds(board) {
   const rows = Object.values(board.allocations).flatMap(a => a.teams ?? [])
@@ -63,7 +81,7 @@ function wantedTeams(teams, parts) {
 /** Records a team for each part and each judging job that has none; keeps the rest. */
 export function addStanding(board, { parts, mint }) {
   const next = structuredClone(normalizeBoard(board))
-  const teams = { ...standingCarry(next) }
+  const teams = { ...handOverWhole(standingCarry(next), parts) }
   const nextId = minter(next, mint)
   const ba = next.project?.ba ?? nextId('agent')
   const wanted = wantedTeams(teams, parts)
@@ -81,7 +99,7 @@ function pointsOf(team, perSeat) {
 
 /** Refuses a per-seat budget that is given and is not a number above 0. */
 export function checkBudget(perSeat) {
-  if (perSeat !== undefined && !(typeof perSeat === 'number' && perSeat > 0)) {
+  if (perSeat !== undefined && !(Number.isFinite(perSeat) && perSeat > 0)) {
     throw new Error('--budget is a number above 0: the points a seat may plan in a sprint')
   }
 }

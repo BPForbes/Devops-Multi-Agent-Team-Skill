@@ -84,3 +84,30 @@ test('a draft with no ba takes the project\'s analyst', () => {
   assert.equal(drafted.ba, JSON.parse(fs.readFileSync(
     path.join(dir, BOARD_FILE), 'utf8')).project.ba)
 })
+
+test('the team of a project that had no code carries on once there is code', () => {
+  const board = standing(['project'])
+  const { project } = board.project.teams
+  const mint = laterMint()
+  const first = allocate(board, draftOf([{ title: 'write the first page' }], NO_CODE), { mint })
+  const second = allocate(first.board, draftOf([taskIn('src')]), { carry: first.carry, mint })
+  assert.equal(second.carry.src.team, project.team)
+  assert.equal(second.carry.project, undefined)
+  assert.equal(second.board.project.teams.src.team, project.team)
+  assert.equal(second.board.project.teams.project, undefined)
+  assert.ok(second.teamUpdates.some(update => update.team === project.team))
+})
+
+test('a fired analyst\'s replacement is the one a later draft takes', () => {
+  const dir = tempDir('devops-standing-', { real: true })
+  fs.mkdirSync(path.join(dir, 'src'))
+  fs.writeFileSync(path.join(dir, 'src/a.js'), 'export const a = 1\n')
+  provision(dir)
+  const file = path.join(dir, BOARD_FILE)
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  board.fired = { [board.project.ba]: { replacement: 'agent-abcdef' } }
+  fs.writeFileSync(file, JSON.stringify(board))
+  const drafted = runWord(dir, 'draft',
+    { caller: 'orchestration', title: 'Sprint 1', tasks: [taskIn('src')] })
+  assert.equal(drafted.ba, 'agent-abcdef')
+})
