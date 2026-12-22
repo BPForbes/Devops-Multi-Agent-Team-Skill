@@ -199,8 +199,9 @@ decides or signs its own work. The refusal names this word.
 - Seats are known from the team boards (`.devops/teams/*.json`); team leads
   are never lent. A seat with no recorded team can be lent a researcher or
   coder job (it joins the goal's building team), never a judging job.
-- Lending runs only from orchestration's `loop-advance`, never from
-  `loop-sign`, and at most 4 seats per advance; the rest wait for the next.
+- Orchestration's `loop-advance` lends at most 4 seats per advance and the
+  rest wait for the next; `duty` with `assign` lends every idle seat at once.
+  `loop-sign` lends none.
 - A loan is temporary. When its work is done or released, the seat returns to
   the role it came from. A loan never promotes a seat.
 - A seat is promoted along researcher, coder, reviewer, QA, security only when

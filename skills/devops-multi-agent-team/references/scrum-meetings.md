@@ -195,7 +195,7 @@ exist. Once rho is measured, the commit chance uses it: the items' variance
 is (1 - rho) * sum(sigma^2) + rho * (sum sigma)^2. Until then no correlation
 is applied.
 
-**Idle seats.** A seat is listed for firing when it held the clock for 3
+**Idle seats.** A seat is fired when it held the clock for 3
 ticks and showed no activity for as long. Logging or finishing work,
 comments, threads and hand-offs each mark the seat active, so a seat that
 is asking or circling back is not idle. A bound seat (`DEVOPS_SEAT`) also
@@ -208,10 +208,9 @@ reasons is covered by its open turn: `UserPromptSubmit` and `SubagentStart`
 open one, `Stop`, `SubagentStop`, `StopFailure` and `SessionEnd` close it.
 While a turn is open the seat may be silent for 12 ticks, not 3; the bound
 frees the clock from a turn that crashed or was interrupted.
-The clock only lists the seat, with the payload (`seat`, `kind`,
-`reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
-logs the fired seat, its team, its replacement (same role) and the work
-handed off.
+`clock_advance` lists the seat in `delayed` and fires it in the same step (see
+The shared clock); the dashboard logs the fired seat, its team, its replacement
+(same role) and the work handed off.
 
 **Holding early.** `meeting_hold` may hold a meeting before it is due only
 when each attendee with open work has logged every tick up to its start (ticks
