@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { movedTeam, normalizeBoard } from './devops-board.mjs'
+import { standingTeamIds } from './devops-project.mjs'
 import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
 import { need, projectPath } from './devops-store.mjs'
 import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.mjs'
@@ -29,9 +30,10 @@ function teamFiles(dest) {
 /** The job a seat is registered for: the first of its roles that is a job (researcher, coder, ...). */
 export const jobOfSeat = seat => seat.roles.find(isJob)
 
-/** The team hashes the sprint allocations name. */
-export const allocatedTeams = board => new Set(Object.values(board?.allocations ?? {})
-  .flatMap(allocation => (allocation.teams ?? []).map(row => row.team)))
+/** The team hashes the sprint allocations and the standing teams name. */
+export const allocatedTeams = board => new Set([...Object.values(board?.allocations ?? {})
+  .flatMap(allocation => (allocation.teams ?? []).map(row => row.team)),
+...standingTeamIds(board)])
 
 /** The reason a team file is not read, or undefined when it may be. */
 function refusal({ team }, allocated) {
