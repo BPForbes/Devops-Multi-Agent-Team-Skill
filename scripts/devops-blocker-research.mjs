@@ -1,6 +1,7 @@
 // The temporary research on a blocker: search the mind map, the documents,
 // the client's wishes and the board, then try the finds one at a time.
 // Pure rules; the words persist them and supply the readers.
+import { ACTIVE, openBlocker } from './devops-blockers.mjs'
 import { need } from './devops-store.mjs'
 
 /** The places searched, in this order. */
@@ -9,7 +10,6 @@ export const MAX_SOLUTIONS = 5
 const SNIPPET = 200
 const RESULTS = Object.freeze(['worked', 'failed'])
 
-const OPEN = new Set(['noted', 'raised'])
 const clip = text => String(text).replace(/\s+/g, ' ').trim().slice(0, SNIPPET)
 
 /**
@@ -18,7 +18,7 @@ const clip = text => String(text).replace(/\s+/g, ' ').trim().slice(0, SNIPPET)
  * each tagged with where it came from; none found is an empty list.
  */
 export function researchBlocker(blocker, readers) {
-  need(OPEN.has(blocker?.state), 'research needs an open blocker')
+  need(ACTIVE.has(blocker?.state), 'research needs an open blocker')
   const seen = new Set()
   const solutions = []
   const sources = RESEARCH_SOURCES.map(source => {
@@ -31,12 +31,6 @@ export function researchBlocker(blocker, readers) {
     return { source, hits: hits.length }
   })
   return { sources, solutions, none: solutions.length === 0 }
-}
-
-const openBlocker = (state, id) => {
-  const blocker = state.blockers[id]
-  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
-  return blocker
 }
 
 const withBlocker = (state, blocker) => ({

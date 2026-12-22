@@ -3,7 +3,7 @@
 // reuse publicationReady.
 import fs from 'node:fs'
 
-import { isMain } from './devops-main.mjs'
+import { isMain, parseInput } from './devops-main.mjs'
 import { publicationReady } from './devops-loop.mjs'
 import { checksNow, readBoard, readLoop } from './devops-orchestrate.mjs'
 import { publicationOf } from './devops-publication.mjs'
@@ -12,15 +12,6 @@ const BLOCK = 2
 const PUSH_WORD = /(?:^|[^\w.])(?:push|send-pack)(?![\w.-])/
 
 const namesPush = text => PUSH_WORD.test(String(text ?? '').replace(/[\\'"]/g, ''))
-
-function parseInput(text) {
-  try {
-    const value = JSON.parse(text)
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
-  } catch {
-    return undefined
-  }
-}
 
 function destOf(input) {
   return input?.cwd ?? input?.workspace_roots?.[0] ?? process.env.CLAUDE_PROJECT_DIR

@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { SEAT, TEAM, makeProject } from './devops-acceptance-fixture.mjs'
+import {
+  LEAD_AND_CODER as SEATS, SEAT, TEAM, seededBoard as seeded, withOpenWork,
+} from './devops-acceptance-fixture.mjs'
 import { meetingBrief, replanWidest, stopOf, widestOpenItem } from './devops-brief.mjs'
 import { commitChance, goalBudget, pert } from './devops-capacity.mjs'
 import { boxOf, capacityFor, mvtPoint, rangeOf } from './devops-confidence.mjs'
 import { MEETING_KINDS } from './devops-scrum.mjs'
 import { readBoard } from './devops-orchestrate.mjs'
-
-/** The seeded project's board and the sprint TEAM is allocated to. */
-function seeded() {
-  const board = readBoard(makeProject().dest)
-  const sprint = Object.keys(board.allocations)[0]
-  return { board, sprint }
-}
-
-const SEATS = [{ agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'coder' }]
 
 const FIELDS = {
   capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
@@ -92,18 +85,9 @@ const ITEMS = [
 ]
 const MEASURED_RHO = 0.95
 
-/** Opens one budgeted work row per range on TEAM and holds a capacity record of K points. */
-function withOpenWork(board, sprint, k, ranges) {
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.meetings = { m1: { kind: 'capacity', state: 'held', sprint, team: TEAM,
-    record: { raw_points: k, plan_points: k, sigma_c: 0 } } }
-  board.assignments = Object.fromEntries(ranges.map((budget, i) => [`w${i}`,
-    { goal, team: TEAM, state: 'accepted', budget: { unit: 'points', ...budget } }]))
-}
-
 test('the daily brief has no chance with no sized open work', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, [])
+  withOpenWork(board, { sprint, k: 16, ranges: [] })
   assert.equal(meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish, null)
 })
 
@@ -112,7 +96,7 @@ const dailyChance = (board, sprint, seats) =>
 
 test('the daily chance is phi of (K - R) over the spread, with rho 0 until measured', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS }).pr_fits * 100
   const got = dailyChance(board, sprint)
   assert.ok(Math.abs(got - want) < 0.05, `${got} vs ${want}`)
@@ -121,7 +105,7 @@ test('the daily chance is phi of (K - R) over the spread, with rho 0 until measu
 
 test('the daily chance takes the measured rho once 3 sprints with 2 items measure it', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const estimate = { low: 2, likely: 3, high: 5, cold: false }
   for (const id of ['s1', 's2', 's3']) {
     for (const n of [1, 2]) {
@@ -135,7 +119,7 @@ test('the daily chance takes the measured rho once 3 sprints with 2 items measur
 
 test('the daily chance falls back to the capacity preview, and is null with neither', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   board.meetings = {}
   assert.equal(dailyChance(board, sprint), null, 'no record and no seats')
   const preview = meetingBrief(board, { kind: 'capacity', sprint, team: TEAM, seats: SEATS })
@@ -243,7 +227,7 @@ test('the review brief lists every team closed items of the sprint, each with it
 
 test('the daily brief returns finish with its Z beside the percent', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
   const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
   assert.equal(brief.finish.percent, brief.chance_to_finish)
@@ -269,7 +253,7 @@ test('a review band changes at one sigma, not two: 1.5 needs attention, -1.5 goe
 
 test('the daily chance is rounded to one decimal: not the raw value, not a whole number', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const raw = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS }).pr_fits * 100
   const got = dailyChance(board, sprint)
   assert.equal(got, Math.round(raw * 10) / 10)
@@ -360,7 +344,7 @@ test('S-62: only open work rows count toward the set budget', () => {
 
 /** A held capacity record of one coder with focus 0.8, as the capacity meeting stores it. */
 function withSeatRecord(board, sprint) {
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   board.meetings.m1.record = { raw_points: 34, plan_points: 16, sigma_c: 0, f: 0.8,
     seats: [{ agent: SEAT.coder, role: 'coder' }] }
 }
@@ -438,7 +422,7 @@ test('S-60: a record with no f falls back to points, never NaN', () => {
 
 test('S-70: the daily brief gives the same chance as the engine', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
   const want = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
   assert.ok(Math.abs(brief.chance_to_finish - want.pr_fits * 100) < 0.05)
@@ -447,7 +431,7 @@ test('S-70: the daily brief gives the same chance as the engine', () => {
 
 test('S-70: a daily whose chance fell names the widest open item', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const widest = ITEMS
     .map((item, i) => ({ i, sigma: pert(item.low, item.likely, item.high).sigma }))
     .sort((a, b) => b.sigma - a.sigma)[0]
@@ -462,7 +446,7 @@ test('S-70: a daily whose chance fell names the widest open item', () => {
 
 test('S-70: a daily whose chance did not fall names no item', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { sprint, k: 16, ranges: ITEMS })
   const chance = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   const held = replanWidest(board, { sprint, team: TEAM, previous: chance - 1 })
   assert.equal(held.fell, false)
@@ -471,7 +455,7 @@ test('S-70: a daily whose chance did not fall names no item', () => {
 
 test('S-70: with no previous chance, below the commit confidence still re-plans', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 8, ITEMS)
+  withOpenWork(board, { sprint, k: 8, ranges: ITEMS })
   const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
   assert.ok(brief.chance_to_finish < 85)
   const held = replanWidest(board, { sprint, team: TEAM, brief })
@@ -481,7 +465,7 @@ test('S-70: with no previous chance, below the commit confidence still re-plans'
 
 test('S-70: no sized open work names nothing to re-plan', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, [])
+  withOpenWork(board, { sprint, k: 16, ranges: [] })
   assert.equal(widestOpenItem(board, { team: TEAM }), null)
   const held = replanWidest(board, { sprint, team: TEAM, previous: 90 })
   assert.equal(held.item, null)

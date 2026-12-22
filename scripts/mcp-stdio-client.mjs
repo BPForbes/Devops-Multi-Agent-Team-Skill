@@ -6,7 +6,7 @@ export const KILL_GRACE_MS = 2000
 export const SHOWN_CHARS = 120
 
 /** Newline-delimited JSON-RPC over a child's stdio: requests by id, replies matched back. */
-function rpcChannel(child, replyTimeoutMs) {
+export function rpcChannel(child, replyTimeoutMs) {
   const waiting = new Map()
   const timers = new Set()
   let buffer = ''

@@ -69,7 +69,9 @@ import {
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
-import { isActivity, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
+import {
+  BOARD_WORD_TOOLS, isActivity, waitsForMeeting,
+} from '../scripts/devops-meeting-gate.mjs'
 import {
   addVisionNote, forwardDeadlock, raiseDeadlock, resolveDeadlock, stalledGoals, teamOfGoal,
 } from '../scripts/devops-vision.mjs'
@@ -224,10 +226,7 @@ const NEW_TOOLS = new Set([
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
   'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
-  'board_story_enter', 'board_story_import', 'board_story_plan', 'board_story_issue',
-  'board_story_resource', 'board_story_criterion',
-  'idea_raise', 'idea_lead_decide', 'idea_ba_decide', 'client_message', 'client_message_step',
-  'staffing_plan',
+  ...BOARD_WORD_TOOLS,
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */
@@ -417,6 +416,14 @@ const ADVICE_OPTIONS = 5
 const dest = { type: 'string', description: 'Project folder. Defaults to the first folder the client opened (or DEVOPS_MCP_ROOTS).' }
 const langs = { description: '"auto" (detect) or a list of language ids from list_languages. Layers do not restrict: any id works anywhere.', anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string' } }] }
 const svcs = { description: '"auto" (detect), "none", or a list of service ids from list_services (docker, ollama, aws, ...).', anyOf: [{ type: 'string', enum: ['auto', 'none'] }, { type: 'array', items: { type: 'string' } }] }
+
+/** The input of a tool a seat calls on one work item. */
+const seatWorkSchema = {
+  type: 'object',
+  properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
+  required: ['caller', 'work'],
+  additionalProperties: false,
+}
 
 const GOAL_STATE = {
   type: 'string', enum: ['backlog', 'ready', 'in_progress', 'review', 'qa', 'security', 'done'],
@@ -2954,12 +2961,7 @@ export const TOOLS = [
       'Ask again for the ACK of an unanswered SYN on work item `work`, within the retry limit;',
       'past it the exchange is closed as unanswered and reported.',
     ].join(' '),
-    inputSchema: {
-      type: 'object',
-      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
-      required: ['caller', 'work'],
-      additionalProperties: false,
-    },
+    inputSchema: seatWorkSchema,
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'pass-retry', claimed(args)),
   }),
@@ -2992,12 +2994,7 @@ export const TOOLS = [
       'The Business Analyst marks the blocker of work item `work` as one that concerns the',
       'client. Only a marked blocker may be parked for the client.',
     ].join(' '),
-    inputSchema: {
-      type: 'object',
-      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
-      required: ['caller', 'work'],
-      additionalProperties: false,
-    },
+    inputSchema: seatWorkSchema,
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-concern', claimed(args)),
   }),
@@ -3032,12 +3029,7 @@ export const TOOLS = [
       '.devops/advisor.json, a brief of ids and results and `next`: the asking seat',
       'consults the advisor itself, for options only. A second consult is refused.',
     ].join(' '),
-    inputSchema: {
-      type: 'object',
-      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
-      required: ['caller', 'work'],
-      additionalProperties: false,
-    },
+    inputSchema: seatWorkSchema,
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-consult', claimed(args)),
   }),
@@ -3084,12 +3076,7 @@ export const TOOLS = [
       'The lead takes a noted blocker marked severe the same day, before the daily. A blocker',
       'not marked severe waits for the daily.',
     ].join(' '),
-    inputSchema: {
-      type: 'object',
-      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
-      required: ['caller', 'work'],
-      additionalProperties: false,
-    },
+    inputSchema: seatWorkSchema,
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-pass', claimed(args)),
   }),
@@ -3101,12 +3088,7 @@ export const TOOLS = [
       'the mind map, the documents, the client\'s wishes and the board, and returns solutions',
       'or none. The list is stored on the blocker.',
     ].join(' '),
-    inputSchema: {
-      type: 'object',
-      properties: { dest, caller: { type: 'string' }, work: { type: 'string' } },
-      required: ['caller', 'work'],
-      additionalProperties: false,
-    },
+    inputSchema: seatWorkSchema,
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.runWord(projectDir(args), 'blocker-research', claimed(args)),
   }),

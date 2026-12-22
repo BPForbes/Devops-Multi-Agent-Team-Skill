@@ -10,6 +10,7 @@ import { tempDir } from '../scripts/devops-test-tmp.mjs'
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 // Loading the server registers the formats its tools declare.
 import './server.mjs'
+import { recording } from './mcp-test-client.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import {
@@ -27,10 +28,6 @@ function tmp(files = {}) {
   }
   return dir
 }
-
-/** Forwards the shape recording switch to the server child. */
-const recording = () => (process.env.DEVOPS_RECORD_SHAPES
-  ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
 
 function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = {}) {
   const child = spawn(process.execPath, [SERVER], {

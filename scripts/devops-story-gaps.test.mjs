@@ -11,20 +11,13 @@ import { meetingBrief } from './devops-brief.mjs'
 import { runWord, stampClosedWork } from './devops-orchestrate.mjs'
 import { roleEntry } from './devops-roles.mjs'
 import { spentTicks } from './devops-run-budget.mjs'
-import { tempDir } from './devops-test-tmp.mjs'
+import { put, readJson, tempDir } from './devops-test-tmp.mjs'
 import { boxOf, goalBudget, mvtPoint } from './math-engine/index.mjs'
 
 const CODER = 'agent-0a0a0a'
 const BA = 'agent-0d0d0d'
 const TEAM = 'team-1a2b3c'
 const GOAL = 'goal-3c9e41'
-
-function put(dest, rel, value) {
-  fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
-  fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
-}
-
-const readJson = (dest, rel) => JSON.parse(fs.readFileSync(path.join(dest, rel), 'utf8'))
 
 const goals = { [GOAL]: { title: 'Slugs', state: 'in_progress', history: [] } }
 const row = agent => ({ goal: GOAL, agent, job: 'coder', state: 'accepted', team: TEAM })

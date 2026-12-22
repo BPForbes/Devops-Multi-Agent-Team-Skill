@@ -5,7 +5,7 @@ import {
 } from './devops-board.mjs'
 import { openSideWork } from './devops-idle.mjs'
 import {
-  bufferPlan, effortByJob, hundredths, percentOf, refineFirst, simulatedCommit, spreadFigures,
+  bufferPlan, effortByJob, percentOf, refineFirst, simulatedCommit, spreadFigures,
 } from './devops-forecast.mjs'
 import { isCrossTeam, isLend } from './devops-handoff.mjs'
 import { gates, handoffRange, receivingEstimate } from './devops-receive.mjs'
@@ -17,7 +17,7 @@ import {
   farFromPeers, focusFactor, gateCost, goalBudget, isFlat, itemEstimate, measuredRho,
   mvtPoint, oversizedGoals, planningCommit, COMMIT_CONFIDENCE, pert, pointsOf,
   rangeMultipliers, rangeOf, refinedRanges, sharedGoals, sharedSeatBound, splitCutoff,
-  sprintCheck, sprintScoresOf, suggest, velocityOf,
+  sprintCheck, sprintScoresOf, suggest, velocityOf, roundTo,
 } from './math-engine/index.mjs'
 import { pointsForTicks } from './devops-clock.mjs'
 import { MEETING_KINDS, agendaOf, heldMeetings } from './devops-scrum.mjs'
@@ -213,7 +213,7 @@ function chanceToFinish(board, where, { seats, position, onClock, extra = 0 }) {
   const { pr_fits: fits, z } = commitChance({
     capacity: capacity + extra, sigmaC: record.sigma_c ?? 0, items, rho,
   })
-  return { percent: percentOf(fits), z: Number.isFinite(z) ? hundredths(z) : null }
+  return { percent: percentOf(fits), z: Number.isFinite(z) ? roundTo(z) : null }
 }
 
 /** Agents with a work row on `team`. */
@@ -318,9 +318,9 @@ export function goalConfidence(given) {
     const budget = set > 0 ? set : goalBudget(range).budget
     const { center, low, high } = boxConfidence(budget, box)
     return {
-      goal: id, ...spreadFigures(range), budget: hundredths(budget), set: set > 0,
+      goal: id, ...spreadFigures(range), budget: roundTo(budget), set: set > 0,
       percent: percentOf(center), floor: percentOf(low), ceiling: percentOf(high),
-      efficiency: hundredths(efficiencyAt(budget, box)),
+      efficiency: roundTo(efficiencyAt(budget, box)),
     }
   })
 }
@@ -470,8 +470,8 @@ export function weighBlockers(given, { sprint, team, ...options }, blockers) {
     const te = itemEstimate(board, blocker.item)?.te ?? null
     const { gate_chance: gate, cost } = gateCost({ te, finish, waits: waiting.length > 0 })
     return {
-      ...blocker, waiting, te: te === null ? null : hundredths(te),
-      gate_chance: hundredths(gate), cost: cost === null ? null : hundredths(cost),
+      ...blocker, waiting, te: te === null ? null : roundTo(te),
+      gate_chance: roundTo(gate), cost: cost === null ? null : roundTo(cost),
     }
   }).sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1))
 }

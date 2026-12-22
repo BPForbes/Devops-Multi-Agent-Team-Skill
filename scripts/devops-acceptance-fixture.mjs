@@ -436,3 +436,27 @@ export function stall(dest, goal, count = REWORK_LIMIT) {
     return { board }
   })
 }
+
+/** The seeded project's board and the sprint TEAM is allocated to. */
+export function seededBoard() {
+  const board = readBoard(makeProject().dest)
+  const sprint = Object.keys(board.allocations)[0]
+  return { board, sprint }
+}
+
+export const LEAD_AND_CODER = [
+  { agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'coder' },
+]
+
+/**
+ * One budgeted work row per range on TEAM, under a capacity record of `k`
+ * points. `id` names a row from its index; rows have an owner if one is passed.
+ */
+export function withOpenWork(board, { sprint, k, ranges, id = i => `w${i}`, agent }) {
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.meetings = { m1: { kind: 'capacity', state: 'held', sprint, team: TEAM,
+    record: { raw_points: k, plan_points: k, sigma_c: 0 } } }
+  const owned = agent === undefined ? {} : { agent }
+  board.assignments = Object.fromEntries(ranges.map((budget, i) => [id(i),
+    { goal, team: TEAM, ...owned, state: 'accepted', budget: { unit: 'points', ...budget } }]))
+}

@@ -19,3 +19,13 @@ export function isMain(metaUrl) {
     return false
   }
 }
+
+/** The hook input as an object, or undefined when it is not one. */
+export function parseInput(text) {
+  try {
+    const value = JSON.parse(text)
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}

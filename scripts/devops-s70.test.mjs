@@ -4,7 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 
 import {
-  GOAL, GOAL_B, GOAL_C, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, call, makeProject,
+  GOAL, GOAL_B, GOAL_C, LEAD_AND_CODER as SEATS, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM,
+  call, makeProject, seededBoard as seeded, withOpenWork,
 } from './devops-acceptance-fixture.mjs'
 import { briefSliceFor, teamPlan } from './devops-autopilot.mjs'
 import { emptyBoard, normalizeBoard } from './devops-board.mjs'
@@ -24,28 +25,13 @@ import { tempDir } from './devops-test-tmp.mjs'
 const AT = '2026-01-01T00:00:00.000Z'
 const OWNER = SEAT.coder
 const FROM = { agent: OWNER, role: 'coder', team: TEAM }
-
-function seeded() {
-  const board = readBoard(makeProject().dest)
-  const sprint = Object.keys(board.allocations)[0]
-  return { board, sprint }
-}
-
-const SEATS = [{ agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'coder' }]
+/** Open work rows that are OWNER's, with ids the work words accept. */
+const OWNED = { agent: OWNER, id: i => `work-00000${i}` }
 
 const ITEMS = [
   { low: 2, likely: 4, high: 9 }, { low: 1, likely: 2, high: 3 },
   { low: 3, likely: 5, high: 14 },
 ]
-
-function withOpenWork(board, sprint, k, ranges) {
-  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
-  board.meetings = { m1: { kind: 'capacity', state: 'held', sprint, team: TEAM,
-    record: { raw_points: k, plan_points: k, sigma_c: 0 } } }
-  board.assignments = Object.fromEntries(ranges.map((budget, i) => [`work-00000${i}`,
-    { goal, team: TEAM, agent: OWNER, state: 'accepted',
-      budget: { unit: 'points', ...budget } }]))
-}
 
 function estimateEnvelope(item, points, extra = {}) {
   return {
@@ -58,7 +44,7 @@ function estimateEnvelope(item, points, extra = {}) {
 
 test('S-70: the same brief gives the same numbers as the engine', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, ITEMS)
+  withOpenWork(board, { ...OWNED, sprint, k: 16, ranges: ITEMS })
   const daily = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
   const chance = commitChance({ capacity: 16, sigmaC: 0, items: ITEMS })
   assert.equal(daily.chance_to_finish, Math.round(chance.pr_fits * 1000) / 10)
@@ -78,11 +64,11 @@ test('S-70: the same brief gives the same numbers as the engine', () => {
 
 test('S-70: a daily with a falling chance re-plans the widest open item', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, [
+  withOpenWork(board, { ...OWNED, sprint, k: 16, ranges: [
     { low: 1, likely: 2, high: 3 },
     { low: 2, likely: 4, high: 12 },
     { low: 3, likely: 4, high: 5 },
-  ])
+  ] })
   const brief = meetingBrief(board, { kind: 'daily', sprint, team: TEAM })
   const previous = brief.chance_to_finish + 5
   const out = replanWidest(board, { sprint, team: TEAM, previous })
@@ -103,7 +89,7 @@ test('S-70: a daily with a falling chance re-plans the widest open item', () => 
 
 test('S-70: falling-chance replan ignores unsized work and a missing previous chance', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, [{ low: 1, likely: 2, high: 8 }])
+  withOpenWork(board, { ...OWNED, sprint, k: 16, ranges: [{ low: 1, likely: 2, high: 8 }] })
   board.assignments['work-bare'] = {
     goal: Object.keys(board.goals)[0], team: TEAM, agent: OWNER, state: 'accepted',
   }
@@ -142,7 +128,7 @@ test('S-70: work.estimate validates, stores, and the engine reads the stored poi
 
 test('S-70: the daily brief uses stored work.estimate points when no budget is set', () => {
   const { board, sprint } = seeded()
-  withOpenWork(board, sprint, 16, [])
+  withOpenWork(board, { ...OWNED, sprint, k: 16, ranges: [] })
   const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
   board.assignments = {
     'work-3c9e41': { goal, team: TEAM, agent: OWNER, state: 'accepted' },
