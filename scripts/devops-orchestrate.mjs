@@ -9,7 +9,7 @@ import {
 } from './devops-board.mjs'
 import {
   CLOCK_CONFIG, CLOCK_FILE, advance, clockView, dueMeetings, initialClock, join, leave, markHeld,
-  positionOf, report, ticksForPoints, waive,
+  normalizeClock, positionOf, report, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { suggest } from './devops-confidence.mjs'
 import { budgetOf, reassignWork, setBudget } from './devops-budget.mjs'
@@ -54,7 +54,11 @@ import {
 } from './devops-store.mjs'
 import { readLog, recordLog } from './devops-log.mjs'
 import { migrateScriptsModule } from './devops-research.mjs'
-import { readMembers, TEAM_DIR } from './devops-teams.mjs'
+import { bookingScope, dueFor, scheduleOf, showRow } from './devops-schedule-load.mjs'
+import {
+  bookMeeting, holdBooked, notesFor, recordForward, recordSkip,
+} from './devops-schedule.mjs'
+import { readMemberRows, readMembers, TEAM_DIR } from './devops-teams.mjs'
 import {
   addVisionNote, answerDeadlock, forwardDeadlock, openDeadlocks, raiseDeadlock, resolveDeadlock,
   stalledGoals, teamOfGoal,
@@ -135,9 +139,13 @@ export const boardChange = (dest, change) => stateChange(
     return { value: board, ...rest }
   },
 )
-export const readClock = dest => readState(dest, CLOCK_FILE, initialClock())
-const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(), change)
-const storedClock = dest => readState(dest, CLOCK_FILE, undefined)
+export const readClock = dest => normalizeClock(readState(dest, CLOCK_FILE, initialClock()))
+const clockChange = (dest, change) => stateChange(dest, CLOCK_FILE, initialClock(),
+  current => change(normalizeClock(current)))
+const storedClock = dest => {
+  const stored = readState(dest, CLOCK_FILE, undefined)
+  return stored === undefined ? undefined : normalizeClock(stored)
+}
 
 /** What a board change compares against: the allocated sprints and each sprint's status. */
 const sprintsBefore = current => ({
@@ -208,11 +216,52 @@ const clockScope = dest => {
   return { board, teams: teamsOf(virtual), teamsOf, working: workingSeats(board) }
 }
 
+/** A booking's subject is one goal or one work item on the board. */
+function checkSubject(board, { goal, work }) {
+  need((goal === undefined) !== (work === undefined),
+    'a booking is about one goal or one work item')
+  if (goal !== undefined) {
+    need(board.goals?.[goal] !== undefined, `goal is not on the board: ${goal}`)
+  }
+  if (work !== undefined) {
+    need(board.assignments?.[work] !== undefined, `work is not on the board: ${work}`)
+  }
+}
+
+/** The booking a schedule-book input describes. */
+const bookingOf = input => ({
+  kind: input.kind, day: input.day, tick: input.tick, ticks: input.ticks, users: input.users,
+  teams: [input.team, ...(input.with ?? []).filter(team => team !== input.team)],
+  subject: input.goal === undefined ? { work: input.work } : { goal: input.goal },
+})
+
+/** The schedule rows of `state` for the clock's teams now: who attends, who forwards. */
+function scheduleRows(dest, state) {
+  const { board, teams } = clockScope(dest)
+  const rowsOf = team => readMemberRows(teamFile(dest, team))
+  return scheduleOf(state, { board, teams, rowsOf })
+}
+
+/** Stores the fact `change(state, rows)` makes about a meeting; returns the meeting's id. */
+function scheduleFact(dest, change) {
+  need(storedClock(dest) !== undefined, 'no clock is running here')
+  return clockChange(dest, current => {
+    const { state, meeting } = change(current, scheduleRows(dest, current))
+    return { value: state, meeting }
+  }).meeting
+}
+
 /** The clock as clock_status shows it; `started` is false until a clock file exists. */
 export function clockNow(dest) {
   const { teams, working } = clockScope(dest)
-  const view = clockView(readClock(dest), { teams, working })
-  return { ...view, started: storedClock(dest) !== undefined }
+  const state = readClock(dest)
+  const view = clockView(state, { teams, working })
+  const rows = new Map(scheduleRows(dest, state).map(row => [row.id, showRow(row)]))
+  const withUsers = list => list.map(m => ({ ...m, ...rows.get(m.id) }))
+  return {
+    ...view, due: withUsers(view.due), next: withUsers(view.next),
+    started: storedClock(dest) !== undefined,
+  }
 }
 
 /**
@@ -706,6 +755,48 @@ const WORDS = {
       value: join(current, { teams, meeting: input.meeting, at: now() }).state,
     }))
     return { joined: input.meeting, clock: clockNow(dest).text }
+  },
+  // The derived schedule of the sprint, read-only: nothing is stored for it.
+  schedule({ dest }) {
+    return { schedule: scheduleRows(dest, readClock(dest)).map(showRow) }
+  },
+  // What the seat attends now, the notes it still owes and those sent to it.
+  'schedule-due'({ dest, input }) {
+    const clock = readClock(dest)
+    const rows = scheduleRows(dest, clock)
+    const due = dueFor(rows, input.caller, clock.now)
+    const notes = notesFor(clock, rows, input.caller)
+    return {
+      attend: due.attend.map(showRow), forward: due.forward.map(showRow),
+      ...(notes.length === 0 ? {} : { notes }),
+    }
+  },
+  // An attendee skips a meeting: stores the `skipped` fact.
+  'schedule-skip'({ dest, input: { caller: by, meeting, reason } }) {
+    return { skipped: scheduleFact(dest, (current, rows) =>
+      recordSkip(current, { rows, meeting, by, reason, at: now() })) }
+  },
+  // S-06: a lead or the BA books a meeting; it stops the clock when due.
+  'schedule-book'({ dest, input }) {
+    return { booked: scheduleFact(dest, (current, rows) => {
+      const { board, teams } = clockScope(dest)
+      checkSubject(board, input)
+      const rowsOf = team => readMemberRows(teamFile(dest, team))
+      return bookMeeting(current, {
+        rows, booking: bookingOf(input), by: input.caller, at: now(),
+        ...bookingScope(board, teams, { rowsOf }),
+      })
+    }) }
+  },
+  // The booker or an attendee holds a booked meeting once it is due.
+  'schedule-hold'({ dest, input: { caller: by, meeting, attended } }) {
+    return { held: scheduleFact(dest, (current, rows) =>
+      holdBooked(current, { rows, meeting, by, attended, at: now() })) }
+  },
+  // A lead forwards the notes a meeting owed: stores the `forwarded` fact.
+  'schedule-forward'({ dest, input: { caller: by, meeting, note } }) {
+    return { forwarded: scheduleFact(dest, (current, rows) =>
+      recordForward(current, { rows, meeting, note, by, at: now() })) }
   },
   'clock-leave'({ dest }) {
     clockChange(dest, current => ({ value: leave(current, { at: now() }).state }))
@@ -1274,12 +1365,36 @@ function workItemInput(word, words) {
   }
 }
 
+/** A comma list typed as one word. */
+const listOf = text => text.split(',').map(part => part.trim()).filter(Boolean)
+
+/**
+ * `schedule-book KIND TEAM DAY TICK SUBJECT USERS [TICKS] [with TEAMS]`:
+ * SUBJECT is a goal or work id, USERS and TEAMS comma lists.
+ */
+function bookInput([kind, team, day, tick, subject, users, ...rest]) {
+  const at = rest.indexOf('with')
+  const ticks = rest[0] !== undefined && rest[0] !== 'with' ? Number(rest[0]) : undefined
+  const key = String(subject).startsWith('work-') ? 'work' : 'goal'
+  return {
+    kind, team, day: Number(day), tick: Number(tick), [key]: subject, users: listOf(users ?? ''),
+    ...(ticks === undefined ? {} : { ticks }),
+    ...(at < 0 ? {} : { with: listOf(rest[at + 1] ?? '') }),
+  }
+}
+
 /** The input a clock word takes from what is typed after it; undefined for other words. */
 function clockInput(word, words) {
   const [first, ...rest] = words
   switch (word) {
     case 'clock-waive': return { meeting: first, reason: rest.join(' ') }
     case 'clock-join': return { meeting: first }
+    case 'schedule-skip': return { meeting: first, reason: rest.join(' ') }
+    case 'schedule-forward':
+      return { meeting: first, ...(rest.length > 0 ? { note: rest.join(' ') } : {}) }
+    case 'schedule-book': return bookInput(words)
+    case 'schedule-hold':
+      return { meeting: first, ...(rest[0] ? { attended: listOf(rest[0]) } : {}) }
     case 'clock-report': {
       const ticks = rest[0] === undefined ? undefined : Number(rest[0])
       return { work: first, ticks, done: words.includes('--done') }
