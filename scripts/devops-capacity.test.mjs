@@ -4,7 +4,7 @@ import {
   FOCUS_PLACEHOLDER, capacityRecord, capacitySeats, commitChance, deliveredPoints, planAgainst,
   oversizedGoals, planningCommit, rawPoints, seatSprintPoints, sharedGoals,
   seatTicks, spreadOf, velocityOf,
-} from './devops-capacity.mjs'
+} from './math-engine/index.mjs'
 
 const TEAM_SEATS = [
   { agent: 'l', role: 'lead' }, { agent: 'c1', role: 'coder' },

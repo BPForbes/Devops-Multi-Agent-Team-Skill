@@ -3,8 +3,9 @@ import test from 'node:test'
 
 import { SEAT, TEAM, makeProject } from './devops-acceptance-fixture.mjs'
 import { meetingBrief, stopOf } from './devops-brief.mjs'
-import { commitChance, goalBudget } from './devops-capacity.mjs'
-import { boxOf, capacityFor, mvtPoint, rangeOf } from './devops-confidence.mjs'
+import {
+  boxOf, capacityFor, commitChance, goalBudget, mvtPoint, rangeOf,
+} from './math-engine/index.mjs'
 import { MEETING_KINDS } from './devops-scrum.mjs'
 import { readBoard } from './devops-orchestrate.mjs'
 
