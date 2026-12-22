@@ -16,7 +16,7 @@ import {
 } from './devops-clock.mjs'
 import { meetingBrief, weighBlockers } from './devops-brief.mjs'
 import {
-  budgetAdvice, capacitySeats, closedItems, isFinal, rangeMultipliers, stampActual,
+  Calibration, budgetAdvice, capacitySeats, isFinal, stampActual,
 } from './math-engine/index.mjs'
 import { ACTIVITY_WORDS, GATE_REFUSE_WORDS } from './devops-meeting-gate.mjs'
 import { budgetOf, reassignWork, setBudget, storeEstimate } from './devops-budget.mjs'
@@ -1499,7 +1499,7 @@ const WORDS = {
   },
   // Read-only: a suggested budget from a likely value and an optional range.
   'budget-suggest'({ dest, input }) {
-    return budgetAdvice(input, rangeMultipliers(closedItems(readBoard(dest))))
+    return budgetAdvice(input, new Calibration(readBoard(dest)).multipliers)
   },
   // The stalled goals come from the board the change holds, inside the lock.
   reassign({ dest, input }) {

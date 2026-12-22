@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  COLD_HIGH, COLD_LOW, CUTOFF_FLOOR, FAR_Z, FOCUS_PLACEHOLDER, ITEMS_NEEDED, RHO_PLACEHOLDER,
-  SPLIT_CUTOFF, calibrationFor, capacitySpread, closedItems, correlation, estimateOf, focusFactor,
-  percentile, rangeMultipliers, splitCutoff, sprintScoresOf, stampActual, unmeasuredCount,
+  COLD_HIGH, COLD_LOW, CUTOFF_FLOOR, Calibration, FAR_Z, FOCUS_PLACEHOLDER, ITEMS_NEEDED,
+  RHO_PLACEHOLDER, SPLIT_CUTOFF, SprintCheck, capacitySpread, closedItems, correlation,
+  estimateOf, focusFactor, percentile, rangeMultipliers, splitCutoff, stampActual,
+  unmeasuredCount,
 } from './math-engine/index.mjs'
 import { itemView } from './devops-clock.mjs'
 
@@ -188,18 +189,18 @@ test('sigma_C is the deviation of 3 velocities, else the placeholder share of C'
 
 test('the calibration bundle labels every figure and lists far items for the retro', () => {
   const board = stampActual(boardWith(RANGE), { work: 'work-aaaaaa', item: closedItem(64) })
-  const measured = calibrationFor(board, { team: 'team-aaaaaa' })
+  const measured = new Calibration(board, { team: 'team-aaaaaa' }).estimate()
   assert.equal(measured.f.source, 'placeholder')
   assert.equal(measured.rho.source, 'placeholder')
   assert.deepEqual([measured.sigma_c.value, measured.sigma_c.source], [null, 'placeholder'])
   assert.equal(measured.multipliers.have, 1)
   assert.equal(measured.split_cutoff.have, 1)
   assert.equal(measured.items, 1)
-  const scores = sprintScoresOf(board, { team: 'team-aaaaaa', sprint: 'sprint-aaaaaa' })
+  const scores = new SprintCheck(board, { team: 'team-aaaaaa', sprint: 'sprint-aaaaaa' }).scores()
   assert.ok(scores.items[0].z > FAR_Z)
   assert.deepEqual(scores.far_from_estimate, ['work-aaaaaa'])
-  assert.deepEqual(sprintScoresOf(board, { team: 'team-bbbbbb', sprint: 'sprint-aaaaaa' }),
-    { items: [], far_from_estimate: [] })
+  const other = new SprintCheck(board, { team: 'team-bbbbbb', sprint: 'sprint-aaaaaa' })
+  assert.deepEqual(other.scores(), { items: [], far_from_estimate: [] })
 })
 
 test('closed items keep the newest closes, not the newest assignments', () => {

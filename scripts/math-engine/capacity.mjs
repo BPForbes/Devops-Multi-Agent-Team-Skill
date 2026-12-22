@@ -2,9 +2,9 @@
 import { Estimator } from './estimator.mjs'
 import { CLOCK_CONFIG, pointsForTicks, sprintCalendar } from '../devops-clock.mjs'
 import { boxOf } from './box.mjs'
-import { boxBudget } from './budget.mjs'
+import { Budget } from './budget.mjs'
 import { phi, zOf } from './normal.mjs'
-import { pert, rangeOf } from './range.mjs'
+import { RangeEstimate, pert, rangeOf } from './range.mjs'
 
 /** The roles a capacity seat takes: its lead sits in every meeting, others skip capacity. */
 export const SEAT_ROLES = Object.freeze(['lead', 'coder'])
@@ -59,12 +59,6 @@ export function seatTicksLeft(role, position, config = CLOCK_CONFIG) {
     .filter(row => (role === 'lead' || !row.leadsOnly) && sprintIndex(row, config) >= elapsed)
     .reduce((sum, row) => sum + row.ticks, 0)
   return Math.max(0, config.ticksPerDay * config.daysPerSprint - elapsed - ahead)
-}
-
-/** K from the schedule: f times the seats' working ticks left, over ticks per point. */
-export function capacityLeft({ seats, f }, position, config = CLOCK_CONFIG) {
-  const ticks = seats.reduce((sum, seat) => sum + seatTicksLeft(seat.role, position, config), 0)
-  return f * pointsForTicks(ticks, config)
 }
 
 /** R: the team's raw points, the sum of its seats' working ticks over ticks per point. */
@@ -221,20 +215,18 @@ export function planningCommit(board, {
       confidence, unsized,
     }
   }
-  const chance = commitChance({
-    capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items, rho, confidence,
-  })
+  const chance = new Capacity(capacity).commitChance(items, { rho, confidence })
   const budgets = goals.map((goal, i) => ({ goal, ...goalBudget(items[i]) }))
   return { capacity: capacity.plan_points, ...chance, budgets, unsized }
 }
 
 /**
- * S-16: one goal's budget at 85% (capacityFor over its
+ * S-16: one goal's budget at 85% (`Budget` over its
  * range), with the corner floor, the efficiency of the next point and the
  * buffer limit past which a point buys under half the best gain.
  */
 export function goalBudget(range) {
-  const out = boxBudget(boxOf(range), COMMIT_CONFIDENCE)
+  const out = new Budget(boxOf(range), COMMIT_CONFIDENCE).estimate()
   return {
     budget: out.budget, ticks: out.ticks, floor: out.floor, efficiency: out.efficiency,
     buffer_limit: out.buffer_limit,
@@ -267,8 +259,7 @@ export function oversizedGoals(board, goals, multipliers, ranges = []) {
  */
 export function spreadOf({ low, points, high }, cutoff = SPLIT_CUTOFF) {
   if (low === undefined && high === undefined) return undefined
-  const range = rangeOf({ low, likely: points, high })
-  const { te, sigma } = pert(range.low, range.likely, range.high)
+  const { te, sigma } = new RangeEstimate({ low, likely: points, high }).estimate()
   const spread = sigma / te
   return { low, high, spread, ...(spread > cutoff ? { flag: 'split-or-spike' } : {}) }
 }
@@ -297,21 +288,27 @@ export function gateCost({ te, finish, waits }) {
   return { gate_chance: chance, cost: te === null ? null : te * chance }
 }
 
-/** A team's capacity record, and the chance a set of items fits it. */
+/** A capacity record (`capacityRecord`), held or previewed, and what fits it. */
 export class Capacity extends Estimator {
-  constructor(args) {
+  constructor(record) {
     super('capacity')
-    this.args = args
+    this.record = record
   }
 
   estimate() {
-    return capacityRecord(this.args)
+    return this.record
   }
 
-  commitChance(items, rho = 0) {
-    const record = capacityRecord(this.args)
+  /** K from the schedule: f times the seats' working ticks left, over ticks per point. */
+  left(position) {
+    const { seats, f } = this.record
+    return f * pointsForTicks(seats.reduce((sum, s) => sum + seatTicksLeft(s.role, position), 0))
+  }
+
+  /** The chance `items` fit `points`, the record's plan points when not given. */
+  commitChance(items, { points = this.record.plan_points, rho, confidence } = {}) {
     return commitChance({
-      capacity: record.plan_points, sigmaC: record.sigma_c, items, rho,
+      capacity: points, sigmaC: this.record.sigma_c, items, rho, confidence,
     })
   }
 }
