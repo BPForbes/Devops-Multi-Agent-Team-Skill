@@ -4,6 +4,7 @@ role: communicator
 description: >-
   Mainframe video handoff specialist. Creates short shareable recap videos of
   DevOps multi-agent outcomes.
+background: true
 is_background: true
 ---
 

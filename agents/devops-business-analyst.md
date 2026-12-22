@@ -6,6 +6,7 @@ description: >-
   (human's) objectives against delivery, evaluates cost, and prepares Sprint
   Review attendance and demo rosters. Present at Planning, Daily Scrum,
   Backlog Refinement and the joint Sprint Review.
+background: true
 is_background: true
 ---
 

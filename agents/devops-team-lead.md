@@ -7,6 +7,7 @@ description: >-
   the team healthy and its progress visible, tracks its budget, approves the
   team's reviews and answers for delivering the client's vision. Never pushes
   and never signs off a publish.
+background: true
 is_background: true
 ---
 
