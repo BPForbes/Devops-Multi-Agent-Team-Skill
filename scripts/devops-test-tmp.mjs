@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -37,3 +38,38 @@ export function put(dest, rel, value) {
 
 /** The JSON at `rel` under `dest`. */
 export const readJson = (dest, rel) => JSON.parse(fs.readFileSync(path.join(dest, rel), 'utf8'))
+
+function setEnvironment(vars) {
+  for (const [name, value] of Object.entries(vars)) {
+    if (value === undefined) delete process.env[name]
+    else process.env[name] = value
+  }
+}
+
+/**
+ * What `body` returns with `vars` set in the environment; an undefined value
+ * unsets one. The old values come back after it, or after its promise.
+ */
+export function withEnv(vars, body) {
+  const before = Object.fromEntries(Object.keys(vars).map(name => [name, process.env[name]]))
+  setEnvironment(vars)
+  let later = false
+  try {
+    const out = body()
+    later = typeof out?.then === 'function'
+    return later ? out.finally(() => setEnvironment(before)) : out
+  } finally {
+    if (!later) setEnvironment(before)
+  }
+}
+
+/** Makes `dir` a repository on main with all its files in one commit; returns its git runner. */
+export function gitRepo(dir) {
+  const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 't')
+  git('config', 'user.email', 't@t')
+  git('add', '.')
+  git('commit', '-q', '-m', 'feat: first')
+  return git
+}

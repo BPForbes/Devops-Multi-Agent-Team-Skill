@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { counterMint, tempDir } from './devops-test-tmp.mjs'
 import {
   allocateAutopilot, draftAutopilot, measureTask, remeasureAutopilot, steerAutopilot,
 } from './devops-autopilot.mjs'
@@ -31,17 +31,10 @@ function mapOf(files = FILES) {
 
 const BA = 'agent-0b0b0b'
 const AT = '2026-11-27T00:00:00Z'
-const counter = () => {
-  let n = 0
-  return () => {
-    n += 1
-    return n.toString(16).padStart(6, '0')
-  }
-}
 const draftOf = (tasks, map = mapOf()) => draftAutopilot(map, {
-  title: 'Sprint 1', ba: BA, tasks, mint: counter(), mapStale: false,
+  title: 'Sprint 1', ba: BA, tasks, mint: counterMint(), mapStale: false,
 })
-const asBa = () => ({ by: BA, at: AT, mint: counter(), mapStale: false })
+const asBa = () => ({ by: BA, at: AT, mint: counterMint(), mapStale: false })
 const steerAs = (by, draft, task, decision) => steerAutopilot(draft, {
   by, decisions: [{ task, ...decision }],
 })
@@ -130,7 +123,7 @@ test('allocation mints seats, records the BA\'s specs, and hands out work within
   const later = draft.tasks.at(-1).id
   const decisions = [{ task: later, defer: true }]
   draft = steerAutopilot(draft, { by: BA, caps: { core: 1 }, decisions })
-  const asOther = { by: 'agent-0c0c0c', at: AT, mint: counter(), mapStale: false }
+  const asOther = { by: 'agent-0c0c0c', at: AT, mint: counterMint(), mapStale: false }
   assert.throws(() => allocateAutopilot(emptyBoard(), draft, asOther),
     /only the Business Analyst/)
   const out = allocateAutopilot(emptyBoard(), draft, asBa())
@@ -165,13 +158,13 @@ test('allocation refuses a plan whose building team lacks a required seat', () =
 
 test('drafting and allocating refuse a stale or unsaved mind map, naming the refresh', () => {
   const stale = mapStale => draftAutopilot(mapOf(), {
-    title: 'Sprint 1', ba: BA, tasks: [{ title: 'slugify a' }], mint: counter(), mapStale,
+    title: 'Sprint 1', ba: BA, tasks: [{ title: 'slugify a' }], mint: counterMint(), mapStale,
   })
   assert.throws(() => stale(true), /mind map is stale or unsaved: refresh it with mindmap_build/)
   assert.throws(() => stale(undefined), /mind map is stale/)
   const draft = stale(false)
   assert.throws(() => allocateAutopilot(emptyBoard(), draft,
-    { by: BA, at: AT, mint: counter(), mapStale: true }), /mind map is stale/)
+    { by: BA, at: AT, mint: counterMint(), mapStale: true }), /mind map is stale/)
 })
 
 const LAST = 'sprint-0000ff'
@@ -185,7 +178,7 @@ const elsewhen = (team, gate) => ({ [LAST]: waiverFor(team, gate)[NEXT_SPRINT] }
 test('a next-sprint mindmap waiver for the owning team lets a stale map draft and allocate', () => {
   const map = mapOf()
   const draft = waivers => draftAutopilot(map, {
-    title: 'Sprint 2', ba: BA, tasks: [{ title: 'slugify a' }], mint: counter(), mapStale: true,
+    title: 'Sprint 2', ba: BA, tasks: [{ title: 'slugify a' }], mint: counterMint(), mapStale: true,
     waivers,
   })
   assert.throws(() => draft(), /sprint-waive core next mindmap REASON/)

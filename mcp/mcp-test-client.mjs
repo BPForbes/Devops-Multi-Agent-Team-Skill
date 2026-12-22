@@ -24,12 +24,16 @@ export function unfenced(value) {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unfenced(item)]))
 }
 
-/** Starts the server bound to `seat` (or to the person when undefined) on project `dest`. */
-export async function openServer(dest, seat) {
-  const env = { PATH: process.env.PATH, DEVOPS_MCP_ROOTS: dest, ...recording(),
-    ...(seat === undefined ? {} : { DEVOPS_SEAT: seat }) }
+/**
+ * Starts the server bound to `seat` (or to the person when undefined) on
+ * project `dest`. `env` adds variables, and an undefined one stays unset;
+ * `clientName` is the host the client says it is.
+ */
+export async function openServer(dest, seat, { env = {}, clientName = 'test' } = {}) {
   const child = spawn(process.execPath, [SERVER], {
-    cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'inherit'],
+    cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'inherit'],
+    env: { PATH: process.env.PATH, DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: seat, ...recording(),
+      ...env },
   })
   const { rpc, send } = rpcChannel(child, REQUEST_MS)
   const call = async (name, args = {}) => {
@@ -38,8 +42,20 @@ export async function openServer(dest, seat) {
     const isError = result?.isError === true || error !== undefined
     return { isError, text, structured: unfenced(result?.structuredContent) }
   }
-  const info = { name: 'test', version: '0' }
+  const close = () => child.kill()
+  const info = { name: clientName, version: '0' }
   await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: info })
+    .catch(error => { close(); throw error })
   send({ method: 'notifications/initialized' })
-  return { rpc, call, close: () => child.kill() }
+  return { rpc, call, close }
+}
+
+/** One tool call on `dest` by `seat`, on a server of its own. */
+export async function callOnce(dest, seat, name, args) {
+  const server = await openServer(dest, seat)
+  try {
+    return await server.call(name, { dest, ...args })
+  } finally {
+    server.close()
+  }
 }

@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { tempDir, withEnv } from './devops-test-tmp.mjs'
 import {
   acceptWork, assignWork, completeWork, emptyBoard, leadReviewDecision, sendHandoff,
 } from './devops-board.mjs'
@@ -391,19 +391,14 @@ test('only the repository config counts, not global config or a second value', (
   const lines = ['[devops]', '\tclosure = all-but-risky', '\tpushScope = all']
   lines.push('\tpublication = evil')
   writeFileSync(file, `${lines.join('\n')}\n`)
-  const before = process.env.GIT_CONFIG_GLOBAL
-  process.env.GIT_CONFIG_GLOBAL = file
-  try {
+  withEnv({ GIT_CONFIG_GLOBAL: file }, () => {
     assert.equal(closureOf(dest), 'all')
     assert.equal(pushScopeOf(dest), 'publication')
     assert.equal(publicationOf(dest), undefined)
     setClosure(dest, 'bugs-evidenced')
     git(dest, 'config', '--add', 'devops.closure', 'all-but-risky')
     assert.equal(closureOf(dest), 'all')
-  } finally {
-    if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL
-    else process.env.GIT_CONFIG_GLOBAL = before
-  }
+  })
 })
 
 test('a hostile profile pattern makes every path sensitive and returns at once', () => {

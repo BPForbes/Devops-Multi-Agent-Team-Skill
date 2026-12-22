@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { tempDir } from '../scripts/devops-test-tmp.mjs'
+import { put, readJson, tempDir } from '../scripts/devops-test-tmp.mjs'
 import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 // Loading the server registers the formats its tools declare.
 import './server.mjs'
@@ -647,8 +647,7 @@ test('a team keeps its own board; nothing closes without security sign-off', asy
   const refused = await move('agent-0a0a01', 'item-0000a2', 'done')
   assert.equal(refused.isError, true)
   assert.match(refused.text, /security sign-off/)
-  const teamFile = path.join(root, '.devops', 'teams', `${team}.json`)
-  const saved = JSON.parse(fs.readFileSync(teamFile, 'utf8'))
+  const saved = readJson(root, `.devops/teams/${team}.json`)
   assert.equal(saved.refusals.at(-1).action, 'move', 'the refusal is kept on the team board')
   assert.equal(saved.refusals.at(-1).by, 'agent-0a0a01')
   const notLead = await call('needs_attention', { caller: 'agent-0a0a02' })
@@ -675,7 +674,7 @@ async function holdCapacity(c, root, { capacity, lead }) {
     dest: root, caller: lead, id: capacity, minutes: 30, attendees: [lead],
   })
   assert.notEqual(held.isError, true, held.text)
-  const board = JSON.parse(fs.readFileSync(path.join(root, BOARD), 'utf8'))
+  const board = readJson(root, BOARD)
   const { record } = board.meetings[capacity]
   assert.equal(record.seats[0].agent, lead, 'the lead counts even without a team file')
   return held
@@ -723,8 +722,7 @@ test('S-09, S-10: meeting_hold refuses an unlogged early hold and a second daily
       const up = (await c.call('board_spin_up', { dest: root, ...SPIN })).json()
       const { id } = up.meetings[0]
       const [lead, coder] = ['agent-a1a1a1', 'agent-0a0a0a']
-      fs.mkdirSync(path.join(root, path.dirname(CLOCK_FILE)), { recursive: true })
-      fs.writeFileSync(path.join(root, CLOCK_FILE), JSON.stringify(initialClock()))
+      put(root, CLOCK_FILE, initialClock())
       await holdCapacity(c, root, up.meetings[0])
       await c.call('work_assign', {
         dest: root, goal: 'goal-111111', job: 'coder', agent: coder, team: 'team-a1a1a1',
@@ -740,7 +738,7 @@ test('S-09, S-10: meeting_hold refuses an unlogged early hold and a second daily
       assert.match(early.text, /agent-0a0a0a log work up to it first/)
       const planned = await hold(id, [lead], record)
       assert.notEqual(planned.isError, true, planned.text)
-      const board = JSON.parse(fs.readFileSync(path.join(root, BOARD), 'utf8'))
+      const board = readJson(root, BOARD)
       const { sprint } = board.meetings[id]
       const daily = async () => (await c.call('meeting_schedule', {
         dest: root, caller: lead, sprint, team: 'team-a1a1a1', kind: 'daily',
@@ -967,7 +965,7 @@ test('a release rehashes, saves the map, tells the other holder, and drops the e
   const notice = (await inboxOfSeat(c, PEER)).context.updates[0]
   assert.equal(notice.body.old_hash, oldHash)
   assert.notEqual(notice.body.new_hash, oldHash)
-  const saved = JSON.parse(fs.readFileSync(path.join(root, '.devops/mindmap/mindmap.json'), 'utf8'))
+  const saved = readJson(root, '.devops/mindmap/mindmap.json')
   const why = 'the map is updated before the notice'
   assert.equal(saved.modules.core.hash, notice.body.new_hash, why)
   const pulled = await c.call('catalog_pull', { agent: PEER, module: 'core' })
@@ -1023,18 +1021,15 @@ async function registerSeat(c, { team, lead, seat, role }) {
 
 /** The allocation names `lead` as the lead of `team`, as a spun-up sprint would. */
 function seedLead(root, team, lead) {
-  const file = path.join(root, BOARD)
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const board = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+  const board = fs.existsSync(path.join(root, BOARD)) ? readJson(root, BOARD) : {}
   const teams = [...(board.allocations?.['sprint-0000a1']?.teams ?? []), { team, lead, goals: [] }]
   board.allocations = { ...board.allocations, 'sprint-0000a1': { teams } }
-  fs.writeFileSync(file, JSON.stringify(board))
+  put(root, BOARD, board)
 }
 
 /** Adds the coder's side-branch hand-off and the BA's two signatures to the board on disk. */
 function signTwice(root, goal) {
-  const file = path.join(root, BOARD)
-  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const board = readJson(root, BOARD)
   board.handoffs['handoff-0000f1'] = {
     payload: {
       kind: 'coder-to-review', item: 'item-3c9e41', goal, signed_by: CODER,
@@ -1052,7 +1047,7 @@ function signTwice(root, goal) {
     { step: 'ba', by: 'agent-0d0d0d', at: '2026-11-04T00:00:00Z' },
     { step: 'ba_final', by: 'agent-0d0d0d', at: '2026-11-05T00:00:00Z' },
   ]
-  fs.writeFileSync(file, JSON.stringify(board))
+  put(root, BOARD, board)
 }
 
 test('the BA\'s second signature finalizes the item: map first, then the notice', async () => {
@@ -1076,8 +1071,7 @@ test('the BA\'s second signature finalizes the item: map first, then the notice'
     assert.notEqual(final.isError, true, final.text)
     assert.deepEqual(final.json().files, ['core/util.ts'])
     assert.deepEqual(final.json().notified, { core: [PEER] })
-    const mapFile = path.join(root, '.devops/mindmap/mindmap.json')
-    const saved = JSON.parse(fs.readFileSync(mapFile, 'utf8'))
+    const saved = readJson(root, '.devops/mindmap/mindmap.json')
     const notice = (await inboxOfSeat(c, PEER)).context.updates[0]
     assert.equal(notice.body.goal, 'goal-3c9e41')
     assert.equal(saved.modules.core.hash, notice.body.new_hash)
@@ -1163,8 +1157,7 @@ const TOKEN_SCRIPT = path.resolve(path.dirname(SERVER), '..', 'scripts', 'devops
 
 /** Closes the sprint on disk as the last retrospective does, with every planned goal unfinished. */
 function closeSprintOnDisk(root, sprint) {
-  const file = path.join(root, BOARD)
-  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const board = readJson(root, BOARD)
   const planned = board.allocations[sprint].teams.flatMap(team => team.goals ?? [])
   for (const goal of planned) {
     Object.assign(board.goals[goal], { state: 'backlog', sprint: '' })
@@ -1172,7 +1165,7 @@ function closeSprintOnDisk(root, sprint) {
   }
   const closed = { goals: [], status: 'closed', closed: '2026-11-28T00:00:00Z' }
   Object.assign(board.sprints[sprint], closed)
-  fs.writeFileSync(file, JSON.stringify(board))
+  put(root, BOARD, board)
 }
 
 test('sprint loop: a closed sprint is reported, the BA signs, the next sprint runs', async () => {
@@ -1217,10 +1210,9 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
     assert.equal((await c.call('loop_status')).json().state, 'satisfied')
     const held = (await c.call('loop_advance')).json()
     assert.deepEqual([held.action, held.reason], ['wait', 'tasks-open'], 'open work holds the loop')
-    const file = path.join(root, BOARD)
-    const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const board = readJson(root, BOARD)
     for (const row of Object.values(board.assignments)) row.state = 'done'
-    fs.writeFileSync(file, JSON.stringify(board))
+    put(root, BOARD, board)
     assert.equal((await c.call('loop_advance')).json().action, 'none')
   } finally {
     c.close()
@@ -1286,7 +1278,7 @@ test('thread_resolve and thread_reply through the server: meeting questions and 
       })
       assert.notEqual(held.isError, true, held.text)
       await c.call('board_add_goal', { dest: root, goal: 'goal-222222', title: 'Next' })
-      const board = () => JSON.parse(fs.readFileSync(path.join(root, BOARD), 'utf8'))
+      const board = () => readJson(root, BOARD)
       const sprint = board().meetings[meetings[0].id].sprint
       const refinement = (await c.call('meeting_schedule', {
         dest: root, caller: lead, sprint, team: 'team-a1a1a1', kind: 'refinement',
@@ -1343,7 +1335,7 @@ test('the blocker, package, retry and passing tools run through the server', asy
     [path.join('.devops', 'package-requests.json')]: JSON.stringify({ requests: {
       'package-00000a': { id: 'package-00000a', goal: 'goal-3c9e41', work: 'work-000001',
         name: 'zod', by: 'agent-0a0a0a', why: 'validation', state: 'approved' } } }),
-    [path.join('devops-skill', 'thoughts', 'non-final', 'board.json')]: JSON.stringify(TASK_BOARD),
+    [BOARD]: JSON.stringify(TASK_BOARD),
   })
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
   try {
@@ -1416,8 +1408,7 @@ test('the server follows the protocol: versions, results, hints and briefs', asy
   const brief = { objective: 'Parse it', output: 'A commit SHA', boundaries: 'No new packages' }
   const made = await c.call('work_assign', { ...work, brief })
   assert.equal(made.isError, false)
-  const file = path.join(root, 'devops-skill', 'thoughts', 'non-final', 'board.json')
-  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const board = readJson(root, BOARD)
   assert.deepEqual(board.assignments[made.json().id].brief, brief)
   assert.equal(c.notes.filter(note => note.stray).length, 0)
   c.close()
