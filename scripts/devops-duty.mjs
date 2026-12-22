@@ -339,7 +339,7 @@ export function temporaryWork(given, args) {
   const fresh = board.seatRoles[seat] === undefined
   const team = args.team ?? teamFor(board, seat, known, args)
   const ready = withFallback(board, { goal, job, agent: seat, team, at }, known)
-  const made = assignWork(ready, { ...args, agent: seat, team })
+  const made = assignWork(ready, { ...args, agent: seat, team, lent: true })
   need(!made.held, `${seat} was given held work, not a temporary assignment`)
   const role = made.board.seatRoles[seat]
   if (fresh) role.primary = from

@@ -459,11 +459,13 @@ const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/(?:exclude|at
   + '|autopilot\\.json|teams(?:/|$))'
   + '|devops-skill/kit(?:/|$)'
   + '|devops-skill/thoughts/non-final/'
-  + '(?:board|person-token|hook-key|messages|recent-log|version)\\.json)')
+  + '(?:board|person-token|hook-key|seat-key|messages|recent-log|version)\\.json'
+  + '|devops-skill/thoughts/non-final/seat-changes\\.jsonl)')
 
 /** State files a seat must not touch whatever directory a command stands in. */
 const SEALED_NAMES = new Set([
   'hook-key.json', 'hook-key.seen', 'person-token.json', 'board.json', 'messages.json',
+  'seat-key.json', 'seat-changes.jsonl',
   'recent-log.json', 'version.json', 'loop.json', 'autopilot.json', 'catalogs.json',
   'standards.json', 'advisor.json',
 ])

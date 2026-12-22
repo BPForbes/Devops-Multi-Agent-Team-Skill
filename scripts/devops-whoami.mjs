@@ -16,6 +16,8 @@ import { PUBLICATION_KEY, PUSH_SCOPE_KEY } from './devops-publication.mjs'
 import { SEEN_FILE } from './devops-tags.mjs'
 import { TEAM_DIR } from './devops-teams.mjs'
 import { TOKEN_FILE } from './devops-token.mjs'
+import { KEY_FILE } from './devops-jwt.mjs'
+import { CHANGES_FILE } from './devops-changes.mjs'
 
 export const CLOSURE_CONFIG_KEY = 'devops.closure'
 const CONFIG_KEYS = [PUBLICATION_KEY, PUSH_SCOPE_KEY, CLOSURE_CONFIG_KEY]
@@ -30,7 +32,7 @@ export const SEALED_FILES = Object.freeze([
   BOARD_FILE, TOKEN_FILE, LOOP_FILE, AUTOPILOT_FILE, CATALOG_FILE, MESSAGES_FILE, LOG_FILE,
   SEEN_FILE, path.join(TEAM_DIR, 'team-000000.json'), '.devops/standards.json',
   '.devops/advisor.json',
-  '.claude/settings.json', '.claude/settings.local.json',
+  '.claude/settings.json', '.claude/settings.local.json', KEY_FILE, CHANGES_FILE,
 ])
 const SEALED_DIRS = Object.freeze([
   '.devops', path.join('devops-skill', 'kit'), path.join('.git', 'hooks'),

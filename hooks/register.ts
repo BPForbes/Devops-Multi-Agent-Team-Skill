@@ -24,6 +24,10 @@ import {
 } from './orchestrate'
 import { read, type GitCall, type Reading } from './shell'
 import {
+  claimedSeat, codeEditDenial, DEVOPS_TOOL, isNotePath, SEAT_KEY_NAME, SEAT_KEY_REASON,
+  seatBoard, tokensOn, type SeatBoard,
+} from './seats'
+import {
   MEMORY_SCRIPT, MEMORY_USAGE, OVERRIDE_USAGE, flagNote, lintRows, memoryCommand, overrideArgs,
   overrideText,
 } from './memory'
@@ -39,14 +43,14 @@ const HUMAN_ONLY_WORDS = new Set([
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve', 'sprint-waive', 'override', 'limits', 'package-override',
-  'blocker-answer', 'clock-waive', 'clock-join', 'clock-leave',
+  'blocker-answer', 'clock-waive', 'clock-join', 'clock-leave', 'token-off',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness', 'limits',
   'package-override', 'blocker-answer',
-  'clock-waive', 'clock-join', 'clock-leave',
+  'clock-waive', 'clock-join', 'clock-leave', 'token-off',
 ])
 const ORCHESTRATION_WORDS = new Set([
   'draft', 'steer', 'allocate', 'advance', 'sign', 'raise', 'resolve', 'forward', 'scan',
@@ -56,7 +60,8 @@ const ORCHESTRATION_WORDS = new Set([
   'roles', 'open',
   'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report', 'outcome',
   'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'schedule-book',
-  'schedule-hold', 'meeting-brief',
+  'schedule-hold', 'meeting-brief', 'token-issue',
+  'token-status', 'pointer-open', 'pointer-close',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
@@ -471,6 +476,63 @@ const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: sessionHookKey() }
 const TOKEN_FLAG = '--person-token'
 const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
 const PROTECTED_WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/
+
+/** The seat each teammate or subagent loop has named; a loop stays one seat. */
+const loopSeats = new Map<string, string>()
+
+async function boardNow($: EngineInterface): Promise<SeatBoard> {
+  const root = await $.session.root()
+  return seatBoard(await $.fs.read(`${root}/${BOARD_PATH}`).catch(() => ''))
+}
+
+/** The nearest folder of `path` that exists. */
+async function folderOf($: EngineInterface, path: string): Promise<string> {
+  let at = path.slice(0, path.lastIndexOf('/')) || '/'
+  while (at !== '/' && !(await $.fs.exists(at).catch(() => true))) {
+    at = at.slice(0, at.lastIndexOf('/')) || '/'
+  }
+  return at
+}
+
+/** With seat tokens on, why this loop may not change the file at `target`. */
+async function loopEditDenial(
+  $: EngineInterface, loop: string, target: string,
+): Promise<string | undefined> {
+  const board = await boardNow($)
+  if (!tokensOn(board) || isNotePath(target)) return undefined
+  const checkout = await gitOut($, await folderOf($, target), ['rev-parse', '--show-toplevel'])
+  return checkout === undefined ? undefined : codeEditDenial(board, loopSeats.get(loop))
+}
+
+/** The reason to refuse a write tool's call, if there is one. */
+async function writeDenial(
+  $: EngineInterface, loop: string | undefined, target: string | undefined,
+): Promise<string | undefined> {
+  if (target !== undefined && SEAT_KEY_NAME.test(target)) return SEAT_KEY_REASON
+  if (target !== undefined && !isProtectedLocation(target)) {
+    return loop === undefined ? undefined : loopEditDenial($, loop, target)
+  }
+  if (loop === undefined && !(await seatIsBound($))) return undefined
+  return target === undefined ? UNKNOWN_TARGET : PROTECTED_REASON
+}
+
+type ServerCall = Record<string, unknown> & { tool: string; agentId?: string }
+
+/**
+ * A server call from a teammate or subagent carries its loop, so the server
+ * never takes it for Orchestration; the main session's calls carry none.
+ */
+function stampedCall(e: ServerCall): { call: ServerCall; denial?: string; claim?: string } {
+  const { loop_agent: _typed, ...call } = e
+  if (e.agentId === undefined) return { call: call as ServerCall }
+  const claim = claimedSeat(e.tool, call)
+  const pinned = loopSeats.get(e.agentId)
+  if (pinned !== undefined && claim !== undefined && claim !== pinned) {
+    return { call: e, denial: `this loop is ${pinned}; it cannot act as ${claim}` }
+  }
+  const seat = pinned === undefined ? {} : { as_seat: pinned }
+  return { call: { ...call, ...seat, loop_agent: e.agentId } as ServerCall, claim }
+}
 
 /** The file a write tool's call names. */
 function fileTargetOf(e: unknown): string | undefined {
@@ -1555,20 +1617,34 @@ export const register: Register = on => {
     if (!(await skillActive($))) return next(e)
     const fired = await firedDenial($)
     if (fired !== undefined) return refused(fired)
-    const target = fileTargetOf(e)
-    const guarded = target === undefined || isProtectedLocation(target)
-    if (!guarded) return next(e)
-    if (!(await seatIsBound($))) return next(e)
-    if (target === undefined) return refused(`${PLUGIN}: ${UNKNOWN_TARGET}.`)
-    return refused(`${PLUGIN}: ${PROTECTED_REASON}.`)
+    const denial = await writeDenial($, e.agentId, fileTargetOf(e))
+    return denial === undefined ? next(e) : refused(`${PLUGIN}: ${denial}.`)
+  }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
+
+  on('tool.call', { tool: /^(?:Read|Grep)$/ }, async ($, e, next) => {
+    const sealed = SEAT_KEY_NAME.test(fileTargetOf(e) ?? '') && (await skillActive($))
+    return sealed ? refused(`${PLUGIN}: ${SEAT_KEY_REASON}.`) : next(e)
+  }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
+
+  on('tool.call', { tool: DEVOPS_TOOL }, async ($, e, next) => {
+    if (!(await skillActive($)) || !tokensOn(await boardNow($))) return next(e)
+    const { call, denial, claim } = stampedCall(e as unknown as ServerCall)
+    if (denial !== undefined) return refused(`${PLUGIN}: ${denial}.`)
+    const ran = await next(call as unknown as typeof e)
+    if (e.agentId !== undefined && claim !== undefined && !ran.deny && !ran.isError) {
+      loopSeats.set(e.agentId, claim)
+    }
+    return ran
   }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
     const fired = await firedDenial($)
     if (fired !== undefined) return refused(fired)
+    if (SEAT_KEY_NAME.test(e.command)) return refused(`${PLUGIN}: ${SEAT_KEY_REASON}.`)
     const named = seatSealDenial(e.command)
-    const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
+    const teammate = e.agentId !== undefined
+    const sealed = named !== undefined && (teammate || (await seatIsBound($))) ? named : undefined
     if (sealed !== undefined) return refused(`${PLUGIN}: ${sealed}.`)
     const gatesOn = ((
       await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)

@@ -62,6 +62,8 @@ const TIME_VALUE = /^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/
 const TOKEN_VALUE = /^[a-z0-9][a-z0-9]*(?:[-_.][a-z0-9]+)*$/i
 const BRANCH_VALUE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/
 const MAX_TOKEN = 24
+/** A signed seat token: three base64url parts, the first a JSON object. */
+const JWT_VALUE = /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/
 const MAX_BRANCH = 64
 const PLAIN_KEY = /^[A-Za-z0-9_][\w./@:-]*$/
 /** Fixed names an id field may hold; JOINT is the clock's team for the joint review. */
@@ -74,7 +76,7 @@ const BOARD_STATES = ['assigned', 'accepted', 'held', 'done', 'released', 'decli
 const ENUMS = {
   state: new Set([...GOAL_STATES, ...BOARD_STATES]),
   job: new Set(JOBS),
-  kind: new Set([...Object.keys(HANDOFF_KINDS), ...THREAD_KINDS, 'feature', 'bug',
+  kind: new Set([...Object.keys(HANDOFF_KINDS), ...THREAD_KINDS, 'feature', 'bug', 'help',
     ...Object.keys(MEETING_TICKS), ...CLOCK_STOPS, ...STORY_KINDS]),
   role: new Set([...MEMBER_ROLES, 'orch', 'ba', 'client', 'seat', 'lead', 'assignee', 'sender',
     'party']),
@@ -94,6 +96,7 @@ const ID_SUFFIX = /_(?:by|agent|team|goal|item|sprint|work|report|thread|handoff
 function isStructural(value, key) {
   if (ID_VALUE.test(value) || HASH_VALUE.test(value) || TIME_VALUE.test(value)) return true
   if (MEETING_VALUE.test(value)) return true
+  if (key === 'seat_token') return JWT_VALUE.test(value)
   if (FIXED_SPEAKERS.has(value) && (ID_KEYS.has(key) || ID_SUFFIX.test(key ?? ''))) return true
   if (Object.hasOwn(ENUMS, key)) return ENUMS[key].has(value)
   if (Object.hasOwn(WORDS, key) && WORDS[key].has(value)) return true

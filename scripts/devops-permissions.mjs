@@ -7,6 +7,9 @@ import { standardRoles } from './devops-roles.mjs'
 import { roleMayUse } from './devops-identity.mjs'
 import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
 import { teamOfGoal } from './devops-vision.mjs'
+import { holders } from './devops-authority.mjs'
+import { authorityOn, reviewPointer } from './devops-pointers.mjs'
+import { provenSeat } from './devops-proof.mjs'
 
 const OPEN_STATES = Object.freeze(['assigned', 'accepted'])
 const JOB_ROLES = Object.freeze(['qa', 'reviewer', 'security'])
@@ -131,6 +134,10 @@ export const VERBS = Object.freeze({
   client_message: row('none', 'orch'), client_message_step: row('none', 'ba'),
   client_messages: open(),
   staffing_plan: row('none', 'orch'), staffing_report: open(),
+  'token-issue': row('none', 'orch', 'client'), 'token-status': open(),
+  'token-off': row('none', 'client'),
+  'pointer-open': row('none', 'seat', 'orch', 'client'),
+  'pointer-close': row('none', 'seat', 'orch', 'client'),
 })
 
 export const TOOL_VERB = Object.freeze({
@@ -161,6 +168,8 @@ export const TOOL_VERB = Object.freeze({
   schedule_status: 'schedule', schedule_due: 'schedule-due', schedule_skip: 'schedule-skip',
   schedule_book: 'schedule-book', schedule_hold: 'schedule-hold',
   schedule_forward: 'schedule-forward', meeting_brief: 'meeting-brief',
+  seat_token_issue: 'token-issue', seat_token_status: 'token-status',
+  pointer_open: 'pointer-open', pointer_close: 'pointer-close',
 })
 
 export const SETTERS = Object.freeze({
@@ -230,7 +239,22 @@ function judgesGoal(board, { id, role, team, goals }, goal, mayJudge) {
   const exempt = team !== undefined && isExempt(board, goal, { team, agent: id, job: role })
   const free = typeof mayJudge === 'function'
     && mayJudge(board, id, goal, { exempt, team }) === true
-  return free && actsAs(seat, role, goals ?? [goal])
+  return free && actsAs(seat, role, goals ?? [goal]) && vouched(board, id, goal, role)
+}
+
+/**
+ * With seat tokens on, a judging seat that has not proven itself needs a live
+ * review pointer for this goal and step.
+ */
+const vouched = (board, seat, goal, step) => !authorityOn(board) || seat === provenSeat()
+  || reviewPointer(board, { seat, goal, step }) !== undefined
+
+/** With seat tokens on, a lead's or analyst's ID counts only with its token. */
+function unproven(board, caller, { person, loopBa }) {
+  if (!authorityOn(board) || person || caller === provenSeat()) return undefined
+  const place = holders(board, { loopBa }).get(caller)
+  return place === undefined ? undefined
+    : `${caller} holds the ${place.role} place: pass its seat token`
 }
 
 const jobRoles = (board, id, goal, mayJudge) => {
@@ -334,11 +358,14 @@ export function authorize(verb, caller, board, ctx = {}) {
   const fired = ctx.person ? undefined : firedRefusal(board, caller)
   if (fired !== undefined) return refuse(verb, fired)
   if (VERBS[verb]?.who.includes('anyone')) return checkRow(verb, new Set())
+  const lacks = unproven(board, caller, ctx)
+  if (lacks !== undefined) return refuse(verb, lacks)
   const actor = actorOf(caller, ctx)
   const verdict = checkRow(verb, rolesFor(board, actor, ctx))
   if (verdict.ok || actor.kind !== 'unbound') return verdict
+  const hint = authorityOn(board) ? '; a teammate passes as_seat, a lead seat_token' : ''
   return refuse(verb, 'unbound caller: a role-checked verb needs a bound seat, '
-    + 'Orchestration or the person\'s token')
+    + `Orchestration or the person's token${hint}`)
 }
 
 /** `authorize`, thrown as an Error with the reason. */
