@@ -250,6 +250,21 @@ function withPlan(draft) {
   return { ...next, questions: openQuestions(next) }
 }
 
+/**
+ * A draft whose tasks lost their measure (the scripts migration deletes it)
+ * is measured again and planned again, so allocation reads every task whole.
+ * A task whose module is now ambiguous comes back as a question for the BA.
+ */
+export function remeasureAutopilot(map, draft) {
+  if (draft.tasks.every(task => task.measure !== undefined)) return draft
+  const tasks = draft.tasks.map(task => {
+    if (task.measure !== undefined) return task
+    const measure = measureTask(map, task)
+    return { ...task, measure, owner: measure.owner }
+  })
+  return withPlan({ ...draft, tasks })
+}
+
 const STEERABLE = ['objective', 'acceptance', 'priority', 'risks', 'unknowns', 'newSurface']
 
 /** One decision on one task: who owns it, its client fields, whether it waits. */

@@ -110,6 +110,7 @@ export function stuckCallers(entries, { runs = STUCK_RUNS } = {}) {
   const stuck = []
   for (const [caller, own] of byCaller) {
     const last = own.at(-1)
+
     const run = own.slice(-runs)
     const same = run.length === runs
       && run.every(e => e.word === last.word && e.ok !== true && e.error === last.error)

@@ -1,9 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { BLOCKERS_FILE, emptyBlockers } from './devops-blockers.mjs'
 import { BOARD_FILE, activeGoals, emptyBoard, normalizeBoard } from './devops-board.mjs'
 import { budgetOf } from './devops-budget.mjs'
-import { closedItems } from './devops-calibration.mjs'
+import { askCount } from './devops-client-asks.mjs'
+import { closedItems } from './math-engine/index.mjs'
 import { CATALOG_FILE, emptyLedger } from './devops-catalog.mjs'
 import { dutyView } from './devops-duty.mjs'
 import { jobOfSeat, knownSeats } from './devops-seats.mjs'
@@ -12,6 +14,7 @@ import { cell, table } from './devops-markdown.mjs'
 import { meetingsSection, writeMinutes } from './devops-minutes.mjs'
 import { projectPath, readJson, writeAtomic } from './devops-store.mjs'
 import { knownStatusOf } from './devops-status.mjs'
+import { sprintAsksAllowed } from './devops-strictness.mjs'
 import { openDeadlocks, stalledGoals } from './devops-vision.mjs'
 
 export const DASHBOARD_FILE = path.join(path.dirname(BOARD_FILE), 'DASHBOARD.md')
@@ -76,7 +79,10 @@ function workSection(board, ledger) {
   return `## Work items and files\n\n${blocks.length > 0 ? blocks.join('\n\n') : '_no work_'}\n\n`
 }
 
-function deadlockSection(board) {
+const askLine = ({ sprint, used, allowed }) =>
+  `Client asks in ${sprint}: ${used} of ${allowed ?? 'no limit'}.\n`
+
+function deadlockSection(board, parked, asks) {
   const open = openDeadlocks(board)
   const rows = open.map(d => [d.id, d.goal, d.team ?? '-', d.state, d.reason])
   const forwarded = Object.values(board.deadlocks ?? {}).filter(d => d.state === 'forwarded')
@@ -86,12 +92,14 @@ function deadlockSection(board) {
       && !(t.messages ?? []).some(m => m.role === 'client'))
     .map(([id, t]) => `- ${cell(`${id} (${t.goal}): ${t.topic}`)}; answer on the thread`)
   const questions = [...open.filter(d => d.state === 'with_client')
-    .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked]
+    .map(d => `- ${cell(`${d.id} (${d.goal}): ${d.question ?? ''}`)}`), ...asked,
+  ...parked.map(b => `- ${cell(`${b.id} (${b.item}): ${b.asked.question}`)}`)]
   const stalled = stalledGoals(board).map(s => `- ${cell(`${s.goal}: ${s.reasons.join('; ')}`)}`)
   return [
     '## Deadlocks and questions\n',
     '### Open\n', table(['Deadlock', 'Goal', 'Team', 'State', 'Reason'], rows),
-    '### Waiting for the client\n', questions.length > 0 ? `${questions.join('\n')}\n` : '_none_\n',
+    '### Waiting for the client\n', ...(asks ? [askLine(asks)] : []),
+    questions.length > 0 ? `${questions.join('\n')}\n` : '_none_\n',
     '### Stalled, not yet raised\n', stalled.length > 0 ? `${stalled.join('\n')}\n` : '_none_\n',
     '### Forwarded to members\n',
     table(['Deadlock', 'Goal', 'Team', 'State', 'Members'], forwarded),
@@ -184,15 +192,23 @@ function registryNote(skipped) {
   return `## Seat registry\n\nThe scan skipped ${skipped.length}:\n\n${lines.join('\n')}\n`
 }
 
+function blockerSection(raised) {
+  const rows = raised.map(b => [b.id, b.item, b.reason, b.raised ?? '-'])
+  return `## Blockers\n\n${table(['Blocker', 'Item', 'Reason', 'Raised'], rows)}`
+}
+
 export function renderDashboard({
-  board, ledger, loop, project = 'project', known = [], skipped = [],
+  board, ledger, loop, project = 'project', known = [], skipped = [], blockers = [], parked = [],
+  asks,
 }) {
   const note = registryNote(skipped)
   return [
     `# Dashboard: ${cell(project)}\n`,
     'Generated from the board on each change. Do not edit: the board and the client\'s',
     'notes are the source of truth.\n',
-    deadlockSection(board),
+    deadlockSection(board, parked, asks),
+    '',
+    blockerSection(blockers),
     '',
     sprintSection(board, loop),
     meetingsSection(board),
@@ -214,8 +230,12 @@ export function writeDashboard(dest) {
   const ledger = readJson(projectPath(dest, CATALOG_FILE), emptyLedger())
   const loop = readJson(projectPath(dest, LOOP_FILE), undefined)
   const { seats: known, skipped } = knownSeats(dest, board)
+  const held = readJson(projectPath(dest, BLOCKERS_FILE), emptyBlockers())
+  const blockers = Object.values(held.blockers).filter(b => b.state === 'raised')
+  const parked = Object.values(held.blockers).filter(b => b.state === 'parked')
+  const asks = loop && askCount({ blockers: held, board, loop }, sprintAsksAllowed(dest))
   const text = renderDashboard({
-    board, ledger, loop, project: path.basename(dest), known, skipped,
+    board, ledger, loop, project: path.basename(dest), known, skipped, blockers, parked, asks,
   })
   const file = projectPath(dest, DASHBOARD_FILE)
   fs.mkdirSync(path.dirname(file), { recursive: true })

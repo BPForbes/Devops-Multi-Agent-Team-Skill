@@ -1,12 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  CUTOFF_FLOOR, FAR_Z, ITEMS_NEEDED, RHO_PLACEHOLDER, calibrationFor, capacitySpread, closedItems,
-  correlation, estimateOf, focusFactor, percentile, rangeMultipliers, splitCutoff, sprintScoresOf,
-  stampActual, unmeasuredCount,
-} from './devops-calibration.mjs'
-import { FOCUS_PLACEHOLDER, SPLIT_CUTOFF } from './devops-capacity.mjs'
-import { COLD_HIGH, COLD_LOW } from './devops-confidence.mjs'
+  COLD_HIGH, COLD_LOW, CUTOFF_FLOOR, FAR_Z, FOCUS_PLACEHOLDER, ITEMS_NEEDED, RHO_PLACEHOLDER,
+  SPLIT_CUTOFF, calibrationFor, capacitySpread, closedItems, correlation, estimateOf, focusFactor,
+  percentile, rangeMultipliers, splitCutoff, sprintScoresOf, stampActual, unmeasuredCount,
+} from './math-engine/index.mjs'
 import { itemView } from './devops-clock.mjs'
 
 const CLOSE = 1e-9

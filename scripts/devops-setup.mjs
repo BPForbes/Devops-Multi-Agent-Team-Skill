@@ -10,6 +10,7 @@ import {
 import { isMain } from './devops-main.mjs'
 import { memoryExcludes } from './devops-memory-store.mjs'
 import { agentNameOf, registryError, registryRoles } from './devops-roles.mjs'
+import { writeConfig } from './devops-store.mjs'
 import {
   agentBody, renderClaudeAgent, renderCodexAgent, renderCursorAgent, tomlString,
 } from './sync-agents.mjs'
@@ -548,7 +549,7 @@ export function addLocalLanguage(destInput, entry, { apply = false } = {}) {
     const current = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : { languages: [] }
     const list = (current.languages ?? []).filter(l => l.id !== entry.id)
     fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, JSON.stringify({ ...current, languages: [...list, entry] }, null, 2) + '\n')
+    writeConfig(target, JSON.stringify({ ...current, languages: [...list, entry] }, null, 2) + '\n')
   }
   return { ok: true, problems: [], applied: apply, file: target, replaced: exists }
 }
@@ -616,7 +617,7 @@ function writeText(target, text, opts, report) {
   if (opts.dryRun) return
   assertInside(opts.root, target)
   fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, text)
+  writeConfig(target, text)
 }
 
 function gitIn(dest, args) {
@@ -743,7 +744,7 @@ function writeAgentsBlock(dest, { opts, report, skipRules }) {
   report[current === '' ? 'created' : 'replaced'].push(target)
   if (opts.dryRun) return
   assertInside(opts.root, target)
-  fs.writeFileSync(target, next)
+  writeConfig(target, next)
 }
 
 /** Turns teams on in .claude/settings.local.json; a tracked file is left alone. */
@@ -853,7 +854,7 @@ function writeIgnore(target, next, current, { opts, report }) {
   report[current ? 'replaced' : 'created'].push(target)
   if (opts.dryRun) return
   fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, next)
+  writeConfig(target, next)
 }
 
 /** The project's .gitignore, where an install made before `git init` kept its block. */
@@ -997,6 +998,7 @@ function writeProjectData(dest, choice, { opts, report }) {
   const devops = rel => path.join(dest, '.devops', rel)
   writeText(devops('languages.local.json'), '{\n  "languages": []\n}\n', keep, report)
   writeText(devops('standards.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
+  writeText(devops('advisor.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
   const profile = renderProfile(config, selected, dest, { servicesConfig, services, sandbox })
   writeText(devops('project.md'), profile, opts, report)
   if (sandbox) {
@@ -1142,7 +1144,7 @@ function connectOne(client, { dest, npx, dryRun, report }) {
   if (same || dryRun) return
   assertInside(dest, target)
   fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, JSON.stringify(next, null, 2) + '\n')
+  writeConfig(target, JSON.stringify(next, null, 2) + '\n')
 }
 
 /** The [mcp_servers] table Codex starts the server from; its paths are absolute. */
@@ -1206,7 +1208,7 @@ function connectCodex({ dest, npx, dryRun, report }) {
   assertInside(dest, target)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   const gap = current === '' ? '' : `${current.replace(/\n*$/, '\n')}\n`
-  fs.writeFileSync(target, `${gap}${table}\n`)
+  writeConfig(target, `${gap}${table}\n`)
 }
 
 /** Connect the MCP server for each client in the project's own config files. */

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { assertInside, detectLanguages, lexists, loadLanguages, resolveDest, walk } from './devops-setup.mjs'
 import { isMain } from './devops-main.mjs'
+import { writeConfig } from './devops-store.mjs'
 
 const BUILD_MODE = { 'python': 'none', 'javascript-typescript': 'none', 'ruby': 'none', 'rust': 'none', 'actions': 'none', 'csharp': 'none', 'java-kotlin': 'none', 'cpp': 'autobuild', 'go': 'autobuild', 'swift': 'autobuild' }
 
@@ -242,7 +243,7 @@ export function ghasPlan(destInput, { branch = 'main', apply = false, force = fa
     if (apply && (action === 'create' || action === 'replace')) {
       assertInside(dest, target)
       fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.writeFileSync(target, text)
+      writeConfig(target, text)
     }
     return { path: rel, action: apply && action !== 'same' && action !== 'kept' ? (action === 'create' ? 'created' : 'replaced') : action }
   })

@@ -1,6 +1,10 @@
 // Pure sprint capacity maths (stage 3). No file access; the board is passed in.
-import { CLOCK_CONFIG, pointsForTicks, sprintCalendar } from './devops-clock.mjs'
-import { boxBudget, boxOf, pert, phi, rangeOf, zOf } from './devops-confidence.mjs'
+import { Estimator } from './estimator.mjs'
+import { CLOCK_CONFIG, pointsForTicks, sprintCalendar } from '../devops-clock.mjs'
+import { boxOf } from './box.mjs'
+import { boxBudget } from './budget.mjs'
+import { phi, zOf } from './normal.mjs'
+import { pert, rangeOf } from './range.mjs'
 
 /** The roles a capacity seat takes: its lead sits in every meeting, others skip capacity. */
 export const SEAT_ROLES = Object.freeze(['lead', 'coder'])
@@ -39,6 +43,28 @@ export function seatTicks(role, config = CLOCK_CONFIG) {
   const meetings = rows.filter(row => role === 'lead' || !row.leadsOnly)
     .reduce((sum, row) => sum + row.ticks, 0)
   return config.ticksPerDay * config.daysPerSprint - meetings
+}
+
+/** The 0-based tick of a sprint at a { day, tick } position (both from 1). */
+const sprintIndex = ({ day, tick }, config) => (day - 1) * config.ticksPerDay + (tick - 1)
+
+/**
+ * Working ticks of one role still ahead of `position` in the sprint: the
+ * ticks left less the meetings of the role that have not started yet.
+ */
+export function seatTicksLeft(role, position, config = CLOCK_CONFIG) {
+  seatTicks(role, config)
+  const elapsed = sprintIndex(position, config)
+  const ahead = sprintCalendar(ONE_TEAM, config)
+    .filter(row => (role === 'lead' || !row.leadsOnly) && sprintIndex(row, config) >= elapsed)
+    .reduce((sum, row) => sum + row.ticks, 0)
+  return Math.max(0, config.ticksPerDay * config.daysPerSprint - elapsed - ahead)
+}
+
+/** K from the schedule: f times the seats' working ticks left, over ticks per point. */
+export function capacityLeft({ seats, f }, position, config = CLOCK_CONFIG) {
+  const ticks = seats.reduce((sum, seat) => sum + seatTicksLeft(seat.role, position, config), 0)
+  return f * pointsForTicks(ticks, config)
 }
 
 /** R: the team's raw points, the sum of its seats' working ticks over ticks per point. */
@@ -242,4 +268,23 @@ export function spreadOf({ low, points, high }, cutoff = SPLIT_CUTOFF) {
   const { te, sigma } = pert(range.low, range.likely, range.high)
   const spread = sigma / te
   return { low, high, spread, ...(spread > cutoff ? { flag: 'split-or-spike' } : {}) }
+}
+
+/** A team's capacity record, and the chance a set of items fits it. */
+export class Capacity extends Estimator {
+  constructor(args) {
+    super('capacity')
+    this.args = args
+  }
+
+  estimate() {
+    return capacityRecord(this.args)
+  }
+
+  commitChance(items, rho = 0) {
+    const record = capacityRecord(this.args)
+    return commitChance({
+      capacity: record.plan_points, sigmaC: record.sigma_c, items, rho,
+    })
+  }
 }

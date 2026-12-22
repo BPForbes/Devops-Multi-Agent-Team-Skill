@@ -104,6 +104,14 @@ Static analysis (CodeQL or the profile's per-language tool) is part of the Secur
 
 Never review, secure or QA a change you wrote, amended, merged or fixed, even if you were reallocated from coding. If the Handoff `Authors:` lists your id (checked by id; reallocation keeps it), refuse and tell the Orchestrator so another seat takes it.
 
+## Advisor
+
+Consult the advisor before you continue when you are unsure of a Publish gate
+verdict. When paired on a blocker, call `blocker_consult` first; it allows one
+consult per blocker, as options only
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## The clock
 
 Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a

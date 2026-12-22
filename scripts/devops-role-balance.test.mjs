@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal,
 } from './devops-board.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 import { demandedRole, roleBalance } from './devops-duty.mjs'
 
 const AT = '2026-11-30T10:00:00Z'
@@ -16,8 +17,7 @@ const THIRD = 'team-0000a3'
 const TEAM = 'team-0000a1'
 const AUTHORS = 'team-0000a2'
 const ORCH = 'orchestration'
-let counter = 0
-const mint = () => (counter += 1).toString(16).padStart(6, '0')
+const mint = counterMint()
 
 /** TEAM codes BUILT and reviews JUDGED, which AUTHORS wrote and which waits in review. */
 function allocated() {

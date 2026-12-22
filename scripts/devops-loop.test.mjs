@@ -258,6 +258,22 @@ test('more sprints named on a continue cap a loop that had no limit', () => {
   assert.equal(loop.limit, 5)
 })
 
+test('a sprint past its shared budget pauses with the figures; continue accepts it once', () => {
+  const board = closedBoard()
+  board.meetings['meeting-000003'] = meeting('planning',
+    { commit: { budgets: [{ goal: DONE, ticks: 40 }] } })
+  board.assignments = { 'work-000001': { goal: DONE, actual: { ticks: 55 } } }
+  let loop = addReport(running(), sprintReport(board, { sprint: SPRINT, at: AT }))
+  loop = signReport(loop, { sprint: SPRINT, by: BA, at: AT })
+  const step = nextStep(loop, board)
+  assert.deepEqual([step.action, step.reason], ['pause', 'budget'])
+  assert.deepEqual(step.detail, { sprint: SPRINT, budget: 40, spent: 55, over: true })
+  loop = pauseLoop(loop, step.reason, step.detail)
+  assert.equal(loop.pause.detail.spent, 55)
+  loop = clientDecision(loop, { decision: 'continue', at: AT })
+  assert.equal(nextStep(loop, board).action, 'draft')
+})
+
 test('S-44: a red check refuses both sign-offs and is not reported as done', () => {
   const board = closedBoard()
   const checks = redChecks(LEDGER)

@@ -2,7 +2,7 @@
 import crypto from 'node:crypto'
 
 import { mintId, need } from './devops-board.mjs'
-import { checkRange, pert, phi, rangeOf } from './devops-confidence.mjs'
+import { checkRange, pert, phi, rangeOf, roundTo } from './math-engine/index.mjs'
 import { isGoalId, isItemId } from './devops-ids.mjs'
 
 /** The levels estimates roll up through, lowest first. */
@@ -17,10 +17,8 @@ export const COUNTERPART_RULES = Object.freeze({
 export const COUNTERPART_POINTS = Object.freeze({ low: 0.5, likely: 1, high: 2 })
 const HOURS_PER_POINT = 2
 const HASH_CHARS = 12
-const ROUND = 100
 
 const storiesOf = board => board.stories ?? {}
-const roundTo = value => Math.round(value * ROUND) / ROUND
 const textHash = text => crypto.createHash('sha256').update(String(text ?? '')).digest('hex')
   .slice(0, HASH_CHARS)
 

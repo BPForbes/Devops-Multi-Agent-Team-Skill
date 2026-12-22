@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal,
 } from './devops-board.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 import { MAX_LOANS_PER_ADVANCE, idleSeats, lendIdle } from './devops-duty.mjs'
 
 const AT = '2026-11-28T10:00:00Z'
@@ -12,8 +13,7 @@ const QA = 'agent-0000a1'
 const CODER = 'agent-0000c1'
 const TEAM_QA = 'team-0000a1'
 const TEAM_DEV = 'team-0000c1'
-let counter = 0
-const mint = () => (counter += 1).toString(16).padStart(6, '0')
+const mint = counterMint()
 
 const PATH = ['ready', 'in_progress', 'review', 'qa']
 
@@ -26,6 +26,7 @@ function startBoard() {
   const empty = emptyBoard()
   const board = [G1, G2, G3]
     .reduce((acc, goal) => addGoal(acc, { goal, title: goal, at: AT }), empty)
+  board.sprints['sprint-0000aa'] = { status: 'active', goals: [G1, G2, G3] }
   return moveTo(moveTo(board, G1, 'review'), G2, 'qa')
 }
 
@@ -108,8 +109,23 @@ test('a fifth idle seat waits for the next advance', () => {
     board = completeWork(acceptWork(made.board, { id: made.id, agent: seats[i], at: AT }),
       { id: made.id, agent: seats[i], at: AT })
   })
+  board.sprints['sprint-0000aa'] = { status: 'active', goals }
   const first = lendIdle(board, { at: AT, mint })
   assert.equal(first.assigned.length, MAX_LOANS_PER_ADVANCE)
   assert.deepEqual(idleSeats(first.board), [seats[4]], 'the last seat in order waits')
   assert.deepEqual(first.skipped, [])
+})
+
+test('a backlog goal costs an idle seat one advance, then the cross-role loan', () => {
+  const board = qaSeatBoard()
+  board.goals[G2].state = 'done'
+  board.goals['goal-000004'] = { state: 'backlog', title: 'refine me' }
+  const first = lendIdle(board, { at: AT, mint })
+  assert.equal(first.assigned.length, 0, 'no loan in the pass that claims the item')
+  assert.equal(first.board.sideClaims['goal-000004'].seat, QA)
+  assert.deepEqual(first.log.map(line => line.note),
+    [`seat ${QA} took refinement goal-000004 (side-work)`])
+  const second = lendIdle(first.board, { at: AT, mint })
+  assert.deepEqual(second.log.map(line => line.note), [`seat ${QA} lent to reviewer on goal ${G1}`])
+  assert.equal(second.board.sideClaims['goal-000004'].seat, QA, 'the claim is kept')
 })
