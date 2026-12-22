@@ -1,5 +1,12 @@
 # Allocation research and the sprint board
 
+**Contents**
+
+- [1. The allocation research (always first)](#1-the-allocation-research-always-first)
+- [2. The plan (`allocation_plan`)](#2-the-plan-allocation_plan)
+- [3. Spin up the board (`board_spin_up`)](#3-spin-up-the-board-board_spin_up)
+- [4. Work in parallel, not in a line](#4-work-in-parallel-not-in-a-line)
+
 Read this file. Do not paste it into agent prompts.
 
 For the first sprint, autopilot can do all of this from a list of tasks

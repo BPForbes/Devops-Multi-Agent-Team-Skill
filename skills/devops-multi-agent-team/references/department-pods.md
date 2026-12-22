@@ -1,5 +1,20 @@
 # Department pods
 
+**Contents**
+
+- [Research → Coder](#research--coder)
+- [Reviewer primary](#reviewer-primary)
+- [Finish the line, then pass notes](#finish-the-line-then-pass-notes)
+- [QA primary](#qa-primary)
+- [Send-back (review)](#send-back-review)
+- [Send-back (QA triage)](#send-back-qa-triage)
+- [Orchestrator duties](#orchestrator-duties)
+- [Team sizing (per work item)](#team-sizing-per-work-item)
+- [Seat rotation (a finished seat takes another role)](#seat-rotation-a-finished-seat-takes-another-role)
+- [Team board and cross-team communication](#team-board-and-cross-team-communication)
+- [Standing advisory seats](#standing-advisory-seats)
+- [Multiple teams, independent review](#multiple-teams-independent-review)
+
 A **department** is a subject matter named by a function word, never
 a letter, and never an agent. Agents are told apart by **agent hash**,
 **team hash**, **initial job** and **current job**

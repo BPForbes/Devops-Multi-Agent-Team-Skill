@@ -1,5 +1,16 @@
 # Formal check with Lean 4 (optional)
 
+**Contents**
+
+- [What a proof does and does not show](#what-a-proof-does-and-does-not-show)
+- [Turning it on](#turning-it-on)
+- [Who does what when Lean is on](#who-does-what-when-lean-is-on)
+- [Basic and advanced logic](#basic-and-advanced-logic)
+- [The loop](#the-loop)
+- [The Lean gate (QA, when Lean is on)](#the-lean-gate-qa-when-lean-is-on)
+- [Safety](#safety)
+- [Cleanup while Lean is on](#cleanup-while-lean-is-on)
+
 Lean 4 turns a claim about pure code ("these two functions give the same result", "this
 invariant always holds", "this child keeps the parent's promise") into a machine-checked
 proof. It is optional: no project is required to have Lean, and when it is off nothing

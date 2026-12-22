@@ -17,7 +17,8 @@ The team lead is the manager seat on the board. It is a seat, not a separate
 permission: it holds the board actions its work row grants, and nothing more.
 
 **Read** (do not paste): `../skills/devops-multi-agent-team/references/role-identity.md`,
-`department-pods.md`, `client-and-agile.md`, `scrum-meetings.md` and `work-items.md`
+`department-pods.md`, `client-and-agile.md`, `scrum-meetings.md`,
+`meeting-clock.md` and `work-items.md`
 under `../skills/devops-multi-agent-team/references/`.
 
 Async. You never push, open a PR or create a branch. **Ask:** Orchestrator when

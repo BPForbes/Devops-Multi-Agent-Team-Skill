@@ -1,5 +1,16 @@
 # Client (human) and Agile authority
 
+**Contents**
+
+- [The human is the client](#the-human-is-the-client)
+- [Orders, firing and strictness](#orders-firing-and-strictness)
+- [Team lead brief](#team-lead-brief)
+- [Lifecycle (one table)](#lifecycle-one-table)
+- [Roles (Agile mapping)](#roles-agile-mapping)
+- [Stress and strain](#stress-and-strain)
+- [Show live: demo vs reproduction](#show-live-demo-vs-reproduction)
+- [Meetings (who must be there)](#meetings-who-must-be-there)
+
 Read this file. Do not paste it into agent prompts.
 
 ## The human is the client

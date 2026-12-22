@@ -1,5 +1,12 @@
 # Project map: index, ranked map, symbols, boundaries
 
+**Contents**
+
+- [The index](#the-index)
+- [The ranked map](#the-ranked-map)
+- [Module boundaries](#module-boundaries)
+- [Measuring](#measuring)
+
 A seat should not read folders to find code. The project keeps a small **index** of its files,
 symbols, references and modules; `project_map` turns it into a ranked map that fits a token
 budget. Everything here is free and open source, needs no account or key, and runs on the

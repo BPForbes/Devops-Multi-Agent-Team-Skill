@@ -1,5 +1,17 @@
 # Agent commands
 
+**Contents**
+
+- [`/devops` skill modes](#devops-skill-modes)
+- [Seat methods (research → QA / security)](#seat-methods-research--qa--security)
+- [`/goal`](#goal)
+- [`/create-subagent`](#create-subagent)
+- [`/code-review`](#code-review)
+- [`/repro`](#repro)
+- [`/triage`](#triage)
+- [The devops-multi-agent-team MCP server](#the-devops-multi-agent-team-mcp-server)
+- [Other `/` skills and MCPs (optional)](#other--skills-and-mcps-optional)
+
 Accept as `/name` or plain wording. They live in `commands/` of the plugin; an install
 with `--copy` puts them in `.cursor/commands/` and `.claude/commands/` (there `config`, `goal`
 and `code-review` are `devops-config`, `devops-goal` and `devops-code-review`). Notes under `devops-skill/thoughts/non-final/`

@@ -1,5 +1,14 @@
 # Autopilot: allocate the first sprint from a list of tasks
 
+**Contents**
+
+- [1. Draft (`autopilot_draft`, Orchestration)](#1-draft-autopilot_draft-orchestration)
+- [2. The plan: one team per module](#2-the-plan-one-team-per-module)
+- [3. Steer (`autopilot_steer`, the Business Analyst)](#3-steer-autopilot_steer-the-business-analyst)
+- [4. Allocate (`autopilot_allocate`, the Business Analyst)](#4-allocate-autopilot_allocate-the-business-analyst)
+- [5. Launch](#5-launch)
+- [6. Agent teams](#6-agent-teams)
+
 Read this file. Do not paste it into seat prompts.
 
 Autopilot sizes and staffs the first sprint from the tasks themselves. The
