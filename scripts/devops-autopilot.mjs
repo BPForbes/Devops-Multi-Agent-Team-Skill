@@ -245,7 +245,7 @@ export function draftAutopilot(map, {
   title, tasks, weeks = DEFAULT_WEEKS, ba, mint, mapStale, waivers,
 }) {
   need(Array.isArray(tasks) && tasks.length > 0, 'autopilot needs one task or more')
-  need(isAgentId(ba), `the Business Analyst is an agent hash: ${ba}`)
+  need(isAgentId(ba), `the Business Analyst is an agent hash: ${ba ?? 'none given or set up'}`)
   const taken = {}
   const measured = tasks.map(task => {
     need(String(task.title ?? '').trim() !== '', 'every task needs a title')

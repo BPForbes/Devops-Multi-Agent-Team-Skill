@@ -68,7 +68,7 @@ const EXISTING_ORCHESTRATION_ONLY = {
   report_forward: /unknown sprint: x/,
   board_allow_same_team: /goal is not on the board: x/,
   work_assign: /goal is not on the board: x/,
-  autopilot_draft: /is an agent hash: x/,
+  autopilot_draft: /is an agent hash: none given or set up/,
   loop_advance: /no-sprint/,
   catalog_finalize: /x is not final/,
 }
