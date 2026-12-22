@@ -76,6 +76,10 @@ interface Setup {
   /** Whether the project has a .devops folder, and what devops-memory.mjs prints. */
   devops?: boolean
   memoryOut?: string
+  /** State keys that read back as nothing at all, so the gate that asks for one throws. */
+  brokenState?: Set<string>
+  /** Called when a tool call gets past every gate and runs. */
+  onRun?: () => void
 }
 
 const TOKEN = 'tok-0123456789abcdef'
@@ -85,7 +89,10 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
   const { seat, tokenFails, echoArgv } = setup
   let issueRefused = setup.firstIssueFails !== true
   const state = new Map<string, unknown>()
-  on('state.get', (_: unknown, e: { key: string }) => ({ value: { value: state.get(e.key), version: 1 } }))
+  on('state.get', (_: unknown, e: { key: string }) => {
+    if (setup.brokenState?.has(e.key)) return { value: undefined }
+    return { value: { value: state.get(e.key), version: 1 } }
+  })
   on('state.set', (_: unknown, e: { key: string; value: unknown }) => {
     state.set(e.key, e.value)
     return { value: { isSet: true, version: 2 } }
@@ -189,7 +196,10 @@ function engine(on: any, note: string | undefined, setup: Setup = {}) {
   noteFiles(on, { note, security, board: setup.board })
   on('prompt.submit', (_: unknown, e: unknown) => e)
   on('fs.exists', () => ({ value: setup.devops === true }))
-  on('tool.call', () => ({ result: {} }))
+  on('tool.call', () => {
+    setup.onRun?.()
+    return { result: {} }
+  })
   return state
 }
 
@@ -1944,4 +1954,51 @@ test('a refused commit logs its lint findings; a commit re-indexes', async ($, o
   await $.tool.call({ tool: 'Bash', command: 'git commit -m "x"' })
   const touched = calls.filter(argv => argv.includes('touch'))
   expect(touched.length).toBe(1)
+})
+
+const GATED_CALLS = [
+  { tool: 'mcp__github__create_pull_request', owner: 'o', repo: 'r' },
+  { tool: 'mcp__my-github__add_issue_comment', owner: 'o', repo: 'r' },
+  { tool: 'Write', file_path: '/work/.git/config' },
+  { tool: 'Edit', file_path: '/work/.git/config' },
+  { tool: 'MultiEdit', file_path: '/work/.git/config' },
+  { tool: 'NotebookEdit', notebook_path: '/work/.git/config' },
+  { tool: 'Bash', command: 'git push origin HEAD' },
+]
+
+for (const call of GATED_CALLS) {
+  test(`a gate whose check throws refuses the call: ${call.tool}`, async ($, on) => {
+    const brokenState = new Set<string>()
+    const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE, brokenState })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    state.set('pushAuthorized', TREE)
+    brokenState.add('active')
+    const denied = String((await $.tool.call(call)).deny)
+    expect(denied).toContain('its gate failed to evaluate')
+    expect(denied).toContain('Stop: do not try another')
+    expect(state.get('pushAuthorized')).toBe(TREE)
+    brokenState.clear()
+    expect((await $.tool.call(call)).deny).toBeUndefined()
+  })
+}
+
+test('a gate that throws after the call ran hands back its result', async ($, on) => {
+  const brokenState = new Set<string>()
+  let ran = 0
+  const onRun = () => {
+    ran += 1
+    brokenState.add('pushAuthorized')
+  }
+  const state = engine(on, PASS_NOTE, { security: CLEAR_NOTE, brokenState, onRun })
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  state.set('pushAuthorized', TREE)
+  const write = { tool: 'mcp__github__create_pull_request', owner: 'o', repo: 'r' }
+  expect((await $.tool.call(write)).deny).toBeUndefined()
+  expect(ran).toBe(1)
+})
+
+test('a GitHub read is never gated, even when the gate cannot be read', async ($, on) => {
+  engine(on, PASS_NOTE, { brokenState: new Set(['active']) })
+  const read = await $.tool.call({ tool: 'mcp__github__get_file_contents', owner: 'o', repo: 'r' })
+  expect(read.deny).toBeUndefined()
 })

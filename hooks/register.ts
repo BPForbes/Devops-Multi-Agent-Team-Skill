@@ -241,6 +241,13 @@ const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to 
 const refused = (text: string): { deny: string } =>
   ({ deny: text.includes(STOP_NOTE) ? text : `${text}${STOP_NOTE}` })
 
+/** How much of a refused command the refusal quotes. */
+const SHOWN_COMMAND_CHARS = 60
+
+/** What a gate answers when its own check throws or times out: a refusal, never a pass. */
+const gateFailed = (what: string): { deny: string } =>
+  refused(`${PLUGIN}: its gate failed to evaluate, so ${what} is refused.`)
+
 /** The refusal for a missing verdict a chat "push" may not pass over at this strictness. */
 async function impliedVerdictDenial(
   $: EngineInterface, tree: string, rules: { rule: string }[],
@@ -1511,9 +1518,8 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: GITHUB_TOOL }, async ($, e, next) => {
-    if (!(await skillActive($))) return next(e)
     const tool = e.tool.split('__').pop() ?? e.tool
-    if (GITHUB_READ.test(tool)) return next(e)
+    if (GITHUB_READ.test(tool) || !(await skillActive($))) return next(e)
     const input = e as { owner?: unknown; repo?: unknown }
     const denied = await githubTargetDenial($, tool, input.owner, input.repo)
       ?? await publishDenial($, `GitHub ${tool}`)
@@ -1521,7 +1527,7 @@ export const register: Register = on => {
     const ran = await next(e)
     if (ran.deny === undefined) await consumeGrant($)
     return ran
-  })
+  }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
 
   for (const tool of GITHUB_WRITES) {
     on('tool.call', { tool: `mcp__github__${tool}` }, async ($, e, next) => {
@@ -1531,7 +1537,7 @@ export const register: Register = on => {
       const ran = await next(e)
       if (ran.deny === undefined) await consumeGrant($)
       return ran
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
   }
 
   // Advisory: a same-user process can still write these files.
@@ -1546,7 +1552,7 @@ export const register: Register = on => {
       if (!(await seatIsBound($))) return next(e)
       if (target === undefined) return refused(`${PLUGIN}: ${UNKNOWN_TARGET}.`)
       return refused(`${PLUGIN}: ${PROTECTED_REASON}.`)
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
   }
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
@@ -1683,10 +1689,7 @@ export const register: Register = on => {
         + 'to get green.'
     return { ...ran, context: [...(ran.context ?? []), context] }
   }).catch(($, e, next) =>
-    next.called ? next(e) : {
-      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`
-        + STOP_NOTE,
-    },
+    next.called ? next(e) : gateFailed(e.command.slice(0, SHOWN_COMMAND_CHARS)),
   )
 
   on('tool.run', { tool: `mcp__${PLUGIN}__${BRIEF_TOOL}` }, async ($, e) => {
