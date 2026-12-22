@@ -258,8 +258,9 @@ test('a story with only a likely value takes the measured multipliers', () => {
       },
     }
   })
-  const made = enterStory(board, {
-    by: SEAT.ba, title: 'a story', estimate: { likely: 10 }, at: AT,
+  const epic = enterStory(board, { by: SEAT.ba, title: 'an epic', level: 'epic', at: AT })
+  const made = enterStory(epic.board, {
+    by: SEAT.ba, title: 'a story', parent: epic.id, estimate: { likely: 10 }, at: AT,
   })
   const { low, high, cold } = made.board.stories[made.id].estimate
   assert.deepEqual([low, high, cold], [8, 15, true])
