@@ -987,7 +987,7 @@
         "Run commands from the package that owns them (frontend/, lab/, workers/); a monorepo has one lockfile per package.",
         "A browser app is verified by the Verifier seat's smoke run, not by unit tests alone."
       ],
-      "sandboxImage": "node:22-slim",
+      "sandboxImage": "node:26-slim",
       "docs": {
         "format": "TSDoc/JSDoc (/** … */ with @param, @returns, @throws)",
         "guide": "TSDoc spec and the Google TypeScript Style Guide (Comments and documentation): /** */ for documentation the IDE shows, // for implementation notes; do not declare types or @param types in JSDoc that the TypeScript types already say.",
@@ -1079,7 +1079,7 @@
       "setupNotes": [
         "Edge/Worker code (Cloudflare Workers and similar) has its own guard scripts and wrangler config: run them as part of validation and never put credentials in wrangler.toml [vars]."
       ],
-      "sandboxImage": "node:22-slim",
+      "sandboxImage": "node:26-slim",
       "docs": {
         "format": "JSDoc (/** … */ with @param, @returns, @throws)",
         "guide": "Google JavaScript Style Guide 7 (JSDoc) and the Airbnb guide (Comments): /** */ for multi-line docs, // for single-line notes on their own line above the code; a space after the marker; prefix FIXME and TODO; do not restate the code.",
@@ -1153,7 +1153,7 @@
       "setupNotes": [
         "Read the design doc before touching color, spacing or animation."
       ],
-      "sandboxImage": "node:22-slim",
+      "sandboxImage": "node:26-slim",
       "docs": {
         "format": "a short comment above a section or hack when the reason is not clear",
         "guide": "Google HTML/CSS Style Guide and stylelint conventions: comment sections and non-obvious values (a browser hack, a z-index layer, a magic size) with the reason and the browser or issue it targets; delete commented-out rules.",
@@ -1650,7 +1650,7 @@
         "run the accessibility check the project uses (axe or pa11y) in the Verifier smoke",
         "check links on the built site (linkinator or the framework's own)"
       ],
-      "sandboxImage": "node:22-slim",
+      "sandboxImage": "node:26-slim",
       "security": {
         "sast": null,
         "sca": [],

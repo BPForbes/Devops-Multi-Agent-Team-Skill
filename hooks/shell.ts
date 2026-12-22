@@ -27,8 +27,9 @@ class Lexer {
   private target: 'word' | 'write' = 'word'
   private current = blank()
   private readonly out: Simple[] = []
+  private readonly text: string
 
-  constructor(private readonly text: string) {}
+  constructor(text: string) { this.text = text }
 
   run(): Simple[] {
     while (this.at < this.text.length) this.step(this.text[this.at])
