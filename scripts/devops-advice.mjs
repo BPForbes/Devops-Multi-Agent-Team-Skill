@@ -2,18 +2,11 @@
 // model the asking seat consults itself, not a seat. It gets a brief by
 // reference (ids and results) and returns options Y1 to Yn, never a
 // replacement solution.
-import { need } from './devops-store.mjs'
+import { openBlocker } from './devops-blockers.mjs'
+import { filled, need } from './devops-store.mjs'
 
 export const MAX_OPTIONS = 5
-const OPEN = new Set(['noted', 'raised'])
 const FORBIDDEN = ['solution', 'replacement', 'patch', 'code']
-const filled = text => typeof text === 'string' && text.trim() !== ''
-
-const openBlocker = (state, id) => {
-  const blocker = state.blockers[id]
-  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
-  return blocker
-}
 
 const tried = blocker => (blocker.research?.solutions ?? []).filter(s => s.result !== null)
 

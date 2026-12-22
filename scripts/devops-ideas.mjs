@@ -3,6 +3,7 @@
 import { mintId, need } from './devops-board.mjs'
 import { isGoalId } from './devops-ids.mjs'
 import { checkRange } from './math-engine/index.mjs'
+import { filled } from './devops-store.mjs'
 import { addVisionNote, latestVision } from './devops-vision.mjs'
 
 const LEAD_DECISIONS = Object.freeze(['forward', 'decline'])
@@ -10,7 +11,6 @@ const BA_DECISIONS = Object.freeze(['approve', 'decline', 'ask-client'])
 const YES = /^(yes|approve|approved|ok)\b/i
 const NO = /^(no|decline|declined|deny|denied)\b/i
 
-const filled = text => typeof text === 'string' && text.trim() !== ''
 const ideasOf = board => board.ideas ?? {}
 
 /**

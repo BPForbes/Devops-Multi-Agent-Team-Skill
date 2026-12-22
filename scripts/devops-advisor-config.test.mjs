@@ -10,19 +10,12 @@ import { BOARD_FILE } from './devops-board.mjs'
 import { advisorModel, changeSetting, getSetting } from './devops-config.mjs'
 import { runWord } from './devops-orchestrate.mjs'
 import { install } from './devops-setup.mjs'
-import { tempDir } from './devops-test-tmp.mjs'
+import { put, readJson, tempDir } from './devops-test-tmp.mjs'
 
 const CODER = 'agent-0a0a0a'
 const BA = 'agent-0d0d0d'
 const GOAL = 'goal-3c9e41'
 const LEGACY = '.devops/standards.json'
-
-function put(dest, rel, value) {
-  fs.mkdirSync(path.dirname(path.join(dest, rel)), { recursive: true })
-  fs.writeFileSync(path.join(dest, rel), JSON.stringify(value))
-}
-
-const readJson = (dest, rel) => JSON.parse(fs.readFileSync(path.join(dest, rel), 'utf8'))
 
 const set = (dest, key, value) => changeSetting(dest, {
   op: 'set', path: `advisor.${key}`, value, apply: true,

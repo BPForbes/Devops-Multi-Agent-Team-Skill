@@ -8,17 +8,12 @@ import { runWord } from './devops-orchestrate.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
 import { DASHBOARD_FILE } from './devops-dashboard.mjs'
 import { LOOP_FILE } from './devops-loop.mjs'
-import { tempDir } from './devops-test-tmp.mjs'
+import { put, tempDir } from './devops-test-tmp.mjs'
 
 const BA = 'agent-0a0a0a'
 const CODER = 'agent-0b0b0b'
 const SPRINT = 'sprint-000001'
 const BLOCKERS = '.devops/blockers.json'
-
-const put = (dest, file, value) => {
-  fs.mkdirSync(path.join(dest, path.dirname(file)), { recursive: true })
-  fs.writeFileSync(path.join(dest, file), JSON.stringify(value))
-}
 
 const deadlock = n => ({ id: `deadlock-00000${n}`, goal: `goal-00000${n}`, state: 'raised',
   team: 'team-00000a', reason: 'stuck', at: '2026-12-14T10:00:00Z', history: [] })

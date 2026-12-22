@@ -5,24 +5,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { rpcChannel } from '../scripts/mcp-stdio-client.mjs'
+
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 const REQUEST_MS = 8000
 
-function reader(child, waiting) {
-  let buffer = ''
-  child.stdout.setEncoding('utf8')
-  child.stdout.on('data', chunk => {
-    buffer += chunk
-    for (let i = buffer.indexOf('\n'); i !== -1; i = buffer.indexOf('\n')) {
-      const message = JSON.parse(buffer.slice(0, i))
-      buffer = buffer.slice(i + 1)
-      if (message.id !== undefined && !message.method) waiting.get(message.id)?.(message)
-    }
-  })
-}
-
 /** The shape recording switch is the one variable the server child inherits. */
-const recording = () => (process.env.DEVOPS_RECORD_SHAPES
+export const recording = () => (process.env.DEVOPS_RECORD_SHAPES
   ? { DEVOPS_RECORD_SHAPES: process.env.DEVOPS_RECORD_SHAPES } : {})
 
 const FENCE = /^<untrusted[^>]*>\n|\n<\/untrusted>$/g
@@ -42,19 +31,7 @@ export async function openServer(dest, seat) {
   const child = spawn(process.execPath, [SERVER], {
     cwd: os.tmpdir(), env, stdio: ['pipe', 'pipe', 'inherit'],
   })
-  const waiting = new Map()
-  reader(child, waiting)
-  let id = 0
-  const send = message => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
-  const rpc = (method, params) => new Promise((resolve, reject) => {
-    const mine = ++id
-    const timer = setTimeout(() => reject(new Error(`${method} timed out`)), REQUEST_MS)
-    waiting.set(mine, message => {
-      clearTimeout(timer)
-      resolve(message)
-    })
-    send({ id: mine, method, params })
-  })
+  const { rpc, send } = rpcChannel(child, REQUEST_MS)
   const call = async (name, args = {}) => {
     const { result, error } = await rpc('tools/call', { name, arguments: args })
     const text = result?.content?.[0]?.text ?? error?.message ?? ''

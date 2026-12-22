@@ -15,7 +15,8 @@ const SCALE = 100
 export const ROUND_UP_TOLERANCE = 1e-9
 const MINUTES_PER_HOUR = 60
 
-const roundTo = value => Math.round(value * SCALE) / SCALE
+/** `value` rounded to hundredths. */
+export const roundTo = value => Math.round(value * SCALE) / SCALE
 const ceilTo = value => Math.ceil(value * SCALE - ROUND_UP_TOLERANCE) / SCALE
 
 /** Expected time and spread of an item: low (O), likely (M), high (P). */

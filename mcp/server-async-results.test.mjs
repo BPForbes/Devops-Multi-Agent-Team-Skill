@@ -16,9 +16,12 @@ const addTool = (name, run) => TOOLS.push({
   name, description: name, run, inputSchema: OBJECT_NO_ARGS, annotations: { readOnlyHint: true },
 })
 
-test('a tool that rejects with null or throws a string is answered, not fatal', async () => {
-  addTool('test_reject_null', () => Promise.reject(null))
-  addTool('test_throw_string', () => { throw 'plain text' })
+/** One tools/call request with no arguments, as a line of input. */
+const callLine = (id, name) => `${JSON.stringify({
+  jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })}\n`
+
+/** Serves on a pipe and collects the replies written to stdout; restore with mock. */
+function captureReplies() {
   const written = []
   const realWrite = process.stdout.write.bind(process.stdout)
   mock.method(process.stdout, 'write', chunk => {
@@ -28,8 +31,13 @@ test('a tool that rejects with null or throws a string is answered, not fatal', 
   })
   const input = new PassThrough()
   serve(input)
-  const ask = (id, name) => input.write(`${JSON.stringify({
-    jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })}\n`)
+  return { written, ask: (id, name) => input.write(callLine(id, name)) }
+}
+
+test('a tool that rejects with null or throws a string is answered, not fatal', async () => {
+  addTool('test_reject_null', () => Promise.reject(null))
+  addTool('test_throw_string', () => { throw 'plain text' })
+  const { written, ask } = captureReplies()
   try {
     ask(1, 'test_reject_null')
     ask(2, 'test_throw_string')
@@ -48,17 +56,7 @@ test('a rejection that cannot become a string is answered with a fixed text', as
   const hostile = { toString() { throw new Error('no text') } }
   addTool('test_reject_bare', () => Promise.reject(Object.create(null)))
   addTool('test_reject_hostile', () => Promise.reject(hostile))
-  const written = []
-  const realWrite = process.stdout.write.bind(process.stdout)
-  mock.method(process.stdout, 'write', chunk => {
-    if (!String(chunk).startsWith('{"jsonrpc"')) return realWrite(chunk)
-    written.push(JSON.parse(chunk))
-    return true
-  })
-  const input = new PassThrough()
-  serve(input)
-  const ask = (id, name) => input.write(`${JSON.stringify({
-    jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } })}\n`)
+  const { written, ask } = captureReplies()
   try {
     ask(1, 'test_reject_bare')
     ask(2, 'test_reject_hostile')

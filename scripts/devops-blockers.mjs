@@ -4,20 +4,28 @@ import path from 'node:path'
 
 import { mintId } from './devops-board.mjs'
 import { askedIn, fitsLimit } from './devops-client-asks.mjs'
-import { need } from './devops-store.mjs'
+import { filled, need } from './devops-store.mjs'
 
 export const BLOCKERS_FILE = path.join('.devops', 'blockers.json')
 
 export const emptyBlockers = () => ({ blockers: {} })
 
-const filled = text => typeof text === 'string' && text.trim() !== ''
 const OPEN = new Set(['noted', 'raised', 'parked'])
+/** The states of a blocker still being worked: open and not parked. */
+export const ACTIVE = new Set(['noted', 'raised'])
 
 /** The open blocker on `item`, if any. */
 export const openBlockerOn = (state, item) => Object.values(state.blockers)
   .find(b => b.item === item && OPEN.has(b.state))
 
 const ITEM_ID = /^(work|goal|item)-[0-9a-f]{6}$/
+
+/** The blocker `id`, which must be noted or raised. */
+export const openBlocker = (state, id) => {
+  const blocker = state.blockers[id]
+  need(blocker !== undefined && ACTIVE.has(blocker.state), `no open blocker ${id}`)
+  return blocker
+}
 
 /** A seat notes a blocker on its item. It is not mentioned until it is raised. */
 export function noteBlocker(state, { item, by, reason, severe = false, at, mint }) {
