@@ -30,7 +30,7 @@ test('the committed agent files and role table match the registry', () => {
   assert.deepEqual(syncAgents({ write: false }), [])
 })
 
-test('every agent file runs in the background in Cursor, and a Claude Code teammate can start it', () => {
+test('an agent runs in the background in Cursor, and a teammate can start it', () => {
   const dir = path.join(ROOT, 'agents')
   for (const name of fs.readdirSync(dir)) {
     const text = fs.readFileSync(path.join(dir, name), 'utf8')

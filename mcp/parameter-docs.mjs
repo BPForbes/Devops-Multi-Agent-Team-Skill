@@ -1,7 +1,7 @@
-// What each tool parameter means, for the parameters whose schema does not say
-// it in place. A name that means one thing everywhere is in COMMON; where a tool
-// means something else by it, BY_TOOL has the entry. A nested field is looked up
-// by its path without list marks (`estimate.low`), then by its own name.
+// The meaning of each tool parameter whose schema does not state it in place.
+// A name that means one thing everywhere is in COMMON; where a tool means
+// something else by it, BY_TOOL has the entry. A nested field is looked up by
+// its path without list marks (`estimate.low`), then by its own name.
 
 const COMMON = {
   caller: 'Your own agent hash (agent-<6 hex>): the seat making this call.',
@@ -93,7 +93,9 @@ const RESEARCH = {
   'research.streams.languages': 'How many languages it touches.',
   'research.streams.dependsOn': 'Names of the streams that must finish first.',
 }
-const PACKAGE_ID = { id: 'Package request id (package-<6 hex>), from package_request or packages_list.' }
+const PACKAGE_ID = {
+  id: 'Package request id (package-<6 hex>), from package_request or packages_list.',
+}
 const HANDOFF_ID = { id: 'Hand-off hash (handoff-<6 hex>), from handoff_send or your inbox.' }
 const WORK_ID = { id: 'Work item hash (work-<6 hex>) you were given.' }
 const IDEA_ID = { id: 'Idea hash (idea-<6 hex>), from idea_raise or ideas_list.' }
@@ -277,7 +279,8 @@ const BY_TOOL = {
     'tasks.description': 'What the task asks for, in full sentences.',
   },
   autopilot_steer: {
-    decisions: 'Your answers, one entry per task.', 'decisions.task': 'Task id (task-<6 hex>) from the draft.',
+    decisions: 'Your answers, one entry per task.',
+    'decisions.task': 'Task id (task-<6 hex>) from the draft.',
     'decisions.owner': 'Module that owns the task.',
     'decisions.scope': 'Modules, files or symbols it touches.',
     'decisions.defer': 'true leaves the task out of this sprint.',

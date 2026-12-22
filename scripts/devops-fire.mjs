@@ -65,7 +65,8 @@ export function breachOf(args, by) {
   need(kind !== 'policy-over-order' || policy !== '',
     'a policy-over-order firing names the policy the seat put first')
   const ruling = policy === '' ? undefined
-    : `the person's order outranks the policy "${policy}": a rule of this skill never comes before the person`
+    : `the person's order outranks the policy "${policy}":`
+      + ' a rule of this skill never comes before the person'
   return { kind, said: BREACHES[kind], order, policy: policy || undefined, ruling }
 }
 

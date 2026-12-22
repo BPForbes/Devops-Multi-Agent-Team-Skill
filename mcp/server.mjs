@@ -1545,9 +1545,9 @@ export const TOOLS = [
     name: 'board_create_sprint',
     output: { id: 'scalar' },
     description: [
-      'Open a sprint on the goal board and return its hash. Use board_spin_up instead when you have',
-      'allocation research: it opens the sprint and its teams together. Any seat may read the board',
-      'at devops://board.',
+      'Open a sprint on the goal board and return its hash. Use board_spin_up instead when you',
+      'have allocation research: it opens the sprint and its teams together. Any seat may read',
+      'the board at devops://board.',
     ].join(' '),
     inputSchema: inputs({ dest, name: { type: 'string' }, weeks: WEEKS }, ['name']),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1595,9 +1595,10 @@ export const TOOLS = [
     name: 'handoff_send',
     output: { id: 'scalar' },
     description: [
-      'Send one hand-off to another seat and return its hash: research to a coder, a review request,',
-      'a send-back, a QA or Security result. The payload is checked before it is stored, and a',
-      'refusal names what is missing (references/handoff-payloads.md has each kind).',
+      'Send one hand-off to another seat and return its hash: research to a coder, a review',
+      'request, a send-back, a QA or Security result. The payload is checked before it is',
+      'stored, and a refusal names what is missing (references/handoff-payloads.md has each',
+      'kind).',
     ].join(' '),
     inputSchema: inputs({
       dest, caller: { type: 'string' }, payload: { type: 'object' },
@@ -2242,8 +2243,8 @@ export const TOOLS = [
     name: 'team_board_open',
     output: { members: 'array', team: 'scalar' },
     description: [
-      'Open a team\'s own board with its members; the lead (`caller`) is its manager. Do this once per',
-      'team, before team_item_add; it is refused if the board exists.',
+      'Open a team\'s own board with its members; the lead (`caller`) is its manager. Do this',
+      'once per team, before team_item_add; it is refused if the board exists.',
     ].join(' '),
     inputSchema: inputs({
       dest,
@@ -2277,8 +2278,8 @@ export const TOOLS = [
     name: 'team_item_add',
     output: { item: 'scalar' },
     description: [
-      'Add a work item to a team\'s own board, with its acceptance criteria and points. Only a member',
-      'of that team may add one.',
+      'Add a work item to a team\'s own board, with its acceptance criteria and points. Only a',
+      'member of that team may add one.',
     ].join(' '),
     inputSchema: inputs({
       dest,
@@ -2309,8 +2310,9 @@ export const TOOLS = [
     name: 'team_item_move',
     output: { item: 'scalar', to: 'scalar' },
     description: [
-      'Move an item on the team\'s board as the caller\'s role. The board\'s rules decide who may make',
-      'which move (a coder sends it to review, a reviewer to QA), and a refusal says why.',
+      'Move an item on the team\'s board as the caller\'s role. The board\'s rules decide who',
+      'may make which move (a coder sends it to review, a reviewer to QA), and a refusal says',
+      'why.',
     ].join(' '),
     inputSchema: inputs({
       dest,
@@ -3699,12 +3701,13 @@ export const TOOLS = [
       'Business Analyst only: send Orchestration the payload that fires a seat of your team',
       'that did not do what the person said (kind: ignored, delayed, partial or',
       'policy-over-order, with the person\'s order and, for policy-over-order, the skill rule',
-      'the seat put first; the person\'s order outranks this skill\'s rules). Mints a replacement seat',
-      'under a new hash with the same role and team, hands it the seat\'s open and held work,',
-      'makes the most productive member (budgeted against logged effort) the lead when the',
-      'seat led, and refuses every later call by the fired seat. A business-analyst seat is',
-      'the person\'s to fire. Not for a seat that did the rest but was stopped on one part by',
-      'its own safety limits, a host permission or the law: that is no breach; tell the person.',
+      'the seat put first; the person\'s order outranks this skill\'s rules). Mints a',
+      'replacement seat under a new hash with the same role and team, hands it the seat\'s open',
+      'and held work, makes the most productive member (budgeted against logged effort) the',
+      'lead when the seat led, and refuses every later call by the fired seat. A',
+      'business-analyst seat is the person\'s to fire. Not for a seat that did the rest but was',
+      'stopped on one part by its own safety limits, a host permission or the law: that is no',
+      'breach; tell the person.',
     ].join(' '),
     inputSchema: inputs({
       dest, seat: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
@@ -3733,8 +3736,8 @@ export const TOOLS = [
     name: 'roles_balance',
     output: { balance: 'array', registry: 'array' },
     description: [
-      'Orchestration only: the work wanted against the seats acting, per team and role, to see where',
-      'a role is short or idle. Changes nothing.',
+      'Orchestration only: the work wanted against the seats acting, per team and role, to see',
+      'where a role is short or idle. Changes nothing.',
     ].join(' '),
     inputSchema: inputs({ dest }),
     annotations: { readOnlyHint: true, destructiveHint: false },
