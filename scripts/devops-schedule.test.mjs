@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  CLOCK_CONFIG, JOINT, indexOf, initialClock, join, markHeld, meetingId, meetingSlot, meetingsOf,
-  normalizeClock, sprintCalendar, waive,
+  CLOCK_CONFIG, JOINT, factFor, indexOf, initialClock, isMeeting, join, markHeld, meetingId,
+  meetingSlot, meetingsOf, migratedKey, normalizeClock, sprintCalendar, waive,
 } from './devops-clock.mjs'
 import { MEETING_RULES } from './devops-meeting-rules.mjs'
 import {
@@ -35,6 +35,19 @@ test('ids are meeting- and 6 hex of the slot, stable and unique; the slot is the
   assert.equal(row.slot, `s1-d3t2-refinement-${TEAMS[0]}`)
   assert.equal(row.slot, meetingSlot(1, row))
   assert.equal(row.id, meetingId(1, row))
+})
+
+test('a slot with meeting- in front names its row and finds its stored fact', () => {
+  const state = initialClock()
+  const row = rowIn(meetingsOf(state, THREE), 'refinement', TEAMS[0], 3)
+  const migrated = migratedKey(row.slot)
+  assert.equal(migrated, `meeting-s1-d3t2-refinement-${TEAMS[0]}`)
+  assert.ok(isMeeting(row, migrated) && isMeeting(row, row.slot) && isMeeting(row, row.id))
+  assert.ok(!isMeeting(row, 'meeting-s1-d3t2-refinement-team-000000'))
+  const fact = { by: 'lead', at: 't', clock: 0 }
+  assert.deepEqual(factFor({ [migrated]: fact }, row), fact)
+  const held = meetingsOf({ ...state, held: { [migrated]: fact } }, THREE)
+  assert.equal(held.find(r => r.id === row.id).status, 'held')
 })
 
 test('the rule table places every kind; nothing in the calendar is outside it', () => {

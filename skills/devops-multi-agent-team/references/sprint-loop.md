@@ -31,7 +31,8 @@ the **Orchestrator's sprint report**:
 ## 2. The Business Analyst signs the report
 
 The BA signs with `loop_report_sign`, adding its view of how the vision was
-carried out (`notes`). When the execution of the vision is unclear, the BA
+carried out (`notes`). The report is not signed while a check is failing
+(section 5, `checks-red`). When the execution of the vision is unclear, the BA
 asks the client (`askClient`), and the loop **pauses** until the client
 answers.
 
@@ -39,7 +40,8 @@ answers.
 
 The client signs off on the BA's work through that report:
 
-- `/devops satisfied [NOTE]` ends the loop. No further sprint starts.
+- `/devops satisfied [NOTE]` ends the loop. No further sprint starts. It is
+  refused while a check is failing.
 - `/devops continue [ANSWER]` answers the BA's question and lifts the pause.
   Orchestration then runs `loop_advance`.
 
@@ -71,12 +73,19 @@ Once the BA has signed, the loop moves on at once, with no further step:
 
 ## 5. When the loop pauses
 
+**A seat going in circles.** When one seat is refused the same way three
+times in a row, `loop_advance` answers `replan` and names the seat, the word
+and the error: its lead gives it a new plan (`rework_escalate`, or the work
+is reassigned). This happens at most twice. The third time the loop pauses
+as `repeating` for the client.
+
 | Pause | Why | Lifted by |
 |-------|-----|-----------|
 | `ask-client` | the BA asked the client about the vision | `/devops continue ANSWER` |
 | `nothing-left` | the requested work is done: the backlog is empty and nothing was deferred | `/devops satisfied`, or new goals and `/devops continue` |
 | `no-progress` | 2 signed sprints in a row finished no goal | `/devops continue` (after you steer the work), or `/devops satisfied` |
 | `sprint-end` | `sprints` strictness is above 66, so the person starts each sprint | `/devops continue` |
+| `repeating` | one seat was refused the same way three times in a row, and its lead already replanned twice; the report names the seat, the word and the error | change what the seat is doing, then `/devops continue` (earlier refusals no longer count and the replans start again) |
 | `limit` | the loop reached the sprint limit the client set (`sprintLimit` on `autopilot_draft`; none by default) | `/devops continue` (10 more), or `--more N` |
 
 `--more N` on a `continue` also caps a loop with no limit at N more sprints.
@@ -86,6 +95,35 @@ While a sprint runs, the loop also waits with `seats-missing` (and the
 teams and roles in `missing`) when an allocated team lacks a required seat,
 until the seat is back or the client waives it with `/devops sprint-waive
 TEAM SPRINT seats REASON` (`docs/orchestrator-design.md` 16.31).
+
+The loop also stops for two checks of its own, and lends no work while
+it waits:
+
+| Wait | Why | What ends it |
+| --- | --- | --- |
+| `tools-missing` | a language in the project's profile (`.devops/project.md`) has no tool on this machine; `tools` names each one with the reason and its install lines | install the tool; the next advance checks again |
+| `checks-red` | after a sprint's report, or once the client is satisfied, a monitored check (tests, lint, build) last failed; `checks` names each one. The report itself lists them in `checks` | the same check passes again, which the monitor records in `check-ledger.md` |
+
+The ledger holds failures and their fixes only, so a check with no row
+never failed in this project and does not hold the loop. A failing check
+also blocks publication: the `publication` word lists it under `blockers`,
+and the publication gate refuses the merge and the push while it is there.
+
+**An unclear outcome.** A call that timed out or printed nothing is not run
+again blind. `word_outcome` (the `outcome` word) reads the word log first:
+`applied` gives the decision `done`, `refused` gives `fix`. When the log has
+no record, the board, the clock and the loop files and the tree are read:
+`rerun` when none was written since the call started, else `hold`, which
+means read the state and report before anything runs again.
+
+**A refusal means stop.** Every refusal from the hook that blocks a
+prohibited action (a push or GitHub write without the person's word, a
+write to a protected file, a new branch, a push alias, a merge into the
+publication branch, a sealed command) ends with the same note: do not try
+another remote, branch, tool or command; report it and wait for the person,
+who alone decides. Two refusals carry no stop note because the seat fixes
+them itself: a commit refused for lint findings, and a push that must be
+run as a command of its own.
 
 Pushes still need the client's `/devops push-ok`, as always.
 
@@ -114,3 +152,46 @@ unless asked:
 - `meeting_hold` returns a `note` when the clock marks the meeting held
   ("Meeting held: daily (team-...); Sprint 2, day 3 of 10, ...").
 - A pause gives its reason (section 5).
+
+## 8. Limits the client sets
+
+The client types the limits; nobody edits `.devops/loop.json`.
+
+| Typed | Does |
+|-------|------|
+| `/devops limits` | shows the sprint limit, the rework limit and the sprints run |
+| `/devops limits sprints N` | sets the sprint limit (1 to 100), or `none` for no cap; a `limit` pause lifts once N is above the sprints run |
+| `/devops limits rework N` | sets how many sends back a goal takes before its lead climbs the ladder (1 to 10) |
+
+## 9. A word that does not answer
+
+When a typed word times out, the hook reads the word log (`outcome`) before
+anyone runs it again. It says the word was applied (do not run it again),
+was refused (nothing changed), or left no record (check the state before running it again, since a log write can fail).
+
+## 10. Blockers
+
+A seat notes a blocker on its work item with `blocker_note`. Nobody is told
+yet. If the work is unblocked first, `blocker_clear` removes the blocker and
+it is never mentioned. Otherwise the lead raises the team's noted blockers
+at the next daily with `blocker_raise`; a raised blocker that clears is kept
+as cleared, with how.
+
+## 11. Packages
+
+The loop does not pause for a missing package or tool: the seat works on
+something else.
+
+1. The seat asks with `package_request` (the name and why).
+2. Security scans it first: `package_scan` (`clear` or `flagged`).
+3. The team lead confirms the need: `package_approve` (`needed` or
+   `not-needed`).
+4. Only an approved package is installed. Orchestration installs it in the
+   background and reports with `package_result`.
+5. `installed` returns the ping for the seat: finish at a good stopping
+   place, then return to the work that needed the package.
+6. `failed` notes a blocker for the seat, which looks for a similar
+   solution in the meantime.
+
+A flagged or not-needed package is refused. The seat may take the refusal
+to the client, who alone can allow it: `/devops package-override ID REASON`.

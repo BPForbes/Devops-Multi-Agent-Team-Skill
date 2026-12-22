@@ -6,7 +6,16 @@ import { need } from './devops-store.mjs'
 
 export const STALL_STANDUPS = 2
 export const FEEDBACK_MEETINGS = ['daily', 'refinement']
-export const SEND_BACKS = 2
+/** The send-backs a goal may take before the lead climbs the ladder below (the loop may set its own). */
+export const REWORK_LIMIT = 3
+export const MAX_REWORK_LIMIT = 10
+/**
+ * What happens after the limit, in order: a temporary research, a circle back with other agents
+ * (zero ticks), then the deadlock chain (the lead raises, the BA reads the vision, the client).
+ * The loop does not end here: only the client's sign-off ends it.
+ */
+export const LADDER = Object.freeze(['research', 'circle-back', 'raise'])
+const LEAD_RUNGS = LADDER.slice(0, -1)
 export const VISION_SOURCES = Object.freeze(['client', 'ba', 'lead'])
 
 const filled = text => typeof text === 'string' && text.trim() !== ''
@@ -41,8 +50,25 @@ function standupsAfter(board, team, at) {
   return heldMeetings(board, { team, kinds }).filter(m => timeOf(m.held_at) > timeOf(at)).length
 }
 
+/** The send-backs a loop allows before the ladder: its own `reworkLimit`, else the default. */
+export function reworkLimitOf(loop) {
+  const limit = loop?.reworkLimit ?? REWORK_LIMIT
+  need(Number.isInteger(limit) && limit >= 1 && limit <= MAX_REWORK_LIMIT,
+    `the rework limit is a whole number from 1 to ${MAX_REWORK_LIMIT}`)
+  return limit
+}
+
+const returnsOf = row => (row.history ?? []).filter(e => e.event === 'returned').length
+
+/** The next rung for a goal: the first one its lead has not recorded, then the deadlock chain. */
+export function nextRung(row) {
+  const done = new Set((row.history ?? []).filter(e => e.event === 'escalated').map(e => e.rung))
+  return LEAD_RUNGS.find(rung => !done.has(rung)) ?? 'raise'
+}
+
 /** The goals that have stopped moving: unchanged across `standups` held standups of their team. */
-export function stalledGoals(board, { standups = STALL_STANDUPS, sendBacks = SEND_BACKS } = {}) {
+export function stalledGoals(board, { standups = STALL_STANDUPS,
+  reworkLimit = REWORK_LIMIT } = {}) {
   const open = new Set(Object.values(board.deadlocks ?? {})
     .filter(d => d.state !== 'forwarded').map(d => d.goal))
   const found = []
@@ -54,17 +80,45 @@ export function stalledGoals(board, { standups = STALL_STANDUPS, sendBacks = SEN
     if (team !== undefined && standupsAfter(board, team, since) >= standups) {
       reasons.push(`unchanged across ${standups} standups`)
     }
-    const returns = (row.history ?? []).filter(e => e.event === 'returned').length
-    if (returns >= sendBacks) reasons.push(`sent back ${returns} times`)
-    if (reasons.length > 0) found.push({ goal, team: team ?? null, reasons })
+    const returns = returnsOf(row)
+    const reworked = returns >= reworkLimit
+    if (reworked) reasons.push(`sent back ${returns} times`)
+    const next = reworked ? nextRung(row) : 'raise'
+    if (reasons.length > 0) found.push({ goal, team: team ?? null, reasons, next })
   }
   return found
 }
 
-/** The team lead raises a stalled goal. */
-export function raiseDeadlock(board, { goal, team, lead, reason, at, mint }) {
+/**
+ * The team lead records a rung of the ladder for a goal sent back `limit` times or more: a
+ * temporary research, then a circle back with other agents. The rungs go in order, once each; the
+ * last one, raise, is `raiseDeadlock`.
+ */
+export function escalateGoal(board, { goal, rung, by, limit, note, at }) {
+  const next = structuredClone(board)
+  const row = next.goals[goal]
+  need(row !== undefined, `goal is not on the board: ${goal}`)
+  need(LEAD_RUNGS.includes(rung),
+    `the rung is one of ${LEAD_RUNGS.join(', ')}; the last rung is deadlock_raise`)
+  const returns = returnsOf(row)
+  need(returns >= limit, `${goal} was sent back ${returns} times; the limit is ${limit}`)
+  const wanted = nextRung(row)
+  need(rung === wanted, `the next rung for ${goal} is ${wanted}`)
+  need(filled(note), 'a rung says what was asked or found')
+  row.history = [...(row.history ?? []), { at, event: 'escalated', rung, by, note: note.trim() }]
+  return next
+}
+
+/**
+ * The team lead raises a stalled goal. A goal sent back `limit` times has climbed the research and
+ * circle-back rungs first; one stalled only by standups raises directly.
+ */
+export function raiseDeadlock(board, { goal, team, lead, reason, at, mint, limit }) {
   const next = structuredClone(board)
   need(next.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
+  const reworked = limit !== undefined && returnsOf(next.goals[goal]) >= limit
+  need(!reworked || nextRung(next.goals[goal]) === 'raise',
+    `${goal} was sent back ${limit} times or more; record ${nextRung(next.goals[goal])} first`)
   need(filled(reason), 'a deadlock needs a reason')
   const deadlocks = next.deadlocks ?? {}
   const open = Object.values(deadlocks).find(d => d.goal === goal && d.state !== 'forwarded')

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { tempDir } from '../scripts/devops-test-tmp.mjs'
+import { outputProblem, outputSchemaOf, structured } from './output-shapes.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
 import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
@@ -45,6 +46,8 @@ function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = 
       } else if (waiting.has(message.id)) {
         waiting.get(message.id)(message)
         waiting.delete(message.id)
+      } else if (message.id === undefined) {
+        notes.push({ stray: message })
       }
     }
   })
@@ -62,7 +65,7 @@ function client({ env = {}, cwd = os.tmpdir(), capabilities = {}, onRequest } = 
   const ready = async () => {
     await rpc('initialize', { protocolVersion: '2025-06-18', capabilities, clientInfo: { name: 'test', version: '0' } })
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
-    return { rpc, call, notes, close: () => child.kill() }
+    return { rpc, call, notes, child, close: () => child.kill() }
   }
   return ready()
 }
@@ -85,13 +88,14 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 132)
+    assert.equal(tools.length, 160)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
       'autopilot_draft', 'autopilot_steer', 'autopilot_allocate', 'autopilot_status',
-      'loop_status', 'loop_report_sign', 'loop_advance',
-      'goal_vision', 'deadlock_scan', 'deadlock_raise', 'deadlock_resolve', 'deadlock_forward',
+      'loop_status', 'loop_report_sign', 'loop_advance', 'word_outcome',
+      'goal_vision', 'deadlock_scan', 'rework_escalate', 'deadlock_raise', 'deadlock_resolve',
+      'deadlock_forward',
     ]
     for (const name of catalogTools) assert.ok(tools.includes(name), name)
     const scrum = [
@@ -1314,3 +1318,76 @@ test('thread_resolve and thread_reply through the server: meeting questions and 
       c.close()
     }
   })
+
+test('the server follows the protocol: versions, results, hints and briefs', async t => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  t.after(() => c.close())
+  const info = { name: 't', version: '0' }
+  const init = await c.rpc('initialize', {
+    protocolVersion: '2025-11-25', capabilities: {}, clientInfo: info })
+  assert.equal(init.result.protocolVersion, '2025-11-25')
+  const child = await c.rpc('tools/list', {})
+  const tools = child.result.tools
+  assert.ok(tools.every(tool => typeof tool.annotations?.openWorldHint === 'boolean'))
+  assert.ok(tools.every(tool => tool.annotations.readOnlyHint === true
+    || typeof tool.annotations.destructiveHint === 'boolean'))
+  const hint = name => tools.find(tool => tool.name === name).annotations
+  assert.equal(hint('blocker_clear').destructiveHint, true)
+  assert.equal(hint('config_set').destructiveHint, true)
+  const list = await c.call('list_languages')
+  assert.ok(Array.isArray(list.response.result.structuredContent.items), 'a list is wrapped')
+  const one = await c.call('status')
+  assert.equal(typeof one.response.result.structuredContent, 'object')
+  assert.ok(tools.every(tool => tool.outputSchema?.type === 'object'), 'each has an output schema')
+  const schema = tools.find(tool => tool.name === 'status').outputSchema
+  assert.ok(Object.keys(schema.properties).length > 0, 'the status result keys are named')
+  for (const key of Object.keys(one.response.result.structuredContent)) {
+    assert.ok(schema.properties[key] !== undefined, `status returns ${key}, which is in its schema`)
+  }
+  await c.call('board_add_goal', { goal: 'goal-3c9e41', title: 'Lint gate' })
+  const work = { goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0a0a0a', team: 'team-1a2b3c',
+    description: 'Fix the parser' }
+  const bad = await c.call('work_assign', { ...work, brief: { objective: 'Parse it' } })
+  assert.equal(bad.isError, true)
+  const brief = { objective: 'Parse it', output: 'A commit SHA', boundaries: 'No new packages' }
+  const made = await c.call('work_assign', { ...work, brief })
+  assert.equal(made.isError, false)
+  const file = path.join(root, 'devops-skill', 'thoughts', 'non-final', 'board.json')
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(board.assignments[made.json().id].brief, brief)
+  assert.equal(c.notes.filter(note => note.stray).length, 0)
+  c.close()
+})
+
+test('a result that breaks its tool format is named by key; lists and text are wrapped', () => {
+  assert.equal(outputProblem('loop_status', { state: 'running', sprints: [] }), undefined)
+  assert.equal(outputProblem('loop_status', { state: null }), undefined, 'a key may be null')
+  assert.match(outputProblem('loop_status', { state: 'running', sprints: 'none' }),
+    /loop_status: result sprints must be an array/)
+  assert.match(outputProblem('loop_status', { state: ['running'] }), /state must be a string/)
+  assert.equal(outputProblem('no_such_tool', { any: 1 }), undefined)
+  assert.deepEqual(structured(['a']), { items: ['a'] })
+  assert.deepEqual(structured('plain'), { text: 'plain' })
+  assert.deepEqual(structured({ kept: true }), { kept: true })
+  assert.deepEqual(outputSchemaOf('no_such_tool'), { type: 'object' })
+  const kinds = outputSchemaOf('loop_status').properties
+  assert.deepEqual(kinds.sprints, { type: ['array', 'null'] })
+  assert.deepEqual(kinds.state, { type: ['string', 'number', 'boolean', 'null'] })
+})
+
+test('a notification is never answered, and tool calls are rate limited', async t => {
+  const root = tmp()
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_MCP_RATE: '2' } })
+  t.after(() => c.close())
+  const { stdin } = c.child
+  stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'ping' })}\n`)
+  stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'no/such' })}\n`)
+  assert.equal((await c.call('status')).isError, false)
+  assert.equal((await c.call('status')).isError, false)
+  const third = await c.call('status')
+  assert.equal(third.isError, true)
+  assert.match(third.text, /rate limit: 2 tool calls a minute/)
+  assert.equal(c.notes.filter(note => note.stray).length, 0)
+  c.close()
+})

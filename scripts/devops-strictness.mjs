@@ -62,6 +62,13 @@ export const DIMENSIONS = Object.freeze({
     high: 'the loop pauses after every sprint until the person types /devops continue',
     max: 'nothing starts on its own: the person types /devops continue before every sprint',
   }),
+  stories: Object.freeze({
+    about: 'when a story made here needs a real issue as its counterpart',
+    low: 'a virtual story needs no real counterpart',
+    mid: 'a virtual story needs a real counterpart before it goes to review',
+    high: 'a virtual story is held until it has a real counterpart; no work starts before',
+    max: 'a virtual story is held until its real counterpart is made, which the person approves',
+  }),
 })
 export const DIMENSION_NAMES = Object.freeze(Object.keys(DIMENSIONS))
 

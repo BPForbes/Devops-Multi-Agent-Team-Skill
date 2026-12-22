@@ -3,6 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 const made = []
+const RADIX = 16
+const ID_DIGITS = 6
 
 /** Removes every folder tempDir made in this process. */
 export function removeTempDirs() {
@@ -19,4 +21,10 @@ export function tempDir(prefix, { real = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
   made.push(dir)
   return real ? fs.realpathSync(dir) : dir
+}
+
+/** A mint of six-digit hex ids counting up from 1, its own for each call. */
+export function counterMint() {
+  let n = 0
+  return () => (++n).toString(RADIX).padStart(ID_DIGITS, '0')
 }
