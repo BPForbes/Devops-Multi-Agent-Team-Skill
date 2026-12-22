@@ -13,7 +13,8 @@ Spawn specialized roles. They run **asynchronously in pods**, not a linear queue
    (Claude Code and Cursor, which load them as a plugin; agent teams are on after
    setup in Claude Code) or `.codex/agents/*.toml` (Codex). All are generated from `roles/roles.json`;
    the table below is too (`node scripts/sync-agents.mjs`).
-2. Default `run_in_background: true` and agent `is_background: true`.
+2. Default `run_in_background: true` and agent `background: true`
+   (Cursor: `is_background: true`).
    Launch a whole pod in one turn (research, review, qa, …). Each role
    type is async.
 3. Do not poll a background subagent. Continue other work or end the turn; the completion notification is enough.
@@ -36,7 +37,7 @@ Spawn specialized roles. They run **asynchronously in pods**, not a linear queue
    spawn description. Resume standing seats; do not mint a new agent
    hash for them.
 7. Working Markdown goes in `devops-skill/thoughts/non-final/` while open.
-   Agent files set `is_background: true`. Always spawn with
+   Agent files set `background: true` and `is_background: true`. Always spawn with
    `run_in_background: true`.
 
 <!-- roles:begin -->

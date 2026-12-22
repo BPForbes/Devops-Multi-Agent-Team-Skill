@@ -1,5 +1,19 @@
 # The sprint loop: sprints until the requested work is done
 
+**Contents**
+
+- [1. A sprint ends](#1-a-sprint-ends)
+- [2. The Business Analyst signs the report](#2-the-business-analyst-signs-the-report)
+- [3. The client signs off](#3-the-client-signs-off)
+- [4. The next sprint, on its own](#4-the-next-sprint-on-its-own)
+- [5. When the loop pauses](#5-when-the-loop-pauses)
+- [6. Hands off, and when the person steps in](#6-hands-off-and-when-the-person-steps-in)
+- [7. Brief time notes](#7-brief-time-notes)
+- [8. Limits the client sets](#8-limits-the-client-sets)
+- [9. A word that does not answer](#9-a-word-that-does-not-answer)
+- [10. Blockers](#10-blockers)
+- [11. Packages](#11-packages)
+
 Read this file. Do not paste it into seat prompts.
 
 After the first sprint is allocated ([autopilot.md](autopilot.md)), sprints
@@ -9,7 +23,7 @@ client sets one. It pauses whenever the team needs the person (section 5), and
 at high `sprints` strictness it pauses after every sprint too. The Business
 Analyst sits in every team's meetings to keep the leads and their teams on
 the client's vision (when the clock runs, the BA and QA attend one team's daily at a
-time; see "Meeting ids and the schedule" in scrum-meetings.md). Rules: `scripts/devops-loop.mjs`. State:
+time; see "Meeting ids and the schedule" in meeting-clock.md). Rules: `scripts/devops-loop.mjs`. State:
 `.devops/loop.json` (local). `loop_status` shows it.
 
 ## 1. A sprint ends

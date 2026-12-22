@@ -16,7 +16,9 @@ const isAssignment = (word: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*=/.test(
 
 function gitSubcommand(words: string[]): { sub: string | undefined; rest: string[] } {
   let i = 1
-  while (i < words.length && words[i].startsWith('-')) i += GIT_OPTIONS_WITH_ARGUMENT.has(words[i]) ? 2 : 1
+  for (let word = words[i]; word?.startsWith('-'); word = words[i]) {
+    i += GIT_OPTIONS_WITH_ARGUMENT.has(word) ? 2 : 1
+  }
   return { sub: words[i], rest: words.slice(i + 1) }
 }
 
@@ -148,9 +150,9 @@ function ghApiOptions(args: string[]): { options: [string, string][]; path: stri
   const options: [string, string][] = []
   let path = ''
   for (let i = 0; i < args.length; i += 1) {
-    const word = args[i]
+    const word = args[i] ?? ''
     if (word.startsWith('--')) {
-      const [name, attached] = word.split(/=(.*)/s)
+      const [name = '', attached] = word.split(/=(.*)/s)
       if (!GH_API_VALUE_FLAGS.has(name)) continue
       if (attached === undefined) i += 1
       options.push([name, attached ?? args[i] ?? ''])
@@ -159,7 +161,7 @@ function ghApiOptions(args: string[]): { options: [string, string][]; path: stri
       if (at === -1) continue
       const attached = word.slice(at + 2)
       if (attached === '') i += 1
-      options.push([word[at + 1], attached === '' ? args[i] ?? '' : attached])
+      options.push([word.charAt(at + 1), attached === '' ? args[i] ?? '' : attached])
     } else if (path === '') path = word
   }
   return { options, path }
@@ -201,8 +203,7 @@ const GH_PROBLEMS = {
 function ghFlags(words: string[], from: number): { at: number; repo: string | undefined } {
   let at = from
   let repo: string | undefined
-  while (words[at]?.startsWith('-')) {
-    const flag = words[at]
+  for (let flag = words[at]; flag?.startsWith('-'); flag = words[at]) {
     const spaced = flag === '-R' || flag === '--repo'
     if (spaced) repo = words[at + 1]
     else if (/^(?:-R|--repo=)./.test(flag)) repo = flag.replace(/^(?:-R|--repo=)/, '')
@@ -218,7 +219,8 @@ function ghApiAction(args: string[]): Action | undefined {
   const refused = (problem: string): Action => ({ kind: 'publish', what: 'gh api', problem })
   if (api.host) return refused(GH_PROBLEMS.host)
   if (/(?:^|\/)\.\.(?:\/|$)|%2[ef]/i.test(api.path)) return refused(GH_PROBLEMS.path)
-  const path = api.path.split(/[?#]/)[0].replace(/\/\.(?=\/|$)/g, '').replace(/\/{2,}/g, '/')
+  const path = api.path.replace(/[?#][\s\S]*$/, '')
+    .replace(/\/\.(?=\/|$)/g, '').replace(/\/{2,}/g, '/')
   if (GH_API_MERGE.test(path)) return refused(GH_PROBLEMS.merge)
   const repo = /^\/?repos\/([^/]+\/[^/]+)/.exec(path)?.[1]
   return repo === undefined ? refused(GH_PROBLEMS.api) : { kind: 'publish', what: 'gh api', repo }
@@ -275,14 +277,15 @@ const BRANCH_FLAGS: [string, string[], string][] = [
 /** A git command that creates a branch, with the name it creates. */
 function branchAction(segment: string): Action | undefined {
   const words = segment.trim().split(/\s+/).filter(Boolean)
-  while (words.length > 0 && isPrefix(words[0])) words.shift()
+  while (isPrefix(words[0] ?? '')) words.shift()
   if (words[0] !== 'git') return undefined
   const { sub, rest } = gitSubcommand(words)
-  if (sub === 'branch' && rest.length > 0 && !rest[0].startsWith('-')) {
-    return { kind: 'branch', name: rest[0], what: 'git branch <name>' }
+  const [first] = rest
+  if (sub === 'branch' && first !== undefined && !first.startsWith('-')) {
+    return { kind: 'branch', name: first, what: 'git branch <name>' }
   }
   for (const [name, flags, what] of BRANCH_FLAGS) {
-    if (sub !== name || (name === 'worktree' && rest[0] !== 'add')) continue
+    if (sub !== name || (name === 'worktree' && first !== 'add')) continue
     if (!rest.some(w => flags.includes(w))) continue
     return { kind: 'branch', name: valueAfter(rest, flags), what }
   }
@@ -292,7 +295,7 @@ function branchAction(segment: string): Action | undefined {
 const SEPARATORS = /&&|\|\||;|\||&|\n|\(|\)|`|\$\(/
 
 function branchActions(command: string): Action[] {
-  const inner = [...command.matchAll(INNER)].flatMap(match => branchActions(match[2]))
+  const inner = [...command.matchAll(INNER)].flatMap(match => branchActions(match[2] ?? ''))
   return [...inner, ...classifySegments(command)
     .map(branchAction)
     .filter((action): action is Action => action !== undefined)]
@@ -306,13 +309,13 @@ export function classify(command: string): Action[] {
 
 export function verdictOf(note: string): 'PASS' | 'BLOCKED' | undefined {
   const all = [...note.matchAll(/^Publish gate:\s*(PASS|BLOCKED)\b/gm)]
-  return all.length === 0 ? undefined : (all[all.length - 1][1] as 'PASS' | 'BLOCKED')
+  return all.at(-1)?.[1] as 'PASS' | 'BLOCKED' | undefined
 }
 
 /** The latest "Security: CLEAR" or "Security: BLOCKED" line in a security note. */
 export function securityVerdictOf(note: string): 'CLEAR' | 'BLOCKED' | undefined {
   const all = [...note.matchAll(/^Security:\s*(CLEAR|BLOCKED)\b/gm)]
-  return all.length === 0 ? undefined : (all[all.length - 1][1] as 'CLEAR' | 'BLOCKED')
+  return all.at(-1)?.[1] as 'CLEAR' | 'BLOCKED' | undefined
 }
 
 export function splitArgs(args: string): { word: string; rest: string } {
@@ -381,10 +384,15 @@ export function classifySegments(command: string): string[] {
   return blankQuotes(command).split(SEPARATORS).map(part => part.trim()).filter(part => part !== '')
 }
 
+/** Whether an assignment, `sudo`, `time` or `exec` comes before the command itself. */
+export function startsWithRunner([first = '']: string[]): boolean {
+  return isAssignment(first) || ['sudo', 'time', 'exec'].includes(first)
+}
+
 export function commitInfo(command: string): { isCommit: boolean; stagesAll: boolean } {
   for (const segment of classifySegments(command)) {
     const words = segment.split(/\s+/).filter(Boolean)
-    while (words.length > 0 && (isAssignment(words[0]) || ['sudo', 'time', 'exec'].includes(words[0]))) words.shift()
+    while (startsWithRunner(words)) words.shift()
     if (words[0] !== 'git') continue
     const { sub, rest } = gitSubcommand(words)
     if (sub === 'commit') return { isCommit: true, stagesAll: rest.some(w => w === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(w)) }
@@ -405,8 +413,8 @@ const baseName = (word: string): string => word.split('/').pop() ?? word
 /** The words of one command after wrappers, assignments and wrapper flags, quotes removed. */
 function commandWords(segment: string): string[] {
   const words = segment.replace(/[\\'"]/g, '').split(/\s+/).filter(Boolean)
-  while (words.length > 0 && isPrefix(words[0])) {
-    const flag = words.shift() as string
+  for (let flag = words[0]; flag !== undefined && isPrefix(flag); flag = words[0]) {
+    words.shift()
     if (PREFIX_VALUE_FLAGS.has(flag)) words.shift()
   }
   return words
@@ -502,7 +510,7 @@ function targetsOf(words: string[]): string[] {
   return words.flatMap((word, at) => {
     const redirect = REDIRECT.exec(word)
     if (redirect === null) return word.startsWith(DD_OUTPUT) ? [word.slice(DD_OUTPUT.length)] : []
-    return [redirect[2] === '' ? words[at + 1] ?? '' : redirect[2]]
+    return [redirect[2] || (words[at + 1] ?? '')]
   })
 }
 

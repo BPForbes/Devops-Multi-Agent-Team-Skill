@@ -1,5 +1,12 @@
 # Virtual PR and virtual git
 
+**Contents**
+
+- [The idea](#the-idea)
+- [Lifecycle](#lifecycle)
+- [Invariants (a reviewer or QA seat can check each one)](#invariants-a-reviewer-or-qa-seat-can-check-each-one)
+- [Publication gate, push scope, and BA documents](#publication-gate-push-scope-and-ba-documents)
+
 The whole policy in one place. The detail lives in the files linked from
 each step; this page is the map and the invariants. Nothing here is
 optional: it is how the team keeps the real branch free of churn while
@@ -40,7 +47,7 @@ exist; the real branch stays clean until the work is approved.
 3. **Virtual review.** The Coder writes Push JSON and a Handoff before the
    first review. Reviewers compare the JSON to the side-branch tree against
    `<integration-base>`. Then Security, then QA
-   ([SKILL.md](../SKILL.md), Reviewer entrypoint).
+   ([review-route.md](review-route.md)).
 4. **Nothing reaches the publication branch** and no real PR is opened or
    updated until Security is Clear, QA records `Publish gate: PASS`, and the
    person types `/devops push-ok` (or "push") on the tree. The publication

@@ -1,5 +1,16 @@
 # Context catalogs: the part of the mind map a seat needs
 
+**Contents**
+
+- [Module records and the index](#module-records-and-the-index)
+- [The transformer](#the-transformer)
+- [Delivery](#delivery)
+- [Release: when an entry is no longer needed](#release-when-an-entry-is-no-longer-needed)
+- [Final: the Business Analyst's second signature](#final-the-business-analysts-second-signature)
+- [The trail: signatures and file updates](#the-trail-signatures-and-file-updates)
+- [Staying on course: the team lead](#staying-on-course-the-team-lead)
+- [Who does what](#who-does-what)
+
 A seat does not carry the whole mind map. When Orchestration assigns work
 with a scope, the server cuts the slice of the map that work needs, shapes it
 for the seat's job, and delivers it to the seat's inbox as a typed envelope.

@@ -62,14 +62,17 @@ function yamlFolded(key, text) {
 
 const frontmatter = (fields, body) => `---\n${fields.join('\n')}\n---\n\n${body}`
 
-/** The `agents/<name>.md` file, in the plugin and in a project's .claude folder. */
+/**
+ * The `agents/<name>.md` file, in the plugin and in a project's .claude folder.
+ * Cursor loads it too, and names the `background` field `is_background`.
+ */
 export function renderClaudeAgent(role, body) {
   const fields = [
     `name: ${agentNameOf(role.id)}`, `role: ${role.id}`,
     ...yamlFolded('description', role.description),
     ...(role.tools ? [`tools: ${role.tools.join(', ')}`] : []),
     ...(role.model === INHERIT ? [] : [`model: ${role.model}`]),
-    `is_background: ${role.background}`,
+    `background: ${role.background}`, `is_background: ${role.background}`,
   ]
   return frontmatter(fields, body)
 }

@@ -5,6 +5,7 @@ description: >-
   Security-review specialist. Runs the static analysis, dependency and secret
   scans the project profile lists per language (CodeQL, Snyk, cargo audit, npm
   audit, ...). Use before merge or on dependency bumps.
+background: true
 is_background: true
 ---
 

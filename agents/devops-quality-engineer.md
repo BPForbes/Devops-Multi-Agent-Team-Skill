@@ -5,6 +5,7 @@ description: >-
   QA publish-gate owner. Records PASS/BLOCKED on the default path; the client
   (human) authorizes every push (references/client-and-agile.md). Runs fast
   validation, checks Security's SOC 2 verdict, then a final bug hunt.
+background: true
 is_background: true
 ---
 

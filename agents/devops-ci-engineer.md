@@ -5,6 +5,7 @@ description: >-
   CI specialist (Buildkite, GitHub Actions, or the CI the profile names).
   Diagnoses failed builds, reads job logs, and proposes minimal fixes. Use
   when CI is red or before merge.
+background: true
 is_background: true
 ---
 

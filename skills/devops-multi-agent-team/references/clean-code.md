@@ -1,5 +1,14 @@
 # Clean code
 
+**Contents**
+
+- [Summary](#summary)
+- [Sources, and how they were read](#sources-and-how-they-were-read)
+- [The principles](#the-principles)
+- [Beyond the four sources (the team's additions)](#beyond-the-four-sources-the-teams-additions)
+- [How the team applies it](#how-the-team-applies-it)
+- [Thresholds (defaults)](#thresholds-defaults)
+
 The standard for all code the team writes or changes, and the basis of the
 [cleanup skill](../../devops-cleanup/SKILL.md). It is a floor, not a ceiling: the
 list is "but not limited to", the project's own conventions and the language's

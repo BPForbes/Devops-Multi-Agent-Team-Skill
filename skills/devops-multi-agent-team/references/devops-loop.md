@@ -1,5 +1,17 @@
 # DevOps development loop — detailed checklists
 
+**Contents**
+
+- [1. Planner](#1-planner)
+- [2. Researcher / Architect](#2-researcher--architect)
+- [3. Coder](#3-coder)
+- [3b. Documentation & Research (online media)](#3b-documentation--research-online-media)
+- [3c. Reviewers (entrypoint before QA)](#3c-reviewers-entrypoint-before-qa)
+- [4. Security (after Satisfied)](#4-security-after-satisfied)
+- [5. QA](#5-qa)
+- [6–11. Later passes](#611-later-passes)
+- [Interrupt routing](#interrupt-routing)
+
 Use with the orchestrator loop. Persist `/goal`, review threads, and
 `/repro` notes under `devops-skill/thoughts/non-final/` (local; do
 not commit). After QA PASS, move closed thoughts to `final/`

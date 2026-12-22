@@ -5,6 +5,7 @@ description: >-
   Implementation specialist. Works in its own detached git worktree, follows
   the comment and documentation standards, extends existing code instead of
   re-implementing it, and writes the Push JSON. Never pushes.
+background: true
 is_background: true
 ---
 

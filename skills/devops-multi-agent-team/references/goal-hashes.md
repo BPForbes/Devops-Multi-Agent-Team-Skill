@@ -1,5 +1,16 @@
 # Goal hashes and pod assignment
 
+**Contents**
+
+- [Goal hash](#goal-hash)
+- [Auto-assignment during allocation](#auto-assignment-during-allocation)
+- [Carrying the hash while working](#carrying-the-hash-while-working)
+- [Pod assignment prevents self-review](#pod-assignment-prevents-self-review)
+- [Goal memory file](#goal-memory-file)
+- [Goal changes](#goal-changes)
+- [Virtual git](#virtual-git)
+- [Checks](#checks)
+
 A **goal** is one unit of work the loop is trying to finish. Every goal
 gets a **goal hash**, every seat working on a goal carries that hash,
 and every goal is assigned to one **team (pod)** so that no pod judges

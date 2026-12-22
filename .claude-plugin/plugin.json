@@ -4,6 +4,9 @@
   "description": "DevOps multi-agent team: skill, agents, commands and a language-aware mod that shows detected languages and gates pushes behind QA.",
   "types": "./types/index.d.ts",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.287"
+  },
   "author": {
     "name": "bpforbes"
   },

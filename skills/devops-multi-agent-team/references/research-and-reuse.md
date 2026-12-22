@@ -1,5 +1,15 @@
 # Research and reuse
 
+**Contents**
+
+- [0. Scope](#0-scope)
+- [1. Documentation first](#1-documentation-first)
+- [2. Map the modules (the mind map)](#2-map-the-modules-the-mind-map)
+- [3. Double-check reuse](#3-double-check-reuse)
+- [4. Note the comment-worthy code](#4-note-the-comment-worthy-code)
+- [4b. Formal targets (only when Lean is on)](#4b-formal-targets-only-when-lean-is-on)
+- [5. Brief template](#5-brief-template)
+
 Research exists to answer one question before any Coder starts: **can the
 need be met by extending code that already exists?** Reviewers block a
 change that re-implements something the project has.

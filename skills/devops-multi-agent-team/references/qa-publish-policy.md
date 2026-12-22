@@ -1,5 +1,18 @@
 # QA bug hunt, validation, and publish policy
 
+**Contents**
+
+- [Core rule](#core-rule)
+- [Fast validation](#fast-validation)
+- [Comments, reuse and CodeQL (checked before PASS)](#comments-reuse-and-codeql-checked-before-pass)
+- [The Lean gate (only when Lean is on for the goal)](#the-lean-gate-only-when-lean-is-on-for-the-goal)
+- [QA final pass (required before PASS)](#qa-final-pass-required-before-pass)
+- [Recording PASS](#recording-pass)
+- [Review-bot feedback (CodeRabbit, Codex, and similar)](#review-bot-feedback-coderabbit-codex-and-similar)
+- [Findings](#findings)
+- [Publish](#publish)
+- [Definition of done](#definition-of-done)
+
 QA owns this file. The commands for "fast validation" and the static
 analysis tools come from the project profile (`.devops/project.md`,
 "Fast validation" and "Security"), which the installer builds from

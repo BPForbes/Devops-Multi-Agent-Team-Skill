@@ -1,5 +1,22 @@
 # Goal board and sprints
 
+**Contents**
+
+- [Shape](#shape)
+- [Goal states](#goal-states)
+- [Independence](#independence)
+- [Assigned work](#assigned-work)
+- [Reads and writes](#reads-and-writes)
+- [Threads and unread messages](#threads-and-unread-messages)
+- [Inboxes and push](#inboxes-and-push)
+- [Blame](#blame)
+- [Threads](#threads)
+- [Who reads and changes what](#who-reads-and-changes-what)
+- [Idle seats](#idle-seats)
+- [Staffing plan and report](#staffing-plan-and-report)
+- [Identity](#identity)
+- [Storage](#storage)
+
 The goal board is where sprints and goals live. Any seat can read it.
 Only the orchestration server writes it, through the `board_*` tools
 (`mcp/server.mjs`). It is the team's shared view of the work, in the same

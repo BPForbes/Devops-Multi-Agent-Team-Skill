@@ -1,5 +1,13 @@
 # SOC 2 security review
 
+**Contents**
+
+- [Rules](#rules)
+- [Static analysis (part of every review)](#static-analysis-part-of-every-review)
+- [Every finding carries five parts](#every-finding-carries-five-parts)
+- [Criteria to walk for every change](#criteria-to-walk-for-every-change)
+- [Output](#output)
+
 Security runs this on **every change** (except review-bot feedback
 fixes, see [qa-publish-policy.md](qa-publish-policy.md)) before QA, not only on
 "security" changes. Review as if an auditor will read it. The result

@@ -1,5 +1,13 @@
 # Stories
 
+**Contents**
+
+- [Where stories live](#where-stories-live)
+- [Statuses and links](#statuses-and-links)
+- [The flow, by seat](#the-flow-by-seat)
+- [Guidance for future work](#guidance-for-future-work)
+- [Rules that keep stories honest](#rules-that-keep-stories-honest)
+
 A **story** is a written change proposal at the level of the code: what exists
 now (OLD), what it becomes (NEW), why, and how it relates to other stories. It
 is a specification, not the implementation. Stories are how a large change is

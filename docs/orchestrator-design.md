@@ -200,7 +200,7 @@ a handoff or a commit.
   `assignment.expired` event, and triggers a one-on-one (section 5.3).
 - A seat that holds the clock for 3 ticks past its lease (the clock lists it
   as `delayed`) is fired and replaced in the same `clock-advance`
-  (`references/scrum-meetings.md`, The shared clock); the lead place goes by
+  (`references/meeting-clock.md`); the lead place goes by
   the rule `fireSeat` uses.
 - The presence tick (`presenceTick`) runs on each advance and each clock
   advance that lists a delayed seat. It re-issues every planned seat that is

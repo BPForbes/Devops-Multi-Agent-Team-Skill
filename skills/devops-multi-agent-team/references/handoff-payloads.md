@@ -1,5 +1,18 @@
 # Handoff payloads
 
+**Contents**
+
+- [Cross-team hand-off](#cross-team-hand-off)
+- [Same-team rule](#same-team-rule)
+- [Handoff policy: the receiving team answers](#handoff-policy-the-receiving-team-answers)
+- [Transport: the orchestration server](#transport-the-orchestration-server)
+- [Kinds](#kinds)
+- [Fields](#fields)
+- [Lending a seat](#lending-a-seat)
+- [Triage resend](#triage-resend)
+- [Other hand-offs](#other-hand-offs)
+- [Checks](#checks)
+
 Every hand-off between seats is a **JSON payload** sent through
 **Orchestration**. Orchestration is only the medium: it checks the
 payload, routes it to the receiving seat, and records it. No seat
