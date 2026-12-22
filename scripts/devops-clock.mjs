@@ -276,39 +276,40 @@ const bookedOf = (state, sprint) => Object.values(state.booked ?? {})
 export const dueMeetings = (state, teams, config = CLOCK_CONFIG) =>
   meetingsOf(state, teams, config).filter(m => m.status === 'due')
 
+/** True when `members` puts `seat` on some team, and `team` is not one of them. */
+const onlyElsewhere = (members, team, seat) => members !== undefined
+  && !(members.get(team)?.has(seat) ?? false)
+  && [...members.values()].some(seats => seats.has(seat))
+
 /**
  * True when meeting `m` takes `seat`'s time. A leads-only meeting (capacity)
- * takes only the seats of its own team in `leads` (a Map of team -> Set of
- * seats); with no `leads` given every meeting takes every seat. A booked
- * meeting takes only its attendees.
+ * takes only the seats of its own team in `leads`, and any other team meeting
+ * the seats of its team in `members` (each a Map of team -> Set of seats). A
+ * seat on no team is held by every team meeting, as is any seat with no map
+ * given. The joint review takes every seat; a booked meeting its attendees.
  */
-export function takesSeat(m, seat, leads) {
-  if (m.booked) return seat === undefined || m.users.includes(seat)
-  return !m.leadsOnly || leads === undefined || seat === undefined
-    || (leads.get(m.team)?.has(seat) ?? false)
+export function takesSeat(m, seat, leads, members) {
+  if (seat === undefined) return true
+  if (m.booked) return m.users.includes(seat)
+  if (m.leadsOnly && leads !== undefined) return leads.get(m.team)?.has(seat) ?? false
+  return m.team === JOINT || !onlyElsewhere(members, m.team, seat)
 }
 
 const inside = (m, index) => m.start <= index && index < m.start + m.ticks
 
-/**
- * The held meetings at `index`: `all` when one takes the whole team, else
- * `seats`, the lead seats a leads-only meeting holds while the rest work on.
- */
-function heldAt(state, teams, index, { config, leads }) {
+/** Tests whether a meeting held at `index` takes a seat. */
+function heldAt(state, teams, index, { config, leads, members }) {
   const held = meetingsOf(state, teams, config).filter(m => m.status === 'held' && inside(m, index))
-  const standing = held.filter(m => !m.booked)
-  const all = standing.some(m => !m.leadsOnly) || (standing.length > 0 && leads === undefined)
-  const seats = new Set(held.flatMap(m => (m.booked ? m.users : [...(leads?.get(m.team) ?? [])])))
-  return { all, seats: all ? new Set() : seats }
+  return seat => held.some(m => takesSeat(m, seat, leads, members))
 }
 
 /**
  * The first tick at or after `from` outside every held meeting that takes
  * `seat`: no work is done in a meeting.
  */
-function workStart(state, teams, from, { config, seat, leads }) {
+function workStart(state, teams, from, { config, seat, leads, members }) {
   const held = meetingsOf(state, teams, config)
-    .filter(m => m.status === 'held' && takesSeat(m, seat, leads))
+    .filter(m => m.status === 'held' && takesSeat(m, seat, leads, members))
   let start = from
   for (let inside = held.find(m => m.start <= start && start < m.start + m.ticks);
     inside !== undefined;
@@ -322,9 +323,9 @@ function workStart(state, teams, from, { config, seat, leads }) {
  * The first meeting not waived that takes `seat`, starting at or after
  * `from`; undefined when none is left.
  */
-function nextMeetingStart(state, teams, from, { config, seat, leads }) {
+function nextMeetingStart(state, teams, from, { config, seat, leads, members }) {
   const later = meetingsOf(state, teams, config)
-    .filter(m => m.status !== 'waived' && m.start >= from && takesSeat(m, seat, leads))
+    .filter(m => m.status !== 'waived' && m.start >= from && takesSeat(m, seat, leads, members))
     .map(m => m.start)
   const { sprint } = positionOf(from, config)
   const nextSprint = indexOf({ sprint: sprint + 1, day: 1, tick: 1 }, config)
@@ -346,7 +347,7 @@ const teamsAt = (teams, state, config) =>
   (typeof teams === 'function' ? teams(positionOf(state.now, config).sprint) : teams)
 
 /** What stops the clock at the current tick; undefined when nothing does. */
-function blockerOf(next, { teams, working, config, pause, leads }) {
+function blockerOf(next, { teams, working, config, pause, leads, members }) {
   if (pause !== undefined) {
     return { kind: PAUSED, detail: `the team waits for the person: ${pause}`, reason: pause }
   }
@@ -358,9 +359,8 @@ function blockerOf(next, { teams, working, config, pause, leads }) {
   if (due.length > 0) {
     return { kind: MEETING, detail: `${due.length} meeting(s) due`, meetings: due.map(m => m.id) }
   }
-  const held = heldAt(next, teams, next.now, { config, leads })
-  if (held.all) return undefined
-  const behind = working.filter(seat => !held.seats.has(seat)
+  const inMeeting = heldAt(next, teams, next.now, { config, leads, members })
+  const behind = working.filter(seat => !inMeeting(seat)
     && (next.agents[seat]?.through ?? -1) < next.now)
   if (behind.length === 0) return undefined
   return { kind: WAITING, detail: `waiting on ${behind.join(', ')}`, seats: behind }
@@ -463,8 +463,8 @@ function stalledSeats(next, seats, working, config) {
 }
 
 /** Brings the seats in a held meeting to the current tick. */
-function attendTick(next, working, held) {
-  for (const seat of held.all ? working : working.filter(s => held.seats.has(s))) {
+function attendTick(next, working, inMeeting) {
+  for (const seat of working.filter(inMeeting)) {
     const row = next.agents[seat] ?? { through: -1, held: 0 }
     next.agents[seat] = { ...row, through: Math.max(row.through, next.now) }
   }
@@ -495,15 +495,15 @@ export function timeNotes(from, to, config = CLOCK_CONFIG) {
  * the person is not in a meeting, and every seat with work has finished it,
  * or when it lies in a held meeting (its seats are brought to the present).
  * `teams` is a list, or a function of the virtual sprint so a rollover inside
- * one call uses the new sprint's teams. `leads` (a Set) are the seats a
- * leads-only meeting takes; the other working seats keep lockstep through it.
+ * one call uses the new sprint's teams. `leads` and `members` say which seats a
+ * meeting takes (takesSeat); the other working seats keep lockstep through it.
  * `board` names the work still open and the work closed, for the carry-over.
  * Returns { state, moved, stop, delayed, carry, notes }; stop.kind is moved,
  * person, meeting, waiting or paused, and notes name the weeks and sprints
  * that ended.
  */
 export function advance(state, {
-  teams, working, ticks = 1, pause, leads, board = {}, config = CLOCK_CONFIG,
+  teams, working, ticks = 1, pause, leads, members, board = {}, config = CLOCK_CONFIG,
 }) {
   need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
     `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
@@ -514,12 +514,12 @@ export function advance(state, {
   let stop = { kind: MOVED, detail: `moved ${ticks} ticks` }
   for (; moved < ticks; moved += 1) {
     const now = teamsAt(teams, next, config)
-    const blocker = blockerOf(next, { teams: now, working, config, pause, leads })
+    const blocker = blockerOf(next, { teams: now, working, config, pause, leads, members })
     if (blocker !== undefined) {
       stop = blocker
       break
     }
-    attendTick(next, working, heldAt(next, now, next.now, { config, leads }))
+    attendTick(next, working, heldAt(next, now, next.now, { config, leads, members }))
     next.now += 1
   }
   const carry = carryOver(next, startSprint, board, config)
@@ -536,10 +536,10 @@ export function advance(state, {
  * ahead of the clock; ticks that do not fit are returned as `deferred`, and a
  * `done` with ticks deferred leaves the item open.
  * Refused while a meeting that takes the seat is due (see takesSeat for
- * `leads`). Returns { state, recorded, deferred, item }.
+ * `leads` and `members`). Returns { state, recorded, deferred, item }.
  */
 export function report(state, {
-  seat, work, ticks, done = false, idle = false, teams, leads, config = CLOCK_CONFIG,
+  seat, work, ticks, done = false, idle = false, teams, leads, members, config = CLOCK_CONFIG,
 }) {
   need(typeof seat === 'string' && seat !== '', 'a report names its seat')
   need(idle || (typeof work === 'string' && work !== ''), 'a report names its work item')
@@ -547,15 +547,16 @@ export function report(state, {
   need(Number.isInteger(ticks) && ticks >= 0 && ticks <= MAX_REPORT_TICKS,
     `ticks is a whole number from 0 to ${MAX_REPORT_TICKS}`)
   need(ticks > 0 || done, 'report at least one tick, or mark the work done')
-  const due = dueMeetings(state, teams, config).filter(m => takesSeat(m, seat, leads))
+  const due = dueMeetings(state, teams, config).filter(m => takesSeat(m, seat, leads, members))
   need(due.length === 0, `a meeting is due (${due.map(m => m.id).join(', ')}); `
     + 'hold it before recording more work')
   const next = structuredClone(state)
   const row = next.agents[seat] ?? { through: -1, held: 0 }
-  const start = workStart(next, teams, Math.max(row.through + 1, next.now), { config, seat, leads })
+  const scope = { config, seat, leads, members }
+  const start = workStart(next, teams, Math.max(row.through + 1, next.now), scope)
   need(ticks === 0 || start - next.now < config.ticksPerDay,
     `${seat} is already a day ahead of the clock; wait for the clock to catch up`)
-  const limit = nextMeetingStart(next, teams, start, { config, seat, leads })
+  const limit = nextMeetingStart(next, teams, start, scope)
   const ahead = next.now + config.ticksPerDay - start
   const room = Math.max(0, Math.min(ahead, limit === undefined ? Infinity : limit - start))
   const recorded = Math.min(ticks, room)
@@ -665,14 +666,14 @@ const markedFor = (state, board) => Object.entries(state.held)
  * start; ticks inside a held meeting of theirs need no log.
  */
 export function earlyHoldRefusal(state, {
-  attendees, working, leads, board, config = CLOCK_CONFIG, ...which
+  attendees, working, leads, members, board, config = CLOCK_CONFIG, ...which
 }) {
   if (markedFor(state, board) !== undefined) return undefined
   const row = openRow(state, { ...which, config })
   if (row?.status !== 'upcoming') return undefined
   const from = seat => Math.max((state.agents[seat]?.through ?? -1) + 1, state.now)
   const behind = attendees.filter(seat => working.includes(seat)
-    && workStart(state, which.teams, from(seat), { config, seat, leads }) < row.start)
+    && workStart(state, which.teams, from(seat), { config, seat, leads, members }) < row.start)
   if (behind.length === 0) return undefined
   return `${row.id} is not due until day ${row.day}, tick ${row.tick}: ${behind.join(', ')} `
     + 'log work up to it first (clock_report), or hold it once it is due'

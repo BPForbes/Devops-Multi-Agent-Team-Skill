@@ -79,8 +79,9 @@ and edited by hand afterwards.
   connected, the human can ask for the setup ("set up the team for this
   project with Rust, TypeScript and Docker"); use `detect_project`, plan with
   `install_devops_team` (`apply=false`), show it, and apply only on their yes.
-  Hosts: Claude Code (agent teams turned on in `.claude/settings.local.json`),
-  Cursor and Codex (`target` `claude`, `cursor`, `codex`, `both`, `all`).
+  Hosts: Claude Code, Cursor / Grok Build, and Codex (`target` `claude`,
+  `cursor`, `codex`, `both`, `all`). Agent teams turn on with
+  `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or `DEVOPS_AGENT_TEAMS=1`.
 - **Several languages:** departments follow layers, and a change that
   crosses a boundary (an API shape, an FFI header, a schema) is staffed
   on both sides and validated with both sides' commands. See
@@ -116,11 +117,12 @@ measures each task against the mind map and plans one team per module, the
 Business Analyst answers its questions and steers it (`autopilot_steer`),
 and `autopilot_allocate` opens the sprint, the team boards and the work in
 one step and returns a launch list; spawn one subagent per seat from it,
-or, with Claude Code agent teams on, one teammate per entry of its `team`
-plan (at most 5; [autopilot.md](references/autopilot.md) section 6). A
-teammate is never handed between teams: `seat_move` pauses the seat's work,
-stores its checkpoint and moves the seat, and the new team's lead spawns it
-again from the returned brief. Then the **sprint loop** runs
+or, with agent teams on, one teammate per team in its `team` plan
+(at most 5; [autopilot.md](references/autopilot.md) section 6). Each
+teammate starts one subagent per seat. A seat is never handed between
+teams: `seat_move` pauses the seat's work, stores its checkpoint and
+moves the seat, and the new team's teammate starts it again from the
+returned brief. Then the **sprint loop** runs
 sprints until the client is satisfied: each closed sprint gets the
 Orchestrator's report, the BA signs it (`loop_report_sign`, asking the client
 when the vision is unclear), the next sprint is drafted from the backlog and
@@ -292,12 +294,14 @@ when the lead wrote the goal, another member decides. Only then does the
 Orchestrator route it to a seat (`handoff_route`); a request sent straight to a
 seat of another team waits the same way before that seat may read or act on it;
 a seat on the sending team may read and acknowledge it. A seat that may not judge the
-goal, or holds open work on it in another job, cannot be routed its review; a
-same-team review needs Orchestration's allowance, and only Orchestration may give
-the `busy` reason. Security signs off only after QA's `qa-to-security`. The
+goal, or was ever assigned work on it, cannot be routed its review. Another team
+reviews; a member of the same team only when the server finds no other team
+available, or by Orchestration's allowance, and only Orchestration may give the
+`busy` reason. Security signs off only after QA's `qa-to-security`. The
 sign-off carries `security_review` (method, date, item, summary) whether clear or
-blocked; the method is `/security-review` on Claude and `no host command` on a
-host without one; the board records the signer's host on the sign-off row. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
+blocked; the method is `/security-review` on Claude, `/review-security` on
+Cursor and Grok Build, and `no host command` on a host without one; the board
+records the signer's host on the sign-off row. Statuses and archiving: [client-and-agile.md](references/client-and-agile.md).
 
 ### Reviewer entrypoint (before QA)
 

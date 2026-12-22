@@ -18,6 +18,9 @@ const BASE = {
   goal: 'goal-7f0a12',
   created: '2026-11-20T10:00:00Z',
 }
+const ARTIFACTS = Object.freeze({
+  branch: 'side/parser', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['src/parse.js'],
+})
 
 function triage(overrides = {}) {
   return makeHandoff('triage', {
@@ -27,7 +30,8 @@ function triage(overrides = {}) {
     fromTeam: T_QA,
     toAgent: '',
     toTeam: T_CODER,
-    reason: 'The lint gate still fails on the new branch',
+    reason: 'The lint gate still fails on the new branch: lint passes',
+    criterion: 'lint passes',
     blame: { agent: CODER, team: T_CODER },
     ...overrides,
   })
@@ -37,6 +41,7 @@ test('every kind has a sender and a receiver job', () => {
   assert.deepEqual(Object.keys(HANDOFF_KINDS), [
     'triage', 'review-send-back', 'security-send-back', 'research-send-back',
     'research-to-coder', 'coder-to-review', 'review-to-qa', 'qa-to-security', 'security-signoff',
+    'ba-signoff', 'ba-send-back', 'human-signoff', 'human-send-back', 'seat-lend',
   ])
 })
 
@@ -62,21 +67,22 @@ test('the coder is empty until one is chosen, then must be an agent hash', () =>
 
 test('a judging handoff must go to another team', () => {
   const same = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: REVIEWER, toTeam: T_CODER,
   })
   assert.match(validateHandoff(same).errors.join(' '), /must differ/)
   const other = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
-    toAgent: REVIEWER, toTeam: T_QA,
+    toAgent: REVIEWER, toTeam: T_QA, reason: 'ready for review',
   })
   assert.equal(validateHandoff(other).ok, true)
 })
 
 test('research to coder stays in the same pod and needs no reason', () => {
   const payload = makeHandoff('research-to-coder', {
+    artifacts: ARTIFACTS,
     ...BASE, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_CODER,
     toAgent: CODER, toTeam: T_CODER,
   })
@@ -95,10 +101,11 @@ test('a security sign-off records clear or blocked', () => {
     toAgent: '', toTeam: '',
   }
   const clear = makeHandoff('security-signoff', {
-    ...base, result: 'clear', securityReview: securityReviewOf(BASE.item),
+    ...base, result: 'clear', securityReview: securityReviewOf(BASE.item), artifacts: ARTIFACTS,
   })
   assert.equal(validateHandoff(clear).ok, true)
-  const maybe = makeHandoff('security-signoff', { ...base, result: 'maybe' })
+  assert.equal(clear.to.job, 'ba')
+  const maybe = makeHandoff('security-signoff', { ...base, result: 'maybe', artifacts: ARTIFACTS })
   assert.match(validateHandoff(maybe).errors.join(' '), /clear or blocked/)
 })
 
@@ -106,7 +113,7 @@ test('a security sign-off records clear or blocked', () => {
 function signoffOf(result, securityReview) {
   return makeHandoff('security-signoff', {
     ...BASE, signedBy: 'agent-0d0d0d', fromAgent: 'agent-0d0d0d', fromTeam: 'team-7a8b9c',
-    toAgent: '', toTeam: '', result, securityReview,
+    toAgent: '', toTeam: '', result, securityReview, artifacts: ARTIFACTS,
   })
 }
 
@@ -125,9 +132,10 @@ test('a security sign-off needs its review record, clear or blocked', () => {
   assert.equal(manual, true, 'a manual review names its method')
 })
 
-test('the host security-review command: /security-review on claude, none elsewhere yet', () => {
+test('the host security-review command: Claude, Cursor, Grok, and none on Codex yet', () => {
   assert.equal(hostReviewCommand('claude'), '/security-review')
-  assert.equal(hostReviewCommand('cursor'), '')
+  assert.equal(hostReviewCommand('cursor'), '/review-security')
+  assert.equal(hostReviewCommand('grok'), '/review-security')
   assert.equal(hostReviewCommand('codex'), '')
 })
 
@@ -142,8 +150,13 @@ test('on claude the review method is /security-review; a host without one says s
   assert.equal(methodCheck('/security-review', claude), '')
   assert.match(methodCheck('manual read-through', claude), /exactly \/security-review/)
   const cursor = hostReviewCommand('cursor')
-  assert.equal(methodCheck(NO_HOST_COMMAND, cursor), '')
-  assert.match(methodCheck('/security-review', cursor), /exactly no host command/)
+  assert.equal(methodCheck('/review-security', cursor), '')
+  assert.match(methodCheck(NO_HOST_COMMAND, cursor), /exactly \/review-security/)
+  const grok = hostReviewCommand('grok')
+  assert.equal(methodCheck('/review-security', grok), '')
+  const codex = hostReviewCommand('codex')
+  assert.equal(methodCheck(NO_HOST_COMMAND, codex), '')
+  assert.match(methodCheck('/security-review', codex), /exactly no host command/)
 })
 
 test('with no host at all (an unbound server) the method is free text', () => {
@@ -154,6 +167,7 @@ test('with no host at all (an unbound server) the method is free text', () => {
 test('the host is the MCP client name, else the seat setup, as named or as given', () => {
   assert.equal(hostOfClient('claude-code', 'cursor'), 'claude')
   assert.equal(hostOfClient('cursor-vscode'), 'cursor')
+  assert.equal(hostOfClient('grok-build'), 'grok')
   assert.equal(hostOfClient('codex-mcp-client'), 'codex')
   assert.equal(hostOfClient('test', ' Cursor '), 'cursor')
   assert.equal(hostOfClient('test', ''), 'test')
@@ -190,9 +204,10 @@ test('a send-back must carry a blame tag, and no other kind may', () => {
   const noBlame = triage({ blame: null })
   assert.match(validateHandoff(noBlame).errors.join(' '), /needs a blame tag/)
   const notSendBack = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
-    toAgent: REVIEWER, toTeam: T_QA, blame: { agent: CODER, team: T_CODER },
+    toAgent: REVIEWER, toTeam: T_QA, reason: 'ready for review',
+    blame: { agent: CODER, team: T_CODER },
   })
   assert.match(validateHandoff(notSendBack).errors.join(' '), /only a send-back/)
 })
@@ -214,18 +229,64 @@ test('a reviewer send-back goes to the coder and names the author', () => {
 
 test('a judging hand-off names the receiving team, and created is a UTC timestamp', () => {
   const unnamed = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
     toAgent: '', toTeam: '',
   })
   assert.match(validateHandoff(unnamed).errors.join(' '), /must name the receiving team/)
   const local = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE,
+    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     ...BASE, signedBy: CODER, fromAgent: CODER, fromTeam: T_CODER,
-    toAgent: '', toTeam: T_QA,
+    toAgent: '', toTeam: T_QA, reason: 'ready for review',
   })
   assert.equal(validateHandoff(local).ok, true)
   const noStamp = { ...local, created: 'yesterday' }
   assert.match(validateHandoff(noStamp).errors.join(' '), /UTC timestamp/)
   assert.match(validateHandoff({ ...local, created: undefined }).errors.join(' '), /UTC timestamp/)
+})
+
+test('a pass without artifacts is refused; a send-back needs reason and blame', () => {
+  const pass = makeHandoff('research-to-coder', {
+    ...BASE, signedBy: RESEARCHER, fromAgent: RESEARCHER, fromTeam: T_CODER,
+    toAgent: CODER, toTeam: T_CODER,
+  })
+  assert.match(validateHandoff(pass).errors.join(' '), /artifacts/)
+  assert.match(validateHandoff(triage({ reason: '   ' })).errors.join(' '), /reason is required/)
+  assert.match(validateHandoff(triage({ blame: null })).errors.join(' '), /blame tag/)
+  assert.match(validateHandoff(triage({ criterion: '' })).errors.join(' '), /failed criterion/)
+})
+
+test('BA and human kinds keep the send-back rules, and security signs off to the BA', () => {
+  const BA = 'agent-0e0e0e'
+  const pass = makeHandoff('ba-signoff', {
+    artifacts: ARTIFACTS, ...BASE, signedBy: BA, fromAgent: BA, fromTeam: T_CODER,
+    toAgent: '', toTeam: '',
+  })
+  assert.equal(validateHandoff(pass).ok, true)
+  const back = makeHandoff('ba-send-back', {
+    ...BASE, signedBy: BA, fromAgent: BA, fromTeam: T_QA, toAgent: '', toTeam: T_CODER,
+    reason: 'Demo missed the empty-config path', blame: { agent: CODER, team: T_CODER },
+  })
+  assert.equal(validateHandoff(back).ok, true)
+  const human = makeHandoff('human-send-back', {
+    ...BASE, signedBy: 'client', fromAgent: 'client', fromTeam: T_CODER,
+    toAgent: '', toTeam: T_CODER, reason: 'Ask for a warning, not a crash',
+    blame: { agent: CODER, team: T_CODER },
+  })
+  assert.equal(validateHandoff(human).ok, true)
+  assert.equal(HANDOFF_KINDS['security-signoff'].to, 'ba')
+})
+
+test('a seat lend names two teams and the seat; only Orchestration signs it', () => {
+  const lend = { seat: QA, role: 'qa', job: 'qa', work: 'work-0000f1' }
+  const fields = { ...BASE, signedBy: 'orchestration', fromAgent: 'orchestration',
+    fromTeam: T_QA, toAgent: CODER, toTeam: T_CODER, reason: 'T is finished', lend }
+  const payload = makeHandoff('seat-lend', fields)
+  assert.deepEqual(validateHandoff(payload), { ok: true, errors: [] })
+  const errorsOf = edit => validateHandoff({ ...payload, ...edit }).errors.join(' ')
+  assert.match(errorsOf({ lend: { seat: QA } }), /carries lend/)
+  assert.match(errorsOf({ to: { ...payload.to, team: T_QA } }), /must differ/)
+  assert.match(errorsOf({ signed_by: QA, from: { ...payload.from, agent: QA } }), /signed_by/)
+  const other = validateHandoff({ ...triage(), lend })
+  assert.match(other.errors.join(' '), /only a seat-lend carries lend/)
 })

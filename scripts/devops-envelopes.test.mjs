@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { envelopeKinds, validateEnvelope } from './devops-envelopes.mjs'
 
@@ -56,6 +58,10 @@ const VALID = {
     item: 'item-3c9e41', step: 3, question: 'Does vitest 2 need node 18?',
     online_query: 'vitest 2 node engines requirement', tried: ['project docs'],
   }),
+  'handoff.ack': {
+    ...head('handoff.ack', 'ack-3c9e41', { handoff: 'handoff-3c9e41' }),
+    in_reply_to: 'handoff-3c9e41',
+  },
   'help.answer': head('help.answer', 'help-7f0a12', {
     request: 'help-3c9e41', text: 'Yes, node 18+', verdict: 'PASS', method: 'vendor_docs',
     verifier: 'agent-bdfdfe', evidence: { docs: 'vitest.dev', version: '2.x' }, closed_tick: 7,
@@ -97,10 +103,32 @@ const VALID = {
   'handoff.triage': {
     kind: 'triage', item: 'item-3c9e41', goal: 'goal-7f0a12', signed_by: 'agent-0c0c0c',
     from: { job: 'qa', agent: 'agent-0c0c0c', team: 'team-4d5e6f' },
-    to: { job: 'coder', agent: '', team: 'team-1a2b3c' }, reason: 'Lint still fails',
+    to: { job: 'coder', agent: '', team: 'team-1a2b3c' }, reason: 'Lint still fails: lint passes',
+    criterion: 'lint passes',
     blame: { agent: 'agent-0a0a0a', team: 'team-1a2b3c' }, created: '2026-11-20T10:00:00Z',
   },
 }
+
+/** A seat lent from one team to another, as settleLends files it. */
+const LEND = {
+  kind: 'seat-lend', item: 'item-3c9e41', goal: 'goal-7f0a12', signed_by: 'orchestration',
+  from: { job: 'orchestrator', agent: 'orchestration', team: 'team-4d5e6f' },
+  to: { job: 'ticket-lead', agent: 'agent-0a0a0a', team: 'team-1a2b3c' },
+  reason: 'team-4d5e6f is finished', blame: null, created: '2026-11-20T10:00:00Z',
+  lend: { seat: 'agent-0c0c0c', role: 'qa', job: 'qa', work: 'work-3c9e41' },
+}
+
+test('a seat lend fits the schema, is Orchestration\'s, and no other kind carries one', () => {
+  assert.deepEqual(validateEnvelope(LEND), { ok: true, errors: [] })
+  assert.equal(validateEnvelope({ ...LEND, lend: undefined }).ok, false)
+  const seat = { ...LEND, signed_by: 'agent-0c0c0c', from: { ...LEND.from, agent: 'agent-0c0c0c' } }
+  assert.equal(validateEnvelope(seat).ok, false)
+  const triage = VALID['handoff.triage']
+  assert.equal(validateEnvelope({ ...triage, lend: LEND.lend }).ok, false)
+  const forged = { ...triage, signed_by: 'orchestration',
+    from: { ...triage.from, agent: 'orchestration' } }
+  assert.equal(validateEnvelope(forged).ok, false)
+})
 
 test('every envelope kind the schema defines has a valid example here', () => {
   for (const kind of envelopeKinds()) {
@@ -108,6 +136,12 @@ test('every envelope kind the schema defines has a valid example here', () => {
   }
   assert.ok(envelopeKinds().includes('work.item'))
   assert.ok(envelopeKinds().includes('server.tick'))
+})
+
+test('a work.estimate with points outside 1 to 13 is refused', () => {
+  const bad = { ...VALID['work.estimate'], body: { ...VALID['work.estimate'].body, points: 21 } }
+  assert.equal(validateEnvelope(bad).ok, false)
+  assert.equal(validateEnvelope(VALID['work.estimate']).ok, true)
 })
 
 test('each valid example is accepted', () => {
@@ -151,16 +185,64 @@ test('a run record that claims to be pushed is refused', () => {
   assert.equal(validateEnvelope(pushed).ok, false)
 })
 
+test('an envelope whose from.agent is not a seat of from.team is refused', () => {
+  const envelope = {
+    ...VALID['work.item'],
+    from: { agent: 'agent-0c0c0c', role: 'manager', team: 'team-1a2b3c' },
+  }
+  const seats = ['agent-0c0c0c', 'agent-0a0a0a']
+  assert.equal(validateEnvelope(envelope, { seats, lead: 'agent-0c0c0c' }).ok, true)
+  const stranger = {
+    ...envelope, from: { agent: 'agent-0b0b0b', role: 'coder', team: 'team-1a2b3c' },
+  }
+  const refused = validateEnvelope(stranger, { seats, lead: 'agent-0c0c0c' })
+  assert.equal(refused.ok, false)
+  assert.match(refused.errors.join('; '), /not a seat of team-1a2b3c/)
+})
+
+test('Route A attributes a teammate envelope to the lead seat', () => {
+  const envelope = {
+    ...VALID['work.checkin'],
+    from: { agent: 'agent-0a0a0a', role: 'coder', team: 'team-1a2b3c' },
+  }
+  const refused = validateEnvelope(envelope, {
+    seats: ['agent-0c0c0c', 'agent-0a0a0a'], lead: 'agent-0c0c0c',
+  })
+  assert.equal(refused.ok, false)
+  assert.match(refused.errors.join('; '), /not the lead agent-0c0c0c/)
+})
+
 test('an artifact path that climbs out of the repo is refused', () => {
   const climbing = {
     ...VALID['handoff.triage'],
     kind: 'coder-to-review',
     to: { job: 'reviewer', agent: '', team: 'team-4d5e6f' },
+    blame: null,
   }
-  delete climbing.blame
+  delete climbing.criterion
   const artifacts = {
     branch: 'feature/x', commit: 'a'.repeat(40), tree: 'b'.repeat(40), files: ['../secrets'],
   }
   const result = validateEnvelope({ ...climbing, artifacts })
   assert.equal(result.ok, false)
+})
+
+test('without ajv an unknown kind and a path id are still refused', () => {
+  const hook = fileURLToPath(new URL('./fixtures/no-ajv-register.mjs', import.meta.url))
+  const probe = spawnSync(process.execPath, ['--import', hook, '--eval', ''], { encoding: 'utf8' })
+  if (probe.status !== 0) return
+  const script = [
+    "import { validateEnvelope } from './scripts/devops-envelopes.mjs'",
+    "const bad = validateEnvelope({ v: 1, kind: 'nope', id: '../../x', from: {}, sent_tick: 0 })",
+    'if (bad.ok) process.exit(1)',
+    "const good = validateEnvelope({ v: 1, kind: 'work.item', id: 'work-3c9e41',",
+    "  from: { agent: 'agent-0c0c0c', role: 'manager' }, sent_tick: 4, body: {} })",
+    'if (!good.ok) process.exit(1)',
+  ].join('\n')
+  const run = spawnSync(
+    process.execPath,
+    ['--import', hook, '--input-type=module', '--eval', script],
+    { encoding: 'utf8', cwd: fileURLToPath(new URL('..', import.meta.url)) },
+  )
+  assert.equal(run.status, 0, run.stderr)
 })

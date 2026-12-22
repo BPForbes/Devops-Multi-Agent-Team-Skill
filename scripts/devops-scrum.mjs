@@ -1,23 +1,29 @@
 // Pure functions over the board.
 import {
   OPEN_WORK_STATES, SYSTEM_SPEAKERS, THREAD_KINDS, addGoal, allocatedSprintOf, assignWork,
-  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors, handoffsSince, isFired,
+  checkLeadOrMember, checkMember, cleanText, clientSigned, goalAuthors,
+  handoffsSince, isFallbackJudge, isFired,
   isSendBack,
-  mintId, need, normalizeBoard, openSendBacks, openThread, releaseWork, replyThread,
-  resolveThread, reviewGap, teamLead, teamRowOf, teamSeats,
+  mintId, need, normalizeBoard, openSendBacks, openThread, pipelinePassed, releaseWork,
+  replyThread, resolveThread, returnToCoder, reviewGap, teamLead, teamRowOf, teamSeats,
 } from './devops-board.mjs'
 import { budgetOf, logWork } from './devops-budget.mjs'
 import {
   calibrationFor, capacityRecord, closedItems, focusFactor, measuredRho, planningCommit,
-  rangeMultipliers, sharedGoals, splitCutoff, spreadOf, sprintScoresOf, velocityOf,
+  rangeMultipliers, refinedRanges, sharedGoals, splitCutoff, spreadOf, sprintCheck,
+  sprintScoresOf, velocityOf,
 } from './math-engine/index.mjs'
 import { placeOf, writeConcern } from './devops-concerns.mjs'
 import { seatTeam } from './devops-duty.mjs'
+import { isLend } from './devops-handoff.mjs'
 import { isAgentId, isGoalId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
-import { boardWorkDone, checkCheckIn, namesId, timeOf } from './devops-meetings.mjs'
+import {
+  MAX_MEETING_TOKENS, MAX_TURNS, boardWorkDone, checkCheckIn, namesId, timeOf,
+} from './devops-meetings.mjs'
 import { analystFor, askingTeam, leadOf } from './devops-roster.mjs'
+import { validateEnvelope } from './devops-envelopes.mjs'
 import { heldByPerson } from './devops-status.mjs'
 
 /** Capacity is 30 a week: 4 ticks (one virtual hour) of a two-week sprint. */
@@ -25,6 +31,73 @@ const CAPACITY_MINUTES = 30
 const PLANNING_MINUTES = 120
 const HOUR_MINUTES = 60
 const RETRO_MINUTES = 45
+const INVITE_KIND = Object.freeze({
+  daily: 'standup', capacity: 'one_on_one', planning: 'sprint_planning',
+  refinement: 'refinement', review: 'sprint_review', retro: 'retro',
+})
+
+function checkedEnvelope(envelope, bound) {
+  const result = validateEnvelope(envelope, bound)
+  need(result.ok, result.errors.join('; '))
+  return envelope
+}
+
+function inviteSeats(board, team, lead) {
+  const seats = [...teamSeats(board, team)]
+  return seats.includes(lead) ? seats : [lead, ...seats]
+}
+
+function meetingInvite(meeting, id, tick, attendees) {
+  return checkedEnvelope({
+    v: 1, kind: 'meeting.invite', id, sent_tick: tick,
+    from: { agent: meeting.lead, role: 'manager', team: meeting.team },
+    body: {
+      meeting: id, meeting_kind: INVITE_KIND[meeting.kind], attendees,
+      agenda: [meeting.kind], at_tick: tick, max_turns: MAX_TURNS,
+      max_tokens: MAX_MEETING_TOKENS,
+    },
+  }, { lead: meeting.lead, seats: attendees })
+}
+
+function meetingUpdate(meeting, id, note, extra) {
+  const updateId = mintId('update', extra.used, extra.mint)
+  extra.used[updateId] = true
+  return checkedEnvelope({
+    v: 1, kind: 'meeting.update', id: updateId, sent_tick: 0,
+    from: { agent: meeting.lead, role: 'manager', team: meeting.team },
+    body: { meeting: id, did: [note.done], will_do: [note.today], blocked: extra.blocked },
+  }, { lead: meeting.lead, seats: [meeting.lead] })
+}
+
+function dailyEnvelopes(meeting, id, record, mint) {
+  const used = {}
+  return (record.updates ?? []).map(note => meetingUpdate(meeting, id, note, {
+    mint, used,
+    blocked: (record.blockers ?? []).filter(row => row.agent === note.agent)
+      .map(row => row.blocker),
+  }))
+}
+
+function actionItemsOf(record, lead, seats) {
+  const rows = record.action_items ?? (record.actions ?? []).map(text => ({ owner: lead, text }))
+  for (const row of rows) {
+    need(seats.has(row.owner), `${row.owner} is not a seat of this team`)
+  }
+  return rows.map(row => ({ owner: row.owner, text: String(row.text) }))
+}
+
+function meetingSummary(meeting, id, record, extra) {
+  const items = actionItemsOf(record, meeting.lead, extra.seats)
+  return checkedEnvelope({
+    v: 1, kind: 'meeting.summary', id, sent_tick: extra.tick,
+    from: { agent: meeting.lead, role: 'manager', team: meeting.team },
+    body: {
+      meeting: id, decisions: record.decisions ?? [], action_items: items,
+      next_meeting_tick: record.next_meeting_tick ?? extra.tick, capped: record.capped === true,
+    },
+  }, { lead: meeting.lead, seats: [...extra.seats] })
+}
+
 /** Scrum timeboxes per sprint week. */
 const MINUTES_PER_WEEK = Object.freeze({
   capacity: CAPACITY_MINUTES, planning: PLANNING_MINUTES, refinement: HOUR_MINUTES,
@@ -174,7 +247,10 @@ export function scheduleMeeting(board, { sprint, team, kind, lead, at, mint }) {
   need(row.lead === lead, `only ${team}'s lead (${row.lead}) runs its meetings`)
   const id = mintId('meeting', next.meetings, mint)
   need(MEETING_RE.test(id), 'bad meeting id')
-  next.meetings[id] = { sprint, team, kind, lead, state: 'scheduled', scheduled_at: at }
+  next.meetings[id] = {
+    sprint, team, kind, lead, state: 'scheduled', scheduled_at: at,
+    invite: meetingInvite({ team, kind, lead }, id, 0, inviteSeats(next, team, lead)),
+  }
   return { id, board: next }
 }
 
@@ -233,7 +309,10 @@ function commitOf(board, meeting, goals, { estimates, confidence }) {
   const multipliers = rangeMultipliers(closed)
   // The correlation replaces the default (none) once enough sprints measure it.
   const rho = measuredRho(closed)
-  const plan = { capacity: held.record, goals, estimates, multipliers, rho, confidence }
+  const plan = {
+    capacity: held.record, goals, multipliers, rho, confidence,
+    estimates: refinedRanges(board, goals, estimates),
+  }
   return { commit: planningCommit(board, plan) }
 }
 
@@ -435,7 +514,7 @@ function workDone(next, meeting, notes) {
 }
 
 /** Daily Scrum: updates, work done, blockers, stress/strain, bugs and reallocations. */
-function daily(next, meeting, record) {
+function daily(next, meeting, record, { chance }) {
   requireBa(meeting, record, 'Daily Scrum')
   const { notes, blockers } = dailyUpdates(record.updates, meeting.attendees)
   const finished = workDone(next, meeting, notes)
@@ -452,6 +531,7 @@ function daily(next, meeting, record) {
       reallocations,
       bugs: parseBugs(record.bugs, meeting.attendees),
       schedule: teamSchedule(board, meeting).find(row => row.team === meeting.team),
+      ...(chance === undefined ? {} : { chance_to_finish: chance }),
       ...baField(record),
     },
   }
@@ -611,6 +691,37 @@ function parseRoster(next, meeting, roster) {
   }
 }
 
+const GOAL_IN_TEXT = /goal-[0-9a-f]{6}/
+
+function stringFeedback(row) {
+  need(filled(row), 'feedback must be a list of text')
+  const goal = row.match(GOAL_IN_TEXT)?.[0]
+  return { text: row.trim(), ...(goal === undefined ? {} : { goal }) }
+}
+
+function namedFeedback(row) {
+  need(isGoalId(row?.goal) && filled(row?.text), 'feedback names a goal and the text')
+  return { goal: row.goal, text: String(row.text).trim() }
+}
+
+function parseFeedback(feedback) {
+  const rows = Array.isArray(feedback) ? feedback : []
+  return rows.map(row => (typeof row === 'string' ? stringFeedback(row) : namedFeedback(row)))
+}
+
+function sendBackFeedback(board, meeting, rows) {
+  let next = board
+  for (const row of rows) {
+    if (row.goal === undefined) continue
+    need(next.goals[row.goal] !== undefined, `goal is not on the board: ${row.goal}`)
+    next = reopenGoal(next, row.goal, {
+      by: meeting.lead, step: 'review', reason: row.text, at: meeting.held_at,
+    })
+    next.goals[row.goal].feedback_open = { text: row.text, at: meeting.held_at }
+  }
+  return next
+}
+
 /** Demo follow-ups captured during the joint Sprint Review. */
 function parseQuestions(questions) {
   const rows = Array.isArray(questions) ? questions : []
@@ -653,6 +764,16 @@ function parseExcused(next, sprint, excused = []) {
   return excused.map(e => ({ team: e.team, reason: String(e.reason).trim() }))
 }
 
+/** Marks roster goals that drew no feedback as having passed this Sprint Review. */
+function markReviewed(board, meeting, roster, fed) {
+  const sentBack = new Set(fed.map(row => row.goal).filter(Boolean))
+  for (const row of roster) {
+    if (sentBack.has(row.goal) || board.goals[row.goal] === undefined) continue
+    board.goals[row.goal].sprint_review = { held_at: meeting.held_at, meeting: meeting.id }
+    delete board.goals[row.goal].feedback_open
+  }
+}
+
 /** Joint Sprint Review (once per sprint): BA roster, feature demos, recorded follow-ups. */
 function review(next, meeting, record, options) {
   requireBa(meeting, record, 'Sprint Review')
@@ -663,7 +784,10 @@ function review(next, meeting, record, options) {
   need(record.demo === undefined, 'the demos come from the roster; drop record.demo')
   const { roster, demo } = parseRoster(next, meeting, record.roster ?? [])
   const added = record.newGoals ?? []
-  const board = addReviewGoals(next, added, meeting.held_at, { required: true })
+  const addedBoard = addReviewGoals(next, added, meeting.held_at, { required: true })
+  const fed = parseFeedback(record.feedback ?? [])
+  const board = sendBackFeedback(addedBoard, meeting, fed)
+  markReviewed(board, meeting, roster, fed)
   const goals = [...new Set([...roster.map(r => r.goal), ...added.map(g => g.goal)])]
   const out = {
     attendance: [...attendance],
@@ -673,7 +797,7 @@ function review(next, meeting, record, options) {
     demo,
     desires: clientDesires(board, goals),
     questions: parseQuestions(record.questions),
-    feedback: texts(record.feedback ?? [], 'feedback'),
+    feedback: fed.map(row => row.text),
     newGoals: added.map(g => g.goal),
     schedule: teamSchedule(board, meeting),
   }
@@ -709,7 +833,8 @@ function returnToBacklog(next, goal, { at, from }) {
 /**
  * Sprint Retrospective: what went well, the bottlenecks, and the agreed
  * improvements. The record also carries what the retro measured from closed
- * work (S-21) and the team's per-item z-scores. They are read before the
+ * work (S-21), the team's per-item z-scores and how honest the estimates and
+ * the commitment were. They are read before the
  * sprint closes, since closing sends unfinished goals back to the backlog.
  */
 function retro(next, meeting, record) {
@@ -720,7 +845,7 @@ function retro(next, meeting, record) {
     wentWell: texts(record.wentWell ?? [], 'wentWell'),
     bottlenecks: texts(record.bottlenecks ?? [], 'bottlenecks'),
     actions,
-    measured: calibrationFor(next, where),
+    measured: calibrationFor(next, where), check: sprintCheck(next, where),
     ...sprintScoresOf(next, where),
   }
   const row = next.sprints[meeting.sprint]
@@ -751,12 +876,26 @@ function checkDailyOnce(next, meeting, day) {
     `${meeting.team} already held its Daily Scrum this virtual day (${same?.id})`)
 }
 
+/** Marks the meeting held, with its summary and a daily's updates. */
+function markHeldMeeting(done, meeting, { id, by, record, mint }) {
+  const members = teamSeats(done.board, meeting.team)
+  members.add(by)
+  const summary = meetingSummary(meeting, id, { ...record, ...done.record }, {
+    tick: 0, seats: members,
+  })
+  const mark = { state: 'held', record: done.record, summary }
+  if (meeting.kind === 'daily') mark.updates = dailyEnvelopes(meeting, id, done.record, mint)
+  Object.assign(done.board.meetings[id], mark)
+}
+
 /**
- * The lead holds a scheduled meeting: who attended, how long it took (within its
- * timebox). `day` is the clock's virtual day, kept on the meeting.
+ * The lead holds a scheduled meeting: who attended, how long it took (within
+ * its timebox). `chance` is a daily's chance to finish, kept for the next one;
+ * `day` is the clock's virtual day, kept on the meeting.
  */
 export function holdMeeting(board, args) {
-  const { id, by, minutes, attendees, record = {}, at, waivers, loopBa, mint, seats, day } = args
+  const { id, by, minutes, attendees, record = {}, at, waivers } = args
+  const { loopBa, mint, seats, chance, day } = args
   const next = normalizeBoard(structuredClone(board))
   const meeting = next.meetings[id]
   need(meeting !== undefined, `unknown meeting: ${id}`)
@@ -768,8 +907,8 @@ export function holdMeeting(board, args) {
   checkDailyOnce(next, meeting, day)
   Object.assign(meeting, { attendees: [...attendees], minutes, held_at: at })
   if (day !== undefined) meeting.virtual_day = day
-  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats })
-  Object.assign(done.board.meetings[id], { state: 'held', record: done.record })
+  const done = HOLD[meeting.kind](next, meeting, record, { loopBa, mint, id, seats, chance })
+  markHeldMeeting(done, meeting, { id, by, record, mint })
   return done.board
 }
 
@@ -821,15 +960,30 @@ function seatIndependent(next, sprint, goal) {
   return h => !authors.has(h.payload.from?.agent) && h.payload.from?.agent !== owner
 }
 
-function reviewAt(since, qa, independent) {
+/** The lends of a seat to judge `goal` in `job`, as Orchestration filed them. */
+const lentToJudge = (board, goal, { agent, team, job }) => Object.values(board.handoffs ?? {})
+  .some(h => isLend(h) && h.payload.goal === goal && h.payload.lend.job === job
+    && h.payload.lend.seat === agent && h.payload.from.team === team)
+
+/**
+ * Whether a side of a judging hand-off is `goal`'s judge in `job`: a seat of the
+ * allocated team `named`, or one the server recorded in its place, by a lend
+ * from another team or as the same-team fallback.
+ */
+const judgeOn = (board, goal, job, named) => side =>
+  (named !== undefined && side?.team === named)
+  || isFallbackJudge(board, goal, { ...side, job })
+  || lentToJudge(board, goal, { ...side, job })
+
+function reviewAt(since, atQa, independent) {
   return since.findIndex(h => h.payload.kind === 'review-to-qa'
-    && h.payload.to?.team === qa && independent(h))
+    && atQa(h.payload.to) && independent(h))
 }
 
-function securityClear(since, handed, security, independent) {
+function securityClear(since, handed, fromSecurity, independent) {
   const latest = since.slice(handed + 1)
     .filter(h => h.payload.kind === 'security-signoff').at(-1)
-  return latest?.payload.result === 'clear' && latest.payload.from?.team === security
+  return latest?.payload.result === 'clear' && fromSecurity(latest.payload.from)
     && independent(latest)
 }
 
@@ -841,21 +995,27 @@ const qaDetail = (goal, qa, security) =>
 const securityDetail = (goal, security) =>
   `${goal}'s latest Security sign-off after QA's hand-off must be clear, from ${security}`
 
-/** Review, QA and Security hand-offs still missing for a goal that has both teams. */
+/** Review, QA and Security hand-offs still missing for a goal that has both judges. */
 function handoffGaps(next, sprint, goal, teams) {
-  const { qa, security } = teams
+  const { qa = 'a recorded seat', security = 'a recorded seat' } = teams
+  const atQa = judgeOn(next, goal, 'qa', teams.qa)
+  const fromSecurity = judgeOn(next, goal, 'security', teams.security)
   const since = handoffsSince(next, goal)
   const independent = seatIndependent(next, sprint, goal)
-  const reviewed = reviewAt(since, qa, independent)
-  const handed = lastAt(since, 'qa-to-security', h => h.payload.from?.team === qa
-    && h.payload.to?.team === security && independent(h), reviewed)
+  const reviewed = reviewAt(since, atQa, independent)
+  const handed = lastAt(since, 'qa-to-security', h => atQa(h.payload.from)
+    && fromSecurity(h.payload.to) && independent(h), reviewed)
   const gaps = []
   if (reviewed === -1) gaps.push({ check: 'review', detail: reviewDetail(goal, qa) })
   if (handed === -1) gaps.push({ check: 'qa', detail: qaDetail(goal, qa, security) })
-  const clear = handed !== -1 && securityClear(since, handed, security, independent)
+  const clear = handed !== -1 && securityClear(since, handed, fromSecurity, independent)
   if (!clear) gaps.push({ check: 'security', detail: securityDetail(goal, security) })
   return gaps
 }
+
+/** Whether `goal` has a judge in `job`: an allocated team, or a recorded seat a hand-off names. */
+const hasJudge = (next, goal, job, team) => team !== undefined || handoffsSince(next, goal)
+  .flatMap(h => [h.payload.from, h.payload.to]).some(judgeOn(next, goal, job))
 
 /** Review, QA and Security checks still missing, in the order a refusal names them. */
 export function verdictGaps(next, sprint, goal) {
@@ -863,7 +1023,7 @@ export function verdictGaps(next, sprint, goal) {
   const named = job => teams.find(t => (t[`${job}_goals`] ?? []).includes(goal))?.team
   const qa = named('qa')
   const security = named('security')
-  if (qa === undefined || security === undefined) {
+  if (!hasJudge(next, goal, 'qa', qa) || !hasJudge(next, goal, 'security', security)) {
     return [{ check: 'allocation', detail: allocationDetail(goal) }]
   }
   const gap = reviewGap(next, goal)
@@ -1110,9 +1270,11 @@ function teamAnalyst(next, team) {
 function reopenGoal(next, goal, { by, step, reason, at }) {
   const target = next.goals[goal]
   const was = target.state
+  const stage = step === 'client'
+    ? 'human' : (step === 'ba' || step === 'ba_final' ? 'ba' : 'review')
+  returnToCoder(next, goal, { by, stage, reason, at })
   Object.assign(target, {
-    state: 'in_progress', judged_from: Object.keys(next.handoffs).length, signoffs: [],
-    reviews: [], scans: [], pings: [],
+    state: 'in_progress', judged_from: Object.keys(next.handoffs).length,
   })
   delete target.blocked_from
   delete target.raised
@@ -1127,6 +1289,23 @@ function reopenGoal(next, goal, { by, step, reason, at }) {
     })
   }
   return next
+}
+
+/** True when this sprint's joint Sprint Review has been held. */
+function reviewHeld(next, sprint) {
+  return Object.values(next.meetings)
+    .some(m => m.sprint === sprint && m.kind === 'review' && m.state === 'held')
+}
+
+/** Feedback still open on `goal` after the Sprint Review. */
+function openFeedback(next, goal) {
+  if (next.goals[goal]?.feedback_open !== undefined) return next.goals[goal].feedback_open
+  const sprint = next.goals[goal]?.sprint
+  const held = Object.values(next.meetings).find(m =>
+    m.sprint === sprint && m.kind === 'review' && m.state === 'held')
+  const named = (held?.record?.feedback ?? []).some(row =>
+    typeof row === 'object' && row?.goal === goal)
+  return named ? { text: 'Sprint Review feedback is still open' } : undefined
 }
 
 /** The peer step's "done": a member verifies the goal before the lead signs. */
@@ -1239,6 +1418,15 @@ export function baSignOff(board, {
   need(BA_STEPS[report.state]?.step === step,
     step === 'ba' ? `${goal}'s report is ${report.state}`
       : `Orchestration prepares the merge presentation before the BA's second signature`)
+  if (step === 'ba_final') {
+    need(reviewHeld(next, report.sprint),
+      `${goal}'s BA second signature waits for the Sprint Review to be held`)
+    const open = openFeedback(next, goal)
+    need(open === undefined,
+      `${goal} has Sprint Review feedback still open: ${open?.text ?? 'open'}`)
+    need(next.goals[goal].sprint_review !== undefined,
+      `${goal} has not passed a Sprint Review`)
+  }
   const denied = bugDenial(next, goal, { step, by: ba, at, override, decision: 'ok' })
   if (denied !== undefined) return denied
   const first = step === 'ba'
@@ -1327,7 +1515,8 @@ function bugFixNeeded(next, goal, { by, team, bugs, reason, at }) {
   const draft = { title: `Bug fix needed: ${target.title}`, body }
   target.bug_fix = { by, at, reason, bugs, issue_draft: draft }
   target.history.push({ at, event: 'bug_fix_needed', by, bugs })
-  const item = Object.values(next.handoffs).findLast(h => h.payload.goal === goal)?.payload.item
+  const item = Object.values(next.handoffs)
+    .findLast(h => h.payload.goal === goal && !isLend(h))?.payload.item
   if (item === undefined || !isTeamId(team)) return next
   const topic = 'bug fix needed'
   return openThread(next, { goal, item, topic, agent: by, team, body: reason, at }).board
@@ -1512,7 +1701,7 @@ function waiveVerdicts(next, goals, client) {
 }
 
 /** The client's last signature: push-ok approves the named merge reports. */
-export function clientSignOff(board, { ids = [], goals = [], at, risk }) {
+export function clientSignOff(board, { ids = [], goals = [], at, risk, by = 'client' }) {
   const next = normalizeBoard(structuredClone(board))
   if (risk !== undefined && !filled(risk)) need(false, 'a risk override needs a reason')
   const client = filled(risk) ? { who: 'client', at, reason: String(risk).trim() } : undefined
@@ -1521,7 +1710,26 @@ export function clientSignOff(board, { ids = [], goals = [], at, risk }) {
     need(goals.length > 0, 'push-ok names the merge reports it approves')
     return { board: next, approved: [], risks: fromGoals }
   }
+  need(by === 'client', 'agents never give the human push-ok')
+  for (const id of ids) {
+    const row = next.reports[id]
+    if (row === undefined) continue
+    refuseHumanStep(next, row.goal)
+  }
   return { board: next, approved: ids, risks: fromGoals + approveReports(next, ids, at, client) }
+}
+
+/** The human step is refused unless the item passed every earlier gate, including a Sprint Review. */
+function refuseHumanStep(next, goal) {
+  const target = next.goals[goal]
+  need(target !== undefined, `goal is not on the board: ${goal}`)
+  need(target.sprint_review !== undefined,
+    `${goal} has not passed a Sprint Review: the human step is refused`)
+  const signed = new Set((target.signoffs ?? []).map(s => s.step))
+  need(signed.has('ba') && signed.has('ba_final'),
+    `${goal} needs the BA's two signatures before the human step`)
+  need(pipelinePassed(next, goal) || (target.risks ?? []).some(r => r.who === 'client'),
+    `${goal} has not passed research through security`)
 }
 
 /** The first goal `goal` depends on that is denied or not signed off by the client yet, described. */

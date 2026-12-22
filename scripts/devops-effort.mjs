@@ -143,7 +143,8 @@ export function hookRecord(input, { since, seat } = {}) {
   // The entry at the last stop was counted then: tokens start just after it.
   const tokens = tokensBetween(entries, since === undefined ? from : since + 1, to)
   return {
-    session: input.session_id ?? null, event: input.hook_event_name ?? null,
+    session: input.session_id ?? input.conversation_id ?? null,
+    event: input.hook_event_name ?? null,
     seat: seat ?? null, ...effortBetween(entries, from, to), tokens,
   }
 }
@@ -261,9 +262,10 @@ if (isMain(import.meta.url)) {
   try {
     const [word, ...rest] = process.argv.slice(2)
     need(['usage', 'hook', 'alive', 'turn'].includes(word), USAGE)
-    if (word === 'hook') await hook()
-    else if (word === 'alive') await alive()
-    else if (word === 'turn') await turn()
+    // Not awaited: the orchestrator imports this module, so awaiting deadlocks.
+    if (word === 'hook') hook()
+    else if (word === 'alive') alive()
+    else if (word === 'turn') turn()
     else console.log(JSON.stringify(usage(rest)))
   } catch (error) {
     console.error(`devops-effort: ${error.message}`)

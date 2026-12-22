@@ -25,6 +25,9 @@
       "$ref": "#/$defs/Handoff"
     },
     {
+      "$ref": "#/$defs/HandoffAck"
+    },
+    {
       "$ref": "#/$defs/Tick"
     },
     {
@@ -101,6 +104,20 @@
       "type": "string",
       "pattern": "^agent-[0-9a-f]{6}$"
     },
+    "signer": {
+      "description": "Who signs or sends: a seat, the client or Orchestration.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentHash"
+        },
+        {
+          "const": "client"
+        },
+        {
+          "const": "orchestration"
+        }
+      ]
+    },
     "teamHash": {
       "type": "string",
       "pattern": "^team-[0-9a-f]{6}$"
@@ -148,7 +165,23 @@
         "cleaner",
         "ticket-lead",
         "business-analyst",
+        "ba",
+        "human",
+        "orchestrator",
         "idle"
+      ]
+    },
+    "pipelineStage": {
+      "description": "A stage of the item pipeline. Unknown stages are refused here.",
+      "enum": [
+        "research",
+        "coder",
+        "review",
+        "qa",
+        "security",
+        "ba",
+        "orchestrating",
+        "human"
       ]
     },
     "from": {
@@ -520,9 +553,14 @@
             "coder-to-review",
             "review-to-qa",
             "qa-to-security",
-            "security-signoff"
+            "security-signoff",
+            "ba-signoff",
+            "ba-send-back",
+            "human-signoff",
+            "human-send-back",
+            "seat-lend"
           ],
-          "description": "The existing handoff kind (devops-handoff.mjs), unchanged."
+          "description": "The handoff kind (devops-handoff.mjs). Unknown kinds are refused."
         },
         "id": {
           "$ref": "#/$defs/id"
@@ -534,7 +572,7 @@
           "$ref": "#/$defs/goalHash"
         },
         "signed_by": {
-          "$ref": "#/$defs/agentHash"
+          "$ref": "#/$defs/signer"
         },
         "from": {
           "type": "object",
@@ -549,7 +587,7 @@
               "$ref": "#/$defs/job"
             },
             "agent": {
-              "$ref": "#/$defs/agentHash"
+              "$ref": "#/$defs/signer"
             },
             "team": {
               "$ref": "#/$defs/teamHash"
@@ -572,7 +610,10 @@
                 "reviewer",
                 "qa",
                 "security",
-                "orchestrator"
+                "ba",
+                "orchestrator",
+                "human",
+                "ticket-lead"
               ]
             },
             "agent": {
@@ -722,9 +763,121 @@
           "type": "integer",
           "minimum": 1,
           "description": "Research-to-security passes for this item."
+        },
+        "criterion": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "The failed acceptance criterion a QA send-back names (S-37)."
+        },
+        "tree": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "review": {
+          "type": "object",
+          "description": "The review request fields on coder-to-review."
+        },
+        "security_review": {
+          "type": "object",
+          "description": "The security review record on security-signoff."
+        },
+        "lend": {
+          "type": "object",
+          "description": "The seat a seat-lend moves (S-69): its own role, the job it takes on the receiving team and the loan's work row.",
+          "required": [
+            "seat",
+            "role",
+            "job",
+            "work"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "seat": {
+              "$ref": "#/$defs/agentHash"
+            },
+            "role": {
+              "$ref": "#/$defs/job"
+            },
+            "job": {
+              "$ref": "#/$defs/job"
+            },
+            "work": {
+              "$ref": "#/$defs/workId"
+            }
+          }
+        },
+        "stage": {
+          "$ref": "#/$defs/pipelineStage"
         }
       },
       "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "seat-lend"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "lend"
+            ],
+            "properties": {
+              "lend": {
+                "type": "object"
+              },
+              "blame": {
+                "type": "null"
+              },
+              "signed_by": {
+                "const": "orchestration"
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "job": {
+                    "const": "orchestrator"
+                  },
+                  "agent": {
+                    "const": "orchestration"
+                  }
+                }
+              },
+              "to": {
+                "type": "object",
+                "properties": {
+                  "job": {
+                    "const": "ticket-lead"
+                  },
+                  "team": {
+                    "$ref": "#/$defs/teamHash"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "lend": false,
+              "signed_by": {
+                "not": {
+                  "const": "orchestration"
+                }
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "not": {
+                      "const": "orchestration"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         {
           "if": {
             "properties": {
@@ -733,7 +886,9 @@
                   "triage",
                   "review-send-back",
                   "security-send-back",
-                  "research-send-back"
+                  "research-send-back",
+                  "ba-send-back",
+                  "human-send-back"
                 ]
               }
             }
@@ -742,6 +897,52 @@
             "properties": {
               "blame": {
                 "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "research-to-coder",
+                  "coder-to-review",
+                  "review-to-qa",
+                  "qa-to-security",
+                  "security-signoff",
+                  "ba-signoff",
+                  "human-signoff"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "artifacts"
+            ],
+            "properties": {
+              "artifacts": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "triage"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "criterion"
+            ],
+            "properties": {
+              "criterion": {
+                "type": "string"
               }
             }
           }
@@ -767,8 +968,71 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "human-signoff",
+                  "human-send-back"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "signed_by": {
+                "const": "client"
+              },
+              "from": {
+                "type": "object",
+                "properties": {
+                  "agent": {
+                    "const": "client"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
+    },
+    "HandoffAck": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/header"
+        },
+        {
+          "type": "object",
+          "required": [
+            "body",
+            "in_reply_to"
+          ],
+          "properties": {
+            "kind": {
+              "const": "handoff.ack"
+            },
+            "in_reply_to": {
+              "$ref": "#/$defs/id"
+            },
+            "body": {
+              "type": "object",
+              "required": [
+                "handoff"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "handoff": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false,
+      "type": "object"
     },
     "Tick": {
       "allOf": [

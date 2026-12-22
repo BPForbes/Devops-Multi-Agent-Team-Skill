@@ -6,10 +6,9 @@ import test from 'node:test'
 
 import { completeWork, unreadThreads } from './devops-board.mjs'
 import { DASHBOARD_FILE } from './devops-dashboard.mjs'
-import { startLoop, recordAllocation, LOOP_FILE } from './devops-loop.mjs'
 import {
   GOAL, GOAL_B, ORCHESTRATION, SEAT, call, clientSigns, closableGoal, makeProject, moveGoalTo,
-  patchGoal, personCall, readBoard, readLog, refuses, setReport,
+  patchGoal, personCall, readBoard, readLog, refuses, seedLoop, setReport,
 } from './devops-acceptance-fixture.mjs'
 import { boardChange } from './devops-orchestrate.mjs'
 
@@ -24,18 +23,10 @@ const WALK = [
 const ask = (summary, needs = 'manager') => ({ status: 'ok', needs, summary })
 const statusOf = (dest, goal) => call(dest, 'status', undefined, { goal }).status
 
-function startSprintLoop(dest) {
-  const sprint = Object.keys(readBoard(dest).sprints)[0]
-  const loop = recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),
-    { sprint, carry: {}, scopes: {}, deferred: [] })
-  fs.writeFileSync(path.join(dest, LOOP_FILE), JSON.stringify(loop))
-  return sprint
-}
-
 const dashboard = dest => fs.readFileSync(path.join(dest, DASHBOARD_FILE), 'utf8')
 
 const { dest, work } = makeProject()
-const sprint = startSprintLoop(dest)
+const sprint = seedLoop(dest)
 let lent
 
 test('1 advance lends the idle seat work and the dashboard shows it', () => {

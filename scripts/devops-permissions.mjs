@@ -65,7 +65,8 @@ export const VERBS = Object.freeze({
   'schedule-hold': row('none', 'seat'),
   messages: open(), 'messages.set': row('none', 'client'),
   comment: row('goal', ...COMMENTERS), hours: row('work', 'assignee'),
-  budget: row('work', 'lead', 'orch'), 'budget-suggest': open(), reassign: row('work', 'lead'),
+  budget: row('work', 'lead', 'orch'), estimate: row('none', 'seat'),
+  'budget-suggest': open(), reassign: row('work', 'lead'),
   concern: row('none', 'orch'), closure: open(), 'closure.set': row('none', 'client'),
   strictness: open(), 'strictness.set': row('none', 'client'),
   packages_report: open(), project_map: open(), symbol_find: open(),
@@ -99,7 +100,7 @@ export const VERBS = Object.freeze({
   report_new_approach: row('none', 'ba'), bug_report: row('none', 'ba'),
   bug_issue: row('team', 'lead'), bug_filed: row('goal', 'lead'),
   work_decide: row('work', 'ba'), report_forward: row('none', 'orch'),
-  board_allow_same_team: row('none', 'orch'), work_assign: row('none', 'orch'),
+  board_allow_same_team: row('none', 'orch'), work_assign: row('team', 'lead', 'orch'),
   work_accept: row('work', 'assignee'), work_complete: row('work', 'assignee'),
   team_board_open: row('team', 'lead'), team_item_add: row('none', 'seat'),
   team_item_move: row('none', 'seat'), team_item_signoff: row('none', 'seat'),
@@ -151,7 +152,7 @@ export const TOOL_VERB = Object.freeze({
   deadlock_forward: 'deadlock-forward', loop_status: 'loop-status', word_outcome: 'outcome',
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
-  budget_suggest: 'budget-suggest',
+  work_estimate: 'estimate', budget_suggest: 'budget-suggest',
   work_reassign: 'reassign', goal_status: 'status', goal_concern: 'concern',
   closure_show: 'closure', goal_close: 'close', duty_run: 'duty', roles_balance: 'roles',
   seat_move: 'seat-move', strictness_show: 'strictness',
@@ -169,9 +170,11 @@ export const SETTERS = Object.freeze({
   fire: { field: 'seat' },
 })
 
+/** Kinds only a holder of the kind's sending role may file (verb .judge). */
 const JUDGE_KINDS = Object.freeze([
   'coder-to-review', 'review-to-qa', 'qa-to-security', 'security-signoff', 'review-send-back',
   'security-send-back', 'research-send-back', 'triage',
+  'research-to-coder', 'ba-signoff', 'ba-send-back',
 ])
 
 /** The verb a word or tool runs with this input (`closure` shows, `closure.set` sets. */
@@ -214,13 +217,20 @@ const HOLDING = new Set(['accepted', 'done'])
 const worksOn = (board, id) => Object.values(board.assignments ?? {})
   .filter(w => w.agent === id && w.state !== 'released' && w.state !== 'declined')
 
-/** Whether `id` may judge `goal` in `role`: it acts in that role now and not on loan. */
-function judgesGoal(board, { id, role, team }, goal, mayJudge) {
+/** Whether the seat acts in `role`: not on loan, or lent to judge one of `goals` in that role. */
+const actsAs = (seat, role, goals) => seat?.current === role
+  && (!seat.temporary || (seat.temporary.job === role && goals?.includes(seat.temporary.goal)))
+
+/**
+ * Whether `id` may judge `goal` in `role`: it acts in that role now, and a
+ * loan counts for the goal it was made for, or one of `goals` when given.
+ */
+function judgesGoal(board, { id, role, team, goals }, goal, mayJudge) {
   const seat = board.seatRoles?.[id]
   const exempt = team !== undefined && isExempt(board, goal, { team, agent: id, job: role })
   const free = typeof mayJudge === 'function'
     && mayJudge(board, id, goal, { exempt, team }) === true
-  return free && seat?.current === role && !seat.temporary
+  return free && actsAs(seat, role, goals ?? [goal])
 }
 
 const jobRoles = (board, id, goal, mayJudge) => {
@@ -239,11 +249,12 @@ export function holdsRole(board, by, role, { ba, mayJudge, goals } = {}) {
   const given = worksOn(normal, by).filter(w => w.job === role && HOLDING.has(w.state))
   if (JOB_ROLES.includes(role)) {
     const seat = normal.seatRoles[by]
-    if (seat?.current !== role || seat.temporary || given.length === 0) return false
+    if (!actsAs(seat, role, goals) || given.length === 0) return false
     const inScope = w => goals === undefined || w.goal === undefined || goals.includes(w.goal)
     const checked = given.filter(inScope)
     if (checked.length === 0) return true
-    const judges = w => judgesGoal(normal, { id: by, role, team: w.team }, w.goal, mayJudge)
+    const judges = w => judgesGoal(
+      normal, { id: by, role, team: w.team, goals }, w.goal, mayJudge)
     return checked.every(judges)
   }
   const seat = normal.seatRoles[by]
@@ -257,9 +268,15 @@ function researches(board, id) {
   return acting || openRows(board, w => w.agent === id && w.job === 'researcher').length > 0
 }
 
+/** The BA holds no work row: the goal team's analyst, or the loop's. */
+function isAnalyst(board, id, { goal, loopBa }) {
+  return id === loopBa || id === analystFor(board, teamOfGoal(board, goal), { loopBa })
+}
+
 /** Whether `id` may send a hand-off of the job `ctx.job` from team `ctx.fromTeam` on `ctx.goal`. */
 function sends(board, id, ctx) {
   if (ctx.job === undefined || ctx.goal === undefined) return false
+  if (ctx.job === 'ba') return isAnalyst(board, id, ctx)
   const given = worksOn(board, id).some(w => w.goal === ctx.goal && w.job === ctx.job
     && w.team === ctx.fromTeam)
   if (!given) return false

@@ -12,3 +12,8 @@ export const REVIEW_FIXTURE = Object.freeze({
 export const securityReviewOf = item => ({
   method: '/security-review', date: '2026-11-23T09:00:00Z', item, summary: 'No findings.',
 });
+
+/** Branch, commit and tree a pass carries so the next stage works on the same tree. */
+export const ARTIFACTS = Object.freeze({
+  branch: 'side/core', commit: SHA, tree: 'b'.repeat(SHA_LENGTH), files: ['core/util.ts'],
+});

@@ -95,7 +95,8 @@ repeating or settle a deadlock. Sign or decline a blocker's options with
 ## Limits
 
 - No push, and no sign-off of a publish: the client authorizes every push.
-- No judging of the team's own work. Reviews, Security and QA on that work come
-  from other teams or seats.
+- No judging of the team's own work by its lead or by a seat assigned to it.
+  Reviews, Security and QA come from other teams; when none is available the
+  server may record a member never assigned the goal as judge.
 - Name the words and checks you rely on (budget, reassign, help ladder, stalled-goal
   view, overrun check-in); do not restate their rules here.

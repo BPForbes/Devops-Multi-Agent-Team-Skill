@@ -11,7 +11,8 @@ then opens the sprint, the team boards and the work. Rules:
 It reuses the allocation planner ([allocation-research.md](allocation-research.md)):
 each task becomes one stream, so every rule there holds. No team judges its
 own work, review comes from another team, and the final QA and Security run
-on teams that author nothing.
+on teams that author nothing. On the board, a member of the same team judges
+only when no other team can ([board.md](board.md), Same-team fallback).
 
 ## 1. Draft (`autopilot_draft`, Orchestration)
 
@@ -103,29 +104,45 @@ sprint the same way, carrying each module's team over
 
 ## 6. Agent teams
 
-With Claude Code agent teams on (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`),
-the reply and `loop_status` carry `team`: up to 5 teammates chosen by demand,
-the role a goal's stage calls for first, and the roles past the cap as
-`deferred` with their stage. The Orchestrator, as the team's lead:
+With agent teams on (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or
+`DEVOPS_AGENT_TEAMS=1`), the reply and `loop_status` carry `team`: one
+teammate per team, up to 5, teams past the cap as `deferred`, and teams whose
+goals the client signed as `finished`. The
+Orchestrator:
 
 1. creates the team and spawns each teammate with the Agent tool, its `name`,
    its `type` (`plugin`, or `installed` when the agents were copied into
-   `.claude/agents`) and its `prompt`;
+   `.claude/agents`), its `prompt` and its `env` (`DEVOPS_SEAT`,
+   `DEVOPS_TEAM`);
 2. mirrors the board's work into the shared task list: one task per work item
    (`work-xxxxxx` in the subject) and one per goal's done (`goal-xxxxxx`);
-3. keeps at most 5 teammates, and spawns a deferred role when its stage comes
-   (read `team` again from `loop_status`).
+3. keeps at most 5 teammates, and starts a deferred team when a slot frees
+   (read `team` again from `loop_status`). Each teammate then starts one
+   subagent per seat on its team. The teammate reads meeting figures from
+   `meeting_brief` (`meetingBrief`) and does not recompute a formula; it
+   passes each subagent the slice of the brief for its role;
+4. when a team is in `finished`, lets its teammate end its run and starts a
+   deferred team in its place.
 
-The plugin's team hooks hold the tasks to the board: a task the board would
-not close stays open, a task for a role with no teammate is rolled back, and a
-teammate holding accepted work keeps working (`docs/orchestrator-design.md`
-16.33). With teams off, `team` is the launch list and the subagent launch
-above applies. Limits:
+A teammate reads its team's `progress` (signed over allocated goals) and
+`moves` from its entry, puts the progress in every `work.checkin`, and ends
+its run when its team is finished. For a seat lent away it ends that subagent;
+for a seat lent to it, it starts one and acknowledges the `seat-lend`
+hand-off ([sprint-loop.md](sprint-loop.md) section 4).
+
+The team hooks hold the tasks to the board: a task the board would not
+close stays open, a task for a team past the cap or a role with no seat
+is rolled back, and a team holding accepted work keeps working
+(`docs/orchestrator-design.md` 16.33). With teams off, `team` is the
+launch list and the subagent launch above applies. Limits:
 
 - teammates need an interactive session; a headless (`-p`) run starts them
   as ordinary subagents;
-- one team per session, no nested teams, and every teammate shares the
-  lead's working directory, so coders still work in their own worktrees;
+- one team per session, and no team inside a team; a teammate is the
+  whole team and starts one subagent per role or seat on that team.
+  A teammate can start subagents;
+- every teammate shares the lead's working directory, so coders still
+  work in their own worktrees;
 - each teammate costs about a full session.
 
 To move a seat to another team, stop its teammate after it wrote its

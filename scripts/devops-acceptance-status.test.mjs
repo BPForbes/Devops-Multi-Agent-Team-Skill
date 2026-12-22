@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  GOAL, GOAL_C, ORCHESTRATION, PERSON, SEAT, call, clientSigns, makeProject, moveGoalTo,
-  patchGoal, reachBaFinal, readBoard, refuses, setReport,
+  GOAL, GOAL_C, ORCHESTRATION, PERSON, SEAT, call, clientSigns, closableGoal, makeProject,
+  moveGoalTo, patchGoal, readBoard, refuses, setReport,
 } from './devops-acceptance-fixture.mjs'
+
+const CODE = ['src/parse.test.js']
 
 const WALK = [
   ['ready', 'open'], ['in_progress', 'in-development'], ['review', 'testing'],
@@ -54,7 +56,7 @@ test('only the client closes: a policy close waits on the human check', () => {
   assert.notEqual(statusOf(dest, GOAL_C), 'closed')
   patchGoal(dest, GOAL_C, { closed: { by: 'policy', level: 'bugs-evidenced', at: 1 } })
   assert.equal(statusOf(dest, GOAL_C), 'closed-pending-on-human-check')
-  reachBaFinal(dest, GOAL)
+  closableGoal(dest, GOAL, { kind: 'feature', files: CODE })
   clientSigns(dest, GOAL)
   assert.equal(statusOf(dest, GOAL), 'closed')
 })

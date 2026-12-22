@@ -5,7 +5,7 @@ import test from 'node:test'
 import { unreadThreads } from './devops-board.mjs'
 import {
   CHECK_REF, GOAL, ORCHESTRATION, PERSON, SEAT, call, clientSigns, closableGoal, makeProject,
-  personCall, reachBaFinal, readBoard, readLog, refuses,
+  personCall, readBoard, readLog, refuses,
 } from './devops-acceptance-fixture.mjs'
 
 const SHA = 'a'.repeat(40)
@@ -149,7 +149,7 @@ test('a level change is logged and applies only to later closes', () => {
 
 test('a goal the client signed before this change reads as closed', () => {
   const { dest } = makeProject()
-  reachBaFinal(dest, GOAL)
+  closableGoal(dest, GOAL, { kind: 'feature', files: ['src/parse.test.js'] })
   clientSigns(dest, GOAL)
   assert.equal(call(dest, 'status', PERSON, { goal: GOAL }).status, 'closed')
 })

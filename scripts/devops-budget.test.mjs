@@ -6,8 +6,9 @@ import {
   openThread, replyThread, resolveThread, teamLead, unreadThreads, workInbox,
 } from './devops-board.mjs'
 import {
-  MAX_LOG_ENTRIES, budgetOf, logWork, overBudget, reassignWork, setBudget,
+  MAX_LOG_ENTRIES, budgetOf, logWork, overBudget, reassignWork, setBudget, storeEstimate,
 } from './devops-budget.mjs'
+import { estimateOf } from './math-engine/index.mjs'
 import { COMMENT_ROLES, MAX_COMMENT, budgetPings, commentOn, logHours } from './devops-scrum.mjs'
 
 const AT = '2026-11-24T10:00:00Z'
@@ -471,6 +472,28 @@ test('an old call stores the exact old shape and a new read of it still works', 
     unit: 'hours', amount: 3, set_by: LEAD, set_at: AT,
   })
   assert.equal(budgetOf(board, work).over, false)
+})
+
+test('S-70: storeEstimate writes a validated work.estimate onto the assignment budget', () => {
+  const { work, board } = workBoard()
+  const hex = work.slice('work-'.length)
+  const envelope = {
+    v: 1, kind: 'work.estimate', id: 'work-8192a3',
+    from: { agent: DEV, role: 'coder', team: TEAM }, sent_tick: 4,
+    body: {
+      item: `item-${hex}`, owner: DEV, points: 5, value: 5, urgency: 4,
+      meeting: 'meeting-aaaaaa',
+    },
+  }
+  const stored = storeEstimate(board, envelope, { by: DEV, at: AT })
+  assert.equal(stored.assignments[work].budget.amount, 5)
+  assert.equal(estimateOf(stored.assignments[work]).likely, 5)
+  assert.equal(stored.assignments[work].estimate.value, 5)
+  assert.throws(() => storeEstimate(board, { ...envelope, v: 2 }, { at: AT }), /\/v must be/)
+  const other = {
+    ...envelope, body: { ...envelope.body, owner: LEAD },
+  }
+  assert.throws(() => storeEstimate(board, other, { at: AT }), /not the assignee/)
 })
 
 test('S-15: M is the goal points when none is given; checkItem refuses a bad range', () => {

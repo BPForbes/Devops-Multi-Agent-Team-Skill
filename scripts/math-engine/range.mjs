@@ -70,7 +70,7 @@ export function rangeOf({ low, likely, high }, multipliers = COLD) {
 const ticksPerHour = () => MINUTES_PER_HOUR / CLOCK_CONFIG.tickMinutes
 
 /** Whole ticks, rounded up, for `amount` of `unit`. */
-const ticksOf = (amount, unit) => Math.ceil(
+export const ticksOf = (amount, unit) => Math.ceil(
   (unit === 'hours' ? amount * ticksPerHour() : amount * CLOCK_CONFIG.ticksPerPoint)
     - ROUND_UP_TOLERANCE,
 )

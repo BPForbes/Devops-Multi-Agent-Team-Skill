@@ -330,10 +330,10 @@ test('a seat holding build work on a goal may not judge it; its judging row does
 })
 
 test('a registered seat that is on the authors team too may not judge (known.teams counts)', () => {
-  const board = inReview(boardWith(G1), G1)
+  const board = inReview(boardWith(G1, G2), G1)
   const authored = seatDid(board, { agent: B, job: 'coder', goal: G1, team: TEAM })
   authored.goals[G1].authors = [TEAM]
-  const both = seatDid(authored, { agent: A, job: 'researcher', goal: G1, team: OTHER })
+  const both = seatDid(authored, { agent: A, job: 'researcher', goal: G2, team: OTHER })
   const known = [{ agent: A, team: OTHER, teams: [OTHER, TEAM], roles: ['qa'] }]
   assert.equal(mayJudge(both, A, G1, known), false)
   assert.equal(mayJudge(both, A, G1, []), true, 'without the registration it passes')

@@ -120,16 +120,19 @@ test('a broken registry is refused with its reason, so the built-in list is used
 })
 
 test('the registry agrees with the hand-off kinds and the judging jobs', () => {
+  const jobOf = id => (id === 'business-analyst' ? 'ba' : id)
   for (const role of registryRoles()) {
     const { sends, receives } = role.sprint.handoffs
-    for (const kind of sends) assert.equal(HANDOFF_KINDS[kind]?.from, role.id, kind)
-    for (const kind of receives) assert.equal(HANDOFF_KINDS[kind]?.to, role.id, kind)
+    for (const kind of sends) assert.equal(HANDOFF_KINDS[kind]?.from, jobOf(role.id), kind)
+    for (const kind of receives) assert.equal(HANDOFF_KINDS[kind]?.to, jobOf(role.id), kind)
     assert.equal(role.judging, JUDGING_JOBS.has(role.id), role.id)
   }
   const routed = registryRoles()
     .flatMap(role => [...role.sprint.handoffs.sends, ...role.sprint.handoffs.receives])
   for (const [kind, rule] of Object.entries(HANDOFF_KINDS)) {
-    if (rule.to !== 'orchestrator') assert.ok(routed.includes(kind), kind)
+    if (rule.to !== 'orchestrator' && rule.from !== 'human') {
+      assert.ok(routed.includes(kind), kind)
+    }
   }
 })
 
@@ -172,6 +175,7 @@ test('a discovered role can be assigned work but holds and signs nothing', () =>
   fs.cpSync(SCRIPTS, path.join(pkg, 'scripts'), {
     recursive: true, filter: src => !src.endsWith('.test.mjs'),
   })
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(pkg, 'node_modules'))
   fs.cpSync(AGENTS_DIR, path.join(pkg, 'agents'), { recursive: true })
   fs.writeFileSync(path.join(pkg, 'agents', 'devops-scout.md'), agentText('devops-scout'))
   fs.writeFileSync(path.join(pkg, 'probe.mjs'), PROBE)

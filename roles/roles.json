@@ -38,7 +38,10 @@
         "meetings": ["planning", "daily", "refinement", "review", "retro"],
         "handoffs": {
           "sends": ["research-send-back", "coder-to-review"],
-          "receives": ["triage", "review-send-back", "security-send-back", "research-to-coder"]
+          "receives": [
+            "triage", "review-send-back", "security-send-back", "research-to-coder",
+            "ba-send-back", "human-send-back"
+          ]
         }
       },
       "model": "inherit",
@@ -74,7 +77,12 @@
       "judging": true,
       "flow": { "stage": "security", "order": 4 },
       "gate": "blocking",
-      "hostReview": { "claude": "/security-review", "cursor": "", "codex": "" },
+      "hostReview": {
+        "claude": "/security-review",
+        "cursor": "/review-security",
+        "codex": "",
+        "grok": "/review-security"
+      },
       "feedbackTo": ["coder", "qa"],
       "feedbackFrom": ["reviewer"],
       "sprint": {
@@ -228,7 +236,7 @@
         "meetings": ["capacity", "planning", "daily", "refinement"],
         "handoffs": {
           "sends": [],
-          "receives": []
+          "receives": ["seat-lend"]
         }
       },
       "model": "inherit",
@@ -248,8 +256,8 @@
       "sprint": {
         "meetings": ["capacity", "planning", "daily", "refinement", "review"],
         "handoffs": {
-          "sends": [],
-          "receives": []
+          "sends": ["ba-signoff", "ba-send-back"],
+          "receives": ["security-signoff"]
         }
       },
       "model": "inherit",

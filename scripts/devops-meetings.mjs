@@ -3,6 +3,7 @@
 export const CHECKIN_STATUSES = Object.freeze(['ok', 'blocked', 'failed', 'done'])
 export const CHECKIN_NEEDS = Object.freeze(['none', 'seat', 'manager', 'orchestrator', 'human'])
 export const MAX_TURNS = 3
+export const MAX_MEETING_TOKENS = 2000
 export const STALL_TICKS = 3
 export const ONE_ON_ONE_TOPICS = Object.freeze([
   'progress', 'blockers', 'workload', 'primary/secondary mix',

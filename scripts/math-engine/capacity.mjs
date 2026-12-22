@@ -248,11 +248,14 @@ export const seatSprintPoints = (config = CLOCK_CONFIG) =>
 /**
  * S-16, capacity meeting: the sized goals whose budget at the commit
  * confidence is more than one seat can do in the sprint, to split or spike.
+ * `ranges` are the ones refinement gave (refinedRanges).
  */
-export function oversizedGoals(board, goals, multipliers) {
+export function oversizedGoals(board, goals, multipliers, ranges = []) {
   const limit = seatSprintPoints()
+  const given = new Map(ranges.map(row => [row.goal, row]))
   return goals.filter(goal => board.goals[goal]?.points !== undefined).map(goal => ({
-    goal, ...goalBudget(rangeOf({ likely: board.goals[goal].points }, multipliers)),
+    goal,
+    ...goalBudget(rangeOf(given.get(goal) ?? { likely: board.goals[goal].points }, multipliers)),
   })).filter(row => row.budget > limit).map(row => ({ goal: row.goal, budget: row.budget,
     limit, flag: 'split-or-spike' }))
 }
@@ -268,6 +271,30 @@ export function spreadOf({ low, points, high }, cutoff = SPLIT_CUTOFF) {
   const { te, sigma } = pert(range.low, range.likely, range.high)
   const spread = sigma / te
   return { low, high, spread, ...(spread > cutoff ? { flag: 'split-or-spike' } : {}) }
+}
+
+/**
+ * Upper bound on both teams finishing when they share seats: the product of
+ * the two chances. Each chance is a number in [0, 1].
+ */
+export function sharedSeatBound(pA, pB) {
+  const chance = (value, name) => {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new Error(`${name} is a chance from 0 to 1`)
+    }
+    return value
+  }
+  return chance(pA, 'pA') * chance(pB, 'pB')
+}
+
+/**
+ * What a blocked item costs other teams: TE times the chance it gates one.
+ * That chance is 0 when no other team waits on the item, else 1 less the
+ * holding team's chance to finish (1 when `finish` is null, not known).
+ */
+export function gateCost({ te, finish, waits }) {
+  const chance = waits ? 1 - (finish ?? 0) : 0
+  return { gate_chance: chance, cost: te === null ? null : te * chance }
 }
 
 /** A team's capacity record, and the chance a set of items fits it. */
