@@ -31,7 +31,8 @@ the **Orchestrator's sprint report**:
 ## 2. The Business Analyst signs the report
 
 The BA signs with `loop_report_sign`, adding its view of how the vision was
-carried out (`notes`). When the execution of the vision is unclear, the BA
+carried out (`notes`). The report is not signed while a check is failing
+(section 5, `checks-red`). When the execution of the vision is unclear, the BA
 asks the client (`askClient`), and the loop **pauses** until the client
 answers.
 
@@ -43,7 +44,7 @@ The client signs off on the BA's work through that report:
   starts. The loop ends once every team is at p = 1 and main holds every
   pushed head; it waives no goal's signature. Until then `loop_advance` waits
   with `team-open` and names the teams in `teamsOpen`; sign their goals with
-  `/devops push-ok`.
+  `/devops push-ok`. It is refused while a check is failing.
 - `/devops continue [ANSWER]` answers the BA's question and lifts the pause.
   Orchestration then runs `loop_advance`.
 
@@ -101,7 +102,7 @@ as `repeating` for the client.
 | `sprint-end` | `sprints` strictness is above 66, so the person starts each sprint | `/devops continue` |
 | `repeating` | one seat was refused the same way three times in a row, and its lead already replanned twice; the report names the seat, the word and the error | change what the seat is doing, then `/devops continue` (earlier refusals no longer count and the replans start again) |
 | `limit` | the loop reached the sprint limit the client set (`sprintLimit` on `autopilot_draft`; none by default) | `/devops continue` (10 more), or `--more N` |
-| `budget` | the closed work of a sprint took more ticks, over every seat, than the 85% goal budgets planning stored; the pause carries the budget and what was spent | `/devops continue` accepts that sprint's overrun once |
+| `budget` | the closed work of a sprint took more ticks, over every seat (seats working one goal at the same time are charged once), than the 85% goal budgets planning stored; the pause carries the budget and what was spent | `/devops continue` accepts that sprint's overrun once |
 | `retry-limit` | a step was retried past `retry.limit` (3 by default, `config_set retry.limit`); the report names the step | fix the cause, clear the step with `retry_step` and `done`, then `/devops continue` |
 
 `--more N` on a `continue` also caps a loop with no limit at N more sprints.
@@ -118,7 +119,7 @@ it waits:
 | Wait | Why | What ends it |
 | --- | --- | --- |
 | `tools-missing` | a language in the project's profile (`.devops/project.md`) has no tool on this machine; `tools` names each one with the reason and its install lines | install the tool; the next advance checks again |
-| `checks-red` | after a sprint's report, a monitored check (tests, lint, build) last failed; `checks` names each one. The report itself lists them in `checks` | the same check passes again, which the monitor records in `check-ledger.md` |
+| `checks-red` | after a sprint's report, or once the client is satisfied, a monitored check (tests, lint, build) last failed; `checks` names each one. The report itself lists them in `checks` | the same check passes again, which the monitor records in `check-ledger.md` |
 
 The ledger holds failures and their fixes only, so a check with no row
 never failed in this project and does not hold the loop. A failing check
@@ -150,12 +151,26 @@ Most of the loop runs without the person. Two things bring them in:
 - **The team needs feedback.** A paused loop (section 5) or a deadlock the
   BA put to the client (`with_client`) holds the shared clock:
   `clock_advance` stops with `paused` and says why, so no virtual time passes
-  while the team waits. The clock moves again once the person answers.
+  while the team waits. The clock moves again once the person answers. A
+  blocker the BA parked (`blocker_park`) holds nothing and is listed under
+  "Waiting for the client" on the dashboard.
+- **The client question limit.** A sprint allows 1 ask at a low `sprints`
+  level (the BA's), 3 at mid, and any number above. Parked blockers, deadlock
+  questions and report `askClient` all count. Only `blocker_park` is refused at
+  the limit; a deadlock question or `askClient` still reaches the client and
+  holds the clock. The same words count once a sprint. `loop_status`
+  (`client_asks`) and the dashboard show the count, which may exceed the limit.
 - **Strictness.** `sprints` strictness (`/devops strictness sprints LEVEL`)
   sets how far sprints run alone. At 66 or below (50 by default), sprints
   follow one another until the work is done. Above 66, the loop pauses after
   every signed sprint with `sprint-end` until the person types
   `/devops continue`.
+
+**Teams are never re-formed.** A seat that is idle, stuck or gone does not
+reshuffle its team. Work items are rebuilt or re-issued instead: `work_assign`
+issues an item again, `work_reassign` gives over-budget or stalled work to
+other seats, `seat_fire` replaces a seat with one that takes its job and work,
+and `loop-advance` lends an idle seat temporary work.
 
 ## 7. Brief time notes
 
@@ -192,6 +207,35 @@ yet. If the work is unblocked first, `blocker_clear` removes the blocker and
 it is never mentioned. Otherwise the lead raises the team's noted blockers
 at the next daily with `blocker_raise`; a raised blocker that clears is kept
 as cleared, with how.
+
+**Advisor.** There is no advisor seat: the advisor is a higher model that a
+seat consults. `.devops/advisor.json` says which model and how (`config_get`
+path `advisor`; only the person changes it, with `config_set`):
+
+| Key | Default | Meaning |
+| - | - | - |
+| `model` | `opus` | the higher model to consult |
+| `method` | `subagent` | `subagent`: the seat spawns a one-off, read-only consult on that model (no role or agent file). `advisor`: the seat uses Claude Code's advisor |
+
+With `advisor`, the client runs `/advisor MODEL` (or sets `advisorModel`);
+subagents inherit it, and the server can neither run nor detect it. Claude Code
+marks `/advisor` deprecated: it turns off from 2027-01-05 unless
+`CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1` is set, which is why `subagent` is the
+default. An `advisor.model` that an earlier version stored in
+`.devops/standards.json` is still read when `advisor.json` sets none; it is not
+moved.
+
+On a blocker, `blocker_consult` is the one consult, after the research found
+nothing that worked. A paired seat asks, or the reviewer of a stalled review.
+The asking seat then consults the advisor itself and asks for options Y1 to
+Yn, never a replacement solution. Orchestration stores them with
+`blocker_advice`, and they change nothing until the lead (`advice_sign`) and
+the BA (`advice_check`) sign. A second consult on that blocker is refused.
+
+The consulting is split among the seats, each for its own judgement: the Team
+Lead before replanning a seat that keeps repeating or settling a deadlock, the
+BA before putting a question to the client, QA before a verdict it is unsure
+of. None of these is a second consult on a blocker.
 
 ## 11. Packages
 

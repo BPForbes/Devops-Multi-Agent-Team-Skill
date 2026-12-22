@@ -51,8 +51,7 @@ person runs it.
 
 A seat that sees a better way than the approved one does not just build it.
 
-1. `idea_raise` (the seat, with `goal`, `text` and, to size
-   its spike, `estimate`): the idea gets a 6-hex id
+1. `idea_raise` (the seat, with `goal` and `text`): the idea gets a 6-hex id
    (`idea-…`) and goes to the team lead.
 2. `idea_lead_decide` (the team lead): `forward` sends it to the BA,
    `decline` ends it with a note.
