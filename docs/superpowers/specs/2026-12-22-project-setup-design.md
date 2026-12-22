@@ -1,3 +1,4 @@
+<!-- docs-new: project setup -->
 # Setup that leaves a project ready, and the project interview
 
 ## Intent
