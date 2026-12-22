@@ -222,7 +222,7 @@ test('/devops setup cursor writes Cursor\'s files through the setup script', asy
   expect(cursor?.slice(2)).toEqual(
     ['setup', 'cursor', '--dest', '/work', '--copy', '--dry-run', '--json'])
   expect(claude?.slice(2)).toEqual(
-    ['init', '--plugin', '--dest', '/work', '--dry-run', '--json'])
+    ['setup', 'claude', '--plugin', '--dest', '/work', '--dry-run', '--json'])
   expect((await run('setup')).text).toContain('/devops setup cursor')
 })
 

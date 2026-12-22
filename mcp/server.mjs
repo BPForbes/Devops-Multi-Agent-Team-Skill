@@ -6,7 +6,8 @@ import { now, projectPath, readJson } from '../scripts/devops-store.mjs'
 import { fileURLToPath } from 'node:url'
 import {
   PACKAGE_ROOT, addLocalLanguage, checkToolchain, detectLanguages, detectServices, ensureGitignore, install,
-  loadLanguages, loadServices, renderProfile, resolveDest, sandboxArgv, status, TARGET_NAMES,
+  loadLanguages, loadServices, renderProfile, resolveDest, sandboxArgv, setupLanguages, status,
+  TARGET_NAMES,
 } from '../scripts/devops-setup.mjs'
 import { commentAudit } from '../scripts/devops-comments.mjs'
 import { parseStatement, scanProject, snapshot } from '../scripts/devops-cleanup.mjs'
@@ -56,6 +57,8 @@ import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permission
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
 import { hostOfClient } from '../scripts/devops-roles.mjs'
 import { allocatedTeams, knownSeats } from '../scripts/devops-seats.mjs'
+import { checkBudget } from '../scripts/devops-project.mjs'
+import { provision } from '../scripts/devops-provision.mjs'
 import { isCrossTeam } from '../scripts/devops-handoff.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
@@ -691,6 +694,27 @@ const rangeEnd = number => ({
   anyOf: [number, { type: 'array', items: number, minItems: 2, maxItems: 2 }],
 })
 
+/** install_devops_team: the files, then the map, standing teams and budgets (planned or made). */
+function installAndProvision(args) {
+  const dest = projectDir(args)
+  const dryRun = !optionalBool(args, 'apply', false)
+  const roots = allowedRoots()
+  checkBudget(args.budget)
+  const report = install({
+    shareConfig: args.shareConfig === undefined ? undefined : args.shareConfig === true,
+    dest, roots,
+    target: TARGET_NAMES.includes(args.target) ? args.target : 'auto',
+    kit: args.target !== 'none', plugin: args.target === 'none',
+    copy: optionalBool(args, 'copy', false),
+    lang: setupLanguages({ lang: idList(args.languages, 'languages'), dest }),
+    services: idList(args.services, 'services', { allow: ['auto', 'none'] }),
+    sandbox: optionalBool(args, 'sandbox', true),
+    skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }),
+    force: optionalBool(args, 'force', false), dryRun,
+  })
+  return { ...report, project: provision(dest, { budget: args.budget, dryRun, roots }) }
+}
+
 /** The tool registry; exported so a test can add a tool that fails in an unusual way. */
 export const TOOLS = [
   defineTool({
@@ -821,7 +845,7 @@ export const TOOLS = [
     output: {
       candidates: 'array', commands: 'array', created: 'array', dest: 'scalar', dryRun: 'scalar',
       kit: 'object', languages: 'array', replaced: 'array', same: 'array', services: 'array',
-      shareConfig: 'scalar', skipped: 'array', warnings: 'array',
+      shareConfig: 'scalar', skipped: 'array', warnings: 'array', project: 'object',
     },
     description: [
       'Install the DevOps multi-agent team into a project: the tools in devops-skill/kit/ (MCP',
@@ -836,6 +860,8 @@ export const TOOLS = [
       '.codex/agents/*.toml and a team block in AGENTS.md. A file git tracks is left alone.',
       'copy=true also copies the skill, agents and commands into .claude/ and .cursor/. This tool',
       'runs no command: the ones that turn the Claude Code plugin on are in `commands`.',
+      'It also maps the code, makes the standing teams with their boards and budgets and names',
+      'missing tools (`project`), before any sprint exists.',
     ].join(' '),
     inputSchema: inputs({
       dest,
@@ -861,18 +887,10 @@ export const TOOLS = [
       },
       shareConfig: { type: 'boolean', description: 'Commit .devops/ (default false: local).' },
       apply: { type: 'boolean', description: 'false (default) = plan only; true = write.' },
+      budget: { type: 'number', description: 'Most points a seat plans in a sprint.' },
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
-    run: args => install({
-      shareConfig: args.shareConfig === undefined ? undefined : args.shareConfig === true,
-      dest: projectDir(args), roots: allowedRoots(),
-      target: TARGET_NAMES.includes(args.target) ? args.target : 'auto',
-      kit: args.target !== 'none', plugin: args.target === 'none',
-      copy: optionalBool(args, 'copy', false),
-      lang: idList(args.languages, 'languages'),
-      services: idList(args.services, 'services', { allow: ['auto', 'none'] }),
-      sandbox: optionalBool(args, 'sandbox', true), skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }), force: optionalBool(args, 'force', false), dryRun: !optionalBool(args, 'apply', false),
-    }),
+    run: args => installAndProvision(args),
   }),
   defineTool({
     name: 'get_profile',
