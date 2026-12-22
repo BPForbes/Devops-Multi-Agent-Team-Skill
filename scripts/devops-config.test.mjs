@@ -6,8 +6,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempDir } from './devops-test-tmp.mjs'
 import {
-  advisorModel, changeSetting, getSetting, parsePath, parseValue,
+  changeSetting, getSetting, parsePath, parseValue,
 } from './devops-config.mjs'
+import { loadAdvisor } from './devops-advisor-config.mjs'
 import { loadStandards } from './devops-standards.mjs'
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'devops-config.mjs')
@@ -129,9 +130,9 @@ test('a language override is named as the source over a general project value', 
 
 test('the advisor model is Opus until the project sets another', () => {
   const dest = project()
-  assert.equal(advisorModel(dest), 'opus')
+  assert.equal(loadAdvisor(dest).model, 'opus')
   const file = path.join(dest, '.devops', 'standards.json')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, advisor: { model: 'sonnet' } }))
-  assert.equal(advisorModel(dest), 'sonnet')
+  assert.equal(loadAdvisor(dest).model, 'sonnet')
 })

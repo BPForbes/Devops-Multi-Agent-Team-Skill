@@ -241,11 +241,6 @@ if (isMain(import.meta.url)) {
   }
 }
 
-/** The model the one advisor consult uses: the project's setting, Opus by default. */
-export function advisorModel(destInput, { roots } = {}) {
-  return loadAdvisor(resolveDest(destInput, roots)).model
-}
-
 /** How many times a step is retried before the loop stops and reports. */
 export function retryLimit(destInput, { roots } = {}) {
   return loadStandards(resolveDest(destInput, roots)).retry.limit
