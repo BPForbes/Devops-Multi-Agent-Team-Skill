@@ -219,12 +219,14 @@ it stops the clock like the calendar's meetings and only its attendees sit
 in it; the booker or an attendee holds it with `schedule_hold`, or the person
 waives it. Circle backs are threads, not bookings.
 
-**Fast lookups (S-08).** The schedule is indexed once per call: per seat,
-its meetings sorted by start with each prefix's latest end, and the notes it
-still has to forward. The index is kept for the rows and tick it was built
-from, so further lookups do not rebuild it. The double-booking
-check and `schedule_due` are then binary searches, O(log k) for a seat's k
-meetings; on 600 random bookings they accept and refuse exactly as a full
+**Fast lookups (S-08).** The schedule is indexed per seat: its meetings
+sorted by start with each prefix's latest end, and the notes it still has to
+forward. A running server keeps the rows and index for `schedule_due` while
+the board, clock and team files they came from are byte for byte the same,
+so a write by any process rebuilds them. A repeat lookup costs that
+comparison (linear in those files' size) and a binary search. The
+double-booking check indexes once per booking. Both are O(log k) once built,
+for a seat's k meetings; on 600 random bookings they accept and refuse exactly as a full
 scan does.
 
 ## Daily Scrum: stress, strain and reallocation
