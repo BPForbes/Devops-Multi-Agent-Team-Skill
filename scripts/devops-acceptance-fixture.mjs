@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { put, tempDir, withEnv } from './devops-test-tmp.mjs'
 import {
   acceptWork, addGoal, allocatedSprintOf, assignWork, createSprint, moveGoal,
 } from './devops-board.mjs'
@@ -314,7 +314,6 @@ function judged(dest, goal, { security, tree }) {
   })
 }
 
-/** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
 /** The client's denial of the goal's merge report, through `devops-chain deny`. */
 export function clientDenies(dest, goal, reason) {
   chainMain(['deny', reportOf(goal), '--reason', reason, '--dest', dest], { person: true })
@@ -322,14 +321,14 @@ export function clientDenies(dest, goal, reason) {
 
 /** A seat's own Done-chain word (`devops-chain merge-deny` and so on) as DEVOPS_SEAT. */
 export function seatChain(dest, seat, args) {
-  const before = process.env.DEVOPS_SEAT
-  process.env.DEVOPS_SEAT = seat
-  try {
-    return chainMain([...args, '--dest', dest])
-  } finally {
-    if (before === undefined) delete process.env.DEVOPS_SEAT
-    else process.env.DEVOPS_SEAT = before
-  }
+  return withEnv({ DEVOPS_SEAT: seat }, () => chainMain([...args, '--dest', dest]))
+}
+
+/** Writes the team file of `team`, listing `seats` as coders; returns its path in `dest`. */
+export function writeTeamFile(dest, team, seats) {
+  const file = `.devops/teams/${team}.json`
+  put(dest, file, { team, members: seats.map(agent => ({ agent, roles: ['coder'] })) })
+  return file
 }
 
 /** A held Sprint Planning of TEAM that names `ba` as its Business Analyst. */
@@ -347,6 +346,7 @@ export function planningNames(dest, ba) {
 /** The id of the merge report the fixture files for `goal`. */
 const reportOf = goal => `report-${goal.slice(-6)}`
 
+/** The merge report the person's push-ok covered: the hook records the pushed tree on it. */
 function pushed(dest, goal, tree) {
   boardChange(dest, board => {
     board.reports[reportOf(goal)] = {

@@ -113,7 +113,7 @@ teams and roles in `missing`) when an allocated team lacks a required seat,
 until the seat is back or the client waives it with `/devops sprint-waive
 TEAM SPRINT seats REASON` (`docs/orchestrator-design.md` 16.31).
 
-The loop also stops for three checks of its own, and lends no work while
+The loop also stops for two checks of its own, and lends no work while
 it waits:
 
 | Wait | Why | What ends it |

@@ -3591,8 +3591,9 @@ export const TOOLS = [
   defineTool({
     name: 'clock_advance',
     output: {
-      carry: 'array', clock: 'scalar', delayed: 'array', due: 'array', moved: 'scalar',
-      moves: 'array', notes: 'array', stop: 'object', waiting_on: 'array',
+      ba: 'scalar', carry: 'array', clock: 'scalar', delayed: 'array', due: 'array',
+      fired: 'array', moved: 'scalar', moves: 'array', notes: 'array',
+      presence_error: 'scalar', raised: 'array', stop: 'object', waiting_on: 'array',
     },
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
@@ -3603,7 +3604,9 @@ export const TOOLS = [
       'holds it with meeting_hold, or the person waives it (/devops clock-waive MEETING, by id',
       'or old slot). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
-      '`delayed` with the fire payload the BA sends;',
+      '`delayed` and are fired and replaced in the same step, in the name of the BA (`ba`):',
+      '`fired` names each seat and its replacement, `raised` a stalled Business Analyst for',
+      'the person, `presence_error` a firing that failed and is tried again;',
       'a sprint rollover returns `carry`, the unfinished items the BA carries over: every',
       'work item open on the board (0 ticks if never reported); done work is left out.',
       '`notes` names each virtual week and sprint that ended: relay each in one line.',

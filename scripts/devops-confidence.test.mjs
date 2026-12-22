@@ -5,7 +5,7 @@ import {
   COLD_HIGH, COLD_LOW, DEFAULT_CONFIDENCE, averageZ, averageZGrid, boxBudget, boxConfidence,
   boxOf, budgetAt, bufferLimit, capacityFor, density, efficiency, erf, mvtPoint, pert, phi,
   suggest, zLine, zOf, zScore,
-} from './devops-confidence.mjs'
+} from './math-engine/index.mjs'
 
 const NEAR = 1e-3
 const TIGHT = 1e-5

@@ -18,11 +18,10 @@ from `estimate()`.
 | `retro.mjs` | item band, bias, coverage, Brier score | `SprintCheck` |
 | `simulate.mjs` | seeded Monte Carlo of a plan and its longest path | `Simulation` |
 
-The classes call the same functions the old modules exported, so the numbers
-are identical; `scripts/math-engine.test.mjs` pins that. `devops-confidence`,
-`devops-capacity` and `devops-calibration` re-export the engine and are
-removed once nothing imports them. `devops-budget` keeps the work-row
-bookkeeping (budgets set, hours logged); its maths is in the engine.
+The classes call the functions their modules export, so the numbers
+are identical; `scripts/math-engine.test.mjs` pins that. `devops-budget`
+keeps the work-row bookkeeping (budgets set, hours logged); its maths is in
+the engine.
 
 `sharedSeatBound(pA, pB)` is `pA * pB`, the upper bound on both teams
 finishing when they share seats. Each chance is a number in [0, 1]; any

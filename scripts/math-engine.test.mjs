@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import * as calibration from './devops-calibration.mjs'
-import * as capacity from './devops-capacity.mjs'
-import * as confidence from './devops-confidence.mjs'
 import * as engine from './math-engine/index.mjs'
 import {
   Budget, Calibration, Capacity, ConfidenceBox, Estimator, RangeEstimate, StopRule,
@@ -11,12 +8,6 @@ import {
 
 const RANGE = { low: 20, likely: 22.45, high: 24 }
 const BOX = boxOf(RANGE)
-
-test('every old module name is the engine function itself', () => {
-  for (const old of [confidence, capacity, calibration]) {
-    for (const [name, value] of Object.entries(old)) assert.equal(engine[name], value, name)
-  }
-})
 
 test('the base type refuses an estimator that does not estimate', () => {
   assert.throws(() => new Estimator('empty').estimate(), /does not implement estimate/)

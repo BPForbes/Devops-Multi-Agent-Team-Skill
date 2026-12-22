@@ -5,6 +5,7 @@ import {
   OPEN_WORK_LIMIT, acceptWork, addGoal, assignWork, completeWork, createSprint, emptyBoard,
   moveGoal, openThread, unreadThreads, workInbox,
 } from './devops-board.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 import { closeGoal } from './devops-closure.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { statusOf } from './devops-status.mjs'
@@ -84,11 +85,7 @@ function passedSecurity(board, options = {}) {
   return next
 }
 
-let counter = 0
-const nextHex = () => {
-  counter += 1
-  return counter.toString(16).padStart(6, '0')
-}
+const nextHex = counterMint()
 
 /** The seats meeting_hold reads from a team file for a capacity meeting. */
 const seatsOf = lead => [{ agent: lead, role: 'lead' }, { agent: DEV, role: 'coder' }]

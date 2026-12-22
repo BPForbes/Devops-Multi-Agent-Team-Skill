@@ -18,12 +18,17 @@ export const ACTIVE = new Set(['noted', 'raised'])
 export const openBlockerOn = (state, item) => Object.values(state.blockers)
   .find(b => b.item === item && OPEN.has(b.state))
 
+/** The state with `blocker` stored under its id. */
+export const withBlocker = (state, blocker) => ({
+  blockers: { ...state.blockers, [blocker.id]: blocker },
+})
+
 const ITEM_ID = /^(work|goal|item)-[0-9a-f]{6}$/
 
-/** The blocker `id`, which must be noted or raised. */
-export const openBlocker = (state, id) => {
+/** The blocker `id`, which must be in one of `states`: noted or raised by default. */
+export const openBlocker = (state, id, states = ACTIVE) => {
   const blocker = state.blockers[id]
-  need(blocker !== undefined && ACTIVE.has(blocker.state), `no open blocker ${id}`)
+  need(blocker !== undefined && states.has(blocker.state), `no open blocker ${id}`)
   return blocker
 }
 
@@ -36,7 +41,7 @@ export function noteBlocker(state, { item, by, reason, severe = false, at, mint 
   const id = mintId('blocker', state.blockers, mint)
   const blocker = { id, item, by, reason: reason.trim(), state: 'noted', noted: at,
     ...(severe ? { severe: true } : {}) }
-  return { state: { blockers: { ...state.blockers, [id]: blocker } }, id }
+  return { state: withBlocker(state, blocker), id }
 }
 
 /**
@@ -44,15 +49,14 @@ export function noteBlocker(state, { item, by, reason, severe = false, at, mint 
  * so nobody hears of it; a raised one is kept as cleared, with how.
  */
 export function clearBlocker(state, { id, how, at }) {
-  const blocker = state.blockers[id]
-  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
+  const blocker = openBlocker(state, id, OPEN)
   if (blocker.state === 'noted') {
     const { [id]: gone, ...rest } = state.blockers
     return { state: { blockers: rest }, removed: true }
   }
   const cleared = { ...blocker, state: 'cleared', cleared: at,
     ...(filled(how) ? { how: how.trim() } : {}) }
-  return { state: { blockers: { ...state.blockers, [id]: cleared } }, removed: false }
+  return { state: withBlocker(state, cleared), removed: false }
 }
 
 /** Raises every noted blocker on `items` at a daily: these are the ones the team hears. */
@@ -92,7 +96,7 @@ export function pairBlocker(state, { id, seats, board, at }) {
   need(Array.isArray(seats) && new Set(seats).size === 2, 'a pair is two different seats')
   const on = seatsOn(board, blocker.item)
   need(seats.every(seat => on.includes(seat)), 'a pair comes from the seats on the item')
-  return { blockers: { ...state.blockers, [id]: { ...blocker, pair: seats, paired: at } } }
+  return withBlocker(state, { ...blocker, pair: seats, paired: at })
 }
 
 /** A severe blocker is passed to the lead before the day ends, not held for the daily. */
@@ -100,17 +104,14 @@ export function passBlocker(state, { id, at }) {
   const blocker = state.blockers[id]
   need(blocker?.state === 'noted', `blocker ${id} is not waiting to be raised`)
   need(blocker.severe === true, 'only a severe blocker is passed before the daily')
-  const passed = { ...blocker, state: 'raised', raised: at, passed: true }
-  return { blockers: { ...state.blockers, [id]: passed } }
+  return withBlocker(state, { ...blocker, state: 'raised', raised: at, passed: true })
 }
 
 /** The Business Analyst marks a blocker as one that concerns the client. */
 export function markClientConcern(state, { id, by, ba, at }) {
   need(by === ba, `only the Business Analyst (${ba}) marks a blocker as the client's`)
-  const blocker = state.blockers[id]
-  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
-  const marked = { ...blocker, concerns_client: true, marked: at }
-  return { blockers: { ...state.blockers, [id]: marked } }
+  const blocker = openBlocker(state, id, OPEN)
+  return withBlocker(state, { ...blocker, concerns_client: true, marked: at })
 }
 
 /**
@@ -119,8 +120,7 @@ export function markClientConcern(state, { id, by, ba, at }) {
  * `loop`). Nothing else waits: parking holds no clock.
  */
 export function parkBlocker(state, { id, sprint, question, allowed, at, others = {} }) {
-  const blocker = state.blockers[id]
-  need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
+  const blocker = openBlocker(state, id, OPEN)
   need(blocker.concerns_client === true, 'only a blocker marked as the client\'s is parked')
   need(blocker.state !== 'parked', `blocker ${id} is already parked`)
   need(filled(question), 'the client is asked a question')
@@ -128,9 +128,8 @@ export function parkBlocker(state, { id, sprint, question, allowed, at, others =
   need(fitsLimit(asked, question, allowed),
     `sprint ${sprint} has used its ${allowed} client asks`)
   const before = blocker.asked ? { earlier: [...(blocker.earlier ?? []), blocker.asked] } : {}
-  const parked = { ...blocker, ...before, state: 'parked',
-    asked: { sprint, question: question.trim(), at } }
-  return { blockers: { ...state.blockers, [id]: parked } }
+  return withBlocker(state, { ...blocker, ...before, state: 'parked',
+    asked: { sprint, question: question.trim(), at } })
 }
 
 /** The client's answer ends the parking: the blocker is raised again with the answer. */
@@ -138,8 +137,8 @@ export function answerParked(state, { id, answer, at }) {
   const blocker = state.blockers[id]
   need(blocker?.state === 'parked', `blocker ${id} is not parked`)
   need(filled(answer), 'the answer says something')
-  const back = { ...blocker, state: 'raised', answer: { text: answer.trim(), at } }
-  return { blockers: { ...state.blockers, [id]: back } }
+  return withBlocker(state, {
+    ...blocker, state: 'raised', answer: { text: answer.trim(), at } })
 }
 
 /** A goal is demanding when its priority is the first: nothing waits on it for a free seat. */

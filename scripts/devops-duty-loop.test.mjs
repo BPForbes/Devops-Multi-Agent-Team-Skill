@@ -4,6 +4,7 @@ import test from 'node:test'
 import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, moveGoal,
 } from './devops-board.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 import { MAX_LOANS_PER_ADVANCE, idleSeats, lendIdle } from './devops-duty.mjs'
 
 const AT = '2026-11-28T10:00:00Z'
@@ -12,8 +13,7 @@ const QA = 'agent-0000a1'
 const CODER = 'agent-0000c1'
 const TEAM_QA = 'team-0000a1'
 const TEAM_DEV = 'team-0000c1'
-let counter = 0
-const mint = () => (counter += 1).toString(16).padStart(6, '0')
+const mint = counterMint()
 
 const PATH = ['ready', 'in_progress', 'review', 'qa']
 

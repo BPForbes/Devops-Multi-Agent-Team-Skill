@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { ADVISOR_FILE, consultStep, loadAdvisor } from './devops-advisor-config.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
-import { advisorModel, changeSetting, getSetting } from './devops-config.mjs'
+import { changeSetting, getSetting } from './devops-config.mjs'
 import { runWord } from './devops-orchestrate.mjs'
 import { install } from './devops-setup.mjs'
 import { put, readJson, tempDir } from './devops-test-tmp.mjs'
@@ -63,7 +63,7 @@ test('config set and unset reach the advisor file, and leave standards.json alon
     { schemaVersion: 1, model: 'sonnet', method: 'advisor' })
   assert.equal(getSetting(dest, { path: 'advisor.model' }).source, ADVISOR_FILE)
   changeSetting(dest, { op: 'unset', path: 'advisor.model', apply: true })
-  assert.equal(advisorModel(dest), 'opus')
+  assert.equal(loadAdvisor(dest).model, 'opus')
   assert.ok(!fs.existsSync(path.join(dest, LEGACY)))
 })
 
@@ -96,10 +96,10 @@ test('a hand-written advisor file with an unknown key is refused when read', () 
 test('a model stored in standards.json by an earlier version is still read', () => {
   const dest = tempDir('advisor-')
   put(dest, LEGACY, { schemaVersion: 1, advisor: { model: 'sonnet' } })
-  assert.equal(advisorModel(dest), 'sonnet')
+  assert.equal(loadAdvisor(dest).model, 'sonnet')
   assert.equal(getSetting(dest, { path: 'advisor.model' }).source, LEGACY)
   set(dest, 'model', 'fable')
-  assert.equal(advisorModel(dest), 'fable', 'the advisor file wins')
+  assert.equal(loadAdvisor(dest).model, 'fable', 'the advisor file wins')
   assert.deepEqual(readJson(dest, LEGACY).advisor, { model: 'sonnet' }, 'not migrated')
 })
 
@@ -135,5 +135,5 @@ test('setup leaves a model stored by an earlier version in effect', () => {
   const dest = tempDir('advisor-')
   put(dest, LEGACY, { schemaVersion: 1, advisor: { model: 'sonnet' } })
   install({ dest, target: 'claude' })
-  assert.equal(advisorModel(dest), 'sonnet')
+  assert.equal(loadAdvisor(dest).model, 'sonnet')
 })

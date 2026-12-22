@@ -2,7 +2,6 @@
 // not name. The live output schema stays tolerant of extra keys; only
 // this test is strict.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -10,6 +9,7 @@ import test from 'node:test'
 import {
   GOAL, ORCHESTRATION, SEAT, TEAM, makeProject,
 } from '../scripts/devops-acceptance-fixture.mjs'
+import { gitRepo } from '../scripts/devops-test-tmp.mjs'
 import { openServer } from './mcp-test-client.mjs'
 import { unnamedKeys } from './output-shapes.mjs'
 // Loading the server registers the formats its tools declare.
@@ -91,17 +91,11 @@ test('every tool called here names every key it returns; one error is expected',
 /** A project with git history and a tag, a saved mind map, and a file changed since the map. */
 async function changedProject() {
   const { dest } = makeProject()
-  const git = (...args) => execFileSync('git', args, { cwd: dest, stdio: 'ignore' })
   fs.mkdirSync(path.join(dest, 'src'), { recursive: true })
   const write = (name, text) => fs.writeFileSync(path.join(dest, 'src', name), text)
   write('a.py', '"""Doc."""\nimport os\n\ndef f():\n    return os.getcwd()\n')
   write('b.py', 'from a import f\n\ndef g():\n    return f()\n')
-  git('init', '-q', '-b', 'main')
-  git('config', 'user.name', 't')
-  git('config', 'user.email', 't@t')
-  git('add', '.')
-  git('commit', '-q', '-m', 'feat: first')
-  git('tag', '-a', 'v1.0.0', '-m', 'one')
+  gitRepo(dest)('tag', '-a', 'v1.0.0', '-m', 'one')
   return dest
 }
 

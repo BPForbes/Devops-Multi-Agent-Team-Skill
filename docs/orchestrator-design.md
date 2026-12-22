@@ -199,11 +199,9 @@ a handoff or a commit.
 - A lease that expires returns the item to the queue, emits an
   `assignment.expired` event, and triggers a one-on-one (section 5.3).
 - A seat that holds the clock for 3 ticks past its lease (the clock lists it
-  as `delayed`) is fired and replaced in the same `clock-advance`: the
-  firing is on the loop's Business Analyst's payload, a replacement under a
-  new hash takes its role, team and open work, and the lead place goes by the
-  rule `fireSeat` uses. A stalled Business Analyst is raised to the person,
-  not fired.
+  as `delayed`) is fired and replaced in the same `clock-advance`
+  (`references/scrum-meetings.md`, The shared clock); the lead place goes by
+  the rule `fireSeat` uses.
 - The presence tick (`presenceTick`) runs on each advance and each clock
   advance that lists a delayed seat. It re-issues every planned seat that is
   missing: fired with no replacement, or absent from its team's file (the
@@ -1369,8 +1367,8 @@ nothing, or leaves persistence to the caller.
   transcript, and the rolling observed ratio (calibration only). Its `hook`
   command takes a Stop or SubagentStop hook input and appends one record
   (tokens and active time since the session's last record) to
-  `.devops/effort.jsonl`; it is not registered in `hooks/hooks.json` yet.
-- `devops-calibration.mjs`: each closed item's actual ticks beside its
+  `.devops/effort.jsonl`.
+- `math-engine/calibration.mjs`: each closed item's actual ticks beside its
   estimate, and the figures a retro measures from closed work (f, sigma_C,
   rho, range multipliers, split cutoff), each labelled placeholder or
   measured. Derived from the board on every call.

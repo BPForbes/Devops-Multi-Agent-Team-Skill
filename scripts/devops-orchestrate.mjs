@@ -347,6 +347,15 @@ function keptNotes({ clock, rows, notes }, seat) {
   return notes.get(seat)
 }
 
+/** Stores the fact `change(state, rows)` makes about a meeting; returns the meeting's id. */
+function scheduleFact(dest, change) {
+  need(storedClock(dest) !== undefined, 'no clock is running here')
+  return clockChange(dest, current => {
+    const { state, meeting } = change(current, scheduleRows(dest, current))
+    return { value: state, meeting }
+  }).meeting
+}
+
 /** The open board sprint `team` is allocated to (any open one for the joint review). */
 function boardSprintOf(board, team) {
   const open = Object.entries(board.allocations ?? {})
@@ -1316,54 +1325,31 @@ const WORDS = {
     })
   },
   // An attendee skips a meeting: stores the `skipped` fact.
-  'schedule-skip'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const out = clockChange(dest, current => {
-      const { meeting, reason } = input
-      const rows = scheduleRows(dest, current)
-      const made = recordSkip(current, { rows, meeting, by: input.caller, reason, at: now() })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { skipped: out.meeting }
+  'schedule-skip'({ dest, input: { caller: by, meeting, reason } }) {
+    return { skipped: scheduleFact(dest, (current, rows) =>
+      recordSkip(current, { rows, meeting, by, reason, at: now() })) }
   },
   // S-06: a lead or the BA books a meeting; it stops the clock when due.
   'schedule-book'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const { board, teams } = clockScope(dest)
-    checkSubject(board, input)
-    const rowsOf = team => readMemberRows(teamFile(dest, team))
-    const scope = bookingScope(board, teams, { rowsOf })
-    const out = clockChange(dest, current => {
-      const made = bookMeeting(current, {
-        rows: scheduleRows(dest, current), booking: bookingOf(input), by: input.caller, at: now(),
-        ...scope,
+    return { booked: scheduleFact(dest, (current, rows) => {
+      const { board, teams } = clockScope(dest)
+      checkSubject(board, input)
+      const rowsOf = team => readMemberRows(teamFile(dest, team))
+      return bookMeeting(current, {
+        rows, booking: bookingOf(input), by: input.caller, at: now(),
+        ...bookingScope(board, teams, { rowsOf }),
       })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { booked: out.meeting }
+    }) }
   },
   // The booker or an attendee holds a booked meeting once it is due.
-  'schedule-hold'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const out = clockChange(dest, current => {
-      const made = holdBooked(current, {
-        rows: scheduleRows(dest, current), meeting: input.meeting, by: input.caller,
-        attended: input.attended, at: now(),
-      })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { held: out.meeting }
+  'schedule-hold'({ dest, input: { caller: by, meeting, attended } }) {
+    return { held: scheduleFact(dest, (current, rows) =>
+      holdBooked(current, { rows, meeting, by, attended, at: now() })) }
   },
   // A lead forwards the notes a meeting owed: stores the `forwarded` fact.
-  'schedule-forward'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const out = clockChange(dest, current => {
-      const rows = scheduleRows(dest, current)
-      const { meeting, note } = input
-      const made = recordForward(current, { rows, meeting, note, by: input.caller, at: now() })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { forwarded: out.meeting }
+  'schedule-forward'({ dest, input: { caller: by, meeting, note } }) {
+    return { forwarded: scheduleFact(dest, (current, rows) =>
+      recordForward(current, { rows, meeting, note, by, at: now() })) }
   },
   'clock-leave'({ dest }) {
     clockChange(dest, current => ({ value: leave(current, { at: now() }).state }))
@@ -1811,8 +1797,7 @@ const WORDS = {
     return { blocker: out.id, state: 'noted' }
   },
   'blocker-clear'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
+    const open = heldBlocker(dest, input.work)
     const out = blockersChange(dest, state => clearBlocker(state, {
       id: open.id, how: input.how, at: now(),
     }))
@@ -1835,12 +1820,10 @@ const WORDS = {
   },
   // The lead pairs two seats from those on a raised blocker's item.
   'blocker-pair'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    const board = readBoard(dest)
-    blockersChange(dest, state => ({ state: pairBlocker(state, {
-      id: open.id, seats: input.seats, board, at: now() }) }))
-    return { blocker: open.id, pair: input.seats }
+    const { work, seats } = input
+    const blocker = onBlocker(dest, work, (state, id) => pairBlocker(state, {
+      id, seats, board: readBoard(dest), at: now() }))
+    return { blocker, pair: seats }
   },
   // A seat passes one SYN or ACK object in the exchange on its goal.
   'pass-send'({ dest, input }) {
@@ -1886,8 +1869,7 @@ const WORDS = {
   },
   // One advisor consult per blocker: the brief by reference, plus the model.
   'blocker-consult'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
+    const open = heldBlocker(dest, input.work)
     const board = readBoard(dest)
     const goal = board.assignments?.[open.item]?.goal ?? open.item
     const reviewer = Object.values(board.assignments ?? {}).some(row => row.goal === goal
@@ -1903,49 +1885,40 @@ const WORDS = {
   },
   // The lead signs or declines the options; unsigned advice changes nothing.
   'advice-sign'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    blockersChange(dest, state => ({ state: leadAdvice(state, {
-      id: open.id, by: input.caller, decision: input.decision, at: now() }) }))
-    return { blocker: open.id, decision: input.decision }
+    const { work, caller: by, decision } = input
+    const blocker = onBlocker(dest, work, (state, id) => leadAdvice(state, {
+      id, by, decision, at: now() }))
+    return { blocker, decision }
   },
   // The BA checks a signed option against the vision and the objective; the
   // board carries the check as a vision note.
   'advice-check'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    const out = blockersChange(dest, state => ({ state: baAdvice(state, {
-      id: open.id, by: input.caller, option: input.option, fits: input.fits, note: input.note,
-      at: now() }) }))
-    const goal = readBoard(dest).assignments?.[input.work]?.goal
-    if (input.fits && goal !== undefined) {
+    const { work, caller: by, option, fits, note } = input
+    const blocker = onBlocker(dest, work, (state, id) => baAdvice(state, {
+      id, by, option, fits, note, at: now() }))
+    const goal = readBoard(dest).assignments?.[work]?.goal
+    if (fits && goal !== undefined) {
       boardChange(dest, board => ({ board: addVisionNote(board, { goal, source: 'ba',
-        text: `Advice ${input.option} accepted for ${input.work}: ${input.note}`,
-        by: input.caller, at: now() }) }))
+        text: `Advice ${option} accepted for ${work}: ${note}`, by, at: now() }) }))
     }
-    return { blocker: open.id, option: input.option, usable: input.fits === true, ...out }
+    return { blocker, option, usable: fits === true }
   },
   // Orchestration stores the advisor's options, unsigned, on the blocker.
   'blocker-advice'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    blockersChange(dest, state => ({ state: recordAdvice(state, {
-      id: open.id, options: input.options, at: now() }) }))
-    return { blocker: open.id, state: 'unsigned' }
+    const blocker = onBlocker(dest, input.work, (state, id) => recordAdvice(state, {
+      id, options: input.options, at: now() }))
+    return { blocker, state: 'unsigned' }
   },
   // The BA marks a blocker as the client's; only such a blocker is parked.
   'blocker-concern'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    blockersChange(dest, state => ({ state: markClientConcern(state, {
-      id: open.id, by: input.caller, ba: analystOf(dest), at: now() }) }))
-    return { blocker: open.id, concerns_client: true }
+    const blocker = onBlocker(dest, input.work, (state, id) => markClientConcern(state, {
+      id, by: input.caller, ba: analystOf(dest), at: now() }))
+    return { blocker, concerns_client: true }
   },
   // The BA parks a marked blocker for the client. Nothing else waits: no loop
   // pause is set, so the shared clock and the other goals keep moving.
   'blocker-park'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
+    const open = heldBlocker(dest, input.work)
     const others = { board: readBoard(dest), loop: readLoop(dest) }
     const sprint = askSprint(others.loop)
     const allowed = sprintAsksAllowed(dest)
@@ -1956,25 +1929,20 @@ const WORDS = {
   },
   // The client answers a parked blocker; it returns to the raised ones.
   'blocker-answer'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    blockersChange(dest, state => ({ state: answerParked(state, {
-      id: open.id, answer: input.answer, at: now() }) }))
+    const blocker = onBlocker(dest, input.work, (state, id) => answerParked(state, {
+      id, answer: input.answer, at: now() }))
     writeDashboard(dest)
-    return { blocker: open.id, state: 'raised' }
+    return { blocker, state: 'raised' }
   },
   // A severe blocker reaches the lead the same day, outside a daily.
   'blocker-pass'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
-    blockersChange(dest, state => ({ state: passBlocker(state, { id: open.id, at: now() }) }))
-    return { blocker: open.id, state: 'raised', passed: true }
+    const blocker = onBlocker(dest, input.work, (state, id) => passBlocker(state, {
+      id, at: now() }))
+    return { blocker, state: 'raised', passed: true }
   },
   // The temporary research on an open blocker: searched once, kept on it.
   'blocker-research'({ dest, input }) {
-    const held = readState(dest, BLOCKERS_FILE, emptyBlockers())
-    const open = openBlockerOn(held, input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
+    const open = heldBlocker(dest, input.work)
     const research = researchBlocker(open, researchReaders(dest, readBoard(dest)))
     blockersChange(dest, state => ({ state: storeResearch(state, {
       id: open.id, research, at: now() }) }))
@@ -1983,8 +1951,7 @@ const WORDS = {
   },
   // One solution at a time: no result starts the next, a result ends it.
   'blocker-try'({ dest, input }) {
-    const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    need(open !== undefined, `${input.work} has no open blocker`)
+    const open = heldBlocker(dest, input.work)
     if (input.result === undefined) {
       const out = blockersChange(dest, state => {
         const started = startTry(state, { id: open.id, at: now() })
@@ -1995,8 +1962,8 @@ const WORDS = {
     const { solution, result, note } = input
     blockersChange(dest, state => ({ state: recordTry(state, {
       id: open.id, solution, result, note, at: now() }) }))
-    const after = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
-    return { blocker: open.id, recorded: input.solution, next: nextSolution(after) ?? null }
+    const after = heldBlocker(dest, input.work)
+    return { blocker: open.id, recorded: solution, next: nextSolution(after) ?? null }
   },
   blockers({ dest, input }) {
     const state = readState(dest, BLOCKERS_FILE, emptyBlockers())
@@ -2075,8 +2042,22 @@ const ruleChange = (dest, rel, empty, change) => changeFile(dest, rel, empty, cu
   return { value: state, ...rest }
 })
 
-
 const blockersChange = (dest, change) => ruleChange(dest, BLOCKERS_FILE, emptyBlockers(), change)
+
+/** The open blocker on `work`, which must have one. */
+function heldBlocker(dest, work) {
+  const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), work)
+  need(open !== undefined, `${work} has no open blocker`)
+  return open
+}
+
+/** Stores what `rule(state, id)` makes of the open blocker on `work`; returns its id. */
+function onBlocker(dest, work, rule) {
+  const { id } = heldBlocker(dest, work)
+  blockersChange(dest, state => ({ state: rule(state, id) }))
+  return id
+}
+
 const requestsChange = (dest, change) => ruleChange(
   dest, PACKAGE_REQUESTS_FILE, emptyRequests(), change)
 

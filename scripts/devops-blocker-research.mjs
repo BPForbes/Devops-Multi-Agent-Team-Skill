@@ -1,7 +1,7 @@
 // The temporary research on a blocker: search the mind map, the documents,
 // the client's wishes and the board, then try the finds one at a time.
 // Pure rules; the words persist them and supply the readers.
-import { ACTIVE, openBlocker } from './devops-blockers.mjs'
+import { ACTIVE, openBlocker, withBlocker } from './devops-blockers.mjs'
 import { need } from './devops-store.mjs'
 
 /** The places searched, in this order. */
@@ -32,10 +32,6 @@ export function researchBlocker(blocker, readers) {
   })
   return { sources, solutions, none: solutions.length === 0 }
 }
-
-const withBlocker = (state, blocker) => ({
-  blockers: { ...state.blockers, [blocker.id]: blocker },
-})
 
 /** Stores what the research found on the blocker; a second run replaces an untried list only. */
 export function storeResearch(state, { id, research, at }) {

@@ -142,7 +142,7 @@ A reproduction between seats uses topic `repro` and the hand-off template in
 | Seat | Reads | Changes |
 |------|-------|---------|
 | Orchestration | the whole board | sprints, goal membership, goal states, routing |
-| Researcher, Coder, Reviewer, QA, Security | `devops://board`, `handoff_inbox` | its own handoffs (`handoff_send`, `handoff_ack`, `handoff_close`) |
+| Researcher, Coder, Reviewer, QA, Security | `devops://board`, `devops://inbox/<agent>` | its own handoffs (`handoff_send`, `handoff_ack`, `handoff_close`) |
 
 A seat never moves a goal on its own. It sends a handoff, and Orchestration
 moves the goal when the hand-off says the step is done. The Done chain is
@@ -163,12 +163,9 @@ that seat under that team hash.
 
 ## Idle seats
 
-A seat with no open work is lent temporary work in another role, on
-Orchestration's `loop-advance` only and at most 4 seats per advance. The
-seat returns to its previous role when the work ends; a loan never
-promotes it, and a seat never judges a goal it worked on. `seatRoles` keeps
-the primary, current and temporary role. The rules are in
-[work-items.md](work-items.md), Idle seats.
+A seat with no open work is lent temporary work in another role; the rules are
+in [work-items.md](work-items.md), Idle seats. `seatRoles` keeps the primary,
+current and temporary role.
 
 **Finished teams help the busiest team.** A seat does its own team's work, and
 a team has its entire work done before a seat of it helps another: no open work

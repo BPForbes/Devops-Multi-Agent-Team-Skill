@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import {
   OTHER_TEAM, SEAT, TEAM, call, makeProject, personCall, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
-import { closedItems, stampActual } from '../scripts/devops-calibration.mjs'
+import { closedItems, stampActual } from '../scripts/math-engine/index.mjs'
 import { closeItem, initialClock, itemView, meetingId, report } from '../scripts/devops-clock.mjs'
 import { readClock } from '../scripts/devops-orchestrate.mjs'
 import { openServer } from './mcp-test-client.mjs'

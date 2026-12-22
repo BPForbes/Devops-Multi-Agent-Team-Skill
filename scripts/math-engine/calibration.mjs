@@ -3,7 +3,8 @@
 // access; the board is passed in.
 import { Estimator } from './estimator.mjs'
 import {
-  FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, deliveredPoints, velocityOf,
+  FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, deliveredPoints, teamIn,
+  velocityOf,
 } from './capacity.mjs'
 import { CLOCK_CONFIG, chargedTicks } from '../devops-clock.mjs'
 import { COLD_HIGH, COLD_LOW, pert, rangeOf } from './range.mjs'
@@ -204,8 +205,7 @@ function focusSprints(board, team, current) {
 
 /** True when every goal `team` finished in `sprint` has points: its delivery can be counted. */
 function sized(board, sprint, team) {
-  const row = (board.allocations?.[sprint]?.teams ?? []).find(t => t.team === team)
-  return (row?.goals ?? []).map(goal => board.goals[goal])
+  return (teamIn(board, { sprint, team })?.goals ?? []).map(goal => board.goals[goal])
     .filter(goal => goal?.state === 'done' && goal.sprint === sprint)
     .every(goal => goal.points !== undefined)
 }
