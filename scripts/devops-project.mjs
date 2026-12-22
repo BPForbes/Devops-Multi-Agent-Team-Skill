@@ -79,13 +79,17 @@ function pointsOf(team, perSeat) {
   return perSeat === null ? capacity : Math.min(capacity, perSeat * seats.length)
 }
 
-/** Each standing team's points a sprint; `perSeat` caps a seat's share of them. */
-export function setBudgets(board, { perSeat }) {
-  const given = perSeat !== undefined
-  if (given && !(typeof perSeat === 'number' && perSeat > 0)) {
+/** Refuses a per-seat budget that is given and is not a number above 0. */
+export function checkBudget(perSeat) {
+  if (perSeat !== undefined && !(typeof perSeat === 'number' && perSeat > 0)) {
     throw new Error('--budget is a number above 0: the points a seat may plan in a sprint')
   }
-  const kept = given ? perSeat : board.project?.budgets?.perSeat ?? null
+}
+
+/** Each standing team's points a sprint; `perSeat` caps a seat's share of them. */
+export function setBudgets(board, { perSeat }) {
+  checkBudget(perSeat)
+  const kept = perSeat ?? board.project?.budgets?.perSeat ?? null
   const teams = Object.fromEntries(Object.values(standingCarry(board))
     .map(team => [team.team, pointsOf(team, kept)]))
   return { ...board, project: { ...board.project, budgets: { perSeat: kept, teams } } }

@@ -183,6 +183,8 @@
     "scripts/devops-roster.mjs",
     "scripts/devops-seat-move.mjs",
     "scripts/devops-seats.mjs",
+    "scripts/devops-project.mjs",
+    "scripts/devops-provision.mjs",
     "scripts/devops-status.mjs",
     "scripts/devops-schema-lite.mjs",
     "scripts/devops-token.mjs",
