@@ -18,8 +18,8 @@ const MAX_INSTRUCTIONS = 4096
 const request = (id, method, params = {}) => ({ jsonrpc: '2.0', id, method, params })
 const toolCall = (id, name, args = {}) => request(id, 'tools/call', { name, arguments: args })
 
-/** A server after `initialize` at `version`; `ask` sends one line and reads the next one. */
-async function rawServer(t, version, capabilities = {}) {
+/** A server that was sent nothing yet; `ask` sends one line and reads the next one. */
+function startServer(t) {
   const child = spawn(process.execPath, [SERVER], {
     cwd: os.tmpdir(), stdio: ['pipe', 'pipe', 'inherit'],
     env: { PATH: process.env.PATH, DEVOPS_MCP_ROOTS: tempDir('dmat-protocol-', { real: true }) },
@@ -29,6 +29,12 @@ async function rawServer(t, version, capabilities = {}) {
   const read = async () => JSON.parse((await lines.next()).value)
   const write = message => child.stdin.write(`${JSON.stringify(message)}\n`)
   const ask = message => { write(message); return read() }
+  return { ask, read, write }
+}
+
+/** A server after `initialize` at `version`. */
+async function rawServer(t, version, capabilities = {}) {
+  const { ask, read, write } = startServer(t)
   const clientInfo = { name: 'test', version: '0' }
   const start = { protocolVersion: version, capabilities, clientInfo }
   const { result } = await ask(request('init', 'initialize', start))
@@ -95,4 +101,88 @@ test('the instructions fit the length hosts keep, and still state the limits', a
     'never run it yourself', 'write only after the user agrees', 'named, never valued',
     'nothing is pushed',
   ]) assert.ok(instructions.includes(kept), kept)
+})
+
+const MODERN = '2026-07-28'
+const KEY = 'io.modelcontextprotocol/'
+const CACHED = ['tools/list', 'prompts/list', 'resources/list', 'resources/templates/list']
+
+/** A request of the revision without a handshake; `meta` replaces parts of its `_meta`. */
+const modern = (id, method, params = {}, meta = {}) => request(id, method, {
+  ...params,
+  _meta: { [`${KEY}protocolVersion`]: MODERN, [`${KEY}clientCapabilities`]: {}, ...meta },
+})
+
+test('2026-07-28: discover answers without a handshake and says what the server speaks', async t => {
+  const { ask } = startServer(t)
+  const { id, result } = await ask(modern('d', 'server/discover'))
+  assert.equal(id, 'd')
+  assert.equal(result.resultType, 'complete')
+  assert.deepEqual(result.supportedVersions.slice(0, 2), [MODERN, '2025-11-25'])
+  assert.ok(result.capabilities.tools && result.capabilities.resources && result.capabilities.prompts)
+  assert.ok(result.instructions.length > 0)
+  assert.ok(result.ttlMs > 0)
+  assert.equal(result.cacheScope, 'public')
+  assert.equal(result._meta[`${KEY}serverInfo`].name, 'devops-multi-agent-team')
+})
+
+test('2026-07-28: a request that does not name its version or capabilities is refused', async t => {
+  const { ask } = startServer(t)
+  assert.equal((await ask(request(1, 'server/discover'))).error.code, INVALID_PARAMS)
+  const bare = await ask(modern(2, 'tools/list', {}, { [`${KEY}clientCapabilities`]: undefined }))
+  assert.equal(bare.error.code, INVALID_PARAMS)
+  const { error } = await ask(modern(3, 'tools/list', {}, { [`${KEY}protocolVersion`]: '2099-01-01' }))
+  assert.equal(error.code, -32022)
+  assert.equal(error.data.requested, '2099-01-01')
+  assert.ok(error.data.supported.includes(MODERN))
+})
+
+test('2026-07-28: lists carry their cache hints, a tool call works, removed methods do not', async t => {
+  const { ask } = startServer(t)
+  for (const method of CACHED) {
+    const { result } = await ask(modern(method, method))
+    assert.equal(result.resultType, 'complete', method)
+    assert.ok(Number.isInteger(result.ttlMs) && result.ttlMs >= 0, method)
+    assert.ok(['public', 'private'].includes(result.cacheScope), method)
+  }
+  const board = await ask(modern(1, 'resources/read', { uri: 'devops://languages' }))
+  assert.equal(board.result.ttlMs, 0)
+  const called = await ask(modern(2, 'tools/call', { name: 'status', arguments: {} }))
+  assert.equal(called.result.resultType, 'complete')
+  assert.equal(called.result.isError, undefined)
+  for (const method of ['ping', 'logging/setLevel', 'resources/subscribe']) {
+    assert.equal((await ask(modern(3, method))).error.code, -32601, method)
+  }
+  const unknown = await ask(modern(4, 'resources/read', { uri: 'devops://no-such' }))
+  assert.equal(unknown.error.code, INVALID_PARAMS)
+})
+
+test('2026-07-28: a listen request is acknowledged, pushed to, and ended by a cancel', async t => {
+  const { ask, read, write } = startServer(t)
+  const seat = 'agent-0a0a0a'
+  const uri = `devops://inbox/${seat}`
+  const goal = 'goal-3c9e41'
+  const call = (id, name, args) => ask(modern(id, 'tools/call', { name, arguments: args }))
+  await call(1, 'board_add_goal', { goal, title: 'Lint gate' })
+  const notifications = { resourceSubscriptions: [uri, 'devops://board'] }
+  const ack = await ask(modern('sub', 'subscriptions/listen', { notifications }))
+  assert.equal(ack.method, 'notifications/subscriptions/acknowledged')
+  assert.equal(ack.params._meta[`${KEY}subscriptionId`], 'sub')
+  assert.deepEqual(ack.params.notifications, { resourceSubscriptions: [uri] })
+  const work = { goal, job: 'coder', agent: seat, team: 'team-1a2b3c', description: 'Fix it' }
+  assert.equal((await call(2, 'work_assign', work)).id, 2)
+  const pushed = await read()
+  assert.equal(pushed.method, 'notifications/resources/updated')
+  assert.equal(pushed.params.uri, uri)
+  assert.equal(pushed.params._meta[`${KEY}subscriptionId`], 'sub')
+  write({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'sub' } })
+  assert.equal((await call(3, 'status', {})).id, 3, 'the cancel itself got no answer')
+})
+
+test('the same server still serves a client that opens with initialize', async t => {
+  const { ask } = await rawServer(t, '2025-11-25')
+  const { result } = await ask(request(1, 'tools/list'))
+  assert.equal(result.resultType, undefined)
+  assert.equal(result.ttlMs, undefined)
+  assert.equal((await ask(request(2, 'resources/read', { uri: 'devops://no-such' }))).error.code, -32002)
 })

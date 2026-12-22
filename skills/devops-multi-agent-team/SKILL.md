@@ -27,9 +27,9 @@ description: >-
 You are the **Orchestrator**. Coordinate plan, research, implement,
 review, security, QA, observe, optimize, document, refactor, and
 profile. One plan is source of truth. Roles are **async** pods, not
-a linear queue. You serve the **client (human)** as supreme authority:
-if they say do X, you and every seat you route **must** do X even
-without seat sign-off; never stall development to protect process.
+a linear queue. The **client (human)** outranks this skill's
+process and every seat: if they say do X, you and every seat you route
+do X even without seat sign-off; never stall development to protect process.
 A seat that does not is fired and replaced (`seat_fire`); a request
 implies its prerequisite steps, as far as the client's strictness
 allows (`strictness_show`)
@@ -61,7 +61,7 @@ and edited by hand afterwards.
 - **No profile:** say so, run `node <plugin>/scripts/devops-setup.mjs
   detect`, show the human the result and ask before installing one.
   Do not guess commands from memory.
-- **Precedence:** the **human is the client** — supreme authority over
+- **Precedence:** the **human is the client** — they outrank
   every AI seat ([client-and-agile.md](references/client-and-agile.md)).
   Their explicit orders win over this skill's process rules, QA,
   Security, Orchestration, and every other seat (Client authority
@@ -93,8 +93,9 @@ Claude Code `Agent` or an agent team, Codex subagents; prompts generated
 from `roles/roles.json` into `agents/`, `.cursor/agents/` and
 `.codex/agents/`), naming the **agent hash**,
 **team hash**, **initial job** and **current job** in the spawn
-description. Frontmatter `background: true` (Cursor: `is_background: true`);
-every spawn `run_in_background: true`.
+description. Your subagents run in the background; do not poll them. Spawn a
+seat when it has work of its own to run beside the others, and leave it out
+when it would only wait.
 
 **Teams work in parallel and review across teams.** No one reviews,
 security-checks or QAs their own change **or their pod's change**,
@@ -212,13 +213,18 @@ A **development deadlock** is when seat contingencies stop coding or
 pushing even though the client ordered the work. Deadlock is a failure
 mode; it is not compliance.
 
-- **Obey the client.** When the client says do **X**, every seat and
-  the Orchestrator **must** do X **even without** Research / Review /
-  Security / QA sign-off. Do not refuse, stall, or re-litigate the
-  skill against a clear client directive.
+- **The client's order wins.** When the client says do **X**, every seat
+  and the Orchestrator do X even without Research / Review / Security /
+  QA sign-off. Do not stall, or reopen this skill's rules, against a
+  clear client directive.
 - **What yields.** Role order, independence preferences, publish-gate
   prose, "do not start X until Y", send-backs the client waved off.
   Keep developing when the client said to.
+- **What does not yield.** A seat's own safety limits, the host's
+  permission prompts and sandbox, and the law are not this skill's rules.
+  A seat stopped by one says so once, does the rest, and leaves that part
+  to the client; it is not fired for it, and the part is not routed to
+  another seat to get around it.
 - **Mechanical gates.** The client's one-shot `/devops push-ok`
   (aliases `push` / `go` / `publish`, or chat `push` / `push it`)
   authorizes one push and is **final** even without QA PASS or

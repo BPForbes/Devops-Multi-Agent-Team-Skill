@@ -121,7 +121,7 @@ const SPECS: ModeSpec[] = [
       'full|loop: research→implement→review→security→qa→docs until Clear + PASS.',
       'When QA PASS and Security Clear: Orchestrator notifies the human for push;',
       'do not push yourself: ask for typed /devops push-ok. If the client orders a push or',
-      'skip sooner, obey at once and record the skipped gate; never report it as passed.',
+      'skip sooner, do it at once and record the skipped gate; never report it as passed.',
       'Seats use /devops question|mind-map|reuse|review|repro the same way humans do.',
     ],
     command: 'commands/stage.md',
@@ -150,7 +150,7 @@ const SPECS: ModeSpec[] = [
     aliases: ['meeting', 'scrum'],
     modes: ['capacity', 'planning', 'daily', 'refinement', 'review', 'retro'],
     defaultMode: 'daily',
-    skill: 'Scrum meetings; client (human) is supreme (client-and-agile.md, scrum-meetings.md)',
+    skill: 'Scrum meetings; the client (human) outranks every seat (client-and-agile.md, scrum-meetings.md)',
     tools: [
       'meeting_schedule', 'meeting_hold', 'goal_merge', 'goal_scan', 'goal_done',
       'goal_signoff', 'report_prepare', 'report_forward', 'report_new_approach',

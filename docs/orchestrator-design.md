@@ -1447,8 +1447,10 @@ at depth 1 with the teammate as parent. The subagent returned the probe token.
 The host's `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` was left as it was. An
 earlier headless run (`claude -p`, 2026-12-21) started no teammate. Limits: one
 level of nesting and no team inside a team; a subagent acts through the binding
-of the teammate that started it (route A below). Not shown: that the launch
-plan's `env` reaches a teammate. The evidence is in
+of the teammate that started it (route A below). The launch
+plan's `env` does not reach a teammate: Claude Code's Agent tool has no such
+setting (checked against its documentation on 2026-12-22), so each prompt names
+the seat to pass as `caller`. The evidence is in
 `devops-skill/thoughts/non-final/spike-nesting.md`, which git ignores.
 
 **Choice.** One teammate per allocation row of the latest sprint, in row
@@ -1465,6 +1467,14 @@ and `seat.setup` plus one `seat.profile` per seat, each checked by
 lent to or by it (4.1b); a seat lent away is off its list and a seat lent to
 it is on it. The binding is route A
 (`references/role-identity.md`, Seat setup payload).
+
+**How a teammate starts.** There is no create-team call. With agent teams on,
+an `Agent` call that has a `name` (and no `isolation`) starts a teammate. A
+teammate's own subagents run in the foreground: Claude Code refuses one whose
+agent file sets `background: true`, so `scripts/sync-agents.mjs` leaves that
+field out. Each member's prompt names the member's own seat. On an unbound
+server that `caller` is a claim, and a tool without `caller` acts for
+Orchestration.
 
 **What the server can check under route A.** The server cannot tell a lead
 from its subagents: they share one process environment. So a server started

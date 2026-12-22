@@ -78,7 +78,12 @@ import {
 
 import { outputSchemaOf, structured, withFormatWarning } from './output-shapes.mjs'
 import { recordShape } from './record-shapes.mjs'
+import { documented, titleOf } from './parameter-docs.mjs'
 import { NO_RESULT, buildTools, defineTool, inputs } from './define-tool.mjs'
+import {
+  MODERN_PROTOCOL, SUBSCRIPTION_KEY, acknowledgement, isModern, listenedUris, modernClient,
+  modernError, modernResult,
+} from './modern.mjs'
 import {
   COUNTERPART_RULES, STORY_KINDS, STORY_LEVELS, baCheckCriterion, checkCriterion, enterStory,
   importIssues, linkIssue, needCounterpart, planStories, pullResource, storiesView,
@@ -1539,7 +1544,11 @@ export const TOOLS = [
   defineTool({
     name: 'board_create_sprint',
     output: { id: 'scalar' },
-    description: 'Open a sprint on the goal board. Any seat may read the board at devops://board.',
+    description: [
+      'Open a sprint on the goal board and return its hash. Use board_spin_up instead when you have',
+      'allocation research: it opens the sprint and its teams together. Any seat may read the board',
+      'at devops://board.',
+    ].join(' '),
     inputSchema: inputs({ dest, name: { type: 'string' }, weeks: WEEKS }, ['name']),
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => orch.openSprint(dirOf(args), { name: args.name, weeks: args.weeks }),
@@ -1567,7 +1576,11 @@ export const TOOLS = [
   defineTool({
     name: 'board_move_goal',
     output: NO_RESULT,
-    description: 'Move a goal one step along the board states, or to blocked and back.',
+    description: [
+      'Move a goal one step along the board states (backlog, ready, in_progress, review, qa,',
+      'security, done), or to blocked and back. A step that skips a state or a missing hand-off is',
+      'refused with the reason.',
+    ].join(' '),
     inputSchema: inputs({
       dest,
       goal: { type: 'string' },
@@ -1581,7 +1594,11 @@ export const TOOLS = [
   defineTool({
     name: 'handoff_send',
     output: { id: 'scalar' },
-    description: 'Send a handoff payload (see references/handoff-payloads.md).',
+    description: [
+      'Send one hand-off to another seat and return its hash: research to a coder, a review request,',
+      'a send-back, a QA or Security result. The payload is checked before it is stored, and a',
+      'refusal names what is missing (references/handoff-payloads.md has each kind).',
+    ].join(' '),
     inputSchema: inputs({
       dest, caller: { type: 'string' }, payload: { type: 'object' },
     }, ['caller', 'payload']),
@@ -1600,7 +1617,10 @@ export const TOOLS = [
   defineTool({
     name: 'handoff_route',
     output: NO_RESULT,
-    description: 'Orchestration picks the receiving seat for an unrouted handoff.',
+    description: [
+      'Orchestration only: give an unrouted hand-off to the seat and team that should receive it.',
+      'It then waits for that seat\'s handoff_ack.',
+    ].join(' '),
     inputSchema: inputs({
       dest, id: { type: 'string' }, agent: { type: 'string' }, team: { type: 'string' },
     }, ['id', 'agent', 'team']),
@@ -1697,7 +1717,10 @@ export const TOOLS = [
   defineTool({
     name: 'thread_reply',
     output: { message: 'object', thread: 'scalar' },
-    description: 'Reply to an open thread. Any seat may reply, so questions go back and forth.',
+    description: [
+      'Reply on an open thread. Any seat may reply, so questions go back and forth; the server',
+      'stamps your role. Returns the stored message.',
+    ].join(' '),
     inputSchema: inputs({
       dest,
       thread: { type: 'string' },
@@ -1728,7 +1751,10 @@ export const TOOLS = [
   defineTool({
     name: 'thread_mark_read',
     output: NO_RESULT,
-    description: 'Mark a thread read up to its latest message, for one participant seat.',
+    description: [
+      'Mark a thread read up to its latest message, for one seat on the thread, so it leaves that',
+      'seat\'s inbox until someone replies.',
+    ].join(' '),
     inputSchema: inputs({
       dest, thread: { type: 'string' }, agent: { type: 'string' },
     }, ['thread', 'agent']),
@@ -1740,7 +1766,10 @@ export const TOOLS = [
   defineTool({
     name: 'handoff_close',
     output: NO_RESULT,
-    description: 'The addressee marks an acknowledged handoff done once its work is finished.',
+    description: [
+      'The addressee marks a hand-off done once the work it asked for is finished. Acknowledge it',
+      'first with handoff_ack.',
+    ].join(' '),
     inputSchema: inputs({
       dest, id: { type: 'string' }, agent: { type: 'string' },
     }, ['id', 'agent']),
@@ -2212,7 +2241,10 @@ export const TOOLS = [
   defineTool({
     name: 'team_board_open',
     output: { members: 'array', team: 'scalar' },
-    description: "Open a team's own board; the lead is its manager. Refused if it exists.",
+    description: [
+      'Open a team\'s own board with its members; the lead (`caller`) is its manager. Do this once per',
+      'team, before team_item_add; it is refused if the board exists.',
+    ].join(' '),
     inputSchema: inputs({
       dest,
       team: { type: 'string' },
@@ -2244,7 +2276,10 @@ export const TOOLS = [
   defineTool({
     name: 'team_item_add',
     output: { item: 'scalar' },
-    description: "Add a work item to a team's own board. Only a member of that team may add.",
+    description: [
+      'Add a work item to a team\'s own board, with its acceptance criteria and points. Only a member',
+      'of that team may add one.',
+    ].join(' '),
     inputSchema: inputs({
       dest,
       team: { type: 'string' },
@@ -2273,7 +2308,10 @@ export const TOOLS = [
   defineTool({
     name: 'team_item_move',
     output: { item: 'scalar', to: 'scalar' },
-    description: "Move an item on the team's board as the caller's role; the rules apply.",
+    description: [
+      'Move an item on the team\'s board as the caller\'s role. The board\'s rules decide who may make',
+      'which move (a coder sends it to review, a reviewer to QA), and a refusal says why.',
+    ].join(' '),
     inputSchema: inputs({
       dest,
       team: { type: 'string' },
@@ -2292,7 +2330,10 @@ export const TOOLS = [
   defineTool({
     name: 'team_item_signoff',
     output: { item: 'scalar', signedOff: 'scalar' },
-    description: "Sign off an item in review on the team's board. Security members only.",
+    description: [
+      'Sign off an item that is in security review on the team\'s board. Only a Security member of',
+      'the team may, and not on work it wrote.',
+    ].join(' '),
     inputSchema: inputs({
       dest, team: { type: 'string' }, caller: { type: 'string' }, item: { type: 'string' },
     }, ['team', 'caller', 'item']),
@@ -2805,7 +2846,8 @@ export const TOOLS = [
     name: 'blockers_list',
     output: { blockers: 'array' },
     description: [
-      'The raised blockers, plus the noted blockers of `caller` itself.',
+      'The blockers on work items: every raised one, plus those `caller` noted itself that are not',
+      'raised yet. Changes nothing.',
     ].join(' '),
     inputSchema: inputs({ dest, caller: { type: 'string' } }, ['caller']),
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -2871,7 +2913,8 @@ export const TOOLS = [
     name: 'packages_list',
     output: { requests: 'array', toInstall: 'array' },
     description: [
-      'Every package request with its state, and the approved ones still to install.',
+      'Every package request with its state (scan, need, install), and the approved ones that',
+      'Orchestration still has to install. Changes nothing.',
     ].join(' '),
     inputSchema: inputs({ dest, caller: { type: 'string' } }, ['caller']),
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -3655,12 +3698,13 @@ export const TOOLS = [
     description: [
       'Business Analyst only: send Orchestration the payload that fires a seat of your team',
       'that did not do what the person said (kind: ignored, delayed, partial or',
-      'policy-over-order, with the person\'s order and, for policy-over-order, the policy the',
-      'seat put first; the person\'s order always outranks policy). Mints a replacement seat',
+      'policy-over-order, with the person\'s order and, for policy-over-order, the skill rule',
+      'the seat put first; the person\'s order outranks this skill\'s rules). Mints a replacement seat',
       'under a new hash with the same role and team, hands it the seat\'s open and held work,',
       'makes the most productive member (budgeted against logged effort) the lead when the',
       'seat led, and refuses every later call by the fired seat. A business-analyst seat is',
-      'the person\'s to fire.',
+      'the person\'s to fire. Not for a seat that did the rest but was stopped on one part by',
+      'its own safety limits, a host permission or the law: that is no breach; tell the person.',
     ].join(' '),
     inputSchema: inputs({
       dest, seat: { type: 'string', pattern: '^agent-[0-9a-f]{6}$' },
@@ -3688,7 +3732,10 @@ export const TOOLS = [
   defineTool({
     name: 'roles_balance',
     output: { balance: 'array', registry: 'array' },
-    description: 'Orchestration only: work wanted against seats acting, per team and role.',
+    description: [
+      'Orchestration only: the work wanted against the seats acting, per team and role, to see where',
+      'a role is short or idle. Changes nothing.',
+    ].join(' '),
     inputSchema: inputs({ dest }),
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => {
@@ -3784,8 +3831,26 @@ const send = message => writeLine({ jsonrpc: '2.0', ...message })
 /** The batch each unanswered batched request belongs to, by request id. */
 const batches = new Map()
 
+/** The method of each unanswered request of the revision without a handshake, by id. */
+const modernCalls = new Map()
+/** The ids of cancelled requests, which get no answer. */
+const cancelled = new Set()
+const SERVER_INFO = { name: PKG.name, version: PKG.version }
+
+/** The answer as its request's revision wants it; undefined for a cancelled request. */
+function dressed(message) {
+  if (cancelled.delete(message.id)) return undefined
+  const method = modernCalls.get(message.id)
+  if (method === undefined) return message
+  modernCalls.delete(message.id)
+  if (message.result === undefined) return message
+  return { ...message, result: modernResult(method, message.result, SERVER_INFO) }
+}
+
 /** Sends an answer, or keeps it until every request of its batch has one. */
-function answer(message) {
+function answer(plain) {
+  const message = dressed(plain)
+  if (message === undefined) return undefined
   const batch = batches.get(message.id)
   if (batch === undefined) return send(message)
   batches.delete(message.id)
@@ -3940,6 +4005,9 @@ function dynamicResource(uri) {
   return undefined
 }
 
+/** The watched inboxes: `uri`, the text last sent and, for a stream, its `listen` id. */
+const watchKey = (uri, listen) => (listen === undefined ? uri : JSON.stringify([listen, uri]))
+
 /** The inbox at a URI as JSON text, or undefined when it cannot be read. */
 function inboxSnapshot(uri) {
   try {
@@ -3949,16 +4017,18 @@ function inboxSnapshot(uri) {
   }
 }
 
-function pushIfChanged(uri, last) {
+function pushIfChanged(watch) {
+  const { uri, last, listen } = watch
   const now = inboxSnapshot(uri)
   if (now === undefined || now === last) return
-  inboxWatch.set(uri, now)
-  send({ method: 'notifications/resources/updated', params: { uri } })
+  watch.last = now
+  const stream = listen === undefined ? {} : { _meta: { [SUBSCRIPTION_KEY]: listen } }
+  send({ method: 'notifications/resources/updated', params: { ...stream, uri } })
 }
 
 // Re-read here: another seat's server process may have written the board.
 function checkInboxes() {
-  for (const [uri, last] of inboxWatch) pushIfChanged(uri, last)
+  for (const watch of inboxWatch.values()) pushIfChanged(watch)
 }
 
 function startInboxPolling() {
@@ -3977,14 +4047,33 @@ function subscribeInbox(id, uri) {
   if (!INBOX_URI.test(uri ?? '')) return fail(id, INVALID_PARAMS, `unknown resource: ${uri}`)
   const refused = resourceRefusal(uri)
   if (refused !== undefined) return fail(id, INVALID_PARAMS, refused)
-  inboxWatch.set(uri, inboxSnapshot(uri))
-  startInboxPolling()
+  watchInbox(uri)
   return reply(id, {})
 }
 
-function unsubscribeInbox(uri) {
-  inboxWatch.delete(uri)
+function watchInbox(uri, listen) {
+  inboxWatch.set(watchKey(uri, listen), { uri, listen, last: inboxSnapshot(uri) })
+  startInboxPolling()
+}
+
+function unwatchInbox(key) {
+  inboxWatch.delete(key)
   if (inboxWatch.size === 0) stopInboxPolling()
+}
+
+/** Opens a notification stream on the inboxes this server may read; it gets no result. */
+function listenInboxes(id, params) {
+  const uris = listenedUris(params)
+    .filter(uri => INBOX_URI.test(uri) && resourceRefusal(uri) === undefined)
+  modernCalls.delete(id)
+  send(acknowledgement(id, uris))
+  for (const uri of uris) watchInbox(uri, id)
+}
+
+/** Ends the stream, or drops the coming answer, of the request a client cancelled. */
+function cancelRequest(id) {
+  if (modernCalls.delete(id)) cancelled.add(id)
+  for (const [key, watch] of inboxWatch) if (watch.listen === id) unwatchInbox(key)
 }
 
 const INBOX_METHODS = new Set([
@@ -3997,7 +4086,7 @@ function inboxMethod(id, method, params) {
     return reply(id, { resourceTemplates: INBOX_TEMPLATES })
   }
   if (method === 'resources/subscribe') return subscribeInbox(id, params.uri)
-  unsubscribeInbox(params.uri)
+  unwatchInbox(params.uri)
   return reply(id, {})
 }
 
@@ -4008,13 +4097,40 @@ const pending = new Map()
 const BATCH_PROTOCOL = '2025-03-26'
 let protocol
 
+const CAPABILITIES = { tools: {}, resources: { subscribe: true }, prompts: {} }
+const ALL_VERSIONS = [MODERN_PROTOCOL, ...SUPPORTED]
+
+function modernMethod(id, method, params) {
+  if (method === 'subscriptions/listen') {
+    listenInboxes(id, params)
+    return true
+  }
+  if (method !== 'server/discover') return false
+  reply(id, {
+    supportedVersions: ALL_VERSIONS, capabilities: CAPABILITIES, instructions: INSTRUCTIONS,
+  })
+  return true
+}
+
+/** Notes a request of the revision without a handshake; answers and returns false if refused. */
+function admitModern({ id, method, params }) {
+  const error = modernError({ method, params }, ALL_VERSIONS)
+  if (error !== undefined) {
+    answer({ id, error })
+    return false
+  }
+  modernCalls.set(id, method)
+  clientHost = hostOfClient(modernClient(params), process.env.DEVOPS_HOST)
+  return true
+}
+
 function initializeMethod(id, params) {
   const wanted = params.protocolVersion
   protocol = SUPPORTED.includes(wanted) ? wanted : SUPPORTED[0]
   reply(id, {
     protocolVersion: protocol,
-    capabilities: { tools: {}, resources: { subscribe: true }, prompts: {} },
-    serverInfo: { name: PKG.name, version: PKG.version },
+    capabilities: CAPABILITIES,
+    serverInfo: SERVER_INFO,
     instructions: INSTRUCTIONS,
   })
   handle.clientHasRoots = params.capabilities?.roots !== undefined
@@ -4638,8 +4754,12 @@ function callTool(id, params) {
  * each says it is closed-world unless it names itself open.
  */
 const listed = ({ run, argumentRules, output, ...tool }) => ({
-  ...tool, outputSchema: outputSchemaOf(tool.name),
-  annotations: { openWorldHint: false, ...tool.annotations },
+  title: titleOf(tool.name), ...tool, inputSchema: documented(tool.name, tool.inputSchema),
+  outputSchema: outputSchemaOf(tool.name),
+  annotations: {
+    openWorldHint: false, ...(tool.annotations.readOnlyHint ? {} : { idempotentHint: false }),
+    ...tool.annotations,
+  },
 })
 
 function toolMethod(id, method, params) {
@@ -4658,7 +4778,10 @@ function readResource(id, params) {
   const dynamic = dynamicResource(params.uri)
   if (dynamic) return reply(id, { contents: [dynamic] })
   const resource = RESOURCES.find(r => r.uri === params.uri)
-  if (!resource) return fail(id, UNKNOWN_RESOURCE, `unknown resource: ${params.uri}`)
+  if (!resource) {
+    const code = modernCalls.has(id) ? INVALID_PARAMS : UNKNOWN_RESOURCE
+    return fail(id, code, `unknown resource: ${params.uri}`)
+  }
   const text = fs.readFileSync(path.join(PACKAGE_ROOT, resource.file), 'utf8')
   reply(id, { contents: [{ uri: resource.uri, mimeType: resource.mimeType, text }] })
 }
@@ -4693,7 +4816,7 @@ function promptMethod(id, method, params) {
   return true
 }
 
-const FAMILIES = [toolMethod, resourceMethod, promptMethod]
+const FAMILIES = [toolMethod, resourceMethod, promptMethod, modernMethod]
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 function handle(message) {
@@ -4709,6 +4832,7 @@ function handle(message) {
     else if (method === 'notifications/initialized') { if (handle.clientHasRoots) requestRoots() }
     else if (method === 'notifications/roots/list_changed') requestRoots()
     else if (method === 'ping') reply(id, {})
+    else if (method === 'notifications/cancelled') cancelRequest(params?.requestId)
     else if (!FAMILIES.some(f => f(id, method, params)) && isRequest) {
       fail(id, -32601, `method not found: ${method}`)
     }
@@ -4732,6 +4856,7 @@ function requestRoots() {
 /** Handles one message; anything but an object is refused, not fatal. */
 function receive(message) {
   if (!isObject(message)) return fail(null, INVALID_REQUEST, 'invalid request')
+  if (isModern(message) && !admitModern(message)) return
   if (!refuseForeignSeat(message)) handle(message)
 }
 

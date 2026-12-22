@@ -252,8 +252,9 @@ new subagent for it. In one board change it:
    a reviewer, QA or security seat cannot join a team whose goals it coded or
    any goal of which it may not judge there (`joinRefusal`);
 5. returns `brief`: the role's registry data, the checkpoint (fenced as
-   untrusted in its `prompt`), recent history, the held work, `env`
-   (`DEVOPS_SEAT`, `DEVOPS_TEAM`) and the subagent `type`.
+   untrusted in its `prompt`), recent history, the held work, the subagent
+   `type`, and the `env` (`DEVOPS_SEAT`, `DEVOPS_TEAM`) for a server started
+   by hand.
 
 A seat cannot move itself or another seat, and a seat on a loan is refused
 until the loan ends. Orchestration moves no seat whose team has work left; the
