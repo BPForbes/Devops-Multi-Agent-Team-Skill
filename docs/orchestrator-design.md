@@ -198,11 +198,9 @@ a handoff or a commit.
 - A lease that expires returns the item to the queue, emits an
   `assignment.expired` event, and triggers a one-on-one (section 5.3).
 - A seat that holds the clock for 3 ticks past its lease (the clock lists it
-  as `delayed`) is fired and replaced in the same `clock-advance`: the
-  firing is on the loop's Business Analyst's payload, a replacement under a
-  new hash takes its role, team and open work, and the lead place goes by the
-  rule `fireSeat` uses. A stalled Business Analyst is raised to the person,
-  not fired.
+  as `delayed`) is fired and replaced in the same `clock-advance`
+  (`references/scrum-meetings.md`, The shared clock); the lead place goes by
+  the rule `fireSeat` uses.
 - The presence tick (`presenceTick`) runs on each advance and each clock
   advance that lists a delayed seat. It re-issues every planned seat that is
   missing: fired with no replacement, or absent from its team's file (the

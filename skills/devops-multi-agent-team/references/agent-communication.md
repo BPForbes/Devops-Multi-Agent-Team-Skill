@@ -92,5 +92,5 @@ the lead with `meeting_hold`. A meeting takes ticks and the clock waits on it
 ## Activity on the clock
 
 Logging or finishing work, comments, threads and hand-offs mark a seat
-active. A seat held on the clock for 3 ticks with no activity for as long
-is listed for firing (see `scrum-meetings.md`, Idle seats).
+active. A seat that holds the clock with no activity is fired and replaced
+(the rule: `scrum-meetings.md`, Idle seats).

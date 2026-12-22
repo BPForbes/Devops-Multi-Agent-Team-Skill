@@ -147,12 +147,9 @@ that seat under that team hash.
 
 ## Idle seats
 
-A seat with no open work is lent temporary work in another role, on
-Orchestration's `loop-advance` only and at most 4 seats per advance. The
-seat returns to its previous role when the work ends; a loan never
-promotes it, and a seat never judges a goal it worked on. `seatRoles` keeps
-the primary, current and temporary role. The rules are in
-[work-items.md](work-items.md), Idle seats.
+A seat with no open work is lent temporary work in another role; the rules are
+in [work-items.md](work-items.md), Idle seats. `seatRoles` keeps the primary,
+current and temporary role.
 
 **Finished teams help the busiest team.** When a team has no work left, its
 seats are lent to the team with the most unfinished goals per working seat,
