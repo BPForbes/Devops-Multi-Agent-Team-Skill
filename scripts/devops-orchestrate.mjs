@@ -242,6 +242,15 @@ function scheduleRows(dest, state) {
   return scheduleOf(state, { board, teams, rowsOf })
 }
 
+/** Stores the fact `change(state, rows)` makes about a meeting; returns the meeting's id. */
+function scheduleFact(dest, change) {
+  need(storedClock(dest) !== undefined, 'no clock is running here')
+  return clockChange(dest, current => {
+    const { state, meeting } = change(current, scheduleRows(dest, current))
+    return { value: state, meeting }
+  }).meeting
+}
+
 /** The clock as clock_status shows it; `started` is false until a clock file exists. */
 export function clockNow(dest) {
   const { teams, working } = clockScope(dest)
@@ -763,54 +772,31 @@ const WORDS = {
     }
   },
   // An attendee skips a meeting: stores the `skipped` fact.
-  'schedule-skip'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const out = clockChange(dest, current => {
-      const { meeting, reason } = input
-      const rows = scheduleRows(dest, current)
-      const made = recordSkip(current, { rows, meeting, by: input.caller, reason, at: now() })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { skipped: out.meeting }
+  'schedule-skip'({ dest, input: { caller: by, meeting, reason } }) {
+    return { skipped: scheduleFact(dest, (current, rows) =>
+      recordSkip(current, { rows, meeting, by, reason, at: now() })) }
   },
   // S-06: a lead or the BA books a meeting; it stops the clock when due.
   'schedule-book'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const { board, teams } = clockScope(dest)
-    checkSubject(board, input)
-    const rowsOf = team => readMemberRows(teamFile(dest, team))
-    const scope = bookingScope(board, teams, { rowsOf })
-    const out = clockChange(dest, current => {
-      const made = bookMeeting(current, {
-        rows: scheduleRows(dest, current), booking: bookingOf(input), by: input.caller, at: now(),
-        ...scope,
+    return { booked: scheduleFact(dest, (current, rows) => {
+      const { board, teams } = clockScope(dest)
+      checkSubject(board, input)
+      const rowsOf = team => readMemberRows(teamFile(dest, team))
+      return bookMeeting(current, {
+        rows, booking: bookingOf(input), by: input.caller, at: now(),
+        ...bookingScope(board, teams, { rowsOf }),
       })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { booked: out.meeting }
+    }) }
   },
   // The booker or an attendee holds a booked meeting once it is due.
-  'schedule-hold'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const out = clockChange(dest, current => {
-      const made = holdBooked(current, {
-        rows: scheduleRows(dest, current), meeting: input.meeting, by: input.caller,
-        attended: input.attended, at: now(),
-      })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { held: out.meeting }
+  'schedule-hold'({ dest, input: { caller: by, meeting, attended } }) {
+    return { held: scheduleFact(dest, (current, rows) =>
+      holdBooked(current, { rows, meeting, by, attended, at: now() })) }
   },
   // A lead forwards the notes a meeting owed: stores the `forwarded` fact.
-  'schedule-forward'({ dest, input }) {
-    need(storedClock(dest) !== undefined, 'no clock is running here')
-    const out = clockChange(dest, current => {
-      const rows = scheduleRows(dest, current)
-      const { meeting, note } = input
-      const made = recordForward(current, { rows, meeting, note, by: input.caller, at: now() })
-      return { value: made.state, meeting: made.meeting }
-    })
-    return { forwarded: out.meeting }
+  'schedule-forward'({ dest, input: { caller: by, meeting, note } }) {
+    return { forwarded: scheduleFact(dest, (current, rows) =>
+      recordForward(current, { rows, meeting, note, by, at: now() })) }
   },
   'clock-leave'({ dest }) {
     clockChange(dest, current => ({ value: leave(current, { at: now() }).state }))
