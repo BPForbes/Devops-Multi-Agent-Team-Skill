@@ -84,7 +84,7 @@
                 "maxItems": 5,
                 "items": {
                   "type": "string",
-                  "enum": ["planning", "daily", "refinement", "review", "retro"]
+                  "enum": ["capacity", "planning", "daily", "refinement", "review", "retro"]
                 }
               },
               "handoffs": {

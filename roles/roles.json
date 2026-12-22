@@ -225,7 +225,7 @@
       "feedbackTo": ["business-analyst", "coder"],
       "feedbackFrom": ["business-analyst"],
       "sprint": {
-        "meetings": ["planning", "daily", "refinement"],
+        "meetings": ["capacity", "planning", "daily", "refinement"],
         "handoffs": {
           "sends": [],
           "receives": []
@@ -246,7 +246,7 @@
       "feedbackTo": ["ticket-lead", "communicator"],
       "feedbackFrom": ["communicator", "researcher", "ticket-lead"],
       "sprint": {
-        "meetings": ["planning", "daily", "refinement", "review"],
+        "meetings": ["capacity", "planning", "daily", "refinement", "review"],
         "handoffs": {
           "sends": [],
           "receives": []
