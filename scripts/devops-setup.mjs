@@ -522,8 +522,8 @@ export function profileIds(dest) {
  * The profile's languages whose tool is not on this machine, each with its
  * install lines. A language with no version check is not counted.
  */
-export function missingTools(dest, { check = checkToolchain } = {}) {
-  const ids = profileIds(dest)
+export function missingTools(dest, { check = checkToolchain, also = [] } = {}) {
+  const ids = [...new Set([...profileIds(dest), ...also])]
   if (ids.length === 0) return []
   const byId = new Map(loadLanguages(dest).languages.map(l => [l.id, l]))
   return check(dest, ids).filter(row => row.checked === true && row.installed === false)
@@ -1543,14 +1543,22 @@ const NEXT_STEP = [
   'Fill in .devops/project.md. Nothing needs committing',
   '(with --share-config, commit .devops/ only).',
 ].join(' ')
+const SETUP_NEXT = [
+  'Next: restart or reload the client. Fill in .devops/project.md.',
+  'Nothing needs committing (with --share-config, commit .devops/ only).',
+].join(' ')
 
-function printConnection({ installed, connected }) {
+/** One provisioning step, as devops-provision describes it. */
+export const describeStep = step => `${step.step.padEnd(8)} ${step.status.padEnd(8)} ${step.detail}`
+
+function printConnection({ installed, connected, project }) {
   const { warnings = [], commands = [], pluginEnabled } = installed ?? {}
   if (installed) {
     const { created, replaced, skipped } = installed
     const languages = installed.languages.join(', ') || '(none)'
     const counts = `${created.length} created, ${replaced.length} replaced, ${skipped.length} kept`
-    console.log(`Installed: ${counts}. Languages: ${languages}`)
+    const verb = installed.dryRun ? 'Would install' : 'Installed'
+    console.log(`${verb}: ${counts}. Languages: ${languages}`)
   }
   const lines = [
     ...(pluginEnabled ? [`Claude Code plugin on for this project (${LOCAL_SETTINGS_REL})`] : []),
@@ -1561,7 +1569,10 @@ function printConnection({ installed, connected }) {
     ...commands.map(c => `Run yourself to turn the Claude Code plugin on: ${c}`),
     ...[...warnings, ...connected.warnings].map(w => `warning: ${w}`),
   ]
-  for (const line of new Set([...lines, NEXT_STEP])) console.log(line)
+  const steps = (project?.steps ?? []).map(describeStep)
+  for (const line of new Set([...lines, ...steps, project ? SETUP_NEXT : NEXT_STEP])) {
+    console.log(line)
+  }
 }
 
 /** Whether .claude/settings.local.json sets the teams env flag. */
@@ -1633,6 +1644,8 @@ function parseArgs(argv) {
     else if (a === '--npx') args.npx = true
     else if (a === '--share-config') args.shareConfig = true
     else if (a === '--plugin') args.plugin = true
+    else if (a === '--budget') args.budget = Number(own[++i])
+    else if (a.startsWith('--budget=')) args.budget = Number(a.slice('--budget='.length))
     else if (a === '--copy') args.copy = true
     else if (a === '--skip-rules') args.skipRules = own[++i].split(',').filter(Boolean)
     else if (a === '--no-sandbox') args.sandbox = false
@@ -1652,8 +1665,11 @@ const HELP = `devops-setup <command> [options]
   detect                     print the languages and services found under --dest
   profile                    print the .devops/project.md the installer would write
   setup [claude|cursor|codex]
-                             init for that host (default: --target), then turn the Claude Code
-                             plugin on for this project with the claude CLI, when it is on PATH
+                             init for that host (default: --target), turn the Claude Code
+                             plugin on with the claude CLI when it is on PATH, then add the
+                             languages found, map the code, make the standing teams with their
+                             boards and budgets, and list missing tools
+                             (--budget N caps the points a seat plans in a sprint)
   init                       install (host folders auto-detected) AND connect the MCP server, in one step
   install                    write the tools into devops-skill/kit/, a plugin that supplies the
                              skill, agents and commands to Claude Code and Cursor, and into
@@ -1729,12 +1745,24 @@ function connectCommand(args) {
   return reportConnection(args, out)
 }
 
-function setupCommand(args) {
+/** The languages setup installs: the ones asked for, else the ones the files show. */
+export function setupLanguages({ lang, dest }) {
+  if (lang !== 'auto') return lang
+  return detectLanguages(dest).map(found => found.id).join(',') || 'auto'
+}
+
+async function setupCommand(args) {
   const [, target = args.target] = args._
   const hosts = TARGET_NAMES.filter(name => name !== 'none')
   if (!hosts.includes(target)) throw new Error(`setup takes one of: ${hosts.join(', ')}`)
-  const out = initProject({ ...args, target })
+  const { provision } = await import('./devops-provision.mjs')
+  const { checkBudget } = await import('./devops-project.mjs')
+  checkBudget(args.budget)
+  const out = initProject({ ...args, target, lang: setupLanguages(args) })
   turnPluginOn(out.installed)
+  const { dest, budget, dryRun } = args
+  out.project = provision(dest, { budget, dryRun, languages: out.installed.languages })
+  if (out.project.steps.some(step => step.status === 'failed')) process.exitCode = 1
   return reportConnection(args, out)
 }
 
@@ -1780,10 +1808,8 @@ function main(argv) {
 }
 
 if (isMain(import.meta.url)) {
-  try {
-    main(process.argv.slice(2))
-  } catch (error) {
+  new Promise(resolve => resolve(main(process.argv.slice(2)))).catch(error => {
     console.error(`devops-setup: ${error.message}`)
     process.exitCode = 1
-  }
+  })
 }

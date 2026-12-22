@@ -1536,3 +1536,19 @@ test('S-70: a later board_create_sprint appears in loop_status.team', async () =
     c.close()
   }
 })
+
+test('install_devops_team makes the standing teams when applied, and only then', async () => {
+  const root = tmp({ 'src/math.js': 'export const add = (a, b) => a + b\n' })
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root } })
+  try {
+    const plan = (await c.call('install_devops_team', { target: 'none' })).json()
+    assert.match(JSON.stringify(plan.project.steps), /would make 4 teams/)
+    assert.ok(!fs.existsSync(path.join(root, '.devops')), 'a plan writes nothing')
+    const applied = (await c.call('install_devops_team',
+      { target: 'none', apply: true, budget: 10 })).json()
+    assert.deepEqual(applied.languages, ['javascript'])
+    assert.ok(applied.project.steps.every(step => step.status === 'done'))
+    const teams = fs.readdirSync(path.join(root, '.devops/teams'))
+    assert.equal(teams.length, 4)
+  } finally { c.close() }
+})

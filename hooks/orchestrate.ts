@@ -6,6 +6,8 @@ import { untrusted } from './untrusted'
 
 export const BRIEF_TOOL = 'devops_brief'
 const TIMEOUT = 20000
+/** Setup also maps the code and checks toolchains, which a large project slows. */
+const SETUP_TIMEOUT = 120000
 
 /** Where the skill's Markdown lives in the plugin, and the short name each file is shown under. */
 const DOC_DIRS: [string, string][] = [
@@ -167,11 +169,19 @@ type SetupReport = {
     shareConfig: boolean
   }
   connected: { commands: string[]; warnings: string[] }
+  project?: { steps: { step: string; status: string; detail: string }[] }
 }
 
 const SETUP_FLAGS: Record<string, string[]> = {
   claude: ['--share-config', '--dry-run'],
   cursor: ['--share-config', '--dry-run', '--copy'],
+}
+
+/** The words of a `/devops setup` the script takes for `host`, `--budget N` among them. */
+function setupFlags(host: string, flags: string[]): string[] {
+  const at = flags.indexOf('--budget')
+  const budget = at === -1 ? flags.filter(f => f.startsWith('--budget=')) : flags.slice(at, at + 2)
+  return [...flags.filter(f => SETUP_FLAGS[host]?.includes(f)), ...budget]
 }
 
 export const isSetupHost = (word = ''): boolean => Object.hasOwn(SETUP_FLAGS, word)
@@ -200,6 +210,7 @@ function describeSetup(report: SetupReport, host: string): string {
       + ` for ${languages.join(', ') || 'no detected language'}.`,
     [kept, ...supplied].join('\n'),
     ...(dryRun || host !== 'claude' || warnings.some(w => TEAMS_WARNING.test(w)) ? [] : [TEAMS_ON]),
+    ...(report.project?.steps ?? []).map(s => `${s.step}: ${s.status}, ${s.detail}`),
     ...warnings.map(w => `Warning: ${w}`),
     ...commands.map(c => `Run yourself if you agree: ${c}`),
     dryRun
@@ -214,10 +225,10 @@ export async function setupHost(
 ): Promise<string> {
   const root = await $.session.root()
   const script = `${$.plugin.root}/scripts/devops-setup.mjs`
-  const wanted = flags.filter(f => SETUP_FLAGS[host]?.includes(f))
-  const words = host === 'claude' ? ['init', '--plugin'] : ['setup', host]
+  const wanted = setupFlags(host, flags)
+  const words = ['setup', host, ...(host === 'claude' ? ['--plugin'] : [])]
   const command = ['node', script, ...words, '--dest', root, ...wanted, '--json']
-  const ran = await $.process.run(command, { timeoutMs: TIMEOUT }).catch(() => undefined)
+  const ran = await $.process.run(command, { timeoutMs: SETUP_TIMEOUT }).catch(() => undefined)
   if (ran === undefined) return 'The setup script could not run.'
   try {
     return describeSetup(JSON.parse(ran.stdout) as SetupReport, host)

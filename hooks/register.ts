@@ -1521,7 +1521,8 @@ export const register: Register = on => {
       return {
         text: [
           'Claude Code with this plugin: /devops setup claude (add --dry-run to preview,' +
-            ' --share-config to commit .devops/). It writes only .devops/ and the thought folders.',
+            ' --share-config to commit .devops/, --budget N to cap a seat\'s points a sprint).' +
+            ' It writes .devops/ and the thought folders, maps the code and makes the teams.',
           'Cursor / Grok Build: /devops setup cursor (same options, and --copy for full copies in' +
             ' .cursor/, which hosted Cloud Agents need).',
           'Easiest: ask me "set up the DevOps team in this project" (MCP server devops-multi-agent-team; I plan first and write only after you agree).',

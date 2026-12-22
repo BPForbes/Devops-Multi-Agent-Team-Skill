@@ -91,7 +91,8 @@ The package ships an MCP server (`mcp/server.mjs`, Node 26+, no dependencies)
 so you can set up any project by talking to your assistant instead of copying
 files.
 
-**Fastest: one command** copies the tools into the project, turns the team on for the hosts it already has folders for (`.claude/`, `.cursor/`, `.codex/`; else Claude Code and Cursor) and connects the MCP server:
+**Fastest: one command** copies the tools into the project, turns the team on for the hosts it already has folders for (`.claude/`, `.cursor/`, `.codex/`; else Claude Code and Cursor) and connects the MCP server. It then leaves the project ready for a
+first sprint ([What setup leaves ready](#what-setup-leaves-ready)):
 
 ```bash
 node scripts/devops-setup.mjs setup --dest ~/my-project       # or name one: setup claude | cursor | codex
@@ -100,6 +101,26 @@ node scripts/devops-setup.mjs setup --dest ~/my-project       # or name one: set
 `init` (also `scripts/install.sh`) does the same but only prints the `claude plugin` commands.
 `--target` picks the hosts for `init` and `install`: `claude`, `cursor`, `codex`, `both` (Claude
 Code and Cursor), `all` (all three) or `none`; `--dry-run` previews.
+
+### What setup leaves ready
+
+`setup`, `/devops setup claude|cursor` and `install_devops_team` with `apply=true` run these steps
+and report each as done, already, skipped or failed. A failed step stops the run; running setup
+again finishes it.
+
+| Step | What it does |
+|------|--------------|
+| map | builds and saves the mind map (`.devops/mindmap/`) |
+| teams | one authoring team (a lead who codes, a researcher) for each of the five largest parts of the code, a review, a QA and a Security team, and a Business Analyst; opens each team board. A project with no code gets one authoring team |
+| budgets | records each team's points for a sprint; `--budget N` (`budget` on the tool) is the most points a seat may plan in one sprint |
+| tools | lists missing tools with their install commands; installs nothing |
+
+It opens no sprint and calls no model. A second run keeps the teams, seats and budgets, and skips
+the teams once a sprint exists; a `--budget` given later still replaces the ceiling. The first
+[autopilot](skills/devops-multi-agent-team/references/autopilot.md) allocation uses the standing
+teams, and a team that has had no work is not lent to another. The one team of a project set up
+with no code takes the first part once there is code. `--dry-run` writes nothing and says what
+each step would do.
 
 **One source, no copies.** The skills, agents and commands exist once: in `skills/`, `agents/` and
 `commands/` here, and in the project's `devops-skill/kit/`, which is a plugin for both Claude Code
@@ -446,12 +467,14 @@ The plugin's mod (`hooks/register.ts`, with `hooks/orchestrate.ts` and `hooks/br
 Claude Code up for the team and keeps agents from spending tokens to learn the skill.
 
 **Claude-only setup.** With the plugin installed, `/devops setup claude` (add
-`--dry-run` to preview, `--share-config` to commit `.devops/`) runs `devops-setup init --plugin`:
+`--dry-run` to preview, `--share-config` to commit `.devops/`, `--budget N`) runs
+`devops-setup setup claude --plugin`:
 it writes only `.devops/`, the thought folders and the agent-teams flag in
 `.claude/settings.local.json`, kept out of git in `.git/info/exclude`. Nothing else
 is copied into `.claude/` or `.cursor/` and no tools kit is needed, because the plugin supplies the
 skill, agents, commands and MCP server. The shell form is
-`node scripts/devops-setup.mjs init --plugin --dest .`.
+`node scripts/devops-setup.mjs setup claude --plugin --dest .`, followed by the steps in
+[What setup leaves ready](#what-setup-leaves-ready).
 `/devops setup cursor` (same options, and `--copy`) sets the same project up for Cursor.
 
 | Hook | Does |

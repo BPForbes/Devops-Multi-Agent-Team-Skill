@@ -273,7 +273,7 @@ const BY_TOOL = {
     approve: 'true delivers the module; false refuses it.', reason: 'Needed for a refusal.',
   },
   autopilot_draft: {
-    title: 'Name of the sprint.', ba: 'Agent hash of the Business Analyst.',
+    title: 'Name of the sprint.', ba: 'Agent hash of the Business Analyst; setup\'s when left out.',
     tasks: 'What to build, one entry per task.',
     'tasks.scope': 'Modules, files or symbols it touches; matched from the wording if absent.',
     'tasks.description': 'What the task asks for, in full sentences.',
