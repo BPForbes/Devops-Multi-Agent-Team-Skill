@@ -2849,7 +2849,8 @@ export const TOOLS = [
     description: [
       'The Business Analyst parks a marked blocker for the client with a `question`. Only that',
       'item waits: the shared clock and the other goals keep moving. The asks in a sprint',
-      'follow the sprints level (1 low, 3 mid, none limited above).',
+      'follow the sprints level (1 low, 3 mid, none limited above). Deadlock questions and',
+      'report `askClient` count too, but are never refused; the same words count once.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -3147,14 +3148,14 @@ export const TOOLS = [
     output: {
       ba: 'scalar', client: 'any', deferred: 'array', limit: 'any', next: 'object', pause: 'any',
       reports: 'object', reworkLimit: 'scalar', sprints: 'array', started: 'scalar',
-      state: 'scalar', team: 'object', waivers: 'object',
+      state: 'scalar', team: 'object', waivers: 'object', client_asks: 'object',
     },
     description: [
       'The sprint loop: running, paused (why) or satisfied; its sprints, the sprint limit,',
       'each sprint\'s report with the BA\'s signature and the client\'s sign-off, and what the',
       'loop does next, and `team`: the teammates to spawn for the latest sprint when agent',
       'teams are enabled (each with its agent type and prompt, at most 5, the rest',
-      'deferred), else the subagent launch list.',
+      'deferred), else the subagent launch list. `client_asks`: questions counted this sprint.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },

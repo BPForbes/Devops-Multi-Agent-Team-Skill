@@ -145,13 +145,13 @@ function stepDeadlock(board, id, { from, to, event, by, at, extra = {} }) {
 }
 
 /** The BA reads the vision and either gives it (`vision`), which goes back to the lead as feedback. */
-export function resolveDeadlock(board, { id, ba, analyst, vision, question, at }) {
+export function resolveDeadlock(board, { id, ba, analyst, vision, question, sprint, at }) {
   need(ba === analyst, `only the Business Analyst (${analyst}) resolves a deadlock`)
   const from = ['raised']
   if (filled(question)) {
     return stepDeadlock(board, id, {
       from, to: 'with_client', event: 'asked_client', by: ba, at,
-      extra: { question: question.trim() },
+      extra: { question: question.trim(), ...(sprint ? { asked_sprint: sprint } : {}) },
     })
   }
   need(filled(vision), 'the BA gives the vision, or a question for the client')

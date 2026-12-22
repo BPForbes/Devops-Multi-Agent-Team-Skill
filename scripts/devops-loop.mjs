@@ -89,7 +89,7 @@ export function signReport(loop, { sprint, by, notes, askClient, at, checks = []
   const ba = { by, at, notes: filled(notes) ? notes.trim() : '' }
   const next = { ...loop, reports: { ...loop.reports, [sprint]: { ...report, ba } } }
   if (!filled(askClient)) return next
-  ba.askClient = askClient.trim()
+  Object.assign(ba, { askClient: askClient.trim(), asked_sprint: loop.sprints.at(-1) ?? sprint })
   return { ...next, pause: { reason: 'ask-client', sprint, question: ba.askClient } }
 }
 

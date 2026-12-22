@@ -70,7 +70,7 @@ import { clientAnswersMessage } from './devops-client-route.mjs'
 import { knownSeats } from './devops-seats.mjs'
 import { statusOf } from './devops-status.mjs'
 import {
-  asksAllowed, bandOf, continuesEachSprint, setStrictness, strictnessOf, strictnessView,
+  continuesEachSprint, sprintAsksAllowed, setStrictness, strictnessOf, strictnessView,
 } from './devops-strictness.mjs'
 import { TOKEN_FLAG, personProof, requireProof } from './devops-token.mjs'
 import { whoami } from './devops-whoami.mjs'
@@ -86,6 +86,7 @@ import {
   answerParked, markClientConcern, pairBlocker, parkBlocker, passBlocker, raisedOnGoal,
   raiseBlockers, sameDayRaise, seatsOn,
 } from './devops-blockers.mjs'
+import { askCount, askSprint } from './devops-client-asks.mjs'
 import {
   PACKAGE_REQUESTS_FILE, clientOverride, emptyRequests, installPlan, installResult, leadDecision,
   pendingInstalls, requestPackage, scanPackage,
@@ -462,6 +463,13 @@ export function personPause(dest) {
   const asked = Object.values(readBoard(dest).deadlocks ?? {})
     .filter(d => d.state === 'with_client')
   return asked.length > 0 ? `${asked.length} deadlock question(s) for the client` : undefined
+}
+
+/** S-58: the client questions counted this sprint, against the limit. */
+function clientAsks(dest) {
+  const blockers = readState(dest, BLOCKERS_FILE, emptyBlockers())
+  const records = { blockers, board: readBoard(dest), loop: readLoop(dest) }
+  return askCount(records, sprintAsksAllowed(dest))
 }
 
 /** The brief note for a meeting the clock just marked held. */
@@ -1509,7 +1517,7 @@ const WORDS = {
     if (loop === undefined) return { state: 'none' }
     const { carry, scopes, ...shown } = loop
     const next = nextStep(loop, readBoard(dest), stepContext(dest, repoOf(dest, input)))
-    return { ...shown, next, team: teamPlanNow(dest) }
+    return { ...shown, next, team: teamPlanNow(dest), client_asks: clientAsks(dest) }
   },
   'loop-sign'({ dest, roots, input }) {
     loopChange(dest, loop => {
@@ -1521,6 +1529,7 @@ const WORDS = {
         }),
       }
     })
+    writeDashboard(dest)
     return { signed: input.sprint, next: advanceLoop(dest, roots, repoOf(dest, input)) }
   },
   // The client lifts one sprint gate for one team in one sprint (16.31).
@@ -1571,12 +1580,14 @@ const WORDS = {
     }))
   },
   'deadlock-resolve'({ dest, input }) {
-    return boardChange(dest, board => ({
+    const out = boardChange(dest, board => ({
       board: resolveDeadlock(board, {
         id: input.id, ba: input.caller, analyst: analystOf(dest), vision: input.vision,
-        question: input.question, at: now(),
+        question: input.question, sprint: askSprint(readLoop(dest)), at: now(),
       }),
     }))
+    writeDashboard(dest)
+    return out
   },
   'deadlock-forward'({ dest, input }) {
     const board = readBoard(dest)
@@ -1787,10 +1798,11 @@ const WORDS = {
   'blocker-park'({ dest, input }) {
     const open = openBlockerOn(readState(dest, BLOCKERS_FILE, emptyBlockers()), input.work)
     need(open !== undefined, `${input.work} has no open blocker`)
-    const sprint = readLoop(dest)?.sprints.at(-1) ?? 'none'
-    const allowed = asksAllowed(bandOf(strictnessOf(dest, 'sprints', 'ba')))
+    const others = { board: readBoard(dest), loop: readLoop(dest) }
+    const sprint = askSprint(others.loop)
+    const allowed = sprintAsksAllowed(dest)
     blockersChange(dest, state => ({ state: parkBlocker(state, {
-      id: open.id, sprint, question: input.question, allowed, at: now() }) }))
+      id: open.id, sprint, question: input.question, allowed, others, at: now() }) }))
     writeDashboard(dest)
     return { blocker: open.id, state: 'parked', sprint }
   },

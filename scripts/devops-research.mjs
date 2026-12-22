@@ -211,6 +211,8 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-stories.mjs': 'words-comms',
   'devops-ideas.mjs': 'words-comms',
   'devops-ideas.test.mjs': 'words-comms',
+  'devops-client-asks.mjs': 'words-comms',
+  'devops-client-asks.test.mjs': 'words-comms',
   'devops-client-route.mjs': 'words-comms',
   'devops-client-route.test.mjs': 'words-comms',
   'devops-presence.mjs': 'people',

@@ -3,6 +3,7 @@
 import path from 'node:path'
 
 import { mintId } from './devops-board.mjs'
+import { askedIn, fitsLimit } from './devops-client-asks.mjs'
 import { need } from './devops-store.mjs'
 
 export const BLOCKERS_FILE = path.join('.devops', 'blockers.json')
@@ -104,21 +105,23 @@ export function markClientConcern(state, { id, by, ba, at }) {
   return { blockers: { ...state.blockers, [id]: marked } }
 }
 
-const asksIn = (state, sprint) => Object.values(state.blockers)
-  .filter(b => b.asked?.sprint === sprint).length
-
 /**
  * Only a blocker marked as the client's is parked for the client, and the asks
- * in a sprint stop at `allowed`. Nothing else waits: parking holds no clock.
+ * in a sprint stop at `allowed`, counting those in `others` (the `board` and
+ * `loop`). Nothing else waits: parking holds no clock.
  */
-export function parkBlocker(state, { id, sprint, question, allowed, at }) {
+export function parkBlocker(state, { id, sprint, question, allowed, at, others = {} }) {
   const blocker = state.blockers[id]
   need(blocker !== undefined && OPEN.has(blocker.state), `no open blocker ${id}`)
   need(blocker.concerns_client === true, 'only a blocker marked as the client\'s is parked')
   need(blocker.state !== 'parked', `blocker ${id} is already parked`)
   need(filled(question), 'the client is asked a question')
-  need(asksIn(state, sprint) < allowed, `sprint ${sprint} has used its ${allowed} client asks`)
-  const parked = { ...blocker, state: 'parked', asked: { sprint, question: question.trim(), at } }
+  const asked = askedIn({ ...others, blockers: state }, sprint)
+  need(fitsLimit(asked, question, allowed),
+    `sprint ${sprint} has used its ${allowed} client asks`)
+  const before = blocker.asked ? { earlier: [...(blocker.earlier ?? []), blocker.asked] } : {}
+  const parked = { ...blocker, ...before, state: 'parked',
+    asked: { sprint, question: question.trim(), at } }
   return { blockers: { ...state.blockers, [id]: parked } }
 }
 
