@@ -34,6 +34,7 @@ these happens. Orchestration then calls `seat_token_issue` again.
 | A newer sprint opens | every token and pointer |
 | The seat is fired, or no longer leads | that seat's token; issue gives one to the successor |
 | `seat_token_issue` with `seat` | that seat's old token |
+| 35 days pass | that token; issue gives a new one |
 
 ## Pointers
 
@@ -56,8 +57,8 @@ only while its pointer is live.
 Each board change made while tokens are on adds a signed record to
 `devops-skill/thoughts/non-final/seat-changes.jsonl`: who, how they were known
 (`token`, `bound` or `typed`), which tool or word, the goal, and the hash of
-the board it left. `seat_token_status` checks the chain and reports a board
-edited by hand.
+the board before and after. `seat_token_status` checks the chain and reports a
+board edited by hand, also after later changes have been recorded.
 
 ## What this does not stop
 

@@ -213,3 +213,22 @@ test('only HS256 tokens signed here and still in date are read', () => {
   const made = issueTokens(seeded(), { key: KEY, now })
   assert.equal(verifyToken(made.board, made.issued[0].seat_token, { key: KEY, now }), LEAD)
 })
+
+test('a hand edit stays reported after later recorded changes', async t => {
+  const { dir, call } = await project(t)
+  const tokens = await issued(call)
+  edit(dir, board => { board.goals[GOAL].stage = 'done' })
+  await call('work_assign', work({ seat_token: tokens[LEAD] }))
+  const { changes } = await call('seat_token_status')
+  assert.equal(changes.ok, false)
+  assert.match(changes.problem, /changed outside a recorded call before record 2/)
+})
+
+test('an expired token counts as lapsed, so issuing replaces it', () => {
+  const now = Date.now()
+  const made = issueTokens(seeded(), { key: KEY, now })
+  const later = now + 36 * 24 * 60 * 60 * 1000
+  const again = issueTokens(made.board, { key: KEY, now: later })
+  assert.deepEqual(again.issued.map(row => row.seat), [LEAD, OTHER_LEAD])
+  assert.equal(issueTokens(made.board, { key: KEY, now }).issued.length, 0)
+})

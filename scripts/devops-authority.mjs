@@ -40,9 +40,10 @@ export function holders(board, { loopBa } = {}) {
 const tokensOf = board => board.authority?.tokens ?? {}
 
 /** The reason the seat's issued token no longer holds, once it does not. */
-function lapsed(board, seat, held) {
+function lapsed(board, seat, held, now = Date.now()) {
   const record = tokensOf(board)[seat]
   if (record === undefined) return 'no token was issued'
+  if (!(record.exp * MS_PER_SECOND > now)) return 'it has expired'
   if (record.sprint !== sprintOf(board)) return 'it is from an earlier sprint'
   if (held.get(seat)?.role !== record.role) return `${seat} no longer holds that place`
   return undefined
@@ -52,8 +53,9 @@ function mintToken(next, seat, { role, team }, { key, now }) {
   const jti = crypto.randomBytes(JTI_BYTES).toString('base64url')
   const iat = Math.floor(now / MS_PER_SECOND)
   const sprint = sprintOf(next)
-  next.authority.tokens[seat] = { jti, role, team, sprint, at: new Date(now).toISOString() }
-  const claims = { sub: seat, role, team, sprint, jti, iat, exp: iat + TOKEN_SECONDS }
+  const exp = iat + TOKEN_SECONDS
+  next.authority.tokens[seat] = { jti, role, team, sprint, at: new Date(now).toISOString(), exp }
+  const claims = { sub: seat, role, team, sprint, jti, iat, exp }
   return { seat, role, team, seat_token: signJwt(claims, key) }
 }
 
@@ -70,7 +72,7 @@ export function issueTokens(board, { key, loopBa, seat, now = Date.now() }) {
   next.authority = { ...next.authority, on: true, since, tokens: { ...tokensOf(next) },
     pointers: { ...pointersOf(next) } }
   const wanted = seat === undefined
-    ? [...held.keys()].filter(id => lapsed(next, id, held) !== undefined) : [seat]
+    ? [...held.keys()].filter(id => lapsed(next, id, held, now) !== undefined) : [seat]
   const issued = wanted.map(id => mintToken(next, id, held.get(id), { key, now }))
   return { board: next, issued }
 }
@@ -81,7 +83,7 @@ export function verifyToken(board, token, { key, loopBa, now } = {}) {
   const claims = readJwt(token, key, { now })
   const seat = claims.sub
   need(tokensOf(board)[seat]?.jti === claims.jti, 'the seat token was replaced by a newer one')
-  const reason = lapsed(board, seat, holders(board, { loopBa }))
+  const reason = lapsed(board, seat, holders(board, { loopBa }), now)
   need(reason === undefined, `the seat token has ended: ${reason}`)
   return seat
 }

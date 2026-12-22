@@ -114,7 +114,7 @@ import { argOf, isMain } from './devops-main.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 import { authorityView, closePointer, issueTokens, openHelp, turnOff, verifyToken } from
   './devops-authority.mjs'
-import { CHANGES_FILE, auditChanges, recordChange } from './devops-changes.mjs'
+import { CHANGES_FILE, auditChanges, digest, recordChange } from './devops-changes.mjs'
 import { sealKey } from './devops-jwt.mjs'
 import { noting } from './devops-proof.mjs'
 
@@ -134,8 +134,9 @@ function changeFile(dest, rel, fallback, change) {
     return applyChange(dest, rel, fallback, change)
   }
   return withLock(projectPath(dest, CHANGES_FILE), () => {
+    const before = digest(fileOf(dest, rel))
     const result = applyChange(dest, rel, fallback, change)
-    recordChange(dest, fileOf(dest, rel))
+    recordChange(dest, fileOf(dest, rel), { before })
     return result
   })
 }
