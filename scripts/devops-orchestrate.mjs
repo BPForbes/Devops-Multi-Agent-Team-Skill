@@ -10,7 +10,7 @@ import {
 import {
   CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, closeItem, dueMeetings,
   earlyHoldRefusal, initialClock, itemView, join, leave, markHeld, meetingsOf, touch,
-  normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
+  normalizeClock, positionOf, report, setTurn, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief } from './devops-brief.mjs'
 import {
@@ -329,6 +329,12 @@ export function clockTouch(dest, seat) {
   if (touch(stored, seat).agents[seat].active === stored.agents[seat]?.active) return
   changeFile(dest, CLOCK_FILE, initialClock(),
     current => ({ value: touch(normalizeClock(current), seat) }))
+}
+
+/** Records a seat's turn opening or closing (see setTurn), once a clock exists. */
+export function clockTurn(dest, seat, turn) {
+  if (storedClock(dest) === undefined) return
+  clockChange(dest, current => ({ value: setTurn(current, seat, turn) }))
 }
 
 /**
