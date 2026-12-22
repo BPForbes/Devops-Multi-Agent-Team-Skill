@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "devops-multi-agent-team": {
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/mcp/server.mjs"
+      ],
+      "env": {
+        "DEVOPS_MCP_ROOTS": "${workspaceFolder}",
+        "DEVOPS_AGENT_TEAMS": "1"
+      }
+    }
+  }
+}
