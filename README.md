@@ -49,7 +49,7 @@ In a Claude Code project that uses this plugin:
 | `services.json`, `SERVICES.md` | Docker, cloud, AI and VM services, the sandbox policy, and their guide. |
 | `mcp/server.mjs` | The MCP server for installing and managing through chat. |
 | `templates/project.md` | Skeleton of the per-project profile (`.devops/project.md`). |
-| `scripts/devops-setup.mjs` | `list`, `detect`, `profile`, `install`, `status`, `check`, `sandbox`. No dependencies, Node 18+. |
+| `scripts/devops-setup.mjs` | `list`, `detect`, `profile`, `install`, `status`, `check`, `sandbox`. No dependencies, Node 26+. |
 | `scripts/devops-ids.mjs` | Mint and check `team-` / `agent-` / `item-` hashes; independence and free-agent allocation helpers. |
 | `mindmap-text.json` | Every sentence, label and word list the mind map uses; a project overrides keys in `.devops/mindmap/text.json`. |
 | `scripts/devops-mindmap.mjs` | The repository mind map: `overview`, `tree`, `note`, `build [--save]`, `status`, `query`. Writes only `.devops/mindmap/`, and only with `--save`. |
@@ -87,7 +87,7 @@ asking "map this project" (the assistant calls `mindmap_build save=true`) or
 
 ## Install through chat (MCP)
 
-The package ships an MCP server (`mcp/server.mjs`, Node 18+, no dependencies)
+The package ships an MCP server (`mcp/server.mjs`, Node 26+, no dependencies)
 so you can set up any project by talking to your assistant instead of copying
 files.
 
@@ -473,7 +473,7 @@ node scripts/mcp-smoke.mjs [--with-claude]   # pack, install, set up fresh proje
 
 | Workflow | When | Checks |
 |----------|------|--------|
-| `ci.yml` | every push and pull request | Unit tests on Node 18 and 22. The MCP smoke test: `npm pack` and install as a person downloads it, then set up fresh git projects through `devops-setup init`, through chat (the package's MCP server: detect, plan, apply) and in plugin mode, calling `status`, `config_get` and `lint_check` over stdio and checking `git status` stays clean. The plugin as Claude Code loads it: `claude plugin validate`, `claude plugin test`, and the plugin's MCP server connecting (`claude --plugin-dir . mcp list`). On a pull request, the lint gate on every line it adds. No API key. |
+| `ci.yml` | every push and pull request | Unit tests on Node 26. The MCP smoke test: `npm pack` and install as a person downloads it, then set up fresh git projects through `devops-setup init`, through chat (the package's MCP server: detect, plan, apply) and in plugin mode, calling `status`, `config_get` and `lint_check` over stdio and checking `git status` stays clean. The plugin as Claude Code loads it: `claude plugin validate`, `claude plugin test`, and the plugin's MCP server connecting (`claude --plugin-dir . mcp list`). On a pull request, the lint gate on every line it adds. No API key. |
 
 ## Licence
 

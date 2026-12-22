@@ -25,6 +25,10 @@ function holdPlanning(dest, id) {
   })
 }
 
+/** The person waives every meeting that is due now. */
+const waiveDue = dest =>
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+
 const WORKING = [SEAT.coder, SEAT.coder2, SEAT.coder3, SEAT.qa, SEAT.reviewer, SEAT.security]
 
 const planningId = team => meetingId(1, { day: 1, tick: 1, kind: 'planning', team })
@@ -57,7 +61,7 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
   started(dest)
   refuses(() => call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 }),
     /meeting is due/)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   refuses(() => call(dest, 'clock-report', SEAT.coder2, { work: work.main, ticks: 2 }),
     /not to you/)
   refuses(() => call(dest, 'clock-report', SEAT.coder, { work: work.main, points: 0.1 }),
@@ -69,7 +73,7 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
 
 test('lockstep: the clock waits on every working seat; a slow seat comes back delayed', () => {
   const { dest, work } = makeProject()
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 3 })
   call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
   const held = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 3 })
@@ -102,12 +106,7 @@ test('the person waives, joins and leaves; these words are theirs alone', () => 
 test('a lead holding the board meeting marks the clock meeting held', () => {
   const { dest } = makeProject()
   started(dest)
-  boardChange(dest, board => {
-    board.meetings = { ...board.meetings, 'meeting-c10c00': {
-      kind: 'planning', team: TEAM, lead: SEAT.lead, state: 'held',
-    } }
-    return { board }
-  })
+  holdPlanning(dest, 'meeting-c10c00')
   const marked = clockMeetingHeld(dest, 'meeting-c10c00')
   assert.equal(marked, planningId('team-000001'))
   const due = call(dest, 'clock', SEAT.coder).due.map(m => m.id)
@@ -120,7 +119,7 @@ test('new work waits for a due meeting only once the clock has been started', ()
   assert.equal(clockMeetingRefusal(dest), undefined, 'a project without a clock is not gated')
   call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
   assert.match(clockMeetingRefusal(dest), /meeting is due .*clock-waive due REASON/)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   assert.equal(clockMeetingRefusal(dest), undefined)
 })
 
@@ -178,7 +177,7 @@ test('the final retro closing its sprint still marks its clock meeting', () => {
 test('a sprint allocated after day 1 tick 1 waits for the next virtual sprint', () => {
   const { dest } = makeProject()
   started(dest)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   boardChange(dest, board => {
     for (const row of Object.values(board.sprints)) row.status = 'closed'
     return { board }
