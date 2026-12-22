@@ -201,6 +201,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-project.test.mjs': 'people',
   'devops-provision.mjs': 'people',
   'devops-provision.test.mjs': 'people',
+  'devops-standing.test.mjs': 'people',
   'devops-seats.mjs': 'people',
   'devops-seats.test.mjs': 'people',
   'devops-security33.test.mjs': 'permissions-handoff',
