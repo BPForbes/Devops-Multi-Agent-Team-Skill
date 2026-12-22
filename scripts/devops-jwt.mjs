@@ -1,5 +1,6 @@
-// Seat tokens are JWTs signed with HS256 by a key only this machine holds. The
-// key file is owner-only and sealed by the hooks; a token is never stored.
+// Seat tokens are JWTs signed with Ed25519. Each token has its own key pair:
+// the board keeps the public half and the private half is dropped at once, so
+// nothing on disk can make a token. The change log has a separate HMAC key.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -12,7 +13,8 @@ const OWNER_ONLY = 0o600
 const KEY_BYTES = 32
 const JWT_PARTS = 3
 const MS_PER_SECOND = 1000
-const HEADER = Object.freeze({ alg: 'HS256', typ: 'JWT' })
+const HEADER = Object.freeze({ alg: 'EdDSA', typ: 'JWT' })
+const PUBLIC_FORM = Object.freeze({ type: 'spki', format: 'der' })
 
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
@@ -24,7 +26,7 @@ export function sameText(a, b) {
   return left.length === right.length && crypto.timingSafeEqual(left, right)
 }
 
-/** The signature of `text` under `key`. */
+/** The change log's signature of `text` under `key`. */
 export const sign = (key, text) => hmac(key, text)
 
 const storedKey = file => {
@@ -36,7 +38,7 @@ const storedKey = file => {
   }
 }
 
-/** The project's signing key, made on first use when `create` is set. */
+/** The project's change log key, made on first use when `create` is set. */
 export function sealKey(dest, { create = false } = {}) {
   const file = projectPath(dest, KEY_FILE)
   if (!create) return storedKey(file)
@@ -49,9 +51,13 @@ export function sealKey(dest, { create = false } = {}) {
   })
 }
 
-export function signJwt(claims, key) {
+/** A token for `claims`, and the public key that alone can check it. */
+export function signJwt(claims) {
+  const pair = crypto.generateKeyPairSync('ed25519')
   const body = `${encode(HEADER)}.${encode(claims)}`
-  return `${body}.${hmac(key, body)}`
+  const signature = crypto.sign(null, Buffer.from(body), pair.privateKey)
+  return { token: `${body}.${signature.toString('base64url')}`,
+    key: pair.publicKey.export(PUBLIC_FORM).toString('base64url') }
 }
 
 const decode = part => {
@@ -62,13 +68,26 @@ const decode = part => {
   }
 }
 
-/** The claims of a token signed with `key` under HS256 and not expired. */
-export function readJwt(token, key, { now = Date.now() } = {}) {
+const partsOf = token => {
   const parts = typeof token === 'string' ? token.split('.') : []
   if (parts.length !== JWT_PARTS) throw new Error('the seat token is not a JWT')
-  const [head, payload, signature] = parts
-  if (decode(head).alg !== HEADER.alg) throw new Error('the seat token must be HS256')
-  if (key === undefined || !sameText(signature, hmac(key, `${head}.${payload}`))) {
+  return parts
+}
+
+/** What the token says of itself; only `readJwt` shows that it is true. */
+export const claimsOf = token => decode(partsOf(token)[1]) ?? {}
+
+const verifies = (body, signature, key) => {
+  const publicKey = crypto.createPublicKey(
+    { key: Buffer.from(key, 'base64url'), ...PUBLIC_FORM })
+  return crypto.verify(null, Buffer.from(body), publicKey, Buffer.from(signature, 'base64url'))
+}
+
+/** The claims of a token that `key` checks under EdDSA and that has not expired. */
+export function readJwt(token, key, { now = Date.now() } = {}) {
+  const [head, payload, signature] = partsOf(token)
+  if (decode(head).alg !== HEADER.alg) throw new Error('the seat token must be EdDSA')
+  if (key === undefined || !verifies(`${head}.${payload}`, signature, key)) {
     throw new Error('the seat token signature does not verify')
   }
   const claims = decode(payload)

@@ -32,7 +32,7 @@ import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
 import { findSymbol, projectDigest, projectMap } from '../scripts/devops-project-map.mjs'
 import { gitdiagram } from '../scripts/devops-gitdiagram.mjs'
 import {
-  acceptWork, allowSameTeam, addGoal, assignWork, BUSY_REASON, isExempt, need, blameFor,
+  acceptWork, allowSameTeam, addGoal, assignWork, BUSY_REASON, EDIT_JOBS, isExempt, need, blameFor,
   closeHandoff, LEAD_DECISIONS, leadReviewDecision, completeWork, GOAL_STATES, JUDGING_JOBS,
   inboxFor, markThreadRead, moveGoal, routeHandoff, sendHandoff, sprintView, threadsFor, teamSeats,
   unreadThreads, workInbox, backlogView, MAX_SPRINT_WEEKS, teamLead, teamRowOf,
@@ -94,8 +94,7 @@ import {
 } from '../scripts/devops-ideas.mjs'
 import { analystStep, forwardToAnalyst, messagesView } from '../scripts/devops-client-route.mjs'
 import { checkPlan, staffingReport } from '../scripts/devops-staffing.mjs'
-import { verifyToken } from '../scripts/devops-authority.mjs'
-import { sealKey } from '../scripts/devops-jwt.mjs'
+import { holders, verifyCode, verifyToken, withCode } from '../scripts/devops-authority.mjs'
 import { authorityOn } from '../scripts/devops-pointers.mjs'
 import { callNote, noting } from '../scripts/devops-proof.mjs'
 const PKG = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'))
@@ -248,7 +247,7 @@ function clockFor(args) {
 
 /** The tools that never take a typed caller: their identity is the server's binding alone. */
 const NEW_TOOLS = new Set([
-  'seat_token_issue', 'seat_token_status', 'pointer_open', 'pointer_close',
+  'seat_token_issue', 'seat_token_status', 'seat_pointer_issue', 'pointer_open', 'pointer_close',
   'work_assign', 'work_comment', 'work_hours', 'work_budget', 'work_estimate',
   'budget_suggest', 'work_reassign',
   'goal_status',
@@ -494,8 +493,14 @@ function assignOnBoard(args, given) {
   need(!judging || orch.judgeFor(dirOf(args))(board, agent, goal, { exempt, team }),
     `${agent} cannot judge ${goal}: it coded or judged it or shares a team`)
   const by = BOUND_SEAT || 'orchestration'
-  const made = assignWork(board, { goal, job, agent, team, description, brief, by, at: now() })
-  return args.agent === undefined ? { ...made, agent } : made
+  const files = args.scope?.files
+  need(!authorityOn(board) || !EDIT_JOBS.has(job) || files?.length > 0,
+    'seat tokens are on: name the files or folders this work changes in scope.files')
+  const made = assignWork(board,
+    { goal, job, agent, team, description, brief, files, by, at: now() })
+  const coded = withCode(made,
+    { seat: agent, team, by, at: now(), loopBa: orch.analystOf(dirOf(args)) })
+  return args.agent === undefined ? { ...coded, agent } : coded
 }
 
 /**
@@ -2218,10 +2223,10 @@ export const TOOLS = [
     name: 'seat_token_issue',
     output: { issued: 'array' },
     description: [
-      'Orchestration only: give each team lead and Business Analyst without a live seat token',
-      'a new one, and with `seat` replace that seat\'s token. The first call turns seat tokens',
-      'on for the project. Hand each token only to its own seat, in its brief; a new sprint,',
-      'a firing or a new issue ends it.',
+      'Orchestration only: give itself, each team lead and each Business Analyst without a live',
+      'seat token a new one; `seat` replaces one. The first call turns seat tokens on. Keep the',
+      '`orchestration` token and pass it as seat_token; hand the others only to their own seat,',
+      'in its brief. A new sprint, a firing or a new issue ends a seat\'s token.',
     ].join(' '),
     inputSchema: inputs({ dest, seat: { type: 'string' } }),
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -2239,6 +2244,18 @@ export const TOOLS = [
     inputSchema: inputs({ dest }),
     annotations: { readOnlyHint: true },
     run: args => runAsSeat(args, 'token-status'),
+  }),
+  defineTool({
+    name: 'seat_pointer_issue',
+    output: { id: 'scalar', seat_pointer: 'scalar' },
+    description: [
+      'Give a seat that holds no token a new seat code (`seat_pointer`) to put in its brief,',
+      'for work assigned without one. The seat\'s team lead or Orchestration only; the code',
+      'ends with the sprint or when the lead place changes.',
+    ].join(' '),
+    inputSchema: inputs({ dest, seat: { type: 'string' } }, ['seat']),
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'pointer-seat'),
   }),
   defineTool({
     name: 'pointer_open',
@@ -4822,59 +4839,84 @@ function callTool(id, params) {
   }
 }
 
-/** Separates who is calling (a token, or a teammate's loop) from the tool's own arguments. */
+/** Separates the proof of who is calling from the tool's own arguments. */
 function splitIdentity(given) {
-  const { seat_token: token, as_seat: seat, loop_agent: loop, ...args } = given
-  return { args, identity: { token, seat, loop } }
+  const { seat_token: token, seat_pointer: pointer, ...args } = given
+  return { args, identity: { token, pointer } }
 }
 
-/** The seat a token proves; a server bound to another seat refuses it. */
-function seatOfToken(args, token) {
-  const dir = dirOf(args)
-  const seat = verifyToken(orch.readBoard(dir), token,
-    { key: sealKey(dir), loopBa: orch.analystOf(dir) })
+/** A server bound to a seat takes that seat's proof and no other. */
+function ownSeat(seat) {
   if (BOUND_SEAT !== undefined && BOUND_SEAT !== seat) {
-    throw new Error(`the seat token is for ${seat}; it cannot act as another seat`)
+    throw new Error(`that proof is for ${seat}; it cannot act as another seat`)
   }
   return seat
 }
 
 /**
- * Who the call is. A token proves a seat. With seat tokens on, a subagent's or
- * teammate's call is never Orchestration: it is the seat it names, else unbound.
+ * Who the call is. A token or a seat code proves it. With seat tokens on, a
+ * change with no proof is nobody's, on a server bound to no seat.
  */
-function identityOf(tool, args, { token, seat, loop }) {
-  if (token !== undefined) return { seat: seatOfToken(args, token) }
-  if (loop === undefined || args.dest === undefined || BOUND_SEAT !== undefined) return {}
-  if (!authorityOn(orch.readBoard(dirOf(args)))) return {}
-  const named = seat ?? args.caller ?? (tool.name === 'work_accept' ? args.agent : undefined)
-  return { actor: isAgentId(named) ? named : 'unbound' }
+function identityOf(tool, args, { token, pointer }) {
+  const project = () => [orch.readBoard(dirOf(args)), { loopBa: orch.analystOf(dirOf(args)) }]
+  if (token !== undefined) {
+    const [board, ctx] = project()
+    return { seat: ownSeat(verifyToken(board, token, ctx)) }
+  }
+  if (pointer !== undefined) {
+    const [board, ctx] = project()
+    return { actor: ownSeat(verifyCode(board, pointer, ctx)), pointer: true }
+  }
+  const changes = !tool.annotations.readOnlyHint && tool.inputSchema.properties?.dest
+  if (!changes || BOUND_SEAT !== undefined) return {}
+  return authorityOn(orch.readBoard(dirOf(args))) ? { actor: 'unbound' } : {}
+}
+
+const NEEDS_PROOF = 'seat tokens are on: pass your seat_token or your seat_pointer'
+
+/** Orchestration names other seats, but never one that proves itself by token. */
+function refuseHolder(tool, args, names) {
+  if (names.length === 0) return
+  const dir = dirOf(args)
+  const held = holders(orch.readBoard(dir), { loopBa: orch.analystOf(dir) })
+  const posed = names.find(name => held.has(name))
+  if (posed === undefined) return
+  throw new Error(`${tool.name}: ${posed} holds the ${held.get(posed).role} place: `
+    + 'pass its seat token')
 }
 
 /**
- * A call with a proven or named seat acts as that seat alone: it may not name
- * another, and a tool that reads `caller` gets it filled in.
+ * A call acts as the seat it proves and no other; a tool that reads `caller`
+ * gets it filled in. A call with no proof names no seat.
  */
 function asSeat(tool, args, { seat, actor }) {
   const who = seat ?? actor
   if (who === undefined) return args
   const acting = TARGET_SEAT_TOOLS.has(tool.name) ? [] : [args.agent]
-  const other = [args.caller, ...acting].find(name => name !== undefined && name !== who)
-  if (other !== undefined && who !== 'unbound') {
-    throw new Error(`${tool.name}: this call is ${who}; it cannot act as ${other}`)
+  const named = [args.caller, ...acting].filter(name => name !== undefined && name !== who)
+  if (who === 'orchestration') {
+    refuseHolder(tool, args, named)
+    return args
   }
-  const { caller: _typed, ...rest } = args
+  if (named.length > 0) {
+    throw new Error(who === 'unbound' ? `${tool.name}: ${NEEDS_PROOF}`
+      : `${tool.name}: this call is ${who}; it cannot act as ${named[0]}`)
+  }
   const takes = tool.inputSchema.properties?.caller !== undefined
-  return takes && isAgentId(who) ? { ...rest, caller: who } : rest
+  return takes && isAgentId(who) ? { ...args, caller: who } : args
 }
 
 /** What every tool that writes also accepts, so a lead or a teammate can say who it is. */
 const IDENTITY_PARAMS = Object.freeze({
   seat_token: {
-    type: 'string', description: 'Seat token of a team lead or the Business Analyst.',
+    type: 'string',
+    description: 'With seat tokens on: the token of a team lead, the Business Analyst or '
+    + 'Orchestration.',
   },
-  as_seat: {
-    type: 'string', description: 'Your own seat ID, when you are a teammate without a token.',
+  seat_pointer: {
+    type: 'string',
+    description: 'With seat tokens on: your seat code (sp-...) from your brief, when you '
+    + 'hold no token.',
   },
 })
 

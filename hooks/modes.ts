@@ -417,6 +417,8 @@ const COMMAND_HELP: string[] = [
   '/devops token-issue [SEAT]   orchestration: seat tokens for leads and the BA',
   '/devops token-status   who holds a token, the pointers and whether the board log matches',
   '/devops token-off      (you) turn seat tokens off',
+  '/devops token-accept   (you) accept a board change made outside the server',
+  '/devops pointer-seat SEAT   the seat\'s lead or orchestration: a new seat code',
   '/devops pointer-open WORK TEAM SHARE SEAT...   the work\'s team lead shares its budget',
   '/devops pointer-close POINTER   that lead or orchestration ends a pointer',
   '/devops override REASON [--case C] [--of SEAT] [--approach A]   (you) your decision wins',

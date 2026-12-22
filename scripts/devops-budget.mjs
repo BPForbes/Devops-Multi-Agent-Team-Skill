@@ -218,6 +218,7 @@ export function reassignWork(board, args) {
   for (const agent of newcomers) {
     const description = `Reassigned from ${work}: ${why}`
     const made = assignWork(next, { goal: row.goal, job: row.job, agent, team: row.team,
+      files: row.files,
       description, by, at, mint })
     need(!made.held, `${agent} already holds ${OPEN_WORK_LIMIT} open pieces of work; the row stays`)
     next = made.board

@@ -22,7 +22,7 @@ export const BOARD_WORD_TOOLS = Object.freeze([
  */
 export const GATE_ALLOW = Object.freeze([
   // Issuing tokens and opening pointers records no work.
-  'seat_token_issue', 'pointer_open', 'pointer_close',
+  'seat_token_issue', 'seat_pointer_issue', 'pointer_open', 'pointer_close',
   // The meeting and the clock.
   'meeting_hold', 'meeting_schedule', 'clock_advance', 'schedule_skip', 'schedule_forward',
   'schedule_book', 'schedule_hold',

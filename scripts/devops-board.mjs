@@ -1073,6 +1073,20 @@ function pointReview(board, { agent, goal, job, team, by, at }) {
 }
 
 /** The seat, team, description and assigner of a new piece of work are well formed. */
+/** Jobs whose work changes code. */
+export const EDIT_JOBS = new Set(['coder', 'cleaner', 'ci', 'integrator'])
+
+/** Repo paths a coding work covers: files or folders, each inside the repo. */
+export function workFiles(files = []) {
+  return files.map(entry => {
+    const path = String(entry).replaceAll('\\', '/').replace(/^(?:\.\/)+|\/+$/g, '')
+    const climbs = path.split('/').some(part => /^\.\.?$/.test(part))
+    need(path !== '' && !path.startsWith('/') && !climbs,
+      `name a file or folder inside the repository, not ${entry}`)
+    return path
+  })
+}
+
 function checkAssignment({ agent, team, description, by }) {
   need(isAgentId(agent), `not an agent hash: ${agent}`)
   need(isTeamId(team), `not a team hash: ${team}`)
@@ -1097,6 +1111,7 @@ export function assignWork(board, input) {
     need(!authors.includes(team), `team ${team} authored this goal and cannot judge it`)
   }
   const shared = sharedUnder(board, input)
+  const files = workFiles(input.files)
   const next = normalizeBoard(structuredClone(board))
   const id = mintId('work', next.assignments, mint)
   if (JUDGING_JOBS.has(job)) useException(next, goal, { team, agent, job }, { at, by: id })
@@ -1106,6 +1121,7 @@ export function assignWork(board, input) {
     ...(held ? { held: { open, limit: OPEN_WORK_LIMIT, at } } : {}),
     ...(brief === undefined ? {} : { brief }),
     ...(shared === undefined ? {} : { pointer: shared }),
+    ...(files.length === 0 ? {} : { files }),
   }
   pointReview(next, input)
   if (!held) setSeatRole(next, agent, { current: job, doing: description.trim(), since: at })

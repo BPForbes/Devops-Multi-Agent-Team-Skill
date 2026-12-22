@@ -472,7 +472,7 @@ const SEALED_NAMES = new Set([
 const SEALED_DIRS = /(?:^|\/)(?:devops-skill|thoughts|non-final)$/
 
 /** `path` with `..` and `.` removed, without following links. */
-function lexicalPath(path: string): string {
+export function lexicalPath(path: string): string {
   const slash = path.replace(/\\/g, '/')
   const absolute = slash.startsWith('/')
   const out: string[] = []
@@ -541,6 +541,51 @@ function writesProtected(words: string[]): boolean {
   if (cmd === 'sed') return named && words.some(editsInPlace)
   return named && FILE_WRITERS.has(cmd)
 }
+
+const HEREDOC_BODY = /(<<-?[ \t]*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3(?=\n|$)/g
+const OPERAND_WRITERS = new Set(
+  ['tee', 'mv', 'rm', 'truncate', 'touch', 'unlink', 'rmdir', 'shred'])
+const SCRIPT_FLAG = /^-[a-zA-Z]*[ef]$|^--(?:expression|file)/
+
+const operandsOf = (words: string[]): string[] =>
+  words.slice(1).filter(word => !word.startsWith('-') && !REDIRECT.test(word))
+
+/** The files one simple command writes, by redirect or by a program that writes. */
+function segmentWrites(words: string[]): string[] {
+  const cmd = baseName(words[0] ?? '')
+  const redirected = targetsOf(words)
+  if (COPIERS.has(cmd)) return [...redirected, ...copyDestinations(words)]
+  if (cmd === 'sed' && words.some(editsInPlace)) {
+    const scripted = words.some(word => SCRIPT_FLAG.test(word))
+    return [...redirected, ...operandsOf(words).slice(scripted ? 0 : 1)]
+  }
+  return OPERAND_WRITERS.has(cmd) ? [...redirected, ...operandsOf(words)] : redirected
+}
+
+/** A target the text names outright: not quoted, a variable, a descriptor or a device. */
+const isNamedFile = (target: string): boolean =>
+  target !== '' && !/^[&$~]|''|\$|^\/dev\//.test(target)
+
+/**
+ * The files a shell command names as written. A best effort: a program that writes
+ * on its own is not seen here, and after a `cd` only absolute paths are read.
+ */
+export function writeTargets(command: string): string[] {
+  const found: string[] = []
+  let moved = false
+  for (const segment of blankQuotes(command.replace(HEREDOC_BODY, '$1')).split(SEPARATORS)) {
+    const words = segment.split(/\s+/).filter(Boolean)
+    while (startsWithRunner(words)) words.shift()
+    if (words[0] === 'cd') moved = true
+    found.push(...segmentWrites(words)
+      .filter(target => isNamedFile(target) && (!moved || target.startsWith('/'))))
+  }
+  return found
+}
+
+/** Whether the command stages files before committing them in the same line. */
+export const stagesThenCommits = (command: string): boolean => commitInfo(command).isCommit
+  && classifySegments(command).some(segment => /^git(?: -C \S+)? add\b/.test(segment))
 
 const SCRIPT_REASON = 'a seat does not run the orchestrator, chain or token scripts directly; '
   + 'type the /devops word or call the MCP tool, which carry its identity'

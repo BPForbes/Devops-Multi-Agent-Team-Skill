@@ -92,10 +92,10 @@ by every agent on that pod:
 
 #### Seat tokens
 
-When your brief carries a seat token, pass it as `seat_token` on every server
-call that writes, and give it to no other seat. Leads and the Business Analyst
-hold them; [seat-tokens.md](seat-tokens.md) covers tokens and pointers. A
-teammate without one passes its own seat ID as `as_seat` when tokens are on.
+When your brief carries a seat token or a seat code, pass it on every server
+call that writes, as `seat_token` or `seat_pointer`, and give it to no other
+seat. Leads and the Business Analyst hold tokens, other seats a code;
+[seat-tokens.md](seat-tokens.md) covers both.
 
 #### Seat setup payload
 

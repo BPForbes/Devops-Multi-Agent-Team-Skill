@@ -384,6 +384,7 @@ const BY_TOOL = {
   seat_token_issue: {
     seat: 'The one lead or analyst seat whose token to replace; leave out for all without one.',
   },
+  seat_pointer_issue: { seat: 'Seat ID (agent-xxxxxx) that holds no token.' },
   pointer_open: {
     work: 'The work item whose budget is shared.',
     team: 'Team hash of the finished team that helps.',

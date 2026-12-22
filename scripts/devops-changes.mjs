@@ -41,12 +41,19 @@ const parsed = line => {
   }
 }
 
-/** How the caller of the running change was known. */
+function howKnown() {
+  const { seat, pointer } = callNote()
+  if (seat !== undefined) return 'token'
+  if (pointer === true) return 'pointer'
+  return provenSeat() === undefined ? 'typed' : 'bound'
+}
+
+/** Who made the running change, and how they were known. */
 function known() {
-  const { seat, actor, what = 'unnamed', goal, work } = callNote()
+  const { actor, what = 'unnamed', goal, work } = callNote()
   const proven = provenSeat()
   const by = proven ?? actor ?? 'orchestration'
-  const how = seat !== undefined ? 'token' : proven !== undefined ? 'bound' : 'typed'
+  const how = howKnown()
   return { by, how, what, goal, work }
 }
 
@@ -80,10 +87,16 @@ function broken(records, key) {
   return undefined
 }
 
-/** The first record whose change found a board no record had left. */
+const ACCEPT_WORD = 'token-accept'
+
+/**
+ * The first record whose change found a board no record had left, past the
+ * last one the person accepted.
+ */
 function edited(records) {
+  const accepted = records.map(record => record.what).lastIndexOf(ACCEPT_WORD)
   const at = records.findIndex((record, index) =>
-    index > 0 && record.before !== records[index - 1].board)
+    index > Math.max(accepted, 0) && record.before !== records[index - 1].board)
   return at === -1 ? undefined
     : `the board changed outside a recorded call before record ${at + 1}`
 }
