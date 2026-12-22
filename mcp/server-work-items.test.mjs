@@ -975,13 +975,18 @@ test('clock tools step a two-team sprint: meetings come due in calendar order', 
   assert.equal(after.due[0].kind, 'capacity', 'sprint 2 opens with its capacity meeting due')
 })
 
-test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
-  async () => {
-  const { dest } = makeProject()
+/** Starts the clock; the returned function reads the board and clock files as text. */
+async function clockedFiles(dest) {
   await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
     await c.call('clock_advance', { dest, ticks: 1 })
   })
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  return () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+}
+
+test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
+  async () => {
+  const { dest } = makeProject()
+  const files = await clockedFiles(dest)
   const before = files()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
     assert.equal(toolOf(tools, 'meeting_brief').annotations.readOnlyHint, true)
@@ -1005,10 +1010,7 @@ test('meeting_brief is read-only, takes a clock or board id, and no due meeting 
 
 test('a refused write names what failed and leaves every file byte for byte', async () => {
   const { dest, work } = makeProject()
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
-  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
-    await c.call('clock_advance', { dest, ticks: 1 })
-  })
+  const files = await clockedFiles(dest)
   const before = files()
   const route = { id: 'handoff-000000', agent: SEAT.coder, team: TEAM }
   const routed = await callAs(dest, ORCHESTRATION, 'handoff_route', route)
@@ -1025,10 +1027,7 @@ test('a refused write names what failed and leaves every file byte for byte', as
 
 test('word_outcome reads the state after an unclear call and writes nothing', async () => {
   const { dest } = makeProject()
-  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
-    await c.call('clock_advance', { dest, ticks: 1 })
-  })
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  const files = await clockedFiles(dest)
   const before = files()
   const ahead = new Date(Date.now() + MINUTE_MS).toISOString()
   const ask = since => callAs(dest, SEAT.coder, 'word_outcome', { word: 'loop-advance', since })
@@ -1045,14 +1044,17 @@ test('word_outcome reads the state after an unclear call and writes nothing', as
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
 })
 
+/** Calls a tool as a seat, expects it to pass, and returns its JSON. */
+const jsonAs = dest => async (seat, name, args) => {
+  const out = await callAs(dest, seat, name, args)
+  assert.equal(out.isError, false, `${name}: ${out.text}`)
+  return JSON.parse(out.text)
+}
+
 test('a story is entered, sized, checked by QA and shown to the BA through the tools',
   async () => {
   const { dest } = makeProject()
-  const json = async (seat, name, args) => {
-    const out = await callAs(dest, seat, name, args)
-    assert.equal(out.isError, false, `${name}: ${out.text}`)
-    return JSON.parse(out.text)
-  }
+  const json = jsonAs(dest)
   const epic = await json(SEAT.ba, 'board_story_enter', { title: 'Slugs', level: 'epic' })
   assert.match(epic.id, /^item-[0-9a-f]{6}$/)
   const story = await json(SEAT.lead, 'board_story_enter', {
@@ -1096,11 +1098,7 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
 
 test('a better idea goes lead, then BA, through the tools; the goal keeps going', async () => {
   const { dest } = makeProject()
-  const json = async (seat, name, args) => {
-    const out = await callAs(dest, seat, name, args)
-    assert.equal(out.isError, false, `${name}: ${out.text}`)
-    return JSON.parse(out.text)
-  }
+  const json = jsonAs(dest)
   const goalBefore = readBoard(dest).goals[GOAL].state
   const idea = await json(SEAT.coder, 'idea_raise', { goal: GOAL, text: 'Use a trie' })
   assert.match(idea.id, /^idea-[0-9a-f]{6}$/)
@@ -1123,11 +1121,7 @@ test('a better idea goes lead, then BA, through the tools; the goal keeps going'
 
 test('a client message goes to the BA, who answers from the documents first', async () => {
   const { dest } = makeProject()
-  const json = async (seat, name, args) => {
-    const out = await callAs(dest, seat, name, args)
-    assert.equal(out.isError, false, `${name}: ${out.text}`)
-    return JSON.parse(out.text)
-  }
+  const json = jsonAs(dest)
   const bySeat = await callAs(dest, SEAT.coder, 'client_message', { text: 'Keep accents?' })
   assert.equal(bySeat.isError, true, 'only Orchestration forwards')
   const sent = await json(ORCHESTRATION, 'client_message', { text: 'Keep accents?', goal: GOAL })
