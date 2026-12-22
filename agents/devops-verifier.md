@@ -5,6 +5,7 @@ description: >-
   Browser verification specialist. Smokes critical UI paths after DevOps
   changes using whatever browser MCP the host has (Cursor, Claude in Chrome,
   Browserbase).
+background: true
 is_background: true
 ---
 

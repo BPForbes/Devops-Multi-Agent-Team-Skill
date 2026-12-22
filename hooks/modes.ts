@@ -310,7 +310,7 @@ export function takeModeFlag(
 ): { mode: string; rest: string } {
   const match = MODE_FLAG.exec(args)
   if (match === null) return { mode: fallback, rest: args.trim() }
-  const wanted = match[1].toLowerCase()
+  const wanted = (match[1] ?? '').toLowerCase()
   const mode = allowed.includes(wanted) ? wanted : fallback
   const rest = `${args.slice(0, match.index)} ${args.slice(match.index + match[0].length)}`
     .replace(/\s+/g, ' ')

@@ -30,6 +30,14 @@ test('the committed agent files and role table match the registry', () => {
   assert.deepEqual(syncAgents({ write: false }), [])
 })
 
+test('every agent file runs in the background in Claude Code and in Cursor', () => {
+  const dir = path.join(ROOT, 'agents')
+  for (const name of fs.readdirSync(dir)) {
+    const text = fs.readFileSync(path.join(dir, name), 'utf8')
+    assert.match(text, /^background: true\nis_background: true$/m, name)
+  }
+})
+
 test('the Feedback line goes after the opening paragraph', () => {
   const body = agentBody(roleEntry('qa'))
   const [opening, feedback] = body.split('\n\n')

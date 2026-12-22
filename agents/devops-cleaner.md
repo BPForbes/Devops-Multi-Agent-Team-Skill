@@ -6,6 +6,7 @@ description: >-
   behavior-preserving step at a time in its own detached worktree: removes
   noisy comments, replaces duplicated code with calls to one implementation,
   splits large functions into helpers. Never pushes.
+background: true
 is_background: true
 ---
 

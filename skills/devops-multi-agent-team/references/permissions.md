@@ -4,6 +4,18 @@ scripts/devops-permissions.mjs. Do not edit by hand: run
 
 # Who may run what
 
+**Contents**
+
+- [Untrusted text](#untrusted-text)
+- [The person token](#the-person-token)
+- [Accepted limits](#accepted-limits)
+- [The member role](#the-member-role)
+- [What a signature needs](#what-a-signature-needs)
+- [Words (`/devops WORD`, devops-orchestrate)](#words-devops-word-devops-orchestrate)
+- [Chain words (devops-chain)](#chain-words-devops-chain)
+- [MCP tools that do not run a word](#mcp-tools-that-do-not-run-a-word)
+- [MCP tools that run a word](#mcp-tools-that-run-a-word)
+
 One table decides it (`authorize`, `scripts/devops-permissions.mjs`). An unbound
 caller cannot run a role-restricted verb without the proof that verb requires.
 Open verbs, such as `chain.waiting`, stay available. A caller who holds no listed

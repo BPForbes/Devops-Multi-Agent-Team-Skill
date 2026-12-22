@@ -12,6 +12,7 @@ import {
   branchNameOf, checkoutTargets, chatAuthorizesPush, classify, classifySegments, commitInfo,
   interpretDevopsIntent, isProtectedLocation, isSideBranch, isSingleCommand, namesPush,
   PROTECTED_REASON, pushTarget, securityVerdictOf, seatSealDenial, shellWords, splitArgs,
+  startsWithRunner,
   treeOf, verdictOf,
 } from './guard'
 import {
@@ -118,7 +119,7 @@ function riskOverride(words: string[]): { risk?: string; goals: string[]; error?
   for (let i = 0; i < words.length; i += 1) {
     if (words[i] === '--goal') {
       const goal = words[i + 1]
-      if (!GOAL_ID.test(goal ?? '')) {
+      if (goal === undefined || !GOAL_ID.test(goal)) {
         return { goals, error: 'Usage: /devops push-ok --risk REASON --goal goal-<hex>' }
       }
       goals.push(goal)
@@ -241,6 +242,13 @@ const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to 
 const refused = (text: string): { deny: string } =>
   ({ deny: text.includes(STOP_NOTE) ? text : `${text}${STOP_NOTE}` })
 
+/** How much of a refused command the refusal quotes. */
+const SHOWN_COMMAND_CHARS = 60
+
+/** What a gate answers when its own check throws or times out: a refusal, never a pass. */
+const gateFailed = (what: string): { deny: string } =>
+  refused(`${PLUGIN}: its gate failed to evaluate, so ${what} is refused.`)
+
 /** The refusal for a missing verdict a chat "push" may not pass over at this strictness. */
 async function impliedVerdictDenial(
   $: EngineInterface, tree: string, rules: { rule: string }[],
@@ -342,11 +350,13 @@ const BUG_USAGE = 'Usage: /devops bug REPORT fine | fix N | fix YOUR ALTERNATIVE
 async function bugAnswer($: EngineInterface, rest: string): Promise<string> {
   const { ids, words } = reportIds(rest)
   const [decision, ...how] = words
-  if (ids.length !== 1 || (decision !== 'fine' && decision !== 'fix')) return BUG_USAGE
+  const [id] = ids
+  if (id === undefined || ids.length !== 1) return BUG_USAGE
+  if (decision !== 'fine' && decision !== 'fix') return BUG_USAGE
   if (decision === 'fix' && how.length === 0) return BUG_USAGE
-  const picked = /^[0-9]+$/.test(how.join(' ')) ? ['--proposal', how[0]]
+  const picked = /^[0-9]+$/.test(how.join(' ')) ? ['--proposal', how.join(' ')]
     : ['--alternative', how.join(' ')]
-  const args = ['bug', ids[0], decision, ...(decision === 'fix' ? picked : [])]
+  const args = ['bug', id, decision, ...(decision === 'fix' ? picked : [])]
   const ran = await personChain($, args)
   return ran.out ?? 'the board could not be updated'
 }
@@ -460,7 +470,7 @@ function sessionHookKey(): string {
 const HOOK_KEY_ENV = { DEVOPS_HOOK_KEY: sessionHookKey() }
 const TOKEN_FLAG = '--person-token'
 const UNKNOWN_TARGET = 'this write call names no file path the hook recognises, so it is refused'
-const PROTECTED_WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] as const
+const PROTECTED_WRITE_TOOL = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/
 
 /** The file a write tool's call names. */
 function fileTargetOf(e: unknown): string | undefined {
@@ -541,7 +551,7 @@ const seatWord = ($: EngineInterface, word: string, rest: string): Promise<strin
 /** The token for the person's word, bound to `bound`, or undefined when it could not be issued. */
 async function personProof(
   $: EngineInterface, word: string, bound: string[],
-): Promise<string[] | undefined> {
+): Promise<[flag: string, token: string] | undefined> {
   const issue = () => runPluginScript(
     $, TOKEN_SCRIPT, ['issue', '--word', word, '--args', JSON.stringify(bound)], HOOK_KEY_ENV,
   )
@@ -555,7 +565,8 @@ async function personProof(
 
 /** A chain command that is the person's, with the token the chain script checks. */
 async function personChain($: EngineInterface, args: string[]) {
-  const proof = await personProof($, args[0], await boundArgs($, args.slice(1)))
+  const [word = '', ...rest] = args
+  const proof = await personProof($, word, await boundArgs($, rest))
   if (proof === undefined) return { out: NO_TOKEN, ok: false }
   const ran = await runPluginScript($, CHAIN_SCRIPT, [...args, ...proof])
   return { ...ran, out: ran.out === undefined ? undefined : redacted(ran.out, proof[1]) }
@@ -605,7 +616,8 @@ function withoutFlags(words: string[], names: readonly string[]): string[] {
   const stop = words.indexOf('--')
   const head = stop === -1 ? words : words.slice(0, stop)
   const body = stop === -1 ? [] : words.slice(stop)
-  return [...head.filter((w, i) => !names.includes(w) && !names.includes(head[i - 1])), ...body]
+  const kept = head.filter((w, i) => !names.includes(w) && !names.includes(head[i - 1] ?? ''))
+  return [...kept, ...body]
 }
 
 const LOAD_USAGE = 'Usage: /devops load REPORT approve|decline [REASON]'
@@ -614,9 +626,11 @@ const LOAD_USAGE = 'Usage: /devops load REPORT approve|decline [REASON]'
 async function loadAnswer($: EngineInterface, rest: string): Promise<string> {
   const { ids, words } = reportIds(rest)
   const [decision, ...why] = words
-  if (ids.length !== 1 || (decision !== 'approve' && decision !== 'decline')) return LOAD_USAGE
+  const [id] = ids
+  if (id === undefined || ids.length !== 1) return LOAD_USAGE
+  if (decision !== 'approve' && decision !== 'decline') return LOAD_USAGE
   const reason = why.length > 0 ? ['--reason', why.join(' ')] : []
-  const ran = await personChain($, ['load', ids[0], decision, ...reason])
+  const ran = await personChain($, ['load', id, decision, ...reason])
   return ran.out ?? 'the board could not be updated'
 }
 
@@ -977,7 +991,10 @@ async function mergeLanding(
   const infos = merges.map(mergeOf)
   if (infos.every(merge => merge.noop)) return {}
   const landings = await Promise.all(merges.map(call => landingOf($, call)))
-  if (!isSingleCommand(command) || merges.length !== 1) {
+  const [merge] = merges
+  const [info] = infos
+  const single = isSingleCommand(command) && merges.length === 1
+  if (!single || merge === undefined || info === undefined) {
     const here = await landingOf($, HERE)
     const named = [here, ...landings, ...checkoutTargets(command)]
     return named.some(name => name === publication || name === UNREAD)
@@ -987,7 +1004,7 @@ async function mergeLanding(
   }
   if (landings[0] === UNREAD) return { deny: UNREADABLE }
   if (landings[0] !== publication) return {}
-  return mergeInto($, merges[0], infos[0], publication)
+  return mergeInto($, merge, info, publication)
 }
 
 /** The gate for one merge that lands on the publication branch. */
@@ -1098,7 +1115,7 @@ async function aliasMap($: EngineInterface, command: string): Promise<Map<string
   const config = await gitOut($, await shellDir($), ['config', '--get-regexp', '^alias\\.']) ?? ''
   return new Map(config.split('\n').flatMap(line => {
     const match = /^alias\.(\S+) (.*)$/.exec(line)
-    return match === null ? [] : [[match[1].toLowerCase(), match[2]] as const]
+    return match === null ? [] : [[(match[1] ?? '').toLowerCase(), match[2] ?? ''] as const]
   }))
 }
 
@@ -1157,9 +1174,9 @@ async function checkRunBy($: EngineInterface, command: string): Promise<string |
   const known = await knownChecks($)
   for (const segment of classifySegments(command)) {
     const words = segment.split(/\s+/).filter(Boolean)
-    while (words.length > 0 && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) || ['sudo', 'time', 'exec'].includes(words[0]))) words.shift()
+    while (startsWithRunner(words)) words.shift()
     const key = checkKeyOf(words)
-    if (key !== undefined && (known.has(key) || known.has(words[0]))) return key
+    if (key !== undefined && (known.has(key) || known.has(words[0] ?? ''))) return key
   }
   return undefined
 }
@@ -1511,9 +1528,8 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: GITHUB_TOOL }, async ($, e, next) => {
-    if (!(await skillActive($))) return next(e)
     const tool = e.tool.split('__').pop() ?? e.tool
-    if (GITHUB_READ.test(tool)) return next(e)
+    if (GITHUB_READ.test(tool) || !(await skillActive($))) return next(e)
     const input = e as { owner?: unknown; repo?: unknown }
     const denied = await githubTargetDenial($, tool, input.owner, input.repo)
       ?? await publishDenial($, `GitHub ${tool}`)
@@ -1521,7 +1537,7 @@ export const register: Register = on => {
     const ran = await next(e)
     if (ran.deny === undefined) await consumeGrant($)
     return ran
-  })
+  }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
 
   for (const tool of GITHUB_WRITES) {
     on('tool.call', { tool: `mcp__github__${tool}` }, async ($, e, next) => {
@@ -1531,23 +1547,21 @@ export const register: Register = on => {
       const ran = await next(e)
       if (ran.deny === undefined) await consumeGrant($)
       return ran
-    })
+    }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
   }
 
   // Advisory: a same-user process can still write these files.
-  for (const tool of PROTECTED_WRITE_TOOLS) {
-    on('tool.call', { tool }, async ($, e, next) => {
-      if (!(await skillActive($))) return next(e)
-      const fired = await firedDenial($)
-      if (fired !== undefined) return refused(fired)
-      const target = fileTargetOf(e)
-      const guarded = target === undefined || isProtectedLocation(target)
-      if (!guarded) return next(e)
-      if (!(await seatIsBound($))) return next(e)
-      if (target === undefined) return refused(`${PLUGIN}: ${UNKNOWN_TARGET}.`)
-      return refused(`${PLUGIN}: ${PROTECTED_REASON}.`)
-    })
-  }
+  on('tool.call', { tool: PROTECTED_WRITE_TOOL }, async ($, e, next) => {
+    if (!(await skillActive($))) return next(e)
+    const fired = await firedDenial($)
+    if (fired !== undefined) return refused(fired)
+    const target = fileTargetOf(e)
+    const guarded = target === undefined || isProtectedLocation(target)
+    if (!guarded) return next(e)
+    if (!(await seatIsBound($))) return next(e)
+    if (target === undefined) return refused(`${PLUGIN}: ${UNKNOWN_TARGET}.`)
+    return refused(`${PLUGIN}: ${PROTECTED_REASON}.`)
+  }).catch(($, e, next) => (next.called ? next(e) : gateFailed(e.tool)))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
@@ -1606,7 +1620,7 @@ export const register: Register = on => {
             + 'command could move HEAD to a tree that QA and Security never checked.',
         }
       }
-      const first = publish[0].kind === 'publish' ? publish[0] : undefined
+      const first = publish[0]?.kind === 'publish' ? publish[0] : undefined
       const what = first?.what ?? 'push'
       const target = first?.repo
 // A side-branch push skips the push-ok, but not the setup and repo checks.
@@ -1683,10 +1697,7 @@ export const register: Register = on => {
         + 'to get green.'
     return { ...ran, context: [...(ran.context ?? []), context] }
   }).catch(($, e, next) =>
-    next.called ? next(e) : {
-      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`
-        + STOP_NOTE,
-    },
+    next.called ? next(e) : gateFailed(e.command.slice(0, SHOWN_COMMAND_CHARS)),
   )
 
   on('tool.run', { tool: `mcp__${PLUGIN}__${BRIEF_TOOL}` }, async ($, e) => {

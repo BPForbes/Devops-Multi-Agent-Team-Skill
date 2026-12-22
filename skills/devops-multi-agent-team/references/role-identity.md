@@ -1,5 +1,14 @@
 # Role identity, questions, and handoffs
 
+**Contents**
+
+- [Client authority (every seat, including Orchestration)](#client-authority-every-seat-including-orchestration)
+- [Reproduction between seats (AI ↔ AI)](#reproduction-between-seats-ai--ai)
+- [Identity hashes (team, agent, jobs, items)](#identity-hashes-team-agent-jobs-items)
+- [Ask paths](#ask-paths)
+- [Interrupt, goals, Handoff](#interrupt-goals-handoff)
+- [Coder notify + QA triage](#coder-notify--qa-triage)
+
 Every DevOps role **reads** this file and
 [department-pods.md](department-pods.md). Do not paste either
 into an agent prompt.
@@ -92,9 +101,14 @@ steps as below.
 
 Route A binds the teammate to the lead: `DEVOPS_SEAT` is the lead hash
 and `DEVOPS_TEAM` is the team hash. The launch list carries that `env`.
-Every envelope the teammate sends uses `from.agent` equal to the lead
-hash. `validateEnvelope` refuses an envelope whose `from.agent` is not
-the lead. A bound server refuses a call when the board lists the team
+The server then acts for the lead and for every seat working under that
+team now: the team file's members, less seats lent away, plus seats lent
+in. So a member's hand-off carries the member's own hash in `from.agent`
+and that team in `from.team`. The server refuses every other seat,
+`client`, `orchestration` and another team
+(`docs/orchestrator-design.md` 16.33).
+The `seat.setup` and `seat.profile` envelopes in the launch list come
+from the lead. A bound server refuses a call when the board lists the team
 and the bound seat is not on it.
 
 #### Reproduce a seat binding

@@ -32,7 +32,7 @@ class Lexer {
   constructor(text: string) { this.text = text }
 
   run(): Simple[] {
-    while (this.at < this.text.length) this.step(this.text[this.at])
+    while (this.at < this.text.length) this.step(this.text.charAt(this.at))
     this.cut()
     return this.out
   }
@@ -111,7 +111,7 @@ class Lexer {
     const first = this.text[this.at]
     if (this.started && /^\d+$/.test(this.word) && !this.dynamic) this.reset()
     else this.flush()
-    while (REDIRECT.has(this.text[this.at]) || this.text[this.at] === '&') this.at += 1
+    while (REDIRECT.has(this.text.charAt(this.at)) || this.text[this.at] === '&') this.at += 1
     this.current.redirects = true
     this.skipNext = this.text[this.at] !== '('
     this.target = first === '>' ? 'write' : 'word'
@@ -205,14 +205,14 @@ const isAssignment = (word: string): boolean => ASSIGNMENT.test(word)
 
 /** The index of the command a wrapper runs, or -1 when `words[at]` is no wrapper. */
 function skipWrapper(words: string[], at: number): number {
-  const name = baseOf(words[at])
+  const name = baseOf(words[at] ?? '')
   const spec = Object.hasOwn(WRAPPERS, name) ? WRAPPERS[name] : undefined
   if (spec === undefined) return -1
   const probe = words[at + 1] ?? ''
   if (name === 'command' && /^-[vV]/.test(probe)) return -1
   let i = at + 1
   while (i < words.length) {
-    const word = words[i]
+    const word = words[i] ?? ''
     if (word === '--') return i + 1 + (spec.bare ?? 0)
     if (!word.startsWith('-') || word === '-') break
     else i += spec.values.includes(word) ? 2 : 1
@@ -223,7 +223,7 @@ function skipWrapper(words: string[], at: number): number {
 /** The program's text when it is run as `sh -c TEXT`, or undefined. */
 function shellCode(args: string[]): string | undefined {
   for (let i = 0; i < args.length; i += 1) {
-    const word = args[i]
+    const word = args[i] ?? ''
     if (['-o', '+o', '-O', '+O'].includes(word)) i += 1
     else if (/^-[A-Za-z]*c[A-Za-z]*$/.test(word)) return args[i + 1] ?? ''
     else if (!word.startsWith('-') && !word.startsWith('+')) return undefined
@@ -257,10 +257,10 @@ function nested(code: string, depth: number): Cmd[] {
 
 /** The command at `words[at]` and, for a shell or eval, the commands in its text. */
 function commandAt(simple: Simple, at: number, env: string[], depth: number): Cmd[] {
-  const head = baseOf(simple.words[at])
+  const head = baseOf(simple.words[at] ?? '')
   const args = simple.words.slice(at + 1)
   const self: Cmd = {
-    head, args, env, opaque: simple.dyn[at], writes: simple.writes, reads: simple.reads,
+    head, args, env, opaque: simple.dyn[at] === true, writes: simple.writes, reads: simple.reads,
     redirects: simple.redirects, dynamic: simple.dyn.some(Boolean),
   }
   if (SHELLS.has(head)) {
@@ -277,7 +277,7 @@ function unwrap(simple: Simple, depth: number): Cmd[] {
   const env: string[] = []
   let at = 0
   while (at < simple.words.length) {
-    const word = simple.words[at]
+    const word = simple.words[at] ?? ''
     if (KEYWORDS.has(word)) at += 1
     else if (isAssignment(word)) {
       env.push(word)
@@ -294,11 +294,10 @@ function unwrap(simple: Simple, depth: number): Cmd[] {
 
 function commandsOf(simples: Simple[], depth: number): Cmd[] {
   const out: Cmd[] = []
-  for (let i = 0; i < simples.length; i += 1) {
-    const cmds = unwrap(simples[i], depth)
-    if (simples[i + 1]?.join === '|' && cmds.length > 0) {
-      cmds[cmds.length - 1].pipeNext = true
-    }
+  for (const [i, simple] of simples.entries()) {
+    const cmds = unwrap(simple, depth)
+    const last = cmds.at(-1)
+    if (simples[i + 1]?.join === '|' && last !== undefined) last.pipeNext = true
     out.push(...cmds)
   }
   return out
@@ -323,8 +322,8 @@ const GIT_VALUE_OPTIONS = new Set([
 function gitOptions(args: string[]): { call: Partial<GitCall>; rest: string[] } {
   const call: Partial<GitCall> = { dirs: [], configs: [] }
   let i = 0
-  for (; i < args.length && args[i].startsWith('-'); i += 1) {
-    const [flag, attached] = args[i].split(/=(.*)/s)
+  for (; args[i]?.startsWith('-'); i += 1) {
+    const [flag = '', attached] = (args[i] ?? '').split(/=(.*)/s)
     const value = attached ?? args[i + 1] ?? ''
     if (!GIT_VALUE_OPTIONS.has(flag)) continue
     if (attached === undefined) i += 1

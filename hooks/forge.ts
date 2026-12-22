@@ -39,7 +39,7 @@ function braces(word: string, budget = { left: MAX_BRACES }): string[] | undefin
   const head = word.slice(0, open.index)
   const tail = word.slice(open.index + open[0].length)
   const out: string[] = []
-  for (const part of open[1].split(',')) {
+  for (const part of (open[1] ?? '').split(',')) {
     const more = braces(`${head}${part}${tail}`, budget)
     if (more === undefined) return undefined
     out.push(...more)
@@ -263,8 +263,7 @@ function pipeCopies(cmds: Cmd[], from: number): boolean {
 
 /** The refusal for a copy, link or write of a devops script. */
 function copyProblem(cmds: Cmd[]): string | undefined {
-  for (let i = 0; i < cmds.length; i += 1) {
-    const cmd = cmds[i]
+  for (const [i, cmd] of cmds.entries()) {
     if (!copyable(cmd) || !cmd.args.some(namesScript)) continue
     const renamed = COPIERS.has(cmd.head) && !toScriptName(cmd)
     if (renamed || cmd.writes.some(realWrite) || pipeCopies(cmds, i)) return COPY_REFUSAL

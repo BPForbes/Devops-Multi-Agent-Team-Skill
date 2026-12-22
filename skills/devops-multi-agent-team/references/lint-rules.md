@@ -1,5 +1,13 @@
 # Lint gate
 
+**Contents**
+
+- [Two parts](#two-parts)
+- [Who does what](#who-does-what)
+- [Configuration](#configuration)
+- [How the built-in rules decide](#how-the-built-in-rules-decide)
+- [Rules](#rules)
+
 The lint gate is the first check a Reviewer runs. One blocking finding is a
 hard **DENY**: the review stops, and the whole list goes back to the Coder,
 every finding with its rule and its fix. The Reviewer does not pick a few.

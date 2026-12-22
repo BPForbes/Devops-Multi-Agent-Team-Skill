@@ -4,6 +4,7 @@ role: ticket-lead
 description: >-
   Linear/GitHub ticket specialist. Maps DevOps findings to issue acceptance
   criteria. Use when coordinating work against a GitHub issue or Linear.
+background: true
 is_background: true
 ---
 

@@ -5,6 +5,7 @@ description: >-
   Documentation and research specialist. Inventories repo docs and fetches
   online media to ground architecture and reviewer decisions. After the brief,
   joins the Coder of the same department.
+background: true
 is_background: true
 ---
 

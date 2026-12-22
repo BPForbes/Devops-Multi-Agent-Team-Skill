@@ -1,5 +1,17 @@
 # Agent commands
 
+**Contents**
+
+- [`/devops` skill modes](#devops-skill-modes)
+- [Seat methods (research → QA / security)](#seat-methods-research--qa--security)
+- [`/goal`](#goal)
+- [`/create-subagent`](#create-subagent)
+- [`/code-review`](#code-review)
+- [`/repro`](#repro)
+- [`/triage`](#triage)
+- [The devops-multi-agent-team MCP server](#the-devops-multi-agent-team-mcp-server)
+- [Other `/` skills and MCPs (optional)](#other--skills-and-mcps-optional)
+
 Accept as `/name` or plain wording. They live in `commands/` of the plugin; an install
 with `--copy` puts them in `.cursor/commands/` and `.claude/commands/` (there `config`, `goal`
 and `code-review` are `devops-config`, `devops-goal` and `devops-code-review`). Notes under `devops-skill/thoughts/non-final/`
@@ -122,7 +134,7 @@ Spawn the role's agent with the host's subagent tool (Cursor `Task` or
 Claude Code `Agent` or a teammate from `agents/`, Codex from `.codex/agents/*.toml`; all
 generated from `roles/roles.json`; setup turns Claude Code agent teams on unless
 `.claude/settings.local.json` is tracked, when it warns and teams need a manual opt-in),
-asynchronously in pods (`is_background: true` /
+asynchronously in pods (`background: true`, in Cursor `is_background: true` /
 `run_in_background: true`). Rules:
 [department-pods.md](department-pods.md). Do not poll. Subagents
 do not push. Orchestrator pushes only after QA PASS. Agent table:

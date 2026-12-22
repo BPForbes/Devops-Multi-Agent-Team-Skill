@@ -1,5 +1,23 @@
 # Comment and documentation standards
 
+**Contents**
+
+- [Summary](#summary)
+- [0. A comment is never a deliverable](#0-a-comment-is-never-a-deliverable)
+- [0a. The comment gate: three questions before any comment](#0a-the-comment-gate-three-questions-before-any-comment)
+- [0c. When a comment is inserted, how it is formatted, and when it moves to docs](#0c-when-a-comment-is-inserted-how-it-is-formatted-and-when-it-moves-to-docs)
+- [1. Core philosophy](#1-core-philosophy)
+- [2. Doc comments (docstrings), only where they say something](#2-doc-comments-docstrings-only-where-they-say-something)
+- [2b. Interface files: the blueprint carries the explanation](#2b-interface-files-the-blueprint-carries-the-explanation)
+- [3. Actionable markers](#3-actionable-markers)
+- [4. Review feedback uses Conventional Comments, on the virtual PR](#4-review-feedback-uses-conventional-comments-on-the-virtual-pr)
+- [5. Formatting](#5-formatting)
+- [6. Where each kind of information goes](#6-where-each-kind-of-information-goes)
+- [6b. Comment or documentation?](#6b-comment-or-documentation)
+- [6c. Balance (Reviewers)](#6c-balance-reviewers)
+- [7. How Coders avoid over-commenting](#7-how-coders-avoid-over-commenting)
+- [What a strict reviewer checks](#what-a-strict-reviewer-checks)
+
 Coders follow this on every change. Reviewers enforce it as strictly as it
 goes: **every** violation is a blocking finding (`issue (blocking)`), formatting
 and the language's style guide included. There are no nits on comments and docs.
