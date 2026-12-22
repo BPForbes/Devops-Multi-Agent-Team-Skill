@@ -120,6 +120,29 @@ const capReply = (text = '') => {
 
 const SETUP_SCRIPT = fs.readFileSync(path.join(PACKAGE_ROOT, 'mcp', 'setup-script.md'), 'utf8').trim()
 
+/** The setup script in short: a host may drop instructions past 4,096 characters. */
+const SETUP_FLOW = `SETUP SCRIPT, in short. Run it when the user asks to install, set up or add the
+DevOps team to a project. Read the resource devops://setup first (the same text is the prompt
+setup_project): it holds the detail of each step. Call the tools yourself; ask the user only
+where a step says ask.
+1. detect_project. Tell the user what it found and what is already installed.
+2. Ask once which languages and services to add or drop.
+3. install_devops_team with apply=false, and target=none when the devops_brief tool is available
+(the Claude Code plugin supplies the rest). Show the plan, its warnings and its \`commands\`.
+4. Ask whether to share .devops/ in git (shareConfig=true), and ask for agreement. On yes, the
+same call with apply=true. If status then shows gitignoreOk=false, ensure_gitignore with
+apply=true. Show any git rm --cached command it reports; never run it yourself. Thought files go
+in devops-skill/thoughts/non-final/ and devops-skill/thoughts/final/.
+5. check_toolchain. List what is missing with its install lines. Never install software or run
+the project's own commands yourself; sandbox_plan shows how one would run in the sandbox.
+6. mindmap_build with save=true, and show the overview. Then config_get with path=advisor: ask
+once whether to keep the advisor model and method.
+7. Tell the user to fill in the "Fill in by hand" section of .devops/project.md and, for Cursor,
+Codex or copy=true, how to connect the server (devops://setup has the command).
+Rules: plan before writing; write only after the user agrees; existing files are kept unless the
+user says replace; environment variables are named, never valued; nothing is pushed.`
+  .replace(/\n(?!\d\. |Rules: )/g, ' ')
+
 const INSTRUCTIONS = [
   'Sets up the DevOps multi-agent team (skill, agents, commands, per-language profile, services, sandbox) in a project.',
   'Flow: detect_project, then install_devops_team with apply=false and show the plan, then apply=true only after the user agrees.',
@@ -133,7 +156,7 @@ const INSTRUCTIONS = [
   ].join(' '),
   'Researchers: read documentation first, then module_map and reuse_search before any code is written.',
   MINDMAP_TEXT.t('serverInstructions'),
-].join(' ') + '\n\n' + SETUP_SCRIPT
+].join(' ') + '\n\n' + SETUP_FLOW
 
 let clientRoots = []
 
@@ -4307,14 +4330,31 @@ const PROMPTS = [
   },
 ]
 
-const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n')
+const writeLine = value => process.stdout.write(`${JSON.stringify(value)}\n`)
+const send = message => writeLine({ jsonrpc: '2.0', ...message })
+
+/** The batch each unanswered batched request belongs to, by request id. */
+const batches = new Map()
+
+/** Sends an answer, or keeps it until every request of its batch has one. */
+function answer(message) {
+  const batch = batches.get(message.id)
+  if (batch === undefined) return send(message)
+  batches.delete(message.id)
+  batch.waiting.delete(message.id)
+  batch.answers.push({ jsonrpc: '2.0', ...message })
+  return batch.waiting.size === 0 ? writeLine(batch.answers) : undefined
+}
+
 /** Answers a request; a notification (no id) is never answered. */
-const reply = (id, result) => (id === undefined ? undefined : send({ id, result }))
+const reply = (id, result) => (id === undefined ? undefined : answer({ id, result }))
+const failure = (id, code, message) => ({ id, error: { code, message: errorText(message) } })
 const fail = (id, code, message) => (id === undefined ? undefined
-  : send({ id, error: { code, message: errorText(message) } }))
+  : answer(failure(id, code, message)))
 
 const INBOX_URI = /^devops:\/\/inbox\/(agent-[0-9a-f]{6})$/
 const INBOX_POLL_MS = 2000
+const INVALID_REQUEST = -32600
 const INVALID_PARAMS = -32602
 const INTERNAL_ERROR = -32603
 const UNKNOWN_RESOURCE = -32002
@@ -4517,10 +4557,15 @@ function inboxMethod(id, method, params) {
 let nextRequestId = 1
 const pending = new Map()
 
+/** The one version whose servers must take a JSON-RPC batch; later ones dropped batches. */
+const BATCH_PROTOCOL = '2025-03-26'
+let protocol
+
 function initializeMethod(id, params) {
   const wanted = params.protocolVersion
+  protocol = SUPPORTED.includes(wanted) ? wanted : SUPPORTED[0]
   reply(id, {
-    protocolVersion: SUPPORTED.includes(wanted) ? wanted : SUPPORTED[0],
+    protocolVersion: protocol,
     capabilities: { tools: {}, resources: { subscribe: true }, prompts: {} },
     serverInfo: { name: PKG.name, version: PKG.version },
     instructions: INSTRUCTIONS,
@@ -5309,6 +5354,7 @@ function promptMethod(id, method, params) {
 }
 
 const FAMILIES = [toolMethod, resourceMethod, promptMethod]
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 function handle(message) {
   const { id, method, params = {} } = message
@@ -5317,6 +5363,7 @@ function handle(message) {
     if (id !== undefined && pending.has(id)) pending.get(id)(message)
     return
   }
+  if (isRequest && !isObject(params)) return fail(id, INVALID_PARAMS, 'params must be an object')
   try {
     if (method === 'initialize') initializeMethod(id, params)
     else if (method === 'notifications/initialized') { if (handle.clientHasRoots) requestRoots() }
@@ -5334,11 +5381,36 @@ function requestRoots() {
   const id = `r${nextRequestId++}`
   pending.set(id, response => {
     pending.delete(id)
-    clientRoots = (response.result?.roots ?? [])
+    const roots = response.result?.roots
+    clientRoots = (Array.isArray(roots) ? roots : [])
       .map(root => { try { return fileURLToPath(root.uri) } catch { return undefined } })
       .filter(Boolean)
   })
   send({ id, method: 'roots/list' })
+}
+
+/** Handles one message; anything but an object is refused, not fatal. */
+function receive(message) {
+  if (!isObject(message)) return fail(null, INVALID_REQUEST, 'invalid request')
+  if (!refuseForeignSeat(message)) handle(message)
+}
+
+/** True for a message the server answers: it has an id and names a request method. */
+const wantsAnswer = message => isObject(message) && message.id !== undefined
+  && typeof message.method === 'string' && !message.method.startsWith('notifications/')
+
+/** Handles a batch: its answers go out together, as one array, when the last is ready. */
+function receiveBatch(messages) {
+  if (protocol !== BATCH_PROTOCOL || messages.length === 0) {
+    return fail(null, INVALID_REQUEST, 'invalid request')
+  }
+  const invalid = messages.filter(message => !isObject(message))
+    .map(() => ({ jsonrpc: '2.0', ...failure(null, INVALID_REQUEST, 'invalid request') }))
+  const waiting = new Set(messages.filter(wantsAnswer).map(message => message.id))
+  const batch = { waiting, answers: invalid }
+  for (const id of waiting) batches.set(id, batch)
+  if (waiting.size === 0 && invalid.length > 0) writeLine(invalid)
+  messages.filter(isObject).forEach(receive)
 }
 
 export function serve(input = process.stdin) {
@@ -5348,7 +5420,7 @@ export function serve(input = process.stdin) {
     buffer += chunk
     if (buffer.length > MAX_LINE && !buffer.includes('\n')) {
       buffer = ''
-      return fail(null, -32600, 'message too large')
+      return fail(null, INVALID_REQUEST, 'message too large')
     }
     let newline
     while ((newline = buffer.indexOf('\n')) !== -1) {
@@ -5362,7 +5434,8 @@ export function serve(input = process.stdin) {
         fail(null, -32700, 'parse error')
         continue
       }
-      if (!refuseForeignSeat(message)) handle(message)
+      if (Array.isArray(message)) receiveBatch(message)
+      else receive(message)
     }
   })
   input.on('end', () => process.exit(0))
