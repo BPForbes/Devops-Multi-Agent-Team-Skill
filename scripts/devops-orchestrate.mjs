@@ -1392,9 +1392,9 @@ const WORDS = {
       if (current !== null && (current.state !== 'steering' || !input.replace)) {
         throw new Error(`a draft is already ${current.state}; pass replace while it is steering`)
       }
+      const ba = input.ba ?? readBoard(dest).project?.ba
       const drafted = draftAutopilot(map, {
-        title: input.title, tasks: input.tasks, weeks: input.weeks, ba: input.ba, mapStale,
-        waivers,
+        title: input.title, tasks: input.tasks, weeks: input.weeks, ba, mapStale, waivers,
       })
       const limit = input.sprintLimit === undefined ? {} : { sprintLimit: input.sprintLimit }
       const draft = { ...drafted, ...limit }
