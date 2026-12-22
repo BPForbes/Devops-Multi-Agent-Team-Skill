@@ -146,7 +146,10 @@ write tool of the server (read-only tools write nothing), so a long turn of
 work is not idle. The stop hook renews
 it too: each turn a seat ends (`Stop`, `SubagentStop`) marks it and records
 its tokens and active time in `.devops/effort.jsonl`. A seat that only
-reasons, with no call and no turn ending, is still not seen.
+reasons is covered by its open turn: `UserPromptSubmit` and `SubagentStart`
+open one, `Stop`, `SubagentStop`, `StopFailure` and `SessionEnd` close it.
+While a turn is open the seat may be silent for 12 ticks, not 3; the bound
+frees the clock from a turn that crashed or was interrupted.
 The clock only lists the seat, with the payload (`seat`, `kind`,
 `reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
 logs the fired seat, its team, its replacement (same role) and the work
