@@ -1,6 +1,6 @@
 // The sprint gates (orchestrator-design.md 16.31): pure rules, no file access.
 import { isAgentId, isTeamId } from './devops-ids.mjs'
-import { need } from './devops-store.mjs'
+import { filled, need } from './devops-store.mjs'
 
 /** The gates the client may waive for one team in one sprint (sprint-waive). */
 export const GATES = Object.freeze(['seats', 'meetings', 'sendback', 'mindmap'])
@@ -9,7 +9,6 @@ export const GATES = Object.freeze(['seats', 'meetings', 'sendback', 'mindmap'])
 export const NEXT_SPRINT = 'next'
 
 const TEAM_KEY = /^[A-Za-z0-9][\w./-]{0,99}$/
-const filled = text => typeof text === 'string' && text.trim() !== ''
 
 /** The seats every team that builds goals needs: its own, its judges' and the loop's BA. */
 export const REQUIRED_ROLES = Object.freeze([

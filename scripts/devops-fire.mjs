@@ -1,6 +1,8 @@
 // Fires a seat that did not do what the person said, on the Business Analyst's
 // payload, and hands its work to a replacement seat under a new hash.
-import { cleanText, isFired, need, normalizeBoard } from './devops-board.mjs'
+import {
+  LIVE_WORK_STATES, cleanText, isFired, need, normalizeBoard,
+} from './devops-board.mjs'
 import { seatEnv, subagentTypeOf, teammateName } from './devops-autopilot.mjs'
 import { roleOf, seatTeam, settleLoans } from './devops-duty.mjs'
 import { isAgentId, mintAgentId } from './devops-ids.mjs'
@@ -21,8 +23,6 @@ export const BREACHES = Object.freeze({
   partial: 'did only part of what the person said',
   'policy-over-order': 'put a rule or policy ahead of what the person said',
 })
-/** Work the replacement takes over: open rows and rows held for their team's BA. */
-const CARRIED = new Set(['assigned', 'accepted', 'held'])
 const MINT_TRIES = 16
 
 /** The refusal for a fired seat's call, or undefined when the caller was not fired. */
@@ -100,10 +100,10 @@ function succeedLead(board, { seat, led, loopBa }) {
   return { team: led, promoted: best?.seat, score: best?.score, rows: best?.rows }
 }
 
-/** Moves every carried row of `seat` to `replacement`; accepted work waits to be accepted again. */
+/** Moves the seat's open and held work to `replacement`; accepted work is accepted again. */
 function handOver(board, { seat, replacement, at }) {
   const rows = Object.entries(board.assignments)
-    .filter(([, row]) => row.agent === seat && CARRIED.has(row.state))
+    .filter(([, row]) => row.agent === seat && LIVE_WORK_STATES.has(row.state))
   for (const [, row] of rows) {
     row.agent = replacement
     row.reassigned = { from: seat, reason: FIRED, at }
