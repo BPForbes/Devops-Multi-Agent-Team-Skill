@@ -5,14 +5,14 @@ import {
   clientOverride, emptyRequests, installResult, leadDecision, mayInstall, pendingInstalls,
   requestPackage, scanPackage,
 } from './devops-package-requests.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 
 const CODER = 'agent-0a0a0a'
 const SECURITY = 'agent-0b0b0b'
 const LEAD = 'agent-0c0c0c'
 const GOAL = 'goal-3c9e41'
 const AT = '2026-12-14T10:00:00Z'
-let n = 0
-const mint = () => (++n).toString(16).padStart(6, '0')
+const mint = counterMint()
 
 function requested(state = emptyRequests(), name = 'zod') {
   return requestPackage(state, {

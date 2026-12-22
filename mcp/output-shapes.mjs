@@ -1,3 +1,5 @@
+import { isRecord } from '../scripts/devops-store.mjs'
+
 /**
  * S-48: the result format of each MCP tool. For a tool whose result is an
  * object, the keys it returns and the kind of each: `scalar` (a string, a
@@ -342,8 +344,6 @@ export const OUTPUT_SHAPES = Object.freeze({
 
 /** The tools whose result is a list or plain text, and the key it is wrapped under. */
 export const WRAPPED = Object.freeze({ list: 'items', text: 'text', other: 'value' })
-
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const SCALARS = Object.freeze(['string', 'number', 'boolean'])
 

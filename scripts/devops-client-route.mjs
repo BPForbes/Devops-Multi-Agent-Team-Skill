@@ -4,12 +4,12 @@
 import { mintId, need } from './devops-board.mjs'
 import { addDocument } from './devops-documents.mjs'
 import { isGoalId } from './devops-ids.mjs'
+import { filled } from './devops-store.mjs'
 import { addVisionNote } from './devops-vision.mjs'
 
 /** Where the BA looks, in order. */
 export const LOOKUP_ORDER = Object.freeze(['docs', 'leads', 'client'])
 
-const filled = text => typeof text === 'string' && text.trim() !== ''
 const messagesOf = board => board.clientMessages ?? {}
 
 /** Orchestration forwards the client's message to the BA; `goal` ties it to a goal. */

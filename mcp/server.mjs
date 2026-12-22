@@ -64,7 +64,9 @@ import {
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
-import { isActivity, waitsForMeeting } from '../scripts/devops-meeting-gate.mjs'
+import {
+  BOARD_WORD_TOOLS, isActivity, waitsForMeeting,
+} from '../scripts/devops-meeting-gate.mjs'
 import {
   addVisionNote, forwardDeadlock, raiseDeadlock, resolveDeadlock, stalledGoals, teamOfGoal,
 } from '../scripts/devops-vision.mjs'
@@ -207,10 +209,7 @@ const NEW_TOOLS = new Set([
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
   'project_digest', 'gitdiagram_read', 'fire_pending', 'memory_feedback_add',
   'memory_override_record', 'clock_status', 'clock_advance', 'clock_report', 'meeting_brief',
-  'board_story_enter', 'board_story_import', 'board_story_plan', 'board_story_issue',
-  'board_story_resource', 'board_story_criterion',
-  'idea_raise', 'idea_lead_decide', 'idea_ba_decide', 'client_message', 'client_message_step',
-  'staffing_plan',
+  ...BOARD_WORD_TOOLS,
 ])
 
 /** The thread `commentOn` opened, with the topic and item the caller named. */

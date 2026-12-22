@@ -4,13 +4,12 @@
 import path from 'node:path'
 
 import { mintId } from './devops-board.mjs'
-import { need } from './devops-store.mjs'
+import { need, filled } from './devops-store.mjs'
 
 export const PACKAGE_REQUESTS_FILE = path.join('.devops', 'package-requests.json')
 
 export const emptyRequests = () => ({ requests: {} })
 
-const filled = text => typeof text === 'string' && text.trim() !== ''
 const SCAN_VERDICTS = ['clear', 'flagged']
 const LEAD_DECISIONS = ['needed', 'not-needed']
 const INSTALL_RESULTS = ['started', 'installed', 'failed']
