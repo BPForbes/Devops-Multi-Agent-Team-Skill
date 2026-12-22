@@ -11,7 +11,7 @@ import {
 import {
   CLOCK_CONFIG, CLOCK_FILE, JOINT, advance, clockView, closeItem, dueMeetings,
   earlyHoldRefusal, initialClock, itemView, join, leave, markHeld, meetingsOf, touch,
-  normalizeClock, positionOf, report, takesSeat, ticksForPoints, waive,
+  normalizeClock, positionOf, report, setTurn, takesSeat, ticksForPoints, waive,
 } from './devops-clock.mjs'
 import { meetingBrief } from './devops-brief.mjs'
 import {
@@ -96,6 +96,7 @@ import { migrateScriptsModule } from './devops-research.mjs'
 import {
   bookingScope, dueFor, leadSeatsOf, scheduleOf, showRow,
 } from './devops-schedule-load.mjs'
+import { keptWhileUnchanged } from './devops-schedule-cache.mjs'
 import {
   bookMeeting, holdBooked, notesFor, recordForward, recordSkip,
 } from './devops-schedule.mjs'
@@ -288,6 +289,25 @@ function scheduleRows(dest, state) {
   return scheduleOf(state, { board, teams, rowsOf })
 }
 
+/**
+ * What schedule-due looks up: the clock and its schedule rows, the same
+ * objects until a state file they came from changes (S-08), so the rows'
+ * index is reused too.
+ */
+export const dueState = dest => keptWhileUnchanged(dest, rel => fileOf(dest, rel), read => {
+  const board = normalizeBoard(read(BOARD_FILE) ?? emptyBoard())
+  const clock = normalizeClock(read(CLOCK_FILE) ?? initialClock())
+  const teams = clockTeams(board, positionOf(clock.now).sprint)
+  const rowsOf = team => read(teamRel(team))?.members
+  return { clock, rows: scheduleOf(clock, { board, teams, rowsOf }), notes: new Map() }
+})
+
+/** The notes forwarded to `seat`, found once per seat for one due state. */
+function keptNotes({ clock, rows, notes }, seat) {
+  if (!notes.has(seat)) notes.set(seat, notesFor(clock, rows, seat))
+  return notes.get(seat)
+}
+
 /** The open board sprint `team` is allocated to (any open one for the joint review). */
 function boardSprintOf(board, team) {
   const open = Object.entries(board.allocations ?? {})
@@ -326,6 +346,12 @@ export function clockTouch(dest, seat) {
   if (touch(stored, seat).agents[seat].active === stored.agents[seat]?.active) return
   changeFile(dest, CLOCK_FILE, initialClock(),
     current => ({ value: touch(normalizeClock(current), seat) }))
+}
+
+/** Records a seat's turn opening or closing (see setTurn), once a clock exists. */
+export function clockTurn(dest, seat, turn) {
+  if (storedClock(dest) === undefined) return
+  clockChange(dest, current => ({ value: setTurn(current, seat, turn) }))
 }
 
 /**
@@ -511,9 +537,12 @@ export const ledgerChange = (dest, change) => stateChange(
 )
 
 /** A team's own board file. */
-export const teamFile = (dest, team) => {
+export const teamFile = (dest, team) => fileOf(dest, teamRel(team))
+
+/** A team file's path inside the project. */
+function teamRel(team) {
   need(/^team-[0-9a-f]{6}$/.test(team ?? ''), 'team must look like team-<hex>')
-  return fileOf(dest, path.join(TEAM_DIR, `${team}.json`))
+  return path.join(TEAM_DIR, `${team}.json`)
 }
 
 /** One team-board change: `change` returns { board, error }; an error is thrown. */
@@ -1180,14 +1209,14 @@ const WORDS = {
   },
   // What the seat attends now, the notes it still owes and those sent to it.
   'schedule-due'({ dest, input }) {
-    const clock = readClock(dest)
-    const rows = scheduleRows(dest, clock)
-    const due = dueFor(rows, input.caller, clock.now)
-    const notes = notesFor(clock, rows, input.caller)
-    return {
+    const state = dueState(dest)
+    const due = dueFor(state.rows, input.caller, state.clock.now)
+    const notes = keptNotes(state, input.caller)
+    // A copy: a caller cannot change the kept rows.
+    return structuredClone({
       attend: due.attend.map(showRow), forward: due.forward.map(showRow),
       ...(notes.length === 0 ? {} : { notes }),
-    }
+    })
   },
   // An attendee skips a meeting: stores the `skipped` fact.
   'schedule-skip'({ dest, input }) {

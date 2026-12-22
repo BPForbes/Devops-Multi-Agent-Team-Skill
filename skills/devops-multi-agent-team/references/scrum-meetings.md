@@ -204,7 +204,10 @@ write tool of the server (read-only tools write nothing), so a long turn of
 work is not idle. The stop hook renews
 it too: each turn a seat ends (`Stop`, `SubagentStop`) marks it and records
 its tokens and active time in `.devops/effort.jsonl`. A seat that only
-reasons, with no call and no turn ending, is still not seen.
+reasons is covered by its open turn: `UserPromptSubmit` and `SubagentStart`
+open one, `Stop`, `SubagentStop`, `StopFailure` and `SessionEnd` close it.
+While a turn is open the seat may be silent for 12 ticks, not 3; the bound
+frees the clock from a turn that crashed or was interrupted.
 The clock only lists the seat, with the payload (`seat`, `kind`,
 `reason`, `order`); the BA sends it with `seat_fire`, and the dashboard
 logs the fired seat, its team, its replacement (same role) and the work
@@ -285,12 +288,14 @@ never required, never due, takes no clock time, blocks no booking by a clash,
 cannot hold the meeting and is never recorded as attended. A helper must be a
 seat of another team and never a seat of the booking teams.
 
-**Fast lookups (S-08).** The schedule is indexed once per call: per seat,
-its meetings sorted by start with each prefix's latest end, and the notes it
-still has to forward. The index is kept for the rows and tick it was built
-from, so further lookups do not rebuild it. The double-booking
-check and `schedule_due` are then binary searches, O(log k) for a seat's k
-meetings; on 600 random bookings they accept and refuse exactly as a full
+**Fast lookups (S-08).** The schedule is indexed per seat: its meetings
+sorted by start with each prefix's latest end, and the notes it still has to
+forward. A running server keeps the rows and index for `schedule_due` while
+the board, clock and team files they came from are byte for byte the same,
+so a write by any process rebuilds them. A repeat lookup costs that
+comparison (linear in those files' size) and a binary search. The
+double-booking check indexes once per booking. Both are O(log k) once built,
+for a seat's k meetings; on 600 random bookings they accept and refuse exactly as a full
 scan does.
 
 ## Daily Scrum: stress, strain and reallocation

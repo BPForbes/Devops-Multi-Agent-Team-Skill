@@ -1,5 +1,5 @@
 {
-  "description": "The DevOps mod, the agent-team hooks that keep a teammate from closing work the board would refuse, the stop hooks that record each seat's effort, and a tool hook that keeps a working seat's clock lease.",
+  "description": "The DevOps mod, the agent-team hooks that keep a teammate from closing work the board would refuse, the stop hooks that record each seat's effort, and turn and tool hooks that keep a working or thinking seat's clock lease.",
   "modules": ["./register.ts"],
   "hooks": {
     "TaskCreated": [
@@ -13,6 +13,18 @@
     ],
     "PostToolUse": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" alive" }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" turn" }] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" turn" }] }
+    ],
+    "StopFailure": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" turn" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" turn" }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/devops-effort.mjs\" hook" }] }

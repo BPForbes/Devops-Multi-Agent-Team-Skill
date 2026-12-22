@@ -1105,8 +1105,11 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
   assert.deepEqual([story.parent, story.kind, story.state], [epic.id, 'virtual', 'entered'])
   const coder = await callAs(dest, SEAT.coder, 'board_story_enter', { title: 'Mine' })
   assert.equal(coder.isError, true, 'a coder does not enter stories')
+  // Unsized imported and planned stories go elsewhere: Slugs stays sized.
+  const other = await json(SEAT.ba, 'board_story_enter', { title: 'Other', level: 'epic' })
   const imported = await json(SEAT.ba, 'board_story_import', {
-    issues: [{ service: 'github', id: '#71', title: 'Circle back', status: 'open' }],
+    issues: [{ service: 'github', id: '#71', title: 'Circle back', status: 'open',
+      parent: other.id }],
   })
   assert.equal(imported.entered.length, 1)
   const again = await json(SEAT.ba, 'board_story_import', {
@@ -1114,7 +1117,9 @@ test('a story is entered, sized, checked by QA and shown to the BA through the t
   })
   assert.equal(again.changed.length, 1)
   assert.match(again.changed[0].what, /status/)
-  const planned = await json(SEAT.ba, 'board_story_plan', {})
+  const bare = await callAs(dest, SEAT.ba, 'board_story_plan', {})
+  assert.match(bare.text, /needs an epic/)
+  const planned = await json(SEAT.ba, 'board_story_plan', { parent: other.id })
   assert.ok(planned.made.length >= 1, 'the other goals get a virtual story each')
   const unknown = await callAs(dest, SEAT.lead, 'board_story_resource',
     { team: TEAM, id: story.id, hash: 'ffffffffffff', why: 'the slug rules' })
@@ -1230,8 +1235,9 @@ test('S-39, S-36: the tools hold work on a held story and record the BA check', 
   const { dest } = makeProject()
   setStrictness(dest, { dimension: 'stories', level: '80' })
   const run = (seat, name, args) => callAs(dest, seat, name, args)
+  const epic = await run(SEAT.ba, 'board_story_enter', { title: 'E', level: 'epic' })
   const entered = await run(SEAT.ba, 'board_story_enter',
-    { title: 'Strict', goal: GOAL, criteria: ['one'] })
+    { title: 'Strict', goal: GOAL, criteria: ['one'], parent: JSON.parse(epic.text).id })
   assert.equal(entered.isError, false, entered.text)
   const { id } = JSON.parse(entered.text)
   const given = await run(ORCHESTRATION, 'work_assign',
