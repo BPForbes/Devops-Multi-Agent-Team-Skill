@@ -784,7 +784,11 @@ const chainRuns = (runs: string[][]) => runs
   .filter(argv => argv.some(a => a.endsWith('devops-chain.mjs')))
   .map(argv => wordArgs(argv))
 
-const PERSON = { command: 'devops', origin: { kind: 'composer' } }
+/** A command typed by the person, as the CLI reports it. */
+const PERSON = {
+  command: 'devops', origin: { kind: 'composer' },
+  presentation: { isFullscreen: false, columns: 100 },
+} as const
 const REPORT = 'report-abcabc'
 
 test('the person\'s push-ok, merge-ok or done naming reports approves them', async ($, on) => {
