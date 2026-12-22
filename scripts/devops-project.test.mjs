@@ -5,6 +5,7 @@ import { isAgentId, isTeamId } from './devops-ids.mjs'
 import {
   addStanding, codeParts, setBudgets, standingCarry, standingTeamIds,
 } from './devops-project.mjs'
+import { capacityRecord } from './math-engine/capacity.mjs'
 import { counterMint } from './devops-test-tmp.mjs'
 
 const mapOf = sizes => ({
@@ -73,4 +74,19 @@ test('a budget that is not a number above 0 is refused', () => {
   for (const perSeat of [0, -1, Number.NaN, 'ten']) {
     assert.throws(() => setBudgets(board, { perSeat }), /a number above 0/)
   }
+})
+
+const SEATS = [{ agent: 'agent-000001', role: 'lead' }, { agent: 'agent-000002', role: 'coder' }]
+
+test('a budget ceiling lowers what a capacity meeting plans', () => {
+  const record = capacityRecord({ seats: SEATS, ceiling: 10 })
+  assert.equal(record.plan_points, 20)
+  assert.equal(record.plan_against, 'budget')
+  assert.equal(record.capacity_points, 0.8 * (268 + 272) / 8)
+})
+
+test('without a ceiling, or with a high one, the capacity record is unchanged', () => {
+  const plain = capacityRecord({ seats: SEATS })
+  assert.deepEqual(capacityRecord({ seats: SEATS, ceiling: 500 }), plain)
+  assert.equal(plain.plan_against, 'capacity')
 })
