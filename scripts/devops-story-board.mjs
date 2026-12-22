@@ -239,16 +239,25 @@ export function needCounterpart(board, work) {
 const isQa = (board, by) => board.seatRoles?.[by]?.current === 'qa'
 
 /**
- * QA's check of one acceptance criterion, by its number from 1. A failed
- * criterion needs a note and sends the entry back with the criterion named.
+ * The criterion a check names, once the check says ok or not and a failed one
+ * carries its note. Undefined for a story the board does not hold.
  */
-export function checkCriterion(board, { id, criterion, ok, note = '', by, at }) {
-  need(isQa(board, by), 'only a seat acting as QA checks a story against its criteria')
+function heldCriterion(board, { id, criterion, ok, note }) {
   need(typeof ok === 'boolean', 'a criterion check says ok: true or false')
   need(ok || note.trim() !== '', 'a failed criterion needs a note')
   const story = storiesOf(board)[id]
   const held = story?.criteria[criterion - 1]
   need(story === undefined || held !== undefined, `story ${id} has no criterion ${criterion}`)
+  return held
+}
+
+/**
+ * QA's check of one acceptance criterion, by its number from 1. A failed
+ * criterion needs a note and sends the entry back with the criterion named.
+ */
+export function checkCriterion(board, { id, criterion, ok, note = '', by, at }) {
+  need(isQa(board, by), 'only a seat acting as QA checks a story against its criteria')
+  const held = heldCriterion(board, { id, criterion, ok, note })
   const next = changed(board, id, target => {
     target.criteria[criterion - 1].check = { ok, note: note.trim(), by, at }
   })
@@ -263,11 +272,7 @@ export function checkCriterion(board, { id, criterion, ok, note = '', by, at }) 
  */
 export function baCheckCriterion(board, { id, criterion, ok, note = '', by, ba, at }) {
   need(by !== undefined && by === ba, 'only the Business Analyst records the BA check')
-  need(typeof ok === 'boolean', 'a criterion check says ok: true or false')
-  need(ok || note.trim() !== '', 'a failed criterion needs a note')
-  const story = storiesOf(board)[id]
-  const held = story?.criteria[criterion - 1]
-  need(story === undefined || held !== undefined, `story ${id} has no criterion ${criterion}`)
+  heldCriterion(board, { id, criterion, ok, note })
   const next = changed(board, id, target => {
     target.criteria[criterion - 1].ba = { ok, note: note.trim(), by, at }
   })

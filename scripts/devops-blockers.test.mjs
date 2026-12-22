@@ -6,12 +6,12 @@ import {
   passBlocker, raisedOnGoal, raiseBlockers, markClientConcern, parkBlocker, answerParked,
   isDemanding, sameDayRaise, teamBlockers,
 } from './devops-blockers.mjs'
+import { counterMint } from './devops-test-tmp.mjs'
 
 const SEAT = 'agent-0a0a0a'
 const OTHER = 'agent-0b0b0b'
 const AT = '2026-12-14T10:00:00Z'
-let n = 0
-const mint = () => (++n).toString(16).padStart(6, '0')
+const mint = counterMint()
 const noted = (state = emptyBlockers(), item = 'work-000001') =>
   noteBlocker(state, { item, by: SEAT, reason: 'the API key is missing', at: AT, mint })
 

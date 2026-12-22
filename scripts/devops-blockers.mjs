@@ -4,13 +4,12 @@ import path from 'node:path'
 
 import { mintId } from './devops-board.mjs'
 import { askedIn, fitsLimit } from './devops-client-asks.mjs'
-import { need } from './devops-store.mjs'
+import { filled, need } from './devops-store.mjs'
 
 export const BLOCKERS_FILE = path.join('.devops', 'blockers.json')
 
 export const emptyBlockers = () => ({ blockers: {} })
 
-const filled = text => typeof text === 'string' && text.trim() !== ''
 const OPEN = new Set(['noted', 'raised', 'parked'])
 
 /** The open blocker on `item`, if any. */
