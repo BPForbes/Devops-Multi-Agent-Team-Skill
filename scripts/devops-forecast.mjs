@@ -4,21 +4,19 @@
 import { humanMinutesFromPoints, observedRatio } from './devops-effort.mjs'
 import {
   COMMIT_CONFIDENCE, ITEMS_NEEDED, budgetAt, geometricMean, pert, refineGain,
-  seatSprintPoints, sensitivityOf, simulate, splitBuffer,
+  seatSprintPoints, sensitivityOf, simulate, splitBuffer, roundTo,
 } from './math-engine/index.mjs'
 
-const HUNDREDTHS = 100
 const TENTHS = 10
 const PERCENT = 100
 
-/** `value` to two decimals, and a share as a percent to one. */
-export const hundredths = value => Math.round(value * HUNDREDTHS) / HUNDREDTHS
+/** A share as a percent, to one decimal. */
 export const percentOf = share => Math.round(share * PERCENT * TENTHS) / TENTHS
 
 /** TE and sigma of a range, to two decimals. */
 export function spreadFigures({ low, likely, high }) {
   const { te, sigma } = pert(low, likely, high)
-  return { te: hundredths(te), sigma: hundredths(sigma) }
+  return { te: roundTo(te), sigma: roundTo(sigma) }
 }
 
 /**
@@ -31,9 +29,9 @@ export function refineFirst(sized) {
     const { cut_high: high, cut_likely: likely, first } = refineGain(range)
     const slope = sensitivityOf(range, budgetAt(range, COMMIT_CONFIDENCE))
     return {
-      goal, ...spreadFigures(range), gain_high: hundredths(high),
-      gain_likely: hundredths(likely), narrow_first: first,
-      per_point: { high: hundredths(-slope.high), likely: hundredths(-slope.likely) },
+      goal, ...spreadFigures(range), gain_high: roundTo(high),
+      gain_likely: roundTo(likely), narrow_first: first,
+      per_point: { high: roundTo(-slope.high), likely: roundTo(-slope.likely) },
     }
   }).sort((a, b) => b.sigma - a.sigma || a.goal.localeCompare(b.goal))
 }
@@ -45,9 +43,9 @@ export function bufferPlan(sized) {
     sized.map(({ goal, range }) => ({ id: goal, ...range })), COMMIT_CONFIDENCE,
   )
   return {
-    total: hundredths(total),
+    total: roundTo(total),
     goals: items.map(({ id, buffer, budget }) => ({
-      goal: id, buffer: hundredths(buffer), budget: hundredths(budget),
+      goal: id, buffer: roundTo(buffer), budget: roundTo(budget),
     })),
   }
 }
@@ -91,7 +89,7 @@ export function effortByJob(board, records) {
     if (ratio > 0) byJob.set(row.job, [...(byJob.get(row.job) ?? []), ratio])
   }
   return Object.fromEntries([...byJob].map(([job, ratios]) => [job, {
-    value: hundredths(geometricMean(ratios)), have: ratios.length, needs: ITEMS_NEEDED,
+    value: roundTo(geometricMean(ratios)), have: ratios.length, needs: ITEMS_NEEDED,
     source: ratios.length >= ITEMS_NEEDED ? 'measured' : 'placeholder',
   }]))
 }

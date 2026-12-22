@@ -61,6 +61,17 @@ function teamBoard(team, lead, member) {
   }).board
 }
 
+/** Puts one sent research hand-off to the other team on the board. */
+function sentHandoff(board, id) {
+  const payload = {
+    kind: 'research-to-coder', item: ITEM, goal: GOAL,
+    from: { job: 'researcher', agent: SENDER, team: TEAM },
+    to: { job: 'coder', agent: RECEIVER, team: TO },
+    reason: 'needs the other team',
+  }
+  board.handoffs = { [id]: { state: 'sent', payload } }
+}
+
 test('a cross-team hand-off reuses an existing kind and needs a reason', () => {
   const payload = pass()
   assert.equal(isCrossTeam(payload), true)
@@ -135,17 +146,7 @@ test('the sender chance counts the receiver estimate as one more commitChance it
   const own = { low: 2, likely: 3, high: 5 }
   const extra = { low: 3, likely: 5, high: 8 }
   const before = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
-  board.handoffs = {
-    'handoff-cccccc': {
-      state: 'sent',
-      payload: {
-        kind: 'research-to-coder', item: ITEM, goal: GOAL,
-        from: { job: 'researcher', agent: SENDER, team: TEAM },
-        to: { job: 'coder', agent: RECEIVER, team: TO },
-        reason: 'needs the other team',
-      },
-    },
-  }
+  sentHandoff(board, 'handoff-cccccc')
   board.assignments.w1 = {
     goal: GOAL, item: ITEM, team: TO, state: 'accepted',
     budget: { unit: 'points', ...extra },
@@ -162,17 +163,7 @@ test('the sender chance counts the receiver estimate as one more commitChance it
 
 test('a stored work.estimate on the board is accepted for the receiver item', () => {
   const { board, sprint } = chanceBoard()
-  board.handoffs = {
-    'handoff-dddddd': {
-      state: 'sent',
-      payload: {
-        kind: 'research-to-coder', item: ITEM, goal: GOAL,
-        from: { job: 'researcher', agent: SENDER, team: TEAM },
-        to: { job: 'coder', agent: RECEIVER, team: TO },
-        reason: 'needs the other team',
-      },
-    },
-  }
+  sentHandoff(board, 'handoff-dddddd')
   const without = meetingBrief(board, { kind: 'daily', sprint, team: TEAM }).chance_to_finish
   board.assignments.w1 = {
     goal: GOAL, item: ITEM, team: TO, state: 'accepted',
@@ -192,17 +183,7 @@ test('shared seats use pA times pB as the upper bound on both teams finishing', 
     kind: 'capacity', state: 'held', sprint, team: TO,
     record: { raw_points: 6, plan_points: 6, sigma_c: 0 },
   }
-  board.handoffs = {
-    'handoff-ffffff': {
-      state: 'sent',
-      payload: {
-        kind: 'research-to-coder', item: ITEM, goal: GOAL,
-        from: { job: 'researcher', agent: SENDER, team: TEAM },
-        to: { job: 'coder', agent: RECEIVER, team: TO },
-        reason: 'needs the other team',
-      },
-    },
-  }
+  sentHandoff(board, 'handoff-ffffff')
   board.assignments.w0.agent = SENDER
   board.assignments.w1 = {
     goal: GOAL, item: ITEM, team: TO, agent: SENDER, state: 'accepted',

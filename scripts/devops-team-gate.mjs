@@ -8,11 +8,13 @@ import { teamPlan } from './devops-autopilot.mjs'
 import { normalizeBoard } from './devops-board.mjs'
 import { dutyPlan, seatFor } from './devops-duty.mjs'
 import { liveLends } from './devops-loans.mjs'
-import { isMain } from './devops-main.mjs'
+import { isMain, parseInput } from './devops-main.mjs'
 import { readBoard, readLoop, teamsEnabled } from './devops-orchestrate.mjs'
 import { progressOf } from './devops-progress.mjs'
 import { doneRefusal } from './devops-scrum.mjs'
 import { knownSeats } from './devops-seats.mjs'
+
+export { parseInput }
 
 /** The exit code that keeps the task open, rolls it back or keeps the teammate working. */
 const BLOCK = 2
@@ -22,16 +24,6 @@ const TEAMMATE_RE = /^([a-z][a-z-]*)-([0-9a-f]{6})$/
 const TEAM_TEAMMATE_RE = /^team-([0-9a-f]{6})$/
 const TASK_FIELDS = ['task_subject', 'task_description', 'task_id', 'subject', 'description']
 const DONE_STATES = new Set(['accepted', 'done'])
-
-/** The hook input as an object, or undefined when it is not one. */
-export function parseInput(text) {
-  try {
-    const value = JSON.parse(text)
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
-  } catch {
-    return undefined
-  }
-}
 
 /** The first goal and work ids the task's own fields name, flat or under `task`. */
 export function idsOf(input) {

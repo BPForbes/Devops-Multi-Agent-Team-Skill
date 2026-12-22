@@ -430,14 +430,17 @@ test('a circle back with needs is routed by Orchestration to a seat in that job'
   assert.match(bad.text, /not a team job/)
 })
 
+/** A coder's signed request for review, with any field replaced. */
+const reviewPayload = (overrides = {}) => makeHandoff('coder-to-review', {
+  review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
+  item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
+  toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review',
+  created: '2026-11-23T10:00:00Z', ...overrides,
+})
+
 test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
   const { dest } = makeProject()
-  const review = tree => makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
-    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
-    toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review',
-    created: '2026-11-23T10:00:00Z', tree,
-  })
+  const review = tree => reviewPayload({ tree })
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
     const send = tree => c.call('handoff_send', { dest, caller: SEAT.coder, payload: review(tree) })
     const bad = await send('not-a-tree')
@@ -477,12 +480,7 @@ test('a server bound as orchestration may assign work to another seat', async ()
 
 test('a server bound as orchestration routes a handoff to another seat', async () => {
   const { dest } = makeProject()
-  const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
-    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
-    toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review',
-    created: '2026-11-23T10:00:00Z',
-  })
+  const payload = reviewPayload()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
     const sent = await c.call('handoff_send', { dest, caller: SEAT.coder, payload })
     assert.equal(sent.isError, false, sent.text)
@@ -643,11 +641,7 @@ test('a newer undecided review request stops QA, Security and the pending status
   const created = '2026-11-23T10:00:00Z'
   const request = () => callAs(dest, SEAT.coder, 'handoff_send', {
     caller: SEAT.coder,
-    payload: makeHandoff('coder-to-review', {
-      review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item, goal: GOAL,
-      signedBy: SEAT.coder, fromAgent: SEAT.coder,
-      fromTeam: TEAM, toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review', created,
-    }),
+    payload: reviewPayload({ item, created }),
   })
   const approve = id => callAs(dest, SEAT.lead, 'handoff_lead_decide', {
     caller: SEAT.lead, id, decision: 'approve',
@@ -704,12 +698,7 @@ test('an author-lead is refused; Orchestration lends a seat that decides and sig
   })
   assert.equal(opened.isError, false, opened.text)
   patchGoal(dest, GOAL, { author_agents: [SEAT.lead, SEAT.coder3] })
-  const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
-    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
-    toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review',
-    created: '2026-11-23T10:00:00Z',
-  })
+  const payload = reviewPayload()
   await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
   const id = Object.keys(readBoard(dest).handoffs).find(key =>
     readBoard(dest).handoffs[key].payload.kind === 'coder-to-review')
@@ -890,11 +879,9 @@ test('a seat lent for one goal cannot act on another; only Orchestration lends',
   const lent = await callAs(dest, ORCHESTRATION, 'duty_run', { signer: GOAL, lend: SEAT.idle })
   assert.equal(lent.isError, false, lent.text)
   patchGoal(dest, GOAL_B, { author_agents: [SEAT.lead], state: 'security', signoffs: [] })
-  const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e42', goal: GOAL_B,
-    signedBy: SEAT.coder3,
-    fromAgent: SEAT.coder3, fromTeam: TEAM, toAgent: '', toTeam: 'team-b9b9b9',
-    reason: 'ready for review', created: '2026-11-23T10:00:00Z',
+  const payload = reviewPayload({
+    item: 'item-3c9e42', goal: GOAL_B,
+    signedBy: SEAT.coder3, fromAgent: SEAT.coder3,
   })
   await callAs(dest, SEAT.coder3, 'handoff_send', { caller: SEAT.coder3, payload })
   const id = Object.keys(readBoard(dest).handoffs).find(key =>
@@ -911,12 +898,7 @@ test('a seat lent for one goal cannot act on another; only Orchestration lends',
 
 test('an outside seat may not decide a review request for the sending team', async () => {
   const { dest } = makeProject()
-  const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
-    item: 'item-3c9e41', goal: GOAL, signedBy: SEAT.coder, fromAgent: SEAT.coder, fromTeam: TEAM,
-    toAgent: '', toTeam: 'team-b9b9b9', reason: 'ready for review',
-    created: '2026-11-23T10:00:00Z',
-  })
+  const payload = reviewPayload()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.coder }, async ({ c }) => {
     await c.call('handoff_send', { dest, caller: SEAT.coder, payload })
   })
@@ -1056,12 +1038,7 @@ test('a thread opened and a thread reply renew the lease through the server', as
 
 test('a hand-off sent by a seat renews its lease through the server', async () => {
   const dest = await clockedProject()
-  const payload = makeHandoff('coder-to-review', {
-    review: REVIEW_FIXTURE, artifacts: ARTIFACTS, item: 'item-3c9e41', goal: GOAL,
-    signedBy: SEAT.coder,
-    fromAgent: SEAT.coder, fromTeam: TEAM, toAgent: SEAT.reviewer, toTeam: 'team-b9b9b9',
-    reason: 'ready for review', created: '2026-11-23T10:00:00Z',
-  })
+  const payload = reviewPayload({ toAgent: SEAT.reviewer })
   assert.equal(activeOf(dest, SEAT.coder), undefined)
   const sent = await callAs(dest, SEAT.coder, 'handoff_send', { caller: SEAT.coder, payload })
   assert.equal(sent.isError, false, sent.text)
