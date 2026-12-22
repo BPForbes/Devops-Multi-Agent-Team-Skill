@@ -14,7 +14,8 @@ export const CHANGES_FILE = path.join(
   'devops-skill', 'thoughts', 'non-final', 'seat-changes.jsonl')
 const OWNER_ONLY = 0o600
 
-const digest = file => {
+/** The hash of the file as it is now; empty when there is none. */
+export const digest = file => {
   try {
     return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
   } catch (error) {
@@ -49,15 +50,18 @@ function known() {
   return { by, how, what, goal, work }
 }
 
-/** Appends the record of the change that left `boardFile` as it now is. */
-export function recordChange(dest, boardFile, { now = new Date() } = {}) {
+/**
+ * Appends the record of the change that left `boardFile` as it now is. `before`
+ * is its hash as the change found it, so an edit made between calls stays seen.
+ */
+export function recordChange(dest, boardFile, { before, now = new Date() }) {
   const key = sealKey(dest)
   if (key === undefined) return
   const file = projectPath(dest, CHANGES_FILE)
   const lines = linesOf(file)
   const record = {
     seq: lines.length + 1, at: now.toISOString(), ...known(),
-    board: digest(boardFile), prev: parsed(lines.at(-1) ?? '{}').sig ?? '',
+    before, board: digest(boardFile), prev: parsed(lines.at(-1) ?? '{}').sig ?? '',
   }
   const text = JSON.stringify(record)
   const signed = `${text.slice(0, -1)},"sig":"${sign(key, text)}"}\n`
@@ -76,12 +80,20 @@ function broken(records, key) {
   return undefined
 }
 
+/** The first record whose change found a board no record had left. */
+function edited(records) {
+  const at = records.findIndex((record, index) =>
+    index > 0 && record.before !== records[index - 1].board)
+  return at === -1 ? undefined
+    : `the board changed outside a recorded call before record ${at + 1}`
+}
+
 /** Whether the records verify and the board is the one the last record saw. */
 export function auditChanges(dest, boardFile) {
   const key = sealKey(dest)
   const records = linesOf(projectPath(dest, CHANGES_FILE)).map(parsed)
   if (key === undefined) return { ok: records.length === 0, records: records.length }
-  const failed = broken(records, key)
+  const failed = broken(records, key) ?? edited(records)
     ?? (records.length > 0 && records.at(-1).board !== digest(boardFile)
       ? 'the board changed outside a recorded call' : undefined)
   return { ok: failed === undefined, records: records.length,
