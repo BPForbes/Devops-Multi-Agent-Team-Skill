@@ -25,6 +25,10 @@ function holdPlanning(dest, id) {
   })
 }
 
+/** The person waives every meeting that is due now. */
+const waiveDue = dest =>
+  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+
 const WORKING = [SEAT.coder, SEAT.coder2, SEAT.coder3, SEAT.qa, SEAT.reviewer, SEAT.security]
 
 test('clock shows day 1 tick 1, both plannings due, and every seat with open work', () => {
@@ -55,7 +59,7 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
   started(dest)
   refuses(() => call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 }),
     /meeting is due/)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   refuses(() => call(dest, 'clock-report', SEAT.coder2, { work: work.main, ticks: 2 }),
     /not to you/)
   refuses(() => call(dest, 'clock-report', SEAT.coder, { work: work.main, points: 0.1 }),
@@ -67,7 +71,7 @@ test('a seat reports only on its own work, and not while a meeting is due', () =
 
 test('lockstep: the clock waits on every working seat; a slow seat comes back delayed', () => {
   const { dest, work } = makeProject()
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   for (const seat of WORKING.slice(1)) call(dest, 'clock-report', seat, { idle: true, ticks: 3 })
   call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 2 })
   const held = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 3 })
@@ -100,12 +104,7 @@ test('the person waives, joins and leaves; these words are theirs alone', () => 
 test('a lead holding the board meeting marks the clock meeting held', () => {
   const { dest } = makeProject()
   started(dest)
-  boardChange(dest, board => {
-    board.meetings = { ...board.meetings, 'meeting-c10c00': {
-      kind: 'planning', team: TEAM, lead: SEAT.lead, state: 'held',
-    } }
-    return { board }
-  })
+  holdPlanning(dest, 'meeting-c10c00')
   const marked = clockMeetingHeld(dest, 'meeting-c10c00')
   assert.equal(marked, 's1-d1t1-planning-team-000001')
   const due = call(dest, 'clock', SEAT.coder).due.map(m => m.id)
@@ -118,7 +117,7 @@ test('new work waits for a due meeting only once the clock has been started', ()
   assert.equal(clockMeetingRefusal(dest), undefined, 'a project without a clock is not gated')
   call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
   assert.match(clockMeetingRefusal(dest), /meeting is due .*clock-waive due REASON/)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   assert.equal(clockMeetingRefusal(dest), undefined)
 })
 
@@ -176,7 +175,7 @@ test('the final retro closing its sprint still marks its clock meeting', () => {
 test('a sprint allocated after day 1 tick 1 waits for the next virtual sprint', () => {
   const { dest } = makeProject()
   started(dest)
-  personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
+  waiveDue(dest)
   boardChange(dest, board => {
     for (const row of Object.values(board.sprints)) row.status = 'closed'
     return { board }
@@ -230,4 +229,25 @@ test('the retros that close a sprint keep its calendar: their ticks pass, then r
   assert.equal(rolled.moved, rest, 'it stops at the new sprint\'s first meeting')
   assert.equal(rolled.stop.kind, 'meeting')
   assert.deepEqual(rolled.stop.meetings, ['s2-d1t1-planning-team-c10c06'])
+})
+
+// S-04: the rollover notes every open item on the board, reported or not.
+test('the rollover carries open work never reported, and none closed with no done report', () => {
+  const { dest, work } = makeProject()
+  started(dest)
+  clockAt(dest, { sprint: 1, day: 10, tick: 32 })
+  call(dest, 'clock-report', SEAT.coder, { work: work.main, ticks: 1 })
+  boardChange(dest, board => {
+    Object.assign(board.assignments[work.main], { state: 'done' })
+    return { board }
+  })
+  const open = Object.entries(readBoard(dest).assignments)
+    .filter(([, row]) => row.state === 'assigned' || row.state === 'accepted')
+  for (const seat of WORKING) call(dest, 'clock-report', seat, { idle: true, ticks: 1 })
+  const out = call(dest, 'clock-advance', ORCHESTRATION, { ticks: 1 })
+  assert.equal(out.moved, 1)
+  assert.ok(open.length > 0)
+  assert.deepEqual(out.carry.map(i => i.work).sort(), open.map(([id]) => id).sort())
+  assert.ok(out.carry.every(i => i.ticks === 0 && i.seat !== undefined))
+  assert.deepEqual(readClock(dest).carried[0].items, out.carry)
 })

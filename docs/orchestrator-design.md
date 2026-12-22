@@ -1112,8 +1112,8 @@ the no-file-access rule). Names and tests carry the rest.
 
 - `devops-allocation.mjs`: turn what the research seats found about a task into
   teams and seats (`references/allocation-research.md`).
-- `devops-assign.mjs`: assignment and leases (sections 4 and 16). The server
-  picks a seat for an item, grants a lease, and returns lapsed items to the queue.
+- `devops-assign.mjs`: assignment (sections 4 and 16). The server picks the
+  least-loaded eligible seat for an item and grants it as primary or secondary.
 - `devops-autopilot.mjs`: autopilot for the first sprint (`references/autopilot.md`).
   Tasks are measured against the mind map, planned into one team per module,
   steered by the Business Analyst, then allocated in one step.
@@ -1196,19 +1196,16 @@ nothing, or leaves persistence to the caller.
 
 - `devops-signatures.mjs`: publication signatures, kept in an LRU cache per
   sprint (`devops-lru.mjs`).
-- `devops-sprint.mjs`: sprint planning, review and retrospective (sections 5.4,
-  5.6 and 5.7). Work is committed within each seat's capacity, committed work is
-  compared with what finished, and retro actions become owned backlog items.
 - `devops-status.mjs`: the client's status words for a work item (a goal),
   derived from the board.
 - `devops-store.mjs`: atomic writes, locks and an idempotent event log (sections
   4.3 and 9).
 - `devops-teams.mjs`: per-team boards (sections 3 and 10). Each team keeps its
   own board.
-- `devops-ticks.mjs`: the server's tick counter (sections 1, 9 and 16.6).
 - `devops-clock.mjs`: the shared [day, tick] virtual clock, its meeting calendar,
   lockstep advance, work reports and waivers (`clock_status`, `clock_advance`,
-  `clock_report`); it supersedes the tick counter for virtual time.
+  `clock_report`). The prompt hook runs `devops-clock-line.mjs`, which prints
+  `clockLine` of the same view.
 - `devops-effort.mjs`: agent active time and tokens read from a session
   transcript, and the rolling observed ratio (calibration only).
 - `devops-vision.mjs`: client vision and deadlocks (`references/deadlock.md`).

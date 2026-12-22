@@ -2589,7 +2589,8 @@ const TOOLS = [
       'holds it with meeting_hold, or the person waives it (/devops clock-waive). Seats that',
       'the team has worked 3 ticks past while the clock waited on them come back as',
       '`delayed` with the fire payload the BA sends;',
-      'a sprint rollover returns `carry`, the unfinished items the BA carries over.',
+      'a sprint rollover returns `carry`, the unfinished items the BA carries over: every',
+      'work item open on the board (0 ticks if never reported); done work is left out.',
     ].join(' '),
     inputSchema: {
       type: 'object',
