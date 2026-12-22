@@ -938,29 +938,16 @@ same change.
 - The same rule governs code review: a team member may review another team
   member's code when it is not on that member's task space.
 
-**Built (S-69; the client, 2026-12-21).** For review, QA and Security:
-
-1. A seat that wrote the goal, or was ever assigned work on it that is not
-   judging (`wasAssigned`: any row, released or declined too), never judges it.
-   No fallback or allowance changes that.
-2. A seat of another team judges it: the allocated judging team, else an idle
-   seat of a team with its entire work done (4.1b).
-3. Only when no such seat exists may a member of the authoring team judge it.
-   The member is live, is not the lead, was never assigned the goal and has not
-   judged it. So one seat still never reviews and tests the same goal.
-
-`fallbackReason` (`devops-duty.mjs`) decides rule 3 from the board and the team
-boards alone; no caller can claim it. The allocated judging team counts while
-it has a live seat that may take the job, or did it before a send-back: a busy
-one is waited for. The server asks at `work_assign`, `handoff_send`,
-`handoff_route` and each duty loan, and records the answer (`recordFallback`)
-in `board.exceptions`: `fallback: true`, `goal`, `job`, `judge`, `team`, `at`
-and the `reason` no other team was available. The row is bound to that seat and
-job, and every later check reads it through `isExempt`. The Done chain
-(`verdictGaps`) accepts a seat so recorded, or one lent by a `seat-lend` to
-judge the goal, where it otherwise asks for the allocated team; a lent judge
-acts and signs only for its loan's goal and job. `work_reassign` does not use
-the fallback.
+**Built (S-69; the client, 2026-12-21).** The rules for review, QA and Security
+are in `references/board.md` (Same-team fallback). In the code, `wasAssigned`
+keeps a seat with any work row on the goal, released or declined too, from
+judging it; `fallbackReason` (`devops-duty.mjs`) decides the fallback, and waits
+for a busy seat of the allocated judging team; `recordFallback` writes the row,
+bound to that seat and job, and every later check reads it through `isExempt`.
+The Done chain (`verdictGaps`) accepts a seat so recorded, or one lent by a
+`seat-lend` to judge the goal, where it otherwise asks for the allocated team; a
+lent judge acts and signs only for its loan's goal and job. `work_reassign` does
+not use the fallback.
 
 ### 16.13 Round 4 decisions
 
@@ -1487,8 +1474,8 @@ seat, the lead binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`), the seat list,
 and `seat.setup` plus one `seat.profile` per seat, each checked by
 `validateEnvelope`. It also has the team's `progress` and the `moves` of seats
 lent to or by it (4.1b); a seat lent away is off its list and a seat lent to
-it is on it. Route A binds the teammate to the lead seat; its subagents act
-through that binding.
+it is on it. The binding is route A
+(`references/role-identity.md`, Seat setup payload).
 
 **What the server can check under route A.** The server cannot tell a lead
 from its subagents: they share one process environment. So a server started
