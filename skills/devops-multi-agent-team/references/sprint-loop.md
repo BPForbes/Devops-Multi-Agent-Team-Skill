@@ -1,9 +1,12 @@
-# The sprint loop: sprints until the client is satisfied
+# The sprint loop: sprints until the requested work is done
 
 Read this file. Do not paste it into seat prompts.
 
 After the first sprint is allocated ([autopilot.md](autopilot.md)), sprints
-follow one another on their own until the client is satisfied. The Business
+follow one another on their own, in the background, until every goal the
+client requested is done on the board. The loop has no sprint limit unless the
+client sets one. It pauses whenever the team needs the person (section 5), and
+at high `sprints` strictness it pauses after every sprint too. The Business
 Analyst sits in every team's meetings to keep the leads and their teams on
 the client's vision (when the clock runs, the BA and QA attend one team's daily at a
 time; see "Meeting ids and the schedule" in scrum-meetings.md). Rules: `scripts/devops-loop.mjs`. State:
@@ -41,7 +44,8 @@ The client signs off on the BA's work through that report:
   Orchestration then runs `loop_advance`.
 
 Only the person can type these; a seat that tries is refused. The loop does
-not wait for the client between sprints unless it is paused.
+not wait for the client between sprints unless it is paused, or `sprints`
+strictness is above 66 (section 6).
 
 ## 4. The next sprint, on its own
 
@@ -70,8 +74,13 @@ Once the BA has signed, the loop moves on at once, with no further step:
 | Pause | Why | Lifted by |
 |-------|-----|-----------|
 | `ask-client` | the BA asked the client about the vision | `/devops continue ANSWER` |
-| `limit` | the loop reached its sprint limit (10 by default; `sprintLimit` on `autopilot_draft`) | `/devops continue` (10 more), or `--more N` |
-| `nothing-left` | the backlog is empty and nothing was deferred | `/devops satisfied`, or new goals and `/devops continue` |
+| `nothing-left` | the requested work is done: the backlog is empty and nothing was deferred | `/devops satisfied`, or new goals and `/devops continue` |
+| `no-progress` | 2 signed sprints in a row finished no goal | `/devops continue` (after you steer the work), or `/devops satisfied` |
+| `sprint-end` | `sprints` strictness is above 66, so the person starts each sprint | `/devops continue` |
+| `limit` | the loop reached the sprint limit the client set (`sprintLimit` on `autopilot_draft`; none by default) | `/devops continue` (10 more), or `--more N` |
+
+`--more N` on a `continue` also caps a loop with no limit at N more sprints.
+A loop file written before this change keeps the limit stored in it.
 
 While a sprint runs, the loop also waits with `seats-missing` (and the
 teams and roles in `missing`) when an allocated team lacks a required seat,
@@ -79,3 +88,29 @@ until the seat is back or the client waives it with `/devops sprint-waive
 TEAM SPRINT seats REASON` (`docs/orchestrator-design.md` 16.31).
 
 Pushes still need the client's `/devops push-ok`, as always.
+
+## 6. Hands off, and when the person steps in
+
+Most of the loop runs without the person. Two things bring them in:
+
+- **The team needs feedback.** A paused loop (section 5) or a deadlock the
+  BA put to the client (`with_client`) holds the shared clock:
+  `clock_advance` stops with `paused` and says why, so no virtual time passes
+  while the team waits. The clock moves again once the person answers.
+- **Strictness.** `sprints` strictness (`/devops strictness sprints LEVEL`)
+  sets how far sprints run alone. At 66 or below (50 by default), sprints
+  follow one another until the work is done. Above 66, the loop pauses after
+  every signed sprint with `sprint-end` until the person types
+  `/devops continue`.
+
+## 7. Brief time notes
+
+Relay these to the person in one line each, and say nothing more about time
+unless asked:
+
+- `clock_advance` returns `notes` when a virtual week or sprint ends
+  ("Virtual week 1 of sprint 2 is done.", "Virtual sprint 2 is done;
+  sprint 3 starts.").
+- `meeting_hold` returns a `note` when the clock marks the meeting held
+  ("Meeting held: daily (team-...); Sprint 2, day 3 of 10, ...").
+- A pause gives its reason (section 5).

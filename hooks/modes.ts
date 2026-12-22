@@ -405,7 +405,7 @@ const COMMAND_HELP: string[] = [
   '/devops seat-move SEAT TEAM REASON --input FILE   orchestration (a BA seat: you) move a',
   '                     seat to TEAM with its checkpoint; returns the new subagent brief',
   '/devops strictness [DIMENSION|all] [LEVEL|default] [--role ROLE]   show the levels (1 to',
-  '                     100) of security, review, qa, prereqs; only you set them',
+  '                     100) of security, review, qa, prereqs, sprints; only you set them',
   '/devops fire SEAT REASON --order TEXT [--kind K] [--policy TEXT]   the BA\'s payload (or you,',
   '                     for any seat) fires a seat that did not do what you said; a new hash',
   '                     takes its work, the fired seat can do nothing. Bare /devops fire lists',
