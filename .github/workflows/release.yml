@@ -1,7 +1,8 @@
 name: Release
 
-# When main carries a version that has no tag yet, tag it, then tell the
-# portfolio (bailey-forbes.com), which reads the version from the git tags.
+# When main carries a version that has no tag yet, tag it. The portfolio
+# (bailey-forbes.com) reads the version from the git tags, and
+# notify-portfolio.yml tells it to refresh once CI passes on main.
 # Set the version first: it lives in package.json and the plugin manifest.
 on:
   push:
@@ -19,12 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    outputs:
-      created: ${{ steps.tag.outputs.created }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: tag
-        name: Create the tag if it is missing
+      - name: Create the tag if it is missing
         run: |
           set -euo pipefail
           tag="v$(node -p "require('./package.json').version")"
@@ -33,24 +31,10 @@ jobs:
             exit 1
           fi
           if [ -n "$(git ls-remote --tags origin "refs/tags/${tag}")" ]; then
-            echo "created=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               tag -a "${tag}" -m "${tag}"
           git push origin "refs/tags/${tag}"
-          echo "created=true" >> "${GITHUB_OUTPUT}"
 
-  notify-portfolio:
-    name: Notify the portfolio
-    needs: tag
-    if: needs.tag.outputs.created == 'true'
-    # Pinned to a reviewed commit: this job receives the dispatch token.
-    uses: "BPForbes/Bailey-Forbes-Portfolio-Site.github.io/\
-      .github/workflows/notify-portfolio.yml\
-      @3499f5a56c86931236f79c4855511760f062aad4"
-    with:
-      project: devops-team
-    secrets:
-      PORTFOLIO_DISPATCH_TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN }}
