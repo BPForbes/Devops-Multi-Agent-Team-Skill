@@ -1,0 +1,77 @@
+# Tells bailey-forbes.com that this project changed, so it refreshes the
+# metadata it displays and redeploys.
+#
+# Waits for CI rather than firing on push. This repository publishes no site of
+# its own, so there is no deployment to wait for, but the portfolio prints its
+# repository statistics and language balance and should not advertise a commit
+# that fails its tests.
+#
+# The workflow_run `branches` filter already excludes pull requests from feature
+# branches; the explicit `event == 'push'` check below also excludes a pull
+# request opened from main and a CI run started by hand.
+#
+# The dispatch itself lives in the portfolio repository so all projects share
+# one implementation. See
+# BPForbes/Bailey-Forbes-Portfolio-Site.github.io/docs/project-metadata.md.
+
+name: Notify portfolio
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: notify-portfolio
+  cancel-in-progress: false
+
+jobs:
+  # The shared notifier exits 1 when the secret is empty. Checking first keeps a
+  # missing token from failing this workflow after a green CI run; the portfolio
+  # still refreshes on its daily sync.
+  gate:
+    name: See whether the portfolio token is configured
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      configured: ${{ steps.presence.outputs.configured }}
+    steps:
+      - name: Check for PORTFOLIO_DISPATCH_TOKEN
+        id: presence
+        env:
+          # Presence only. Never print TOKEN.
+          TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${TOKEN}" ]; then
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            title="PORTFOLIO_DISPATCH_TOKEN is not set"
+            fix="Add it under Settings, Secrets and variables, Actions."
+            echo "::warning title=${title}::${fix} Until then the portfolio syncs once a day."
+          fi
+
+  notify:
+    needs: gate
+    if: needs.gate.outputs.configured == 'true'
+    # Pinned to a reviewed commit rather than @main: this job hands
+    # PORTFOLIO_DISPATCH_TOKEN to the called workflow, and a branch reference
+    # would let a change pushed to that branch see the token before anyone
+    # reviewed it. The other project repositories pin the same commit.
+    uses: "BPForbes/Bailey-Forbes-Portfolio-Site.github.io/\
+      .github/workflows/notify-portfolio.yml\
+      @52b4093c6ddb4b6a4dddd220a3284b87cdcbbc14"
+    with:
+      project: devops-team
+      sha: ${{ github.event.workflow_run.head_sha }}
+      ref: ${{ github.event.workflow_run.head_branch }}
+      source-workflow: ${{ github.event.workflow_run.name }}
+    secrets:
+      PORTFOLIO_DISPATCH_TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN }}
