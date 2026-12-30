@@ -126,7 +126,7 @@ A reproduction between seats uses topic `repro` and the hand-off template in
 | Seat | Reads | Changes |
 |------|-------|---------|
 | Orchestration | the whole board | sprints, goal membership, goal states, routing |
-| Researcher, Coder, Reviewer, QA, Security | `devops://board`, `handoff_inbox` | its own handoffs (`handoff_send`, `handoff_ack`, `handoff_close`) |
+| Researcher, Coder, Reviewer, QA, Security | `devops://board`, `devops://inbox/<agent>` | its own handoffs (`handoff_send`, `handoff_ack`, `handoff_close`) |
 
 A seat never moves a goal on its own. It sends a handoff, and Orchestration
 moves the goal when the hand-off says the step is done. The Done chain is

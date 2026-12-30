@@ -1,13 +1,10 @@
 // Pure rules. Persistence is the caller's job (devops-store.mjs).
-import { expiredLeases } from './devops-ticks.mjs'
 import { transition } from './devops-items.mjs'
 
-export const LEASE_TICKS = 3
 export const MAX_TASKS = 2
 
 const PRIMARY = 'primary'
 const SECONDARY = 'secondary'
-const REQUEUE_FROM = ['assigned', 'in_progress']
 
 /** A seat's active load: how many tasks it holds and their points. */
 export function loadOf(seat, assignments) {
@@ -35,15 +32,13 @@ export function pickSeat(item, seats, assignments, exclude = []) {
   return ranked[0]?.seat ?? null
 }
 
-function grant({ item, seat, role, tick, lease }) {
+function grant({ item, seat, role }) {
   return {
     item: item.id,
     seat: seat.agent,
     job: item.job,
     role,
     points: item.points,
-    lease_id: lease,
-    lease_expires_tick: tick + LEASE_TICKS,
     active: true,
   }
 }
@@ -52,51 +47,20 @@ function grant({ item, seat, role, tick, lease }) {
  * Gives a queued item its primary seat and moves it to assigned (server move).
  * Returns { ok, item, assignment } or { ok: false, reason }.
  */
-export function assignPrimary({ item, seats, assignments, tick, lease, onRefuse }) {
+export function assignPrimary({ item, seats, assignments, tick, onRefuse }) {
   const seat = pickSeat(item, seats, assignments)
   if (seat === null) return { ok: false, reason: `no seat can take ${item.id} at tick ${tick}` }
   const moved = transition(item, 'assigned', 'server', onRefuse)
   if (!moved.ok) return { ok: false, reason: moved.reason }
-  const assignment = grant({ item, seat, role: PRIMARY, tick, lease })
+  const assignment = grant({ item, seat, role: PRIMARY })
   return { ok: true, item: moved.item, assignment }
 }
 
 /** Adds a secondary seat to an item that already has one active holder. */
-export function assignSecondary({ item, seats, assignments, tick, lease }) {
+export function assignSecondary({ item, seats, assignments }) {
   const holders = assignments.filter(a => a.active && a.item === item.id).map(a => a.seat)
   if (holders.length === 0) return { ok: false, reason: `${item.id} has no primary seat` }
   const seat = pickSeat(item, seats, assignments, holders)
   if (seat === null) return { ok: false, reason: `no second seat can take ${item.id}` }
-  return { ok: true, assignment: grant({ item, seat, role: SECONDARY, tick, lease }) }
-}
-
-/** Extends a live lease from a heartbeat. A lapsed lease cannot be renewed. */
-export function renewLease(assignment, tick) {
-  if (!assignment.active || assignment.lease_expires_tick < tick) {
-    return { ok: false, reason: `lease ${assignment.lease_id} has ended` }
-  }
-  return { ok: true, assignment: { ...assignment, lease_expires_tick: tick + LEASE_TICKS } }
-}
-
-const holdsLapsed = (item, lapsed) => lapsed.some(a => a.item === item.id)
-const stillHeld = (item, assignments) => assignments.some(a => a.active && a.item === item.id)
-
-function requeueIfLost(item, lapsed, assignments, onRefuse) {
-  if (!holdsLapsed(item, lapsed) || stillHeld(item, assignments)) return item
-  if (!REQUEUE_FROM.includes(item.state)) return item
-  const moved = transition(item, 'queued', 'server', onRefuse)
-  return moved.ok ? moved.item : item
-}
-
-/**
- * Ends every lease that lapsed before `tick`. An item that loses its last
- * active seat goes back to the queue; one still held keeps its state.
- * Returns { items, assignments }.
- */
-export function releaseExpired(items, assignments, tick, onRefuse = () => {}) {
-  const lapsed = expiredLeases(assignments, tick)
-  const lapsedIds = new Set(lapsed.map(a => a.lease_id))
-  const next = assignments.map(a => (lapsedIds.has(a.lease_id) ? { ...a, active: false } : a))
-  const nextItems = items.map(item => requeueIfLost(item, lapsed, next, onRefuse))
-  return { items: nextItems, assignments: next }
+  return { ok: true, assignment: grant({ item, seat, role: SECONDARY }) }
 }

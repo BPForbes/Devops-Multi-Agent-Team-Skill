@@ -184,7 +184,15 @@ test('add_language validates, saves on apply, and the language then works anywhe
       id: 'elm', name: 'Elm', layers: ['web'], detect: { files: ['elm.json'], extensions: ['.elm'] },
       toolchain: { install: ['npm i -g elm elm-format elm-test'], verify: 'elm --version' },
       validate: ['elm make src/Main.elm --output=/dev/null', 'elm-format --validate src', 'elm-test'],
-      sandboxImage: 'node:22-slim', docs: { format: 'elm-format doc comments ({-| … -})', lineComment: '--', check: 'elm-review' }, comments: { line: ['--'], block: [['{-', '-}']] }, security: { sast: null, sca: [], secrets: ['gitleaks detect --redact'], unanalysed: true }, interactsWith: [{ with: 'javascript', via: 'ports', contract: 'the port names' }],
+      sandboxImage: 'node:26-slim',
+      docs: {
+        format: 'elm-format doc comments ({-| … -})', lineComment: '--', check: 'elm-review',
+      },
+      comments: { line: ['--'], block: [['{-', '-}']] },
+      security: {
+        sast: null, sca: [], secrets: ['gitleaks detect --redact'], unanalysed: true,
+      },
+      interactsWith: [{ with: 'javascript', via: 'ports', contract: 'the port names' }],
     }
     const evil = { ...entry, toolchain: { install: ['x'], verify: 'sh -c "id"' } }
     const rejected = (await c.call('add_language', { entry: evil, apply: true })).json()

@@ -7,8 +7,10 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
-  GOAL, GOAL_B, ORCHESTRATION, SEAT, TEAM, makeProject, patchGoal, readBoard,
+  GOAL, GOAL_B, ORCHESTRATION, OTHER_TEAM, SEAT, TEAM, makeProject, patchGoal, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
+import { expectedOrder } from '../scripts/devops-clock-sprint-steps.mjs'
+import { JOINT } from '../scripts/devops-clock.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { boardChange } from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
@@ -757,4 +759,63 @@ test('clock tools: closed schemas, clock_status read-only, clock_advance for Orc
     assert.equal(due.isError, true)
     assert.match(due.text, /meeting is due/)
   })
+})
+
+const LEAD_OF = Object.freeze({ [TEAM]: SEAT.lead, [OTHER_TEAM]: SEAT.otherLead })
+const DAY_TICKS = 32
+const MAX_STEPS = 400
+
+/** Finished work keeps the clock from waiting on any seat. */
+function clearWorkingSeats(dest) {
+  boardChange(dest, board => {
+    for (const row of Object.values(board.assignments)) row.state = 'done'
+    return { board }
+  })
+}
+
+function seedHeld(dest, m, n) {
+  const team = m.team === JOINT ? TEAM : m.team
+  boardChange(dest, board => {
+    board.meetings = { ...board.meetings, [`meeting-e2e${n}`]: {
+      kind: m.kind, team, lead: LEAD_OF[team], state: 'held',
+    } }
+    return { board }
+  })
+  return { id: `meeting-e2e${n}`, lead: LEAD_OF[team] }
+}
+
+async function holdThroughMcp(dest, m, n) {
+  const { id, lead } = seedHeld(dest, m, n)
+  const args = { caller: lead, id, minutes: 1, attendees: [lead] }
+  const out = await callAs(dest, lead, 'meeting_hold', args)
+  assert.equal(out.isError, false, out.text)
+  assert.equal(JSON.parse(out.text).clockMeeting, m.id)
+}
+
+const labelOf = m => `d${m.day}t${m.tick}:${m.kind}:${m.team}`
+
+test('clock tools step a two-team sprint: meetings come due in calendar order', async () => {
+  const { dest } = makeProject()
+  clearWorkingSeats(dest)
+  const order = []
+  let held = 0
+  await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
+    await c.call('clock_advance', { dest, ticks: 1 })
+    for (let step = 0; step < MAX_STEPS; step += 1) {
+      const status = JSON.parse((await c.call('clock_status', { dest })).text)
+      if (status.sprint > 1) break
+      for (const m of status.due) {
+        order.push(labelOf(m))
+        await holdThroughMcp(dest, m, held)
+        held += 1
+      }
+      if (status.due.length > 0) continue
+      const out = JSON.parse((await c.call('clock_advance', { dest, ticks: DAY_TICKS })).text)
+      assert.deepEqual(out.due, JSON.parse((await c.call('clock_status', { dest })).text).due)
+    }
+  })
+  assert.deepEqual(order, expectedOrder([TEAM, OTHER_TEAM]))
+  const after = JSON.parse((await callAs(dest, SEAT.coder, 'clock_status', {})).text)
+  assert.equal(after.sprint, 2)
+  assert.equal(after.due[0].kind, 'planning', 'sprint 2 opens with planning due')
 })

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { registerHooks } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 
@@ -104,14 +105,12 @@ test('a folder that is not a repository still answers, saying what it cannot kno
   assert.ok(facts.unverified.every(line => line.includes('(unverified)')))
 })
 
-test('every sealed file the diagnostic lists is one the hook guard refuses to a seat', async t => {
-  // Plain Node cannot load the hooks' .ts files or their extensionless
-  // imports; hooks/guard.test.ts holds the same file list for the plugin
-  // runner.
-  const guard = await import('../hooks/guard.ts').catch(e => e)
-  const unloadable = ['ERR_UNKNOWN_FILE_EXTENSION', 'ERR_MODULE_NOT_FOUND']
-  if (unloadable.includes(guard.code)) return t.skip('this Node cannot load the hook files')
-  const { isProtectedPath } = guard
+test('every sealed file the diagnostic lists is one the hook guard refuses to a seat', async () => {
+  // The hooks import each other without a file extension.
+  const hooks = registerHooks({
+    resolve: (name, context, next) => next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, context),
+  })
+  const { isProtectedPath } = await import('../hooks/guard.ts').finally(() => hooks.deregister())
   const { SEALED_FILES } = await import('./devops-whoami.mjs')
   for (const file of SEALED_FILES) {
     assert.equal(isProtectedPath(file), true, `${file} is protected in hooks/guard.ts`)

@@ -21,7 +21,7 @@ generator would write now.
 ## Departments
 
 Departments are named by function; one Coder and one Researcher per
-department per item ([department-pods.md](skills/devops-multi-agent-team/references/department-pods.md)).
+department per item (`references/department-pods.md` in the skill).
 
 {{DEPARTMENTS}}
 
