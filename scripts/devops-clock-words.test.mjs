@@ -11,7 +11,7 @@ import {
   CLOCK_FILE, JOINT, MAX_ADVANCE_TICKS, indexOf, meetingId, meetingsOf,
 } from './devops-clock.mjs'
 import {
-  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock,
+  boardChange, clockMeetingHeld, clockMeetingRefusal, readBoard, readClock, wordInput,
 } from './devops-orchestrate.mjs'
 import { fenceFields } from './devops-untrusted.mjs'
 
@@ -30,6 +30,8 @@ const waiveDue = dest =>
   personCall(dest, 'clock-waive', { meeting: 'due', reason: 'test sprint' })
 
 const WORKING = [SEAT.coder, SEAT.coder2, SEAT.coder3, SEAT.qa, SEAT.reviewer, SEAT.security]
+
+const planningId = team => meetingId(1, { day: 1, tick: 1, kind: 'planning', team })
 
 test('clock shows day 1 tick 1, both plannings due, and every seat with open work', () => {
   const { dest } = makeProject()
@@ -106,9 +108,9 @@ test('a lead holding the board meeting marks the clock meeting held', () => {
   started(dest)
   holdPlanning(dest, 'meeting-c10c00')
   const marked = clockMeetingHeld(dest, 'meeting-c10c00')
-  assert.equal(marked, 's1-d1t1-planning-team-000001')
+  assert.equal(marked, planningId('team-000001'))
   const due = call(dest, 'clock', SEAT.coder).due.map(m => m.id)
-  assert.deepEqual(due, ['s1-d1t1-planning-team-000002'])
+  assert.deepEqual(due, [planningId('team-000002')])
   assert.equal(clockMeetingHeld(dest, 'meeting-unknown'), undefined)
 })
 
@@ -151,7 +153,7 @@ test('marking a board meeting twice marks the clock once, so a retry is safe', (
   started(dest)
   holdPlanning(dest, 'meeting-c10c02')
   const first = clockMeetingHeld(dest, 'meeting-c10c02')
-  assert.equal(first, 's1-d1t1-planning-team-000001')
+  assert.equal(first, planningId('team-000001'))
   assert.equal(clockMeetingHeld(dest, 'meeting-c10c02'), first)
   const held = Object.keys(readClock(dest).held)
   assert.deepEqual(held, [first])
@@ -228,7 +230,116 @@ test('the retros that close a sprint keep its calendar: their ticks pass, then r
   const rolled = call(dest, 'clock-advance', ORCHESTRATION, { ticks: rest + 8 })
   assert.equal(rolled.moved, rest, 'it stops at the new sprint\'s first meeting')
   assert.equal(rolled.stop.kind, 'meeting')
-  assert.deepEqual(rolled.stop.meetings, ['s2-d1t1-planning-team-c10c06'])
+  assert.deepEqual(rolled.stop.meetings, [
+    meetingId(2, { day: 1, tick: 1, kind: 'planning', team: 'team-c10c06' }),
+  ])
+})
+
+test('a meeting id of the form meeting-<6 hex> passes fencing whole, as does an old slot', () => {
+  const fields = { id: 'meeting-3f9a21', meeting: 's1-d3t2-refinement-team-ab12cd' }
+  assert.deepEqual(fenceFields(fields), fields)
+  assert.notEqual(fenceFields({ id: 'meeting-3f9a2' }).id, 'meeting-3f9a2')
+})
+
+test('schedule words: the derived schedule, what a seat owes, and the two stored facts', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const rows = call(dest, 'schedule', SEAT.coder).schedule
+  assert.ok(rows.length > 0 && rows.every(r => /^meeting-[0-9a-f]{6}$/.test(r.id)))
+  const planning = call(dest, 'clock', SEAT.coder).due[0]
+  assert.ok(Array.isArray(planning.users) && planning.users.includes(SEAT.lead))
+  assert.deepEqual(call(dest, 'schedule-due', SEAT.coder).forward, [])
+  const daily = rows.find(r => r.kind === 'daily' && r.day === 2)
+  refuses(() => call(dest, 'schedule-forward', SEAT.lead, { meeting: planning.id }),
+    /owes no forwarded note/)
+  refuses(() => call(dest, 'schedule-skip', SEAT.coder, { meeting: daily.id, reason: 'x' }),
+    /not an attendee/)
+  const lead = daily.users[0]
+  const skipped = call(dest, 'schedule-skip', lead, { meeting: daily.slot, reason: 'ill' })
+  assert.equal(skipped.skipped, daily.id)
+  assert.equal(readClock(dest).skipped[daily.id].reason, 'ill')
+  assert.deepEqual(Object.keys(readClock(dest).skipped), [daily.id])
+})
+
+test('the lead whose BA attended another team owes a note and records it once', () => {
+  const { dest } = makeProject()
+  started(dest)
+  boardChange(dest, board => {
+    for (const team of [TEAM, OTHER_TEAM]) {
+      board.meetings = { ...board.meetings, [`meeting-${team.slice(-6)}`]: {
+        kind: 'planning', team, state: 'held', held_at: 'a', record: { businessAnalyst: SEAT.ba },
+      } }
+    }
+    return { board }
+  })
+  const rows = call(dest, 'schedule', SEAT.coder).schedule
+  const owed = rows.find(r => r.kind === 'daily' && r.day === 2 && r.forward !== undefined)
+  assert.ok(owed, 'one of the two day 2 dailies owes a note')
+  assert.deepEqual(owed.forward.due, [2, 32])
+  const lead = owed.forward.by
+  const file = path.join(dest, '.devops', 'clock.json')
+  const clock = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, JSON.stringify({ ...clock, now: 36 }))
+  const idsOf = () => call(dest, 'schedule-due', lead).forward.map(r => r.id)
+  assert.ok(idsOf().includes(owed.id))
+  refuses(() => call(dest, 'schedule-forward', SEAT.coder, { meeting: owed.id }),
+    /forwards the notes/)
+  assert.equal(call(dest, 'schedule-forward', lead, { meeting: owed.slot }).forwarded, owed.id)
+  assert.deepEqual(Object.keys(readClock(dest).forwarded), [owed.id])
+  assert.ok(!idsOf().includes(owed.id))
+})
+
+const bookingAt = (goal, extra = {}) => ({
+  team: TEAM, kind: 'daily', day: 6, tick: 32, users: [SEAT.lead, SEAT.coder], goal, ...extra,
+})
+
+test('S-06: a seat booked at day 6, tick 32 sees it due then and not at tick 31', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const [goal] = Object.keys(readBoard(dest).goals)
+  const { booked } = call(dest, 'schedule-book', SEAT.lead, bookingAt(goal))
+  assert.match(booked, /^meeting-[0-9a-f]{6}$/)
+  const row = call(dest, 'schedule', SEAT.coder).schedule.find(r => r.id === booked)
+  assert.deepEqual([row.kind, row.day, row.tick, row.users], ['daily', 6, 32,
+    [SEAT.lead, SEAT.coder]])
+  clockAt(dest, { sprint: 1, day: 6, tick: 31 })
+  assert.equal(call(dest, 'schedule-due', SEAT.coder).attend.some(r => r.id === booked), false)
+  clockAt(dest, { sprint: 1, day: 6, tick: 32 })
+  assert.equal(call(dest, 'schedule-due', SEAT.coder).attend.some(r => r.id === booked), true)
+  assert.match(clockMeetingRefusal(dest), new RegExp(booked), 'the gate holds it')
+  const held = call(dest, 'schedule-hold', SEAT.lead, { meeting: booked })
+  assert.equal(held.held, booked)
+  assert.equal(call(dest, 'schedule-due', SEAT.coder).attend.some(r => r.id === booked), false)
+})
+
+test('S-06: double bookings, the past, a stranger and a non-lead booker are refused', () => {
+  const { dest } = makeProject()
+  started(dest)
+  const [goal] = Object.keys(readBoard(dest).goals)
+  call(dest, 'schedule-book', SEAT.lead, bookingAt(goal))
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { users: [SEAT.coder] })),
+    /already in meeting-/)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { day: 1, tick: 1 })),
+    /never in the past|already in/)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { tick: 30, ticks: 4 })),
+    /ends inside its day/)
+  refuses(() => call(dest, 'schedule-book', SEAT.lead,
+    bookingAt(goal, { day: 7, users: ['agent-abcdef'] })), /not on the roster/)
+  refuses(() => call(dest, 'schedule-book', SEAT.coder, bookingAt(goal, { day: 7 })))
+  refuses(() => call(dest, 'schedule-book', SEAT.lead,
+    bookingAt(undefined, { day: 7, work: 'work-ffffff' })), /not on the board/)
+  clockAt(dest, { sprint: 1, day: 6, tick: 2 })
+  refuses(() => call(dest, 'schedule-book', SEAT.lead, bookingAt(goal, { day: 6, tick: 1 })),
+    /never in the past/)
+})
+
+test('S-06: the typed form of schedule-book reads kind, team, day, tick, subject and users', () => {
+  assert.deepEqual(wordInput('schedule-book',
+    ['refinement', TEAM, '7', '3', 'goal-3c9e41', `${SEAT.lead},${SEAT.coder}`, '2', 'with',
+      OTHER_TEAM]), {
+    kind: 'refinement', team: TEAM, day: 7, tick: 3, goal: 'goal-3c9e41',
+    users: [SEAT.lead, SEAT.coder], ticks: 2, with: [OTHER_TEAM],
+  })
 })
 
 // S-04: the rollover notes every open item on the board, reported or not.

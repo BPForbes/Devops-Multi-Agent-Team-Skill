@@ -5,7 +5,8 @@ Read this file. Do not paste it into seat prompts.
 After the first sprint is allocated ([autopilot.md](autopilot.md)), sprints
 follow one another on their own until the client is satisfied. The Business
 Analyst sits in every team's meetings to keep the leads and their teams on
-the client's vision. Rules: `scripts/devops-loop.mjs`. State:
+the client's vision (when the clock runs, the BA and QA attend one team's daily at a
+time; see "Meeting ids and the schedule" in scrum-meetings.md). Rules: `scripts/devops-loop.mjs`. State:
 `.devops/loop.json` (local). `loop_status` shows it.
 
 ## 1. A sprint ends
