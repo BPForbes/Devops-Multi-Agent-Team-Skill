@@ -10,8 +10,8 @@ import { projectPath, writeAtomic } from './devops-store.mjs'
 const FILE_ID = /^[a-z]+-[0-9a-f]{6}$/
 
 const KIND_NAMES = {
-  planning: 'Sprint Planning', daily: 'Daily Scrum', refinement: 'Backlog Refinement',
-  review: 'Sprint Review', retro: 'Sprint Retrospective',
+  capacity: 'Capacity meeting', planning: 'Sprint Planning', daily: 'Daily Scrum',
+  refinement: 'Backlog Refinement', review: 'Sprint Review', retro: 'Sprint Retrospective',
 }
 
 const LABELS = {

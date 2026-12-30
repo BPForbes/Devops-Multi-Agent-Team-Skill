@@ -3,6 +3,7 @@ import path from 'node:path'
 import { isAgentId, isGoalId, isItemId, isJob, isTeamId } from './devops-ids.mjs'
 import { isWaived, waiverHint } from './devops-gates.mjs'
 import { HANDOFF_KINDS, validateHandoff } from './devops-handoff.mjs'
+import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
 import { hostReviewCommand } from './devops-roles.mjs'
 
 /** The reason only Orchestration may give for a same-team review: the other teams are busy. */
@@ -125,7 +126,11 @@ export function need(condition, message) {
 
 export const MAX_SPRINT_WEEKS = 4
 
-/** Opens a sprint. Returns { id, board }. */
+/**
+ * Opens a sprint on the calendar with a capacity meeting before planning
+ * (a sprint opened before that has no `calendar` and plans without one).
+ * Returns { id, board }.
+ */
 export function createSprint(board, { name, at, mint, weeks = 1 }) {
   need(typeof name === 'string' && name.trim() !== '', 'a sprint needs a name')
   const runs = Number.isInteger(weeks) && weeks >= 1 && weeks <= MAX_SPRINT_WEEKS
@@ -133,7 +138,9 @@ export function createSprint(board, { name, at, mint, weeks = 1 }) {
   const next = structuredClone(board)
   const id = mintId('sprint', next.sprints, mint)
   need(SPRINT_RE.test(id), 'bad sprint id')
-  next.sprints[id] = { name: name.trim(), status: 'active', opened: at, weeks, goals: [] }
+  next.sprints[id] = {
+    name: name.trim(), status: 'active', opened: at, weeks, goals: [], calendar: CAPACITY_CALENDAR,
+  }
   return { id, board: next }
 }
 

@@ -6,7 +6,8 @@ import {
 const DAY_TICKS = CLOCK_CONFIG.ticksPerDay
 const LAST_DAY = CLOCK_CONFIG.daysPerSprint
 const REFINEMENT_DAYS = [3, 8]
-const FIRST_DAILY_TICK = 17
+const PLANNING_TICK = 5
+const FIRST_DAILY_TICK = 21
 const RETRO_TICK = 10
 const REVIEW_TICK = 2
 const SEAT = 'agent-111111'
@@ -51,10 +52,13 @@ export function stepSprint(state, teams) {
   return { order, viewed, ids, state }
 }
 
-/** The meetings of one sprint in calendar order; the review is joint. */
+/** The meetings of one sprint (calendar version 2) in order; the review is joint. */
 export function expectedOrder(teams) {
   const each = (day, tick, kind) => teams.map(t => `d${day}t${tick}:${kind}:${t}`)
-  const order = [...each(1, 1, 'planning'), ...each(1, FIRST_DAILY_TICK, 'daily')]
+  const order = [
+    ...each(1, 1, 'capacity'), ...each(1, PLANNING_TICK, 'planning'),
+    ...each(1, FIRST_DAILY_TICK, 'daily'),
+  ]
   for (let day = 2; day <= LAST_DAY; day += 1) {
     order.push(...each(day, 1, 'daily'))
     if (REFINEMENT_DAYS.includes(day)) order.push(...each(day, 2, 'refinement'))

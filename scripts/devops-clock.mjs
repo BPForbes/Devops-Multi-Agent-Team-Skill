@@ -4,7 +4,11 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 
 import { STALL_TICKS } from './devops-meetings.mjs'
-import { JOINT, MEETING_RULES, MEETING_TICKS, REFINEMENT_DAYS } from './devops-meeting-rules.mjs'
+import {
+  CALENDAR_VERSIONS, CAPACITY_CALENDAR, JOINT, LEGACY_CALENDAR, MEETING_RULES, MEETING_TICKS,
+  REFINEMENT_DAYS,
+} from './devops-meeting-rules.mjs'
+import { isAgentId } from './devops-ids.mjs'
 import { need } from './devops-store.mjs'
 
 export const CLOCK_FILE = path.join('.devops', 'clock.json')
@@ -38,9 +42,9 @@ export { JOINT, MEETING_TICKS, REFINEMENT_DAYS }
 export const CLOCK_STOPS = Object.freeze(['moved', 'person', 'meeting', 'waiting', 'paused'])
 const [MOVED, PERSON, MEETING, WAITING, PAUSED] = CLOCK_STOPS
 
-/** The most working ticks one report may record, and how far ahead of the clock a seat may be. */
 /** How many upcoming meetings clock_status lists. */
 const NEXT_SHOWN = 3
+/** The most working ticks one report may record, and how far ahead of the clock a seat may be. */
 export const MAX_REPORT_TICKS = CLOCK_CONFIG.ticksPerDay
 /** clock_advance moves at most one sprint per call. */
 export const MAX_ADVANCE_TICKS = CLOCK_CONFIG.ticksPerDay * CLOCK_CONFIG.daysPerSprint
@@ -108,13 +112,69 @@ export function indexOf({ sprint, day, tick }, config = CLOCK_CONFIG) {
 export function initialClock() {
   return {
     version: 1, now: 0, agents: {}, items: {}, held: {}, waived: {}, skipped: {}, forwarded: {},
-    booked: {}, human: null, carried: [], log: [],
+    booked: {}, calendars: {}, human: null, carried: [], log: [],
   }
 }
 
+const SPRINT_KEY = /^[1-9]\d*$/
+
+/**
+ * A clock.json from before calendar versions: once its sprint has started (a
+ * tick passed or a meeting was held or waived), that sprint keeps the old
+ * calendar so its held ids still match. Later sprints get the new one.
+ */
+function legacyCalendars(state) {
+  const now = state.now ?? 0
+  const touched = [state.held, state.waived].some(facts => Object.keys(facts ?? {}).length > 0)
+  return now > 0 || touched ? { [positionOf(now).sprint]: LEGACY_CALENDAR } : {}
+}
+
+/**
+ * `calendars` of a stored clock: sprint -> known version, with the current
+ * sprint stamped (the newest version when it has none), so the next write
+ * keeps it on the calendar it opened with. Anything else fails closed.
+ */
+function calendarsOf(state) {
+  const sprint = positionOf(state.now ?? 0).sprint
+  const stored = state.calendars === undefined ? legacyCalendars(state) : checkCalendars(state)
+  return { [sprint]: CAPACITY_CALENDAR, ...stored }
+}
+
+function checkCalendars(state) {
+  const { calendars } = state
+  need(isRecord(calendars), 'clock.json calendars must map a sprint to a calendar version')
+  for (const [sprint, version] of Object.entries(calendars)) {
+    need(SPRINT_KEY.test(sprint) && CALENDAR_VERSIONS.includes(version),
+      `clock.json calendars: sprint ${sprint} has unknown calendar version ${version}`)
+  }
+  return { ...calendars }
+}
+
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * Refuses a stored `held` that is not meeting -> fact, or a fact whose
+ * `attended` is not a list of seat hashes: a hand-edited clock.json fails
+ * closed instead of seating a stranger.
+ */
+function checkHeld(held) {
+  if (held === undefined) return
+  need(isRecord(held), 'clock.json held must map a meeting to its fact')
+  for (const [id, fact] of Object.entries(held)) {
+    need(isRecord(fact), `clock.json held: ${id} is not a fact`)
+    const { attended } = fact
+    need(attended === undefined || (Array.isArray(attended) && attended.every(isAgentId)),
+      `clock.json held: ${id} attended is not a list of seat hashes`)
+  }
+}
+
+/** The calendar version of `sprint`: as stamped in clock.json, else the newest. */
+export const calendarOf = (state, sprint) => state.calendars?.[sprint] ?? CAPACITY_CALENDAR
+
 /** A clock read from disk with the facts an older file lacks filled in. */
 export function normalizeClock(state) {
-  const whole = { ...initialClock(), ...state }
+  checkHeld(state.held)
+  const whole = { ...initialClock(), ...state, calendars: calendarsOf(state) }
   const inside = whole.human?.meeting
   if (typeof inside === 'string' && SLOT_FORM.test(inside)) {
     whole.human = { ...whole.human, meeting: idOfSlot(inside) }
@@ -122,19 +182,23 @@ export function normalizeClock(state) {
   return whole
 }
 
-const entry = (kind, team, day, tick) => ({ kind, team, day, tick, ticks: MEETING_TICKS[kind] })
+const entry = (kind, team, day, tick) => ({
+  kind, team, day, tick, ticks: MEETING_TICKS[kind],
+  leadsOnly: MEETING_RULES[kind].leadsOnly === true,
+})
 
 /**
  * One sprint's meetings by [day, tick], for the teams of its allocation, as
- * the MEETING_RULES table places them. No team, no meeting.
+ * the MEETING_RULES table places them in calendar `version`. No team, no meeting.
  */
-export function sprintCalendar(teams, config = CLOCK_CONFIG) {
+export function sprintCalendar(teams, config = CLOCK_CONFIG, version = CAPACITY_CALENDAR) {
   if (teams.length === 0) return []
   const rows = []
-  for (const [kind, rule] of Object.entries(MEETING_RULES)) {
+  const rules = Object.entries(MEETING_RULES).filter(([, rule]) => (rule.since ?? 1) <= version)
+  for (const [kind, rule] of rules) {
     for (const day of rule.days(config)) {
       const owners = rule.joint ? [JOINT] : teams
-      for (const team of owners) rows.push(entry(kind, team, day, rule.tick(day)))
+      for (const team of owners) rows.push(entry(kind, team, day, rule.tick(day, version)))
     }
   }
   return rows.sort((a, b) => a.day - b.day || a.tick - b.tick || a.kind.localeCompare(b.kind)
@@ -176,7 +240,7 @@ function assertUniqueIds(rows) {
 /** The current sprint's calendar rows with their id, slot, absolute start and status. */
 export function meetingsOf(state, teams, config = CLOCK_CONFIG) {
   const { sprint } = positionOf(state.now, config)
-  const standing = sprintCalendar(teams, config)
+  const standing = sprintCalendar(teams, config, calendarOf(state, sprint))
     .map(row => ({ ...row, id: meetingId(sprint, row), slot: meetingSlot(sprint, row) }))
   const rows = [...standing, ...bookedOf(state, sprint)].map(row => {
     const start = indexOf({ sprint, day: row.day, tick: row.tick }, config)
@@ -202,22 +266,46 @@ const bookedOf = (state, sprint) => Object.values(state.booked ?? {})
   .map(row => ({
     id: row.id, slot: row.slot, kind: row.kind, team: row.team, teams: row.teams,
     users: row.users, subject: row.subject, day: row.day, tick: row.tick, ticks: row.ticks,
-    by: row.by, booked: true,
+    by: row.by, booked: true, leadsOnly: false,
   }))
 
 /** The meetings due now: started and neither held nor waived, oldest first. */
 export const dueMeetings = (state, teams, config = CLOCK_CONFIG) =>
   meetingsOf(state, teams, config).filter(m => m.status === 'due')
 
-/** True when `index` lies inside a held meeting: those ticks pass without lockstep. */
-function inHeldMeeting(state, teams, index, config) {
-  return meetingsOf(state, teams, config)
-    .some(m => m.status === 'held' && m.start <= index && index < m.start + m.ticks)
+/**
+ * True when meeting `m` takes `seat`'s time. A leads-only meeting (capacity)
+ * takes only the seats of its own team in `leads` (a Map of team -> Set of
+ * seats); with no `leads` given every meeting takes every seat. A booked
+ * meeting takes only its attendees.
+ */
+export function takesSeat(m, seat, leads) {
+  if (m.booked) return seat === undefined || m.users.includes(seat)
+  return !m.leadsOnly || leads === undefined || seat === undefined
+    || (leads.get(m.team)?.has(seat) ?? false)
 }
 
-/** The first tick at or after `from` outside every held meeting: no work is done in a meeting. */
-function workStart(state, teams, from, config) {
-  const held = meetingsOf(state, teams, config).filter(m => m.status === 'held')
+const inside = (m, index) => m.start <= index && index < m.start + m.ticks
+
+/**
+ * The held meetings at `index`: `all` when one takes the whole team, else
+ * `seats`, the lead seats a leads-only meeting holds while the rest work on.
+ */
+function heldAt(state, teams, index, { config, leads }) {
+  const held = meetingsOf(state, teams, config).filter(m => m.status === 'held' && inside(m, index))
+  const standing = held.filter(m => !m.booked)
+  const all = standing.some(m => !m.leadsOnly) || (standing.length > 0 && leads === undefined)
+  const seats = new Set(held.flatMap(m => (m.booked ? m.users : [...(leads?.get(m.team) ?? [])])))
+  return { all, seats: all ? new Set() : seats }
+}
+
+/**
+ * The first tick at or after `from` outside every held meeting that takes
+ * `seat`: no work is done in a meeting.
+ */
+function workStart(state, teams, from, { config, seat, leads }) {
+  const held = meetingsOf(state, teams, config)
+    .filter(m => m.status === 'held' && takesSeat(m, seat, leads))
   let start = from
   for (let inside = held.find(m => m.start <= start && start < m.start + m.ticks);
     inside !== undefined;
@@ -227,10 +315,13 @@ function workStart(state, teams, from, config) {
   return start
 }
 
-/** The first meeting not waived starting at or after `from`; undefined when none is left. */
-function nextMeetingStart(state, teams, from, config) {
+/**
+ * The first meeting not waived that takes `seat`, starting at or after
+ * `from`; undefined when none is left.
+ */
+function nextMeetingStart(state, teams, from, { config, seat, leads }) {
   const later = meetingsOf(state, teams, config)
-    .filter(m => m.status !== 'waived' && m.start >= from)
+    .filter(m => m.status !== 'waived' && m.start >= from && takesSeat(m, seat, leads))
     .map(m => m.start)
   const { sprint } = positionOf(from, config)
   const nextSprint = indexOf({ sprint: sprint + 1, day: 1, tick: 1 }, config)
@@ -252,7 +343,7 @@ const teamsAt = (teams, state, config) =>
   (typeof teams === 'function' ? teams(positionOf(state.now, config).sprint) : teams)
 
 /** What stops the clock at the current tick; undefined when nothing does. */
-function blockerOf(next, { teams, working, config, pause }) {
+function blockerOf(next, { teams, working, config, pause, leads }) {
   if (pause !== undefined) {
     return { kind: PAUSED, detail: `the team waits for the person: ${pause}`, reason: pause }
   }
@@ -264,8 +355,10 @@ function blockerOf(next, { teams, working, config, pause }) {
   if (due.length > 0) {
     return { kind: MEETING, detail: `${due.length} meeting(s) due`, meetings: due.map(m => m.id) }
   }
-  if (inHeldMeeting(next, teams, next.now, config)) return undefined
-  const behind = working.filter(seat => (next.agents[seat]?.through ?? -1) < next.now)
+  const held = heldAt(next, teams, next.now, { config, leads })
+  if (held.all) return undefined
+  const behind = working.filter(seat => !held.seats.has(seat)
+    && (next.agents[seat]?.through ?? -1) < next.now)
   if (behind.length === 0) return undefined
   return { kind: WAITING, detail: `waiting on ${behind.join(', ')}`, seats: behind }
 }
@@ -316,9 +409,9 @@ function stalledSeats(next, seats, working, config) {
   return delayed
 }
 
-/** Brings every working seat to the current tick: it lies in a held meeting. */
-function attendTick(next, working) {
-  for (const seat of working) {
+/** Brings the seats in a held meeting to the current tick. */
+function attendTick(next, working, held) {
+  for (const seat of held.all ? working : working.filter(s => held.seats.has(s))) {
     const row = next.agents[seat] ?? { through: -1, held: 0 }
     next.agents[seat] = { ...row, through: Math.max(row.through, next.now) }
   }
@@ -349,14 +442,15 @@ export function timeNotes(from, to, config = CLOCK_CONFIG) {
  * the person is not in a meeting, and every seat with work has finished it,
  * or when it lies in a held meeting (its seats are brought to the present).
  * `teams` is a list, or a function of the virtual sprint so a rollover inside
- * one call uses the new sprint's teams. `board` names the work still open and
- * the work closed, for the rollover's carry-over.
+ * one call uses the new sprint's teams. `leads` (a Set) are the seats a
+ * leads-only meeting takes; the other working seats keep lockstep through it.
+ * `board` names the work still open and the work closed, for the carry-over.
  * Returns { state, moved, stop, delayed, carry, notes }; stop.kind is moved,
  * person, meeting, waiting or paused, and notes name the weeks and sprints
  * that ended.
  */
 export function advance(state, {
-  teams, working, ticks = 1, pause, board = {}, config = CLOCK_CONFIG,
+  teams, working, ticks = 1, pause, leads, board = {}, config = CLOCK_CONFIG,
 }) {
   need(Number.isInteger(ticks) && ticks >= 1 && ticks <= MAX_ADVANCE_TICKS,
     `ticks is a whole number from 1 to ${MAX_ADVANCE_TICKS}`)
@@ -367,12 +461,12 @@ export function advance(state, {
   let stop = { kind: MOVED, detail: `moved ${ticks} ticks` }
   for (; moved < ticks; moved += 1) {
     const now = teamsAt(teams, next, config)
-    const blocker = blockerOf(next, { teams: now, working, config, pause })
+    const blocker = blockerOf(next, { teams: now, working, config, pause, leads })
     if (blocker !== undefined) {
       stop = blocker
       break
     }
-    if (inHeldMeeting(next, now, next.now, config)) attendTick(next, working)
+    attendTick(next, working, heldAt(next, now, next.now, { config, leads }))
     next.now += 1
   }
   const carry = carryOver(next, startSprint, board, config)
@@ -388,10 +482,11 @@ export function advance(state, {
  * held meeting, and stops before the next meeting that is not waived or one day
  * ahead of the clock; ticks that do not fit are returned as `deferred`, and a
  * `done` with ticks deferred leaves the item open.
- * Refused while a meeting is due. Returns { state, recorded, deferred, item }.
+ * Refused while a meeting that takes the seat is due (see takesSeat for
+ * `leads`). Returns { state, recorded, deferred, item }.
  */
 export function report(state, {
-  seat, work, ticks, done = false, idle = false, teams, config = CLOCK_CONFIG,
+  seat, work, ticks, done = false, idle = false, teams, leads, config = CLOCK_CONFIG,
 }) {
   need(typeof seat === 'string' && seat !== '', 'a report names its seat')
   need(idle || (typeof work === 'string' && work !== ''), 'a report names its work item')
@@ -399,15 +494,15 @@ export function report(state, {
   need(Number.isInteger(ticks) && ticks >= 0 && ticks <= MAX_REPORT_TICKS,
     `ticks is a whole number from 0 to ${MAX_REPORT_TICKS}`)
   need(ticks > 0 || done, 'report at least one tick, or mark the work done')
-  const due = dueMeetings(state, teams, config)
+  const due = dueMeetings(state, teams, config).filter(m => takesSeat(m, seat, leads))
   need(due.length === 0, `a meeting is due (${due.map(m => m.id).join(', ')}); `
     + 'hold it before recording more work')
   const next = structuredClone(state)
   const row = next.agents[seat] ?? { through: -1, held: 0 }
-  const start = workStart(next, teams, Math.max(row.through + 1, next.now), config)
+  const start = workStart(next, teams, Math.max(row.through + 1, next.now), { config, seat, leads })
   need(ticks === 0 || start - next.now < config.ticksPerDay,
     `${seat} is already a day ahead of the clock; wait for the clock to catch up`)
-  const limit = nextMeetingStart(next, teams, start, config)
+  const limit = nextMeetingStart(next, teams, start, { config, seat, leads })
   const ahead = next.now + config.ticksPerDay - start
   const room = Math.max(0, Math.min(ahead, limit === undefined ? Infinity : limit - start))
   const recorded = Math.min(ticks, room)
@@ -438,28 +533,81 @@ export function itemView(work, item, config = CLOCK_CONFIG) {
   }
 }
 
+const weekOf = (day, config) => Math.ceil(day / config.daysPerWeek)
+
+/**
+ * True when row `m` may be marked on virtual day `day`: a daily is never taken
+ * from a later day, nor a refinement from a later week.
+ */
+function inTime(m, day, config) {
+  if (m.kind === 'daily') return m.day <= day
+  return m.kind !== 'refinement' || weekOf(m.day, config) <= weekOf(day, config)
+}
+
+/**
+ * The standing row a hold would mark, or undefined. `on` is the virtual day
+ * (from 0) the board meeting was held, so a late retry spends nothing newer.
+ */
+function openRow(state, { teams, kind, team, on, config }) {
+  const who = kind === 'review' ? JOINT : team
+  const today = positionOf(state.now, config)
+  const held = on === undefined ? today : positionOf(on * config.ticksPerDay, config)
+  if (held.sprint !== today.sprint) return undefined
+  return meetingsOf(state, teams, config).find(m => !m.booked && m.kind === kind
+    && m.team === who && (m.status === 'due' || m.status === 'upcoming')
+    && inTime(m, held.day, config))
+}
+
+/** The clock meeting already marked for board meeting `board`, or undefined. */
+const markedFor = (state, board) => Object.entries(state.held)
+  .find(([, row]) => board !== undefined && row.board === board)?.[0]
+
+/**
+ * S-09, log then attend: why a meeting may not be held before it is due, or
+ * undefined. Each attendee with open work has first logged every tick up to its
+ * start; ticks inside a held meeting of theirs need no log.
+ */
+export function earlyHoldRefusal(state, {
+  attendees, working, leads, board, config = CLOCK_CONFIG, ...which
+}) {
+  if (markedFor(state, board) !== undefined) return undefined
+  const row = openRow(state, { ...which, config })
+  if (row?.status !== 'upcoming') return undefined
+  const from = seat => Math.max((state.agents[seat]?.through ?? -1) + 1, state.now)
+  const behind = attendees.filter(seat => working.includes(seat)
+    && workStart(state, which.teams, from(seat), { config, seat, leads }) < row.start)
+  if (behind.length === 0) return undefined
+  return `${row.id} is not due until day ${row.day}, tick ${row.tick}: ${behind.join(', ')} `
+    + 'log work up to it first (clock_report), or hold it once it is due'
+}
+
 /**
  * Marks the calendar's meeting of `kind` for `team` held. A daily counts for
- * today or an overdue day only; other kinds may be held early. `board` is the
- * board meeting's id: a second call for it marks nothing new. Returns
+ * today or an overdue day only, a refinement for this virtual week or an
+ * overdue one; other kinds may be held early (see earlyHoldRefusal). `board` is
+ * the board meeting's id: a second call for it marks nothing new. `attended`
+ * are the seats that sat in it, stored as agent hashes only. Returns
  * { state, meeting } where meeting is undefined when none matched.
  */
-export function markHeld(state, { teams, kind, team, by, at, board, config = CLOCK_CONFIG }) {
-  const already = Object.entries(state.held)
-    .find(([, row]) => board !== undefined && row.board === board)
-  if (already !== undefined) return { state, meeting: already[0] }
-  const who = kind === 'review' ? JOINT : team
-  const today = positionOf(state.now, config).day
-  const open = meetingsOf(state, teams, config).filter(m => !m.booked && m.kind === kind
-    && m.team === who
-    && (m.status === 'due' || m.status === 'upcoming')
-    && (kind !== 'daily' || m.day <= today))
-  const meeting = open[0]
+export function markHeld(state, { by, at, board, attended, config = CLOCK_CONFIG, ...which }) {
+  const already = markedFor(state, board)
+  if (already !== undefined) return { state, meeting: already }
+  const meeting = openRow(state, { ...which, config })
   if (meeting === undefined) return { state, meeting: undefined }
   const next = structuredClone(state)
-  next.held[meeting.id] = { by, at, clock: next.now, ...(board === undefined ? {} : { board }) }
+  next.held[meeting.id] = {
+    by, at, clock: next.now, ...(board === undefined ? {} : { board }),
+    ...(attended === undefined ? {} : { attended: attendedOf(attended, by) }),
+  }
   next.log = logged(next, { event: 'held', meeting: meeting.id, by })
   return { state: next, meeting: meeting.id }
+}
+
+/** The seat hashes of a held meeting's attendees, each once; the lead must be one of them. */
+function attendedOf(attended, by) {
+  need(Array.isArray(attended) && attended.every(isAgentId)
+    && attended.includes(by), 'attendees are agent hashes, the lead among them')
+  return [...new Set(attended)]
 }
 
 /** True when `key` names the row by its id or, for one release, by its slot. */

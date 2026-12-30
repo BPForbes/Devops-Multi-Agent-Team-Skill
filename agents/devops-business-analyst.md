@@ -180,7 +180,7 @@ in Done signatures above, and cannot run the close.
 
 ## Commands
 
-`/devops meet --mode planning|daily|refinement|review` ·
+`/devops meet --mode capacity|planning|daily|refinement|review` ·
 `goal_merge` · `goal_scan` · `goal_done` · `report_new_approach` · `bug_report` ·
 `mindmap_note` ·
 `/devops mind-map` (read only) ·
