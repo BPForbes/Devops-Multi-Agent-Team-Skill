@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { SEAT, TEAM, makeProject } from './devops-acceptance-fixture.mjs'
+import { meetingBrief } from './devops-brief.mjs'
+import { MEETING_KINDS } from './devops-scrum.mjs'
+import { readBoard } from './devops-orchestrate.mjs'
+
+/** The seeded project's board and the sprint TEAM is allocated to. */
+function seeded() {
+  const board = readBoard(makeProject().dest)
+  const sprint = Object.keys(board.allocations)[0]
+  return { board, sprint }
+}
+
+const SEATS = [{ agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'coder' }]
+
+const FIELDS = {
+  capacity: ['shared', 'f', 'velocity', 'record', 'oversized'],
+  planning: ['plan_points', 'backlog', 'capacity', 'multipliers', 'goals', 'commit'],
+  daily: ['blockers', 'done_since', 'over_budget'],
+  refinement: ['unsized', 'flagged', 'split_cutoff', 'far_from_estimate'],
+  review: ['done'],
+  retro: ['done', 'items', 'far_from_estimate', 'measured'],
+}
+
+test('every meeting kind has a brief with its own fields', () => {
+  const { board, sprint } = seeded()
+  assert.deepEqual(Object.keys(FIELDS).sort(), [...MEETING_KINDS].sort())
+  for (const kind of MEETING_KINDS) {
+    const brief = meetingBrief(board, { kind, sprint, team: TEAM })
+    assert.deepEqual(Object.keys(brief), ['kind', 'sprint', 'team', ...FIELDS[kind]], kind)
+  }
+})
+
+test('the capacity brief previews the record for the seats given, with labelled figures', () => {
+  const { board, sprint } = seeded()
+  const bare = meetingBrief(board, { kind: 'capacity', sprint, team: TEAM })
+  assert.equal(bare.record, null, 'no seats, no preview')
+  assert.deepEqual([bare.f.value, bare.f.source], [0.8, 'placeholder'])
+  const brief = meetingBrief(board, { kind: 'capacity', sprint, team: TEAM, seats: SEATS })
+  assert.equal(brief.record.raw_points, 67.5)
+  assert.equal(brief.record.capacity_points, 54)
+  assert.equal(brief.record.sigma_source, 'placeholder')
+})
+
+test('S-16: the capacity brief flags a goal whose 85% budget is more than one seat can do', () => {
+  const { board, sprint } = seeded()
+  const [goal] = board.allocations[sprint].teams.find(t => t.team === TEAM).goals
+  board.goals[goal].points = 4
+  assert.deepEqual(meetingBrief(board, { kind: 'capacity', sprint, team: TEAM }).oversized, [])
+  board.goals[goal].points = 30
+  const [row] = meetingBrief(board, { kind: 'capacity', sprint, team: TEAM }).oversized
+  assert.equal(row.goal, goal)
+  assert.equal(row.limit, 34, 'a coder works 272 ticks a sprint')
+  assert.ok(row.budget > 34)
+  assert.equal(row.flag, 'split-or-spike')
+})
+
+test('the planning brief suggests a budget for each sized goal', () => {
+  const { board, sprint } = seeded()
+  const [goal] = board.allocations[sprint].teams.find(t => t.team === TEAM).goals
+  board.goals[goal].points = 4
+  const brief = meetingBrief(board, { kind: 'planning', sprint, team: TEAM })
+  const row = brief.goals.find(g => g.goal === goal)
+  assert.deepEqual(row.suggested, { amount: 5.03, low: 2.8, high: 7 })
+  assert.ok(row.efficiency > 0 && row.efficiency < 1)
+  assert.ok(row.buffer_limit > row.suggested.amount, 'the 85% budget still pays')
+  assert.equal(brief.multipliers.source, 'placeholder')
+  assert.equal(brief.commit, null, 'planning is not held yet')
+})
+
+test('a brief leaves the board as it was and refuses what it does not know', () => {
+  const { board, sprint } = seeded()
+  const before = JSON.stringify(board)
+  meetingBrief(board, { kind: 'retro', sprint, team: TEAM })
+  assert.equal(JSON.stringify(board), before)
+  assert.throws(() => meetingBrief(board, { kind: 'standup', sprint, team: TEAM }), /one of/)
+  assert.throws(() => meetingBrief(board, { kind: 'daily', sprint: 'sprint-000000', team: TEAM }),
+    /unknown sprint/)
+})

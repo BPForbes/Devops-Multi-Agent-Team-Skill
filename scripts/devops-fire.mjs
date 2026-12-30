@@ -126,10 +126,10 @@ function recordFiring(board, fired) {
     primary: role, current: role, doing: null, since: at, ...placed,
     history: [{ from: null, to: role, reason: `replaces fired ${seat}`, at }],
   }
-  const { by, reason, work, breach, lead } = fired
+  const { by, reason, work, handed, breach, lead } = fired
   board.fired = {
     ...board.fired,
-    [seat]: { at, by, reason, role, team, replacement, work, breach, lead },
+    [seat]: { at, by, reason, role, team, replacement, work, handed, breach, lead },
   }
 }
 
@@ -200,7 +200,7 @@ export function fireSeat(given, args) {
   passMeetings(board, { seat, to: lead?.promoted ?? replacement })
   const fired = {
     seat, replacement, role, team: place.team, by, reason, at, breach, lead,
-    work: work.map(row => row.id),
+    work: work.map(row => row.id), handed: work,
   }
   recordFiring(board, fired)
   const brief = fireBrief(fired, work)

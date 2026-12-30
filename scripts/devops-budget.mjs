@@ -2,6 +2,7 @@ import {
   JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, addAuthor, assignWork, cleanText, need,
   normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
+import { closedItems, rangeMultipliers } from './devops-calibration.mjs'
 import { checkRange, rangeOf } from './devops-confidence.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
@@ -33,13 +34,16 @@ function workRow(board, id) {
 
 const RANGE_FIELDS = Object.freeze(['low', 'likely', 'high'])
 
-/** The range stored beside `amount`; an old call (no range fields) stores none. */
-function rangeFields({ low, likely, high, confidence }) {
+/**
+ * The range stored beside `amount`; an old call (no range fields) stores none.
+ * A cold start uses `multipliers`, measured from the board's closed items.
+ */
+function rangeFields({ low, likely, high, confidence }, multipliers) {
   const given = [low, likely, high, confidence].some(value => value !== undefined)
   if (!given) return {}
   need(likely !== undefined, 'a range or a confidence needs likely, the middle value')
   checkRange({ low, likely, high })
-  const { cold, ...range } = rangeOf({ low, likely, high })
+  const { cold, ...range } = rangeOf({ low, likely, high }, multipliers)
   for (const field of RANGE_FIELDS) hundredths(range[field], { what: field, max: MAX_BUDGET })
   if (cold) range.cold = true
   if (confidence === undefined) return range
@@ -54,7 +58,7 @@ export function setBudget(board, args) {
   workRow(board, work)
   need(BUDGET_UNITS.includes(unit), `a budget is counted in ${BUDGET_UNITS.join(' or ')}`)
   hundredths(amount, { what: 'a budget', max: MAX_BUDGET })
-  const range = rangeFields(args)
+  const range = rangeFields(args, rangeMultipliers(closedItems(board)))
   const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
   need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
   const next = normalizeBoard(structuredClone(board))

@@ -51,7 +51,7 @@ const ORCHESTRATION_WORDS = new Set([
   'roles', 'open',
   'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report',
   'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'schedule-book',
-  'schedule-hold',
+  'schedule-hold', 'meeting-brief',
 ])
 const ACTIVE_REF = { plugin: 'devops-multi-agent-team', key: 'active' } as const
 const SETTINGS_SCRIPT = 'scripts/devops-claude-settings.mjs'
