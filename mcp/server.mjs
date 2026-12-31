@@ -900,7 +900,11 @@ export const TOOLS = [
     output: {
       applied: 'scalar', file: 'scalar', ok: 'scalar', problems: 'array', replaced: 'scalar',
     },
-    description: 'Define a language that is not in the list (or override one) by chat. The entry is validated against the same rules as the built-in ones and, with apply=true, saved to .devops/languages.local.json. Commands in the entry are guidance for the team; the server never runs them. toolchain.verify must be "<tool> --version" style.',
+    description:
+      'Define a language that is not in the list (or override one) by chat. The entry is ' +
+      'validated against the same rules as the built-in ones and, with apply=true, saved to ' +
+      '.devops/languages.local.json. Commands in the entry are guidance for the team; the server ' +
+      'never runs them. toolchain.verify must be "<tool> --version" style.',
     inputSchema: inputs({
       dest,
       entry: {
@@ -1349,7 +1353,14 @@ export const TOOLS = [
       dest: 'scalar', files: 'scalar', findings: 'array', holes: 'scalar', ok: 'scalar',
       problems: 'array', records: 'array', skipped: 'array',
     },
-    description: 'Check Lean 4 work without running Lean: find unproved goals (sorry, admit), assumed axioms and the places a proof does not cover (native_decide, unsafe, extern or implemented_by, partial def) in .lean files, and, with `push`, validate the Push JSON `formal` rows (claim, status, covers path:line, notCovers, lean and writeup files inside the project, a counterexample test for a disproved claim, and no hole in a file marked proved). QA and Reviewers run it when Lean is on; it does not replace `lake build`, which runs in the sandbox. Read-only.',
+    description:
+      'Check Lean 4 work without running Lean: find unproved goals (sorry, admit), assumed ' +
+      'axioms and the places a proof does not cover (native_decide, unsafe, extern or ' +
+      'implemented_by, partial def) in .lean files, and, with `push`, validate the Push JSON ' +
+      '`formal` rows (claim, status, covers path:line, notCovers, lean and writeup files inside ' +
+      'the project, a counterexample test for a disproved claim, and no hole in a file marked ' +
+      'proved). QA and Reviewers run it when Lean is on; it does not replace `lake build`, which ' +
+      'runs in the sandbox. Read-only.',
     inputSchema: inputs({
       dest,
       paths: {
