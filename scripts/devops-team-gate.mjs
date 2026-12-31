@@ -180,6 +180,15 @@ export function stopAnswer(event, text, stateOf = projectState) {
 }
 
 /**
+ * The answer a permitted Cursor `subagentStart` must print: its permission hooks block on an empty or
+ * invalid one. Undefined for the other task hooks, which decide by exit code.
+ */
+function permitAnswer(text) {
+  const event = parseInput(text)?.hook_event_name
+  return event === 'subagentStart' ? { permission: 'allow' } : undefined
+}
+
+/**
  * What the event's handler says for the hook input; any failure is no
  * answer.
  */
@@ -211,8 +220,8 @@ function main(argv) {
   const text = readStdin()
   const reason = decide(argv[2], text)
   if (reason === undefined) {
-    const stop = stopAnswer(argv[2], text)
-    if (stop !== undefined) process.stdout.write(`${JSON.stringify(stop)}\n`)
+    const reply = permitAnswer(text) ?? stopAnswer(argv[2], text)
+    if (reply !== undefined) process.stdout.write(`${JSON.stringify(reply)}\n`)
     return
   }
   process.stderr.write(`${reason}\n`)
