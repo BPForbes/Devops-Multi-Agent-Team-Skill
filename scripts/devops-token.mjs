@@ -52,6 +52,13 @@ function registerRefusal(held, seen) {
   return vanished ? 'the hook key file vanished while its hook lives' : undefined
 }
 
+/**
+ * True when `hash` is the key the tombstone recorded: the caller holds the registered key, so a
+ * reloaded hook that keeps its key may register again, even over a vanished key file.
+ */
+const sameKey = (held, seen, hash) => seen !== null && seen.check === checkOf(hash)
+  && (held === null || held.hash === hash)
+
 /** Registers the hook's session key (only its hash is kept. */
 export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
   need(typeof key === 'string' && key.length >= TOKEN_BYTES, 'the hook key is too short')
@@ -59,9 +66,9 @@ export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
   withLock(file, () => {
     const seen = readJson(seenFileOf(dest), null)
     const held = readJson(file, null)
-    const refusal = registerRefusal(held, seen)
-    need(refusal === undefined, refusal)
     const hash = hashOf(key)
+    const refusal = sameKey(held, seen, hash) ? undefined : registerRefusal(held, seen)
+    need(refusal === undefined, refusal)
     const previous = held === null ? undefined : `${JSON.stringify(held)}\n`
     writeOwnerOnly(file, `${JSON.stringify({ hash, pid })}\n`)
     const first = seen?.first ?? new Date().toISOString()
