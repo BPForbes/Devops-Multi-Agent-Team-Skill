@@ -552,8 +552,9 @@ check is advisory and the design must say so.
 
 - **Server-held credentials.** Each seat (manager included) gets a
   credential the server issues at seat start, stored where seats cannot read
-  it. Every envelope is authenticated against it. Until this exists, identity
-  is advisory: `caller`, `by`, `agent` and `from` are trusted values.
+  it. Every envelope is authenticated against it. Built for team leads and the
+  Business Analyst as seat tokens (16.14); every other seat's `caller`, `by`,
+  `agent` and `from` are still trusted values.
 - **Server-owned storage.** The event log and the board must sit where seats
   cannot write them. Each event is hash-chained under a server key, so
   replay refuses a tampered log.
@@ -709,7 +710,8 @@ often you are pulled in. Per-sprint keeps you out of the loop unless needed.
 alternative, the `DEVOPS_SEAT` (and `DEVOPS_TEAM`) environment binding, is not authentication: a
 seat with its own shell can set its own environment. Why it matters: every
 role check (manager-only assignment, server-only ticks, no push) depends on
-knowing who sent a message. Until credentials exist, those checks are advisory.
+knowing who sent a message. Leads and the Business Analyst now have seat tokens
+(16.14); the checks on other seats stay advisory.
 
 **Q4. Leader takeover.** Default: the leader lease is in wall-clock time, on
 the lock file, with a fencing epoch the store checks on each write. Ticks stay
@@ -764,7 +766,8 @@ cannot read. The options are: (a) the server runs as an OS user that seat
 sandboxes cannot read; (b) the server runs outside the seat environment,
 started by you; (c) accept advisory identity until (a) or (b) exists. Why it
 matters: this is the foundation of every gate. Which of these matches how you
-run the seats?
+run the seats? Seat tokens (16.14) use option (c) with a signed token: they stop
+a seat posing as a lead through the tools, not a program run as your user.
 
 **Q12. Scope of phase 10.** Section 10.1 is larger than phase 10 as first
 drafted. Default: move credentials and server-owned storage to phase 2, before
@@ -974,34 +977,34 @@ not use the fallback.
    server writes it to the board and forwards it to the members assigned to the
    agreed work.
 5. **Simple key model for now.** The key question (section 14, Q11) stays open.
-   Until you decide, the system uses option (c): identity is advisory and
-   key references are placeholders. The schema keeps `key_id` so that a real
-   key can be added later without a format change.
+   Envelope `key_id` references are placeholders; the schema keeps the field so
+   that a per-seat key can be added later without a format change. Lead and
+   analyst identity uses seat tokens (16.14).
 
-### 16.14 Simple key model: a script (Q11, decided for now)
+### 16.14 Seat tokens for leads and the Business Analyst
 
-The simple model is a script, `scripts/devops-keys.mjs`. It is not a service.
-It has three commands:
+Built, in place of the planned per-seat `devops-keys.mjs` script.
 
-- `init`: creates the server's secret in a file, with owner-only permissions.
-  Run once per project. The secret is never printed and never written to the
-  board, the event log, a profile or an envelope.
-- `issue --agent <agent-hash>`: computes that seat's token from the secret and
-  returns the `key_id` for the seat profile (16.8). The token is given to the
-  seat at seat start, and only the `key_id` is stored in the profile.
-- `check --agent <agent-hash> --token <token>`: recomputes the token and
-  compares it in constant time. The server runs this on each envelope when
-  identity is enforced.
+- **Who holds one.** Team leads and the Business Analyst, the seats that
+  approve, and Orchestration, which issues them. Every other seat has a seat
+  code: a pointer under its team lead, given with its work.
+- **Form.** A JWT signed with Ed25519, one key pair for each token. The board
+  keeps the public key; the private key is never stored.
+- **Proof.** With tokens on, the server refuses a change that carries no token
+  or code. This holds on every host.
+- **Lifetime.** Reissued on a new sprint, a firing or a lost lead place, and on
+  request. It is not single use.
+- **Pointers.** A help pointer sends seats of a finished team to another team's
+  lead with a share of one work item's budget; that lead decides the split. A
+  review pointer names one seat, goal and step. Neither carries a token.
+- **Code.** Coding work names its files; in Claude Code a teammate changes and
+  commits only those.
+- **Change log.** Each board change is signed and chained, with the board's
+  hash, so an outside change is reported until the person accepts it.
+- **Limit.** A program run as your user can read transcripts and the log's key,
+  so this is Q11 option (c): it binds the tools, scripts and hooks, not the OS.
 
-What it protects depends on where the secret lives:
-
-- If seats run as the same OS user as the person, a seat can read the secret,
-  so identity stays **advisory**. The script is still useful: it makes the
-  check mechanical and means no envelope field needs trusting.
-- If the secret sits where a seat cannot read it (Q11 options (a) or (b)), the
-  same script makes identity **enforced**, without a change to the format.
-
-So the script is the same in both cases. Only the location of the secret changes.
+The full rules: `skills/devops-multi-agent-team/references/seat-tokens.md`.
 
 ### 16.15 Run authorization (new gate class, separate from push)
 

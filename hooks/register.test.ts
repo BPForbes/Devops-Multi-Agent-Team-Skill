@@ -39,6 +39,7 @@ function noteFiles(on: any, { note, security, board }: Notes) {
 const GIT_OUTPUT: Record<string, string | undefined> = {
   'rev-parse HEAD^{tree}': TREE,
   'rev-parse --show-toplevel': '/work',
+  'rev-parse --show-prefix': '',
   'remote get-url origin': 'https://github.com/o/r.git',
   'merge-tree --write-tree': 'c'.repeat(40),
   'config --get-regexp': undefined,
@@ -2005,4 +2006,96 @@ test('a GitHub read is never gated, even when the gate cannot be read', async ($
   engine(on, PASS_NOTE, { brokenState: new Set(['active']) })
   const read = await $.tool.call({ tool: 'mcp__github__get_file_contents', owner: 'o', repo: 'r' })
   expect(read.deny).toBeUndefined()
+})
+
+const SEAT_BOARD = (state: string, files?: string[]) => JSON.stringify({
+  authority: { on: true },
+  assignments: {
+    'work-000001': { agent: 'agent-bbbbbb', job: 'coder', state, files },
+  },
+})
+
+const CALL = 'mcp__devops-multi-agent-team__work_accept'
+const ISSUE = 'mcp__devops-multi-agent-team__seat_token_issue'
+const CODED = { agent: 'agent-bbbbbb', seat_pointer: 'sp-abc' }
+
+const PREFIXES = Object.fromEntries(['src', 'src/auth', 'docs'].map(
+  folder => [`-C /work/${folder} rev-parse --show-prefix`, `${folder}/`]))
+
+/** A project with seat tokens on, whose folders all exist. */
+function seatEngine(on: any, setup: Setup) {
+  const seen: Array<Record<string, unknown>> = []
+  on('tool.call', { tool: CALL }, (_: unknown, e: Record<string, unknown>) => {
+    seen.push(e)
+    return { result: 'ok' }
+  })
+  engine(on, PASS_NOTE, { devops: true, ...setup, git: { ...PREFIXES, ...setup.git } })
+  return seen
+}
+
+test('a teammate cannot edit the board, even with no seat bound', async ($, on) => {
+  engine(on, PASS_NOTE)
+  const ran = await $.tool.call(
+    { tool: 'Write', agentId: 'loop-1', file_path: BOARD_FILE, content: '{}' })
+  assert.ok(String(ran.deny).includes('does not write'))
+})
+
+test('no tool reads or names the seat token signing key', async ($, on) => {
+  engine(on, PASS_NOTE)
+  const key = '/work/devops-skill/thoughts/non-final/seat-key.json'
+  const read = await $.tool.call({ tool: 'Read', file_path: key })
+  const shell = await $.tool.call({ tool: 'Bash', command: 'cat seat-key.json' })
+  assert.ok(String(read.deny).includes('signing key'))
+  assert.ok(String(shell.deny).includes('signing key'))
+})
+
+test('a teammate changes code only while it holds accepted coding work', async ($, on) => {
+  seatEngine(on, { board: SEAT_BOARD('accepted') })
+  const write = () => $.tool.call(
+    { tool: 'Write', agentId: 'loop-2', file_path: '/work/src/a.js', content: 'x' })
+  assert.ok(String((await write()).deny).includes('accept your work'))
+  // A seat named with no proof does not make the loop that seat.
+  await $.tool.call({ tool: CALL, agentId: 'loop-2', agent: 'agent-bbbbbb' })
+  assert.ok(String((await write()).deny).includes('accept your work'))
+  await $.tool.call({ tool: CALL, agentId: 'loop-2', ...CODED })
+  expect((await write()).deny).toBeUndefined()
+  const second = await $.tool.call(
+    { tool: CALL, agentId: 'loop-2', ...CODED, agent: 'agent-cccccc' })
+  assert.ok(String(second.deny).includes('this loop is agent-bbbbbb'))
+})
+
+test('a teammate changes only the files its work covers', async ($, on) => {
+  seatEngine(on, { board: SEAT_BOARD('accepted', ['src/auth', 'docs/a.md']) })
+  await $.tool.call({ tool: CALL, agentId: 'loop-3', ...CODED })
+  const write = (file: string) => $.tool.call(
+    { tool: 'Write', agentId: 'loop-3', file_path: file, content: 'x' })
+  expect((await write('/work/src/auth/login.js')).deny).toBeUndefined()
+  expect((await write('/work/docs/a.md')).deny).toBeUndefined()
+  assert.ok(String((await write('/work/src/pay.js')).deny).includes('outside the files'))
+})
+
+test('a shell write or commit outside the work is refused', async ($, on) => {
+  const git = { 'diff --cached --name-only': 'src/pay.js', 'diff --name-only': '' }
+  seatEngine(on, { board: SEAT_BOARD('accepted', ['src/auth']), git, cwd: '/work' })
+  await $.tool.call({ tool: CALL, agentId: 'loop-4', ...CODED })
+  const run = async (command: string) => String(
+    (await $.tool.call({ tool: 'Bash', agentId: 'loop-4', command })).deny)
+  assert.ok((await run('echo x > src/pay.js')).includes('outside the files'))
+  assert.ok((await run("sed -i 's/a b/c/' src/pay.js")).includes('outside the files'))
+  assert.ok((await run('cp src/auth/a.js src/pay.js')).includes('outside the files'))
+  assert.ok((await run('git commit -m fix')).includes('src/pay.js is outside'))
+  assert.ok((await run('git add . && git commit -m fix')).includes('git add first'))
+  assert.equal(await run('echo x > src/auth/a.js 2>&1'), 'undefined')
+  assert.equal(await run("cat > src/auth/b.js <<'EOF'\na > src/pay.js\nEOF"), 'undefined')
+})
+
+test('the main session gets the token issued to Orchestration', async ($, on) => {
+  const row = { seat: 'orchestration', role: 'orch', seat_token: 'eyJa.eyJb.sig' }
+  on('tool.call', { tool: ISSUE }, () => ({ result: JSON.stringify({ issued: [row] }) }))
+  const seen = seatEngine(on, { board: SEAT_BOARD('accepted') })
+  await $.tool.call({ tool: ISSUE })
+  await $.tool.call({ tool: CALL, agent: 'agent-bbbbbb' })
+  await $.tool.call({ tool: CALL, agentId: 'loop-5', agent: 'agent-bbbbbb' })
+  assert.equal(seen[0]?.seat_token, 'eyJa.eyJb.sig')
+  assert.equal(seen[1]?.seat_token, undefined)
 })

@@ -250,8 +250,11 @@ Over MCP no token exists, so person-only words are not reachable there.
   `.devops/languages.local.json`, `.devops/catalogs.json`, `.devops/loop.json`,
   `.devops/autopilot.json`, `.devops/teams/`, `devops-skill/kit/`, and in
   `devops-skill/thoughts/non-final/` the `board.json`, `person-token.json`,
-  `messages.json`, `recent-log.json` and `version.json`. A seat's own push
-  JSON and its review, QA, security and side notes stay writable.
+  `messages.json`, `recent-log.json`, `version.json`, `seat-key.json` and
+  `seat-changes.jsonl`. A seat's own push JSON and its review, QA, security and
+  side notes stay writable. A teammate or subagent is denied these writes even
+  with no seat bound; no tool reads the seat key
+  ([seat-tokens.md](seat-tokens.md)).
 - The QA and Security notes the push gate reads (`qa-<id>.md` with
   "Publish gate: PASS", `security-<id>.md` with "Security: CLEAR") are not
   protected: a seat could write a forged note. What is enforced is `push-ok`,
