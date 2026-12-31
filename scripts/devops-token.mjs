@@ -84,20 +84,6 @@ export function registerHookKey(dest, key, { pid = process.ppid } = {}) {
   }, { staleMs: LOCK_STALE_MS })
 }
 
-/**
- * Frees the hook-key slot so the next hook can register. A bound seat is refused, and so is
- * any run without a terminal, which is what a seat's shell tool has. The live token is
- * voided with the key.
- */
-export function resetHookKey(dest, { tty = false, env = process.env } = {}) {
-  need((env.DEVOPS_SEAT ?? '') === '', 'a bound seat cannot reset the hook key')
-  need(tty === true, 'the hook key is reset by the person at a terminal, not through an agent')
-  const file = keyFileOf(dest)
-  withLock(file, () => {
-    for (const target of [file, seenFileOf(dest), fileOf(dest)]) fs.rmSync(target, { force: true })
-  }, { staleMs: LOCK_STALE_MS })
-}
-
 /** True when `key` is the registered hook key and the tombstone agrees with the key file. */
 function hookKeyOk(dest, key) {
   const held = readJson(keyFileOf(dest), null)
@@ -197,16 +183,11 @@ function main(argv) {
     registerHookKey(dest, process.env[HOOK_KEY_ENV])
     return 0
   }
-  if (argv[0] === 'reset' && dest !== undefined) {
-    resetHookKey(dest, { tty: Boolean(process.stdin.isTTY && process.stdout.isTTY) })
-    console.log('the hook key is reset: type the /devops command again')
-    return 0
-  }
   if (argv[0] === 'verify' && dest !== undefined) {
     return consumeToken(dest, argOf(argv, TOKEN_FLAG), { word, args }) ? 0 : 2
   }
-  console.error('usage: devops-token register|issue|verify|reset --dest DIR [--word WORD]'
-    + ' [--args JSON] [--person-token T]')
+  console.error('usage: devops-token register|issue|verify --dest DIR [--word WORD] [--args JSON]'
+    + ' [--person-token T]')
   return 2
 }
 

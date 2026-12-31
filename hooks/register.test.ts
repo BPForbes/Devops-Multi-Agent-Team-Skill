@@ -1183,12 +1183,12 @@ test('a refused issue registers the key once and tries again', async ($, on) => 
   expect(steps).toEqual(['register', 'issue', 'register', 'issue'])
 })
 
-test('with no token the user is told how to reset the hook key', async ($, on) => {
+test('with no token the user is told to start a new session', async ($, on) => {
   engine(on, PASS_NOTE, { security: CLEAR_NOTE, tokenFails: true })
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   const said = await $.command.run({ ...PERSON, args: 'satisfied ok' })
-  expect(String(said.text)).toContain('devops-token.mjs reset')
-  expect(String(said.text)).toContain('an agent cannot')
+  expect(String(said.text)).toContain('close every Claude Code session open on this project')
+  expect(String(said.text)).not.toContain('devops-token.mjs')
 })
 
 test('two person words in a row each get their own token', async ($, on) => {

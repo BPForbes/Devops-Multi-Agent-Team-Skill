@@ -469,9 +469,9 @@ async function wordRun($: EngineInterface, word: string, args: string[]): Promis
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '
   + 'environment (printenv exits 1 for both). Run /devops identity once inside a seat session '
   + 'to confirm the seat shows as a bound seat.'
-const NO_TOKEN = 'the person token could not be issued, so nothing was run. If the hook was '
-  + 'reloaded and lost its key, run `node scripts/devops-token.mjs reset --dest <project>` from '
-  + 'the plugin folder in your own terminal (an agent cannot), then type the command again'
+const NO_TOKEN = 'the person token could not be issued, so nothing was run. Another session may '
+  + 'hold the hook key: close every Claude Code session open on this project, start one and type '
+  + 'the command again'
 
 /** The argument list the script hashes: the word's args, repo flags, then `--dest`. */
 async function boundArgs($: EngineInterface, args: string[], word?: string): Promise<string[]> {

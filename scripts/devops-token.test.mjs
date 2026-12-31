@@ -10,7 +10,7 @@ import { VERBS, needsPerson, verbOf } from './devops-permissions.mjs'
 import {
   HOOK_KEY_ENV, HOOK_KEY_FILE, HOOK_SEEN_FILE, TOKEN_FILE, TOKEN_FLAG, TOKEN_TTL_MS,
   consumeToken, issueToken,
-  personProof, registerHookKey, requireProof, resetHookKey,
+  personProof, registerHookKey, requireProof,
 } from './devops-token.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -358,27 +358,42 @@ test('an agent with a key of its own cannot take the slot or issue while the hoo
   assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string', 'the hook is unaffected')
 })
 
-test('reset needs a person at a terminal: no terminal and a bound seat are refused', () => {
+/** The state files as text, to show a command left them alone. */
+const slotText = dest => [HOOK_KEY_FILE, HOOK_SEEN_FILE]
+  .map(name => fs.readFileSync(path.join(dest, name), 'utf8'))
+
+const TERMINAL = spawnSync('script', ['--version'], { encoding: 'utf8' })
+const NO_TERMINAL = TERMINAL.stdout?.includes('util-linux') ? false : 'no util-linux script'
+
+test('a program with a terminal of its own cannot free the hook key', { skip: NO_TERMINAL }, () => {
   const dest = tmp()
   registerHookKey(dest, KEY, { pid: process.pid })
-  assert.throws(() => resetHookKey(dest, { tty: false, env: {} }), /at a terminal/)
-  assert.throws(() => resetHookKey(dest, { tty: true, env: { DEVOPS_SEAT: 'seat-1' } }), /seat/)
-  assert.equal(fs.existsSync(path.join(dest, HOOK_KEY_FILE)), true, 'the slot is untouched')
-  const ran = spawnSync('node', [script, 'reset', '--dest', dest],
-    { env: CLEAN_ENV, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] })
-  assert.equal(ran.status, 2, 'a shell tool has no terminal')
-  assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string')
+  const before = slotText(dest)
+  spawnSync('script', ['-qec', `node '${script}' reset --dest '${dest}'`, '/dev/null'],
+    { env: CLEAN_ENV, encoding: 'utf8' })
+  assert.deepEqual(slotText(dest), before, 'the slot is untouched')
+  assert.throws(() => registerHookKey(dest, OTHER_KEY, { pid: process.pid }), /already/)
+  assert.throws(() => issueToken(dest, { env: OTHER_ENV, word: 'push-ok' }), /session key/)
+  assert.equal(typeof issueToken(dest, { env: HOOK_ENV }), 'string', 'the hook is unaffected')
 })
 
-test('after a terminal reset a new hook key registers; the old key and token are void', () => {
+test('no command frees the hook key: reset is not a word of the script', () => {
   const dest = tmp()
   registerHookKey(dest, KEY, { pid: process.pid })
+  const ran = spawnSync('node', [script, 'reset', '--dest', dest],
+    { env: CLEAN_ENV, encoding: 'utf8' })
+  assert.equal(ran.status, 2)
+  assert.match(ran.stderr, /^usage: devops-token register\|issue\|verify --dest/)
+})
+
+test('the slot frees itself when the session that holds it ends', () => {
+  const dest = tmp()
+  const gone = spawnSync('node', ['-e', '0']).pid
+  registerHookKey(dest, KEY, { pid: gone })
   const live = issueToken(dest, { env: HOOK_ENV, word: 'push-ok' })
-  assert.throws(() => registerHookKey(dest, OTHER_KEY, { pid: process.pid }), /already/)
-  resetHookKey(dest, { tty: true, env: {} })
-  assert.equal(consumeToken(dest, live, { word: 'push-ok' }), false, 'the live token is void')
-  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/, 'the old key is void')
   registerHookKey(dest, OTHER_KEY, { pid: process.pid })
+  assert.throws(() => issueToken(dest, { env: HOOK_ENV }), /session key/, 'the old key is void')
   const token = issueToken(dest, { env: OTHER_ENV, word: 'push-ok' })
+  assert.equal(consumeToken(dest, live, { word: 'push-ok' }), false, 'the old token is void')
   assert.equal(consumeToken(dest, token, { word: 'push-ok' }), true)
 })
