@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import { tempDir } from './devops-test-tmp.mjs'
 import { BOARD_FILE } from './devops-board.mjs'
-import { LOG_FILE, readLog, recordLog } from './devops-log.mjs'
+import { LOG_FILE, outcomeOf, readLog, recordLog, stuckCallers } from './devops-log.mjs'
 import { inputFor, runWord } from './devops-orchestrate.mjs'
 import { projectPath } from './devops-store.mjs'
 
@@ -67,4 +67,29 @@ test('an unparsable --input is logged with a fixed message, not the file text', 
   const [entry] = readLog(dest)
   assert.equal(entry.error, 'the input could not be parsed')
   assert.ok(!JSON.stringify(readLog(dest)).includes('tok-12345'))
+})
+
+test('the outcome of a word is read from the log: applied, refused or unknown', () => {
+  const entries = [
+    { at: '2026-12-14T10:00:00.000Z', word: 'continue', ok: true },
+    { at: '2026-12-14T10:05:00.000Z', word: 'limits', ok: false,
+      error: 'the sprint limit is 1 to 100' },
+  ]
+  const since = '2026-12-14T09:59:00.000Z'
+  assert.deepEqual(outcomeOf(entries, { word: 'continue', since }),
+    { word: 'continue', outcome: 'applied', at: '2026-12-14T10:00:00.000Z' })
+  assert.equal(outcomeOf(entries, { word: 'limits', since }).outcome, 'refused')
+  assert.equal(outcomeOf(entries, { word: 'satisfied', since }).outcome, 'unknown')
+  assert.equal(outcomeOf(entries, { word: 'continue', since: '2026-12-14T10:01:00.000Z' }).outcome,
+    'unknown', 'an older run of the same word does not count')
+})
+
+test('a caller refused the same way three times running is stuck; one success ends the run', () => {
+  const refused = { caller: 'agent-0a0a0a', word: 'work-accept', ok: false, error: 'no' }
+  assert.deepEqual(stuckCallers([refused, refused]), [])
+  assert.deepEqual(stuckCallers([refused, refused, refused]),
+    [{ caller: 'agent-0a0a0a', word: 'work-accept', error: 'no', count: 3 }])
+  assert.deepEqual(stuckCallers([refused, refused, { ...refused, ok: true }, refused]), [])
+  assert.deepEqual(stuckCallers([refused, refused, { ...refused, error: 'other' }]), [])
+  assert.deepEqual(stuckCallers([refused, { ...refused, caller: 'agent-0b0b0b' }, refused]), [])
 })

@@ -120,15 +120,20 @@ const zScore = (slack, sigma) => {
  * Each item is { low, likely, high } in points. Below the target it is
  * stored with `below_confidence`, not refused (stage 3 default).
  */
-export function commitChance({ capacity, sigmaC, items, confidence = COMMIT_CONFIDENCE }) {
+export function commitChance({
+  capacity, sigmaC, items, rho = 0, confidence = COMMIT_CONFIDENCE,
+}) {
   const parts = items.map(({ low, likely, high }) => pert(low, likely, high))
   const sumTe = parts.reduce((sum, part) => sum + part.te, 0)
-  const variance = parts.reduce((sum, part) => sum + part.sigma ** 2, 0)
+  const squares = parts.reduce((sum, part) => sum + part.sigma ** 2, 0)
+  const sumSigma = parts.reduce((sum, part) => sum + part.sigma, 0)
+  // Items that move together: (1 - rho) * sum(s^2) + rho * (sum s)^2.
+  const variance = (1 - rho) * squares + rho * sumSigma ** 2
   const sigma = Math.sqrt(variance + sigmaC ** 2)
   const z = zScore(capacity - sumTe, sigma)
   const prFits = z === Infinity ? 1 : z === -Infinity ? 0 : phi(z)
   return {
-    sum_te: sumTe, sigma_i: Math.sqrt(variance), sigma_c: sigmaC, z, pr_fits: prFits,
+    sum_te: sumTe, sigma_i: Math.sqrt(variance), sigma_c: sigmaC, rho, z, pr_fits: prFits,
     max_te: capacity - zOf(confidence) * sigma,
     confidence, below_confidence: prFits < confidence,
   }
@@ -172,7 +177,7 @@ export function sharedGoals(board, sprint, team) {
  * goal with neither is listed as `unsized`.
  */
 export function planningCommit(board, {
-  capacity, goals, estimates = [], multipliers, confidence = COMMIT_CONFIDENCE,
+  capacity, goals, estimates = [], multipliers, rho, confidence = COMMIT_CONFIDENCE,
 }) {
   checkConfidence(confidence)
   const given = new Map(estimates.map(e => [e.goal, e]))
@@ -191,7 +196,7 @@ export function planningCommit(board, {
     }
   }
   const chance = commitChance({
-    capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items, confidence,
+    capacity: capacity.plan_points, sigmaC: capacity.sigma_c, items, rho, confidence,
   })
   const budgets = goals.map((goal, i) => ({ goal, ...goalBudget(items[i]) }))
   return { capacity: capacity.plan_points, ...chance, budgets, unsized }

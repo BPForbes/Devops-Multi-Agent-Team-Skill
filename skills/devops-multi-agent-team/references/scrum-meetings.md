@@ -135,7 +135,9 @@ it needs and has:
 The retro record stores them (`measured`) with the team's per-item
 z-scores and the items more than 2 sigmas from their estimate. Capacity,
 planning, refinement and new budgets read the measured values once they
-exist. rho is reported; the commit chance does not use it yet.
+exist. Once rho is measured, the commit chance uses it: the items' variance
+is (1 - rho) * sum(sigma^2) + rho * (sum sigma)^2. Until then no correlation
+is applied.
 
 **Idle seats.** A seat is listed for firing when it held the clock for 3
 ticks and showed no activity for as long. Logging or finishing work,
@@ -175,7 +177,9 @@ then `/devops clock-leave`) the clock does not move. While a meeting is due a
 seat can neither report work nor accept new work. A seat holds the clock
 while it has not finished the current tick; once the rest of the team has
 worked (or waited, idle) 3 ticks past that tick, the seat is returned as
-`delayed`, with the fire payload the Business Analyst sends (`seat_fire`). A
+`delayed`, with the fire payload the Business Analyst sends (`seat_fire`).
+Each activity mark sets the seat's lease, `lease_expires_tick`, 3 ticks past
+the mark. A
 report records work from where the seat left off and stops before the next
 meeting or one day ahead of the clock; the ticks that do not fit come back
 as `deferred`, and a `done` with ticks deferred leaves the item open until a
@@ -218,10 +222,14 @@ it stops the clock like the calendar's meetings and only its attendees sit
 in it; the booker or an attendee holds it with `schedule_hold`, or the person
 waives it. Circle backs are threads, not bookings.
 
-**Fast lookups (S-08).** The schedule is indexed once per call: per seat,
-its meetings sorted by start with each prefix's latest end. The double-booking
-check and `schedule_due` are then binary searches, O(log k) for a seat's k
-meetings; on 600 random bookings they accept and refuse exactly as a full
+**Fast lookups (S-08).** The schedule is indexed per seat: its meetings
+sorted by start with each prefix's latest end, and the notes it still has to
+forward. A running server keeps the rows and index for `schedule_due` while
+the board, clock and team files they came from are byte for byte the same,
+so a write by any process rebuilds them. A repeat lookup costs that
+comparison (linear in those files' size) and a binary search. The
+double-booking check indexes once per booking. Both are O(log k) once built,
+for a seat's k meetings; on 600 random bookings they accept and refuse exactly as a full
 scan does.
 
 ## Daily Scrum: stress, strain and reallocation

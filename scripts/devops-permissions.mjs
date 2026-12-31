@@ -33,13 +33,19 @@ export const VERBS = Object.freeze({
   documents: open(), 'documents.set': row('none', 'client'),
   'ba-document': row('none', 'ba'), 'ba-pass': row('none', 'ba'),
   'loop-status': open(), 'loop-sign': row('none', 'ba'), 'loop-advance': row('none', 'orch'),
-  'deadlock-scan': open(), 'deadlock-raise': row('goal', 'lead'),
+  'deadlock-scan': open(), 'rework-escalate': row('goal', 'lead'),
+  'deadlock-raise': row('goal', 'lead'),
   'deadlock-resolve': row('goal', 'ba'), 'deadlock-forward': row('goal', 'lead'),
   'goal-vision.ba': row('goal', 'ba', 'orch'), 'goal-vision.lead': row('goal', 'lead', 'orch'),
   open: open(),
   vision: row('none', 'client'), answer: row('none', 'client'),
   satisfied: row('none', 'client'), continue: row('none', 'client'),
-  'sprint-waive': row('none', 'client'),
+  'sprint-waive': row('none', 'client'), limits: row('none', 'client'), outcome: open(),
+  'blocker-note': row('work', 'assignee'), 'blocker-clear': row('work', 'assignee', 'lead', 'orch'),
+  'blocker-raise': row('team', 'lead', 'orch'), blockers: open(),
+  'package-request': row('goal', 'seat'), 'package-scan': row('goal', 'security'),
+  'package-approve': row('goal', 'lead'), 'package-override': row('none', 'client'),
+  'package-result': row('none', 'orch'), packages: open(),
   clock: open(), 'clock-advance': row('none', 'orch'), 'clock-report': row('none', 'seat'),
   'clock-waive': row('none', 'client'), 'clock-join': row('none', 'client'),
   'clock-leave': row('none', 'client'),
@@ -100,13 +106,31 @@ export const VERBS = Object.freeze({
   story_link: row('none', 'researcher', 'orch'),
   story_guidance: open(), ghas_plan: row('none', 'orch'),
   config_set: open(), 'config_set.set': row('none', 'client'),
+  // Stories on the board: a lead or the BA plans, QA checks the criteria.
+  board_story_enter: row('team', 'lead', 'ba', 'orch'),
+  board_story_import: row('team', 'lead', 'ba', 'orch'),
+  board_story_plan: row('team', 'lead', 'ba', 'orch'),
+  board_story_issue: row('team', 'lead', 'ba', 'orch'),
+  board_story_resource: row('team', 'lead', 'ba', 'researcher', 'orch'),
+  board_story_criterion: row('none', 'seat'), board_stories: open(),
+  // A better idea: the lead, then the BA.
+  // A client message: Orchestration, then the BA.
+  idea_raise: row('goal', 'assignee', 'lead'), idea_lead_decide: row('goal', 'lead'),
+  idea_ba_decide: row('goal', 'ba'), ideas_list: open(),
+  client_message: row('none', 'orch'), client_message_step: row('none', 'ba'),
+  client_messages: open(),
+  staffing_plan: row('none', 'orch'), staffing_report: open(),
 })
 
 export const TOOL_VERB = Object.freeze({
   autopilot_draft: 'draft', autopilot_steer: 'steer', autopilot_allocate: 'allocate',
   autopilot_status: 'status', goal_vision: 'goal-vision', deadlock_scan: 'deadlock-scan',
-  deadlock_raise: 'deadlock-raise', deadlock_resolve: 'deadlock-resolve',
-  deadlock_forward: 'deadlock-forward', loop_status: 'loop-status',
+  deadlock_raise: 'deadlock-raise', rework_escalate: 'rework-escalate',
+  blocker_note: 'blocker-note', blocker_clear: 'blocker-clear', blocker_raise: 'blocker-raise',
+  blockers_list: 'blockers', package_request: 'package-request', package_scan: 'package-scan',
+  package_approve: 'package-approve', package_result: 'package-result', packages_list: 'packages',
+  deadlock_resolve: 'deadlock-resolve',
+  deadlock_forward: 'deadlock-forward', loop_status: 'loop-status', word_outcome: 'outcome',
   loop_report_sign: 'loop-sign', loop_advance: 'loop-advance',
   work_comment: 'comment', work_hours: 'hours', work_budget: 'budget',
   budget_suggest: 'budget-suggest',
@@ -308,6 +332,7 @@ function goalOf(input, named) {
 /** The goal and work row a call's input names. */
 export function contextOf(board, name, input = {}) {
   const named = board.threads?.[input.thread]?.goal ?? board.deadlocks?.[input.id]?.goal
+    ?? board.ideas?.[input.id]?.goal
   const goal = goalOf(input, named)
   const work = WORK_ID_TOOLS.has(name) && name !== 'work_decide' ? input.id : input.work
   const scoped = VERBS[verbOf(name, input)]?.scope === 'team'

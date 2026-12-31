@@ -19,6 +19,7 @@ import {
 } from '../scripts/devops-meeting-gate.mjs'
 import { boardChange, clockTeams, readClock } from '../scripts/devops-orchestrate.mjs'
 import { TOOL_VERB, VERBS } from '../scripts/devops-permissions.mjs'
+import { setStrictness } from '../scripts/devops-strictness.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 import { STATUSES } from '../scripts/devops-status.mjs'
 
@@ -407,6 +408,22 @@ test('a circle back: thread_open to one seat adds it and costs no ticks', async 
   })
   assert.equal(JSON.stringify(readClock(dest).items), before, 'the circle back spends no ticks')
   assert.equal(typeof work.main, 'string')
+})
+
+test('a circle back with needs is routed by Orchestration to a seat in that job', async () => {
+  const { dest } = makeProject()
+  const ask = { goal: GOAL, topic: 'parser', agent: SEAT.coder, team: TEAM, body: 'Which one?' }
+  const out = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'coder' })
+  assert.equal(out.isError, false, out.text)
+  const row = readBoard(dest).threads[JSON.parse(out.text).thread]
+  assert.notEqual(row.to, SEAT.coder, 'never the asker')
+  assert.equal(readBoard(dest).seatRoles[row.to].current, 'coder')
+  assert.deepEqual(row.routed, { by: 'orchestration', needs: 'coder' })
+  assert.ok(row.participants.includes(row.to))
+  const none = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'cleaner' })
+  assert.match(none.text, /no other seat acts as cleaner/)
+  const bad = await callAs(dest, SEAT.coder, 'thread_open', { ...ask, needs: 'wizard' })
+  assert.match(bad.text, /not a team job/)
 })
 
 test('handoff_send carries the optional tree: a full hash is kept, else refused', async () => {
@@ -900,6 +917,7 @@ test('day 10: with the review due, finishing work passes the gate; logging new w
 
 const LEAD_OF = Object.freeze({ [TEAM]: SEAT.lead, [OTHER_TEAM]: SEAT.otherLead })
 const DAY_TICKS = 32
+const MINUTE_MS = 60000
 const MAX_STEPS = 400
 
 /** Finished work keeps the clock from waiting on any seat. */
@@ -957,13 +975,18 @@ test('clock tools step a two-team sprint: meetings come due in calendar order', 
   assert.equal(after.due[0].kind, 'capacity', 'sprint 2 opens with its capacity meeting due')
 })
 
-test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
-  async () => {
-  const { dest } = makeProject()
+/** Starts the clock; the returned function reads the board and clock files as text. */
+async function clockedFiles(dest) {
   await withServer({ DEVOPS_MCP_ROOTS: dest }, async ({ c }) => {
     await c.call('clock_advance', { dest, ticks: 1 })
   })
-  const files = () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+  return () => [BOARD_FILE, CLOCK_FILE].map(f => fs.readFileSync(path.join(dest, f), 'utf8'))
+}
+
+test('meeting_brief is read-only, takes a clock or board id, and no due meeting holds it',
+  async () => {
+  const { dest } = makeProject()
+  const files = await clockedFiles(dest)
   const before = files()
   await withServer({ DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: SEAT.lead }, async ({ c, tools }) => {
     assert.equal(toolOf(tools, 'meeting_brief').annotations.readOnlyHint, true)
@@ -983,6 +1006,137 @@ test('meeting_brief is read-only, takes a clock or board id, and no due meeting 
     assert.match(bare.text, /a kind and a team/)
   })
   assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
+})
+
+test('a refused write names what failed and leaves every file byte for byte', async () => {
+  const { dest, work } = makeProject()
+  const files = await clockedFiles(dest)
+  const before = files()
+  const route = { id: 'handoff-000000', agent: SEAT.coder, team: TEAM }
+  const routed = await callAs(dest, ORCHESTRATION, 'handoff_route', route)
+  assert.equal(routed.isError, true)
+  assert.match(routed.text, /unknown handoff: handoff-000000/)
+  const range = { work: work.main, amount: 3, low: 5, likely: 4, high: 9 }
+  const budget = await callAs(dest, SEAT.lead, TOOL.budget, range)
+  assert.equal(budget.isError, true)
+  const done = await callAs(dest, SEAT.lead, 'goal_status', { goal: 'goal-000000' })
+  assert.equal(done.isError, true)
+  assert.match(done.text, /goal-000000/)
+  assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
+})
+
+test('word_outcome reads the state after an unclear call and writes nothing', async () => {
+  const { dest } = makeProject()
+  const files = await clockedFiles(dest)
+  const before = files()
+  const ahead = new Date(Date.now() + MINUTE_MS).toISOString()
+  const ask = since => callAs(dest, SEAT.coder, 'word_outcome', { word: 'loop-advance', since })
+  const quiet = await ask(ahead)
+  assert.equal(quiet.isError, false, quiet.text)
+  const view = JSON.parse(quiet.text)
+  assert.match(view.outcome, /unknown/)
+  assert.deepEqual([view.decision, view.state.changed], ['rerun', []])
+  const past = new Date(Date.now() - MINUTE_MS).toISOString()
+  const moved = await ask(past)
+  assert.equal(JSON.parse(moved.text).decision, 'hold')
+  const bare = await callAs(dest, SEAT.coder, 'word_outcome', {})
+  assert.equal(bare.isError, true)
+  assert.deepEqual(files(), before, 'the board and the clock are byte for byte as they were')
+})
+
+/** Calls a tool as a seat, expects it to pass, and returns its JSON. */
+const jsonAs = dest => async (seat, name, args) => {
+  const out = await callAs(dest, seat, name, args)
+  assert.equal(out.isError, false, `${name}: ${out.text}`)
+  return JSON.parse(out.text)
+}
+
+test('a story is entered, sized, checked by QA and shown to the BA through the tools',
+  async () => {
+  const { dest } = makeProject()
+  const json = jsonAs(dest)
+  const epic = await json(SEAT.ba, 'board_story_enter', { title: 'Slugs', level: 'epic' })
+  assert.match(epic.id, /^item-[0-9a-f]{6}$/)
+  const story = await json(SEAT.lead, 'board_story_enter', {
+    team: TEAM, title: 'Unicode slugs', parent: epic.id, goal: GOAL, criteria: ['Keeps unicode'],
+    estimate: { low: 2, likely: 4, high: 6 },
+  })
+  assert.deepEqual([story.parent, story.kind, story.state], [epic.id, 'virtual', 'entered'])
+  const coder = await callAs(dest, SEAT.coder, 'board_story_enter', { title: 'Mine' })
+  assert.equal(coder.isError, true, 'a coder does not enter stories')
+  // Unsized imported and planned stories go elsewhere: Slugs stays sized.
+  const other = await json(SEAT.ba, 'board_story_enter', { title: 'Other', level: 'epic' })
+  const imported = await json(SEAT.ba, 'board_story_import', {
+    issues: [{ service: 'github', id: '#71', title: 'Circle back', status: 'open',
+      parent: other.id }],
+  })
+  assert.equal(imported.entered.length, 1)
+  const again = await json(SEAT.ba, 'board_story_import', {
+    issues: [{ service: 'github', id: '#71', title: 'Circle back', status: 'closed' }],
+  })
+  assert.equal(again.changed.length, 1)
+  assert.match(again.changed[0].what, /status/)
+  const bare = await callAs(dest, SEAT.ba, 'board_story_plan', {})
+  assert.match(bare.text, /needs an epic/)
+  const planned = await json(SEAT.ba, 'board_story_plan', { parent: other.id })
+  assert.ok(planned.made.length >= 1, 'the other goals get a virtual story each')
+  const unknown = await callAs(dest, SEAT.lead, 'board_story_resource',
+    { team: TEAM, id: story.id, hash: 'ffffffffffff', why: 'the slug rules' })
+  assert.match(unknown.text, /no mind map entry or document has the hash/)
+  const byCoder = await callAs(dest, SEAT.coder, 'board_story_criterion',
+    { id: story.id, criterion: 1, ok: true })
+  assert.match(byCoder.text, /acting as QA/)
+  const view = await json(SEAT.ba, 'board_stories', { budget: 8 })
+  const top = view.stories.find(row => row.id === epic.id)
+  assert.equal(story.counterpart, 'before-review', 'the default strictness is the standard rule')
+  assert.deepEqual([top.totals.te_points, top.totals.budget], [5.08, 8],
+    'four points and the counterpart of a virtual story')
+  assert.ok(top.totals.fits > 0.99)
+  assert.equal(view.notices.length, 1, 'the BA sees the issue change')
+  assert.deepEqual(view.awaiting_review, [])
+})
+
+test('a better idea goes lead, then BA, through the tools; the goal keeps going', async () => {
+  const { dest } = makeProject()
+  const json = jsonAs(dest)
+  const goalBefore = readBoard(dest).goals[GOAL].state
+  const idea = await json(SEAT.coder, 'idea_raise', { goal: GOAL, text: 'Use a trie' })
+  assert.match(idea.id, /^idea-[0-9a-f]{6}$/)
+  const early = await callAs(dest, SEAT.coder, 'idea_lead_decide',
+    { id: idea.id, decision: 'forward' })
+  assert.equal(early.isError, true, 'a coder is not the lead')
+  const skip = await callAs(dest, SEAT.ba, 'idea_ba_decide',
+    { id: idea.id, decision: 'approve', basis: 'the vision' })
+  assert.match(skip.text, /with_lead/)
+  await json(SEAT.lead, 'idea_lead_decide', { id: idea.id, decision: 'forward' })
+  const brief = await json(SEAT.ba, 'ideas_list', { id: idea.id })
+  assert.ok(Array.isArray(brief.vision) && Array.isArray(brief.documents))
+  await json(SEAT.ba, 'idea_ba_decide',
+    { id: idea.id, decision: 'approve', basis: 'The vision asks for fast lookups' })
+  const board = readBoard(dest)
+  assert.equal(board.ideas[idea.id].state, 'approved')
+  assert.equal(board.goals[GOAL].vision.at(-1).source, 'ba', 'the BA updated the vision')
+  assert.equal(board.goals[GOAL].state, goalBefore, 'the approved objective went on')
+})
+
+test('a client message goes to the BA, who answers from the documents first', async () => {
+  const { dest } = makeProject()
+  const json = jsonAs(dest)
+  const bySeat = await callAs(dest, SEAT.coder, 'client_message', { text: 'Keep accents?' })
+  assert.equal(bySeat.isError, true, 'only Orchestration forwards')
+  const sent = await json(ORCHESTRATION, 'client_message', { text: 'Keep accents?', goal: GOAL })
+  assert.equal(sent.ba, SEAT.ba)
+  const jump = await callAs(dest, SEAT.ba, 'client_message_step',
+    { id: sent.id, source: 'client', question: 'Keep accents?' })
+  assert.match(jump.text, /check docs before client/)
+  const done = await json(SEAT.ba, 'client_message_step',
+    { id: sent.id, source: 'docs', found: true, answer: 'Yes, the sprint notes say so' })
+  assert.match(done.document, /^doc-[0-9a-f]{6}$/)
+  const view = await json(SEAT.ba, 'client_messages', {})
+  assert.deepEqual([view.with_ba, view.with_client], [[], []])
+  const report = await json(SEAT.ba, 'staffing_report', {})
+  assert.equal(report.plan, null, 'no plan stored yet')
+  assert.ok(Array.isArray(report.idle) && Array.isArray(report.moves))
 })
 
 test('work_budget stores a range; budget_suggest is read-only and writes nothing', async () => {
@@ -1009,4 +1163,31 @@ test('work_budget stores a range; budget_suggest is read-only and writes nothing
     })
     assert.equal(refused.isError, true)
   })
+})
+
+test('S-39, S-36: the tools hold work on a held story and record the BA check', async () => {
+  const { dest } = makeProject()
+  setStrictness(dest, { dimension: 'stories', level: '80' })
+  const run = (seat, name, args) => callAs(dest, seat, name, args)
+  const epic = await run(SEAT.ba, 'board_story_enter', { title: 'E', level: 'epic' })
+  const entered = await run(SEAT.ba, 'board_story_enter',
+    { title: 'Strict', goal: GOAL, criteria: ['one'], parent: JSON.parse(epic.text).id })
+  assert.equal(entered.isError, false, entered.text)
+  const { id } = JSON.parse(entered.text)
+  const given = await run(ORCHESTRATION, 'work_assign',
+    { goal: GOAL, job: 'coder', agent: SEAT.idle, team: TEAM, description: 'more' })
+  assert.equal(given.isError, false, given.text)
+  const accept = { id: JSON.parse(given.text).id, agent: SEAT.idle }
+  const refused = await run(SEAT.idle, 'work_accept', accept)
+  assert.match(refused.text, /is held until board_story_issue/)
+  const check = { id, criterion: 1, ok: true, as: 'ba' }
+  assert.match((await run(SEAT.coder, 'board_story_criterion', check)).text, /Business Analyst/)
+  const byBa = await run(SEAT.ba, 'board_story_criterion', check)
+  assert.equal(byBa.isError, false, byBa.text)
+  assert.equal(readBoard(dest).stories[id].criteria[0].ba.by, SEAT.ba)
+  const linked = await run(SEAT.ba, 'board_story_issue',
+    { id, issue: { service: 'github', id: '#9' } })
+  assert.equal(linked.isError, false, linked.text)
+  const accepted = await run(SEAT.idle, 'work_accept', accept)
+  assert.equal(accepted.isError, false, accepted.text)
 })

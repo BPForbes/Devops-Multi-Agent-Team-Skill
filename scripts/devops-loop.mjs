@@ -5,6 +5,7 @@ import { clientSigned } from './devops-board.mjs'
 import { bindNextWaivers, isWaived, seatGaps } from './devops-gates.mjs'
 import { heldMeetings } from './devops-scrum.mjs'
 import { need } from './devops-store.mjs'
+import { REWORK_LIMIT, reworkLimitOf } from './devops-vision.mjs'
 
 export const LOOP_FILE = path.join('.devops', 'loop.json')
 /** Sprints a `continue` adds past a limit the client set; the loop itself has no limit. */
@@ -19,11 +20,12 @@ const filled = text => typeof text === 'string' && text.trim() !== ''
  * A new loop, started when the first sprint is allocated. With no `limit` it
  * runs until the requested work is done; a limit is the client's own cap.
  */
-export function startLoop({ ba, limit = null, at }) {
+export function startLoop({ ba, limit = null, reworkLimit = REWORK_LIMIT, at }) {
   need(limit === null || (Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT),
     `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}, or none`)
+  reworkLimitOf({ reworkLimit })
   return {
-    state: 'running', ba, limit, started: at, sprints: [], reports: {},
+    state: 'running', ba, limit, reworkLimit, started: at, sprints: [], reports: {},
     carry: {}, scopes: {}, deferred: [], pause: null, waivers: {},
   }
 }
@@ -42,7 +44,7 @@ const returnedFrom = (goal, sprint) => (goal.history ?? [])
   .some(event => event.event === 'returned' && event.from === sprint)
 
 /** The Orchestrator's report on a closed sprint: the goals done and the ones the client approved. */
-export function sprintReport(board, { sprint, at }) {
+export function sprintReport(board, { sprint, at, checks = [] }) {
   const row = board.sprints[sprint]
   need(row?.status === 'closed', `sprint ${sprint} is not closed`)
   const goals = Object.entries(board.goals)
@@ -51,7 +53,7 @@ export function sprintReport(board, { sprint, at }) {
   const reviews = meetingsOf(board, sprint, 'review').map(m => m.record ?? {})
   return {
     sprint, name: row.name, closed: row.closed, made_by: 'orchestration', made_at: at,
-    done, approved,
+    done, approved, checks,
     unfinished: goals.filter(([, g]) => returnedFrom(g, sprint)).map(([id]) => id),
     feedback: reviews.flatMap(record => record.feedback ?? []),
     newGoals: reviews.flatMap(record => record.newGoals ?? []),
@@ -69,12 +71,19 @@ export function addReport(loop, report) {
 
 const latestReport = loop => loop.reports[loop.sprints.findLast(s => loop.reports[s])]
 
+/** S-44: a failing check cannot be signed off. */
+function needGreen(checks, what) {
+  const names = checks.map(row => `"${row.check}"`).join(', ')
+  need(checks.length === 0, `${what} while a check is failing: ${names}`)
+}
+
 /** The Business Analyst signs the sprint report: its view of how the vision was carried out. */
-export function signReport(loop, { sprint, by, notes, askClient, at }) {
+export function signReport(loop, { sprint, by, notes, askClient, at, checks = [] }) {
   need(by === loop.ba, `only the Business Analyst (${loop.ba}) signs the sprint report`)
   const report = loop.reports[sprint]
   need(report !== undefined, `sprint ${sprint} has no report yet`)
   need(report.ba === null, `the report on ${sprint} is already signed`)
+  needGreen(checks, `the report on ${sprint} is not signed`)
   const ba = { by, at, notes: filled(notes) ? notes.trim() : '' }
   const next = { ...loop, reports: { ...loop.reports, [sprint]: { ...report, ba } } }
   if (!filled(askClient)) return next
@@ -83,9 +92,10 @@ export function signReport(loop, { sprint, by, notes, askClient, at }) {
 }
 
 /** The client signs off on the latest report: `satisfied` ends the loop; `continue` lifts a pause. */
-export function clientDecision(loop, { decision, note, more, at }) {
+export function clientDecision(loop, { decision, note, more, at, checks = [] }) {
   need(decision === 'satisfied' || decision === 'continue', 'the client is satisfied or continues')
   need(loop.state !== 'satisfied', 'the client is already satisfied; the loop has ended')
+  if (decision === 'satisfied') needGreen(checks, 'the loop does not end')
   const report = latestReport(loop)
   const client = { decision, at, ...(filled(note) ? { note: note.trim() } : {}) }
   const signed = report ? { [report.sprint]: { ...report, client } } : {}
@@ -93,7 +103,9 @@ export function clientDecision(loop, { decision, note, more, at }) {
   if (decision === 'satisfied') return { ...loop, reports, state: 'satisfied', pause: null }
   const extra = more ?? (loop.pause?.reason === 'limit' ? DEFAULT_SPRINT_LIMIT : 0)
   need(Number.isInteger(extra) && extra >= 0, 'more is a whole number of sprints')
-  return { ...loop, reports, pause: null, limit: raisedLimit(loop, extra, more !== undefined) }
+  const fresh = loop.pause?.reason === 'repeating' ? { stuckAfter: at, replans: 0 } : {}
+  const limit = raisedLimit(loop, extra, more !== undefined)
+  return { ...loop, ...fresh, reports, pause: null, limit }
 }
 
 /** The limit after a `continue`: no limit stays none unless the client names more sprints. */
@@ -133,15 +145,24 @@ function stalled(loop) {
 }
 
 /**
- * What the loop does next: nothing once the client is satisfied. It runs on
+ * What the loop does next: nothing once the client is satisfied and no check
+ * is failing. It runs on
  * its own until the requested work is done, and pauses whenever it needs the
  * person: a question, a limit they set, a stall, or, when `continueEachSprint`
- * (high `sprints` strictness), the end of every sprint.
+ * (high `sprints` strictness), the end of every sprint. It waits with
+ * `tools-missing` while a tool the project's languages need is not installed,
+ * and after a sprint's report with `checks-red` until every failing check
+ * (tests, lint, build) has passed again.
  */
-export function nextStep(loop, board, { idle = [], seats = [], continueEachSprint = false } = {}) {
-  if (loop.state === 'satisfied') return { action: 'none', reason: 'the client is satisfied' }
+export function nextStep(loop, board, context = {}) {
+  const { idle = [], seats = [], continueEachSprint = false, tools = [], checks = [] } = context
   const wait = reason => ({ action: 'wait', reason, idle })
+  const red = () => ({ ...wait('checks-red'), checks })
+  if (loop.state === 'satisfied') {
+    return checks.length > 0 ? red() : { action: 'none', reason: 'the client is satisfied' }
+  }
   if (loop.pause) return wait(loop.pause.reason)
+  if (tools.length > 0) return { ...wait('tools-missing'), tools }
   const open = loop.sprints.at(-1)
   if (open === undefined) return wait('no-sprint')
   const report = latestReport(loop)
@@ -149,6 +170,7 @@ export function nextStep(loop, board, { idle = [], seats = [], continueEachSprin
     const missing = openSeatGaps(loop, board, open, seats)
     return missing.length > 0 ? { ...wait('seats-missing'), missing } : wait('sprint-running')
   }
+  if (checks.length > 0) return red()
   if (report.ba === null) return wait('ba-signature')
   const pause = reason => ({ action: 'pause', reason })
   if (loop.limit != null && loop.sprints.length >= loop.limit) return pause('limit')
@@ -159,16 +181,72 @@ export function nextStep(loop, board, { idle = [], seats = [], continueEachSprin
   return { action: 'draft', tasks, title: `Sprint ${loop.sprints.length + 1}` }
 }
 
+/**
+ * The client sets the sprint limit, the rework limit or both. A limit pause is
+ * lifted once the sprint limit is above the sprints already run.
+ */
+export function setLimits(loop, { sprints, rework }) {
+  need(sprints !== undefined || rework !== undefined, 'name a limit: sprints N or rework N')
+  const limit = sprints === undefined ? loop.limit ?? null : sprints
+  need(limit === null || (Number.isInteger(limit) && limit >= 1 && limit <= MAX_SPRINT_LIMIT),
+    `the sprint limit is 1 to ${MAX_SPRINT_LIMIT}, or none`)
+  const reworkLimit = reworkLimitOf({ reworkLimit: rework ?? reworkLimitOf(loop) })
+  const under = limit === null || loop.sprints.length < limit
+  const lifted = loop.pause?.reason === 'limit' && under
+  return { ...loop, limit, reworkLimit, pause: lifted ? null : loop.pause }
+}
+
+/** The limits the loop runs under; `sprints` is `none` when the client set no cap. */
+export const limitsOf = loop => ({
+  sprints: loop.limit ?? 'none', rework: reworkLimitOf(loop), sprintsRun: loop.sprints.length,
+})
+
 /** Pauses the loop for the client, with why. */
-export function pauseLoop(loop, reason) {
-  return { ...loop, pause: { reason, sprint: loop.sprints.at(-1) } }
+export function pauseLoop(loop, reason, detail) {
+  const pause = { reason, sprint: loop.sprints.at(-1), ...(detail ? { detail } : {}) }
+  return { ...loop, pause }
+}
+
+export const MAX_REPLANS = 2
+
+/**
+ * A seat going in circles: the lead replans its work, at most MAX_REPLANS
+ * times; after that the loop pauses as `repeating` for the client. Refusals
+ * up to `at` no longer count.
+ */
+export function stallStep(loop, stuck, at) {
+  const replans = loop.replans ?? 0
+  if (replans >= MAX_REPLANS) {
+    return { action: 'paused', loop: pauseLoop(loop, 'repeating', { ...stuck, replans }) }
+  }
+  return { action: 'replan', loop: { ...loop, replans: replans + 1, stuckAfter: at } }
+}
+
+const LEDGER_COLUMNS = 8
+const ATTEMPT_COLUMN = 4
+const RED_STATUS = new Set(['open', 'escalated'])
+
+/**
+ * The checks (tests, lint, build) whose latest ledger row is a failure. The
+ * ledger holds failures and their fixes only, so a check with no row never
+ * failed here and is not red.
+ */
+export function redChecks(ledger = '') {
+  const latest = new Map()
+  for (const line of ledger.split('\n')) {
+    const cells = line.split(' | ')
+    if (cells.length !== LEDGER_COLUMNS || cells[0].startsWith('time')) continue
+    const attempt = Number(cells[ATTEMPT_COLUMN])
+    latest.set(cells[1], { check: cells[1], attempt, status: cells.at(-1) })
+  }
+  return [...latest.values()].filter(row => RED_STATUS.has(row.status))
 }
 
 const OPEN_STATES = new Set(['assigned', 'accepted', 'held'])
 
 /** Whether the finished work may be published to the publication branch. */
-export function publicationReady(loop, board) {
-  const blockers = []
+export function publicationReady(loop, board, { checks = [] } = {}) {
+  const blockers = checks.map(row => `the check "${row.check}" is failing (${row.status})`)
   if (loop?.state !== 'satisfied') {
     blockers.push('the client has not signed off (the loop is not satisfied)')
   }

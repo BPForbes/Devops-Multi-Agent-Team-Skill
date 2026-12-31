@@ -35,13 +35,14 @@ const HUMAN_ONLY_WORDS = new Set([
   'on', 'off', 'enable', 'disable', 'skill', 'skills',
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'sprint-waive', 'override',
+  'documents', 'publish-approve', 'sprint-waive', 'override', 'limits', 'package-override',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
-  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness',
+  'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness', 'limits',
+  'package-override',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 const ORCHESTRATION_WORDS = new Set([
@@ -49,7 +50,7 @@ const ORCHESTRATION_WORDS = new Set([
   'publish-sign', 'publish-deny', 'ba-document', 'ba-pass', 'log',
   'comment', 'hours', 'budget', 'budget-suggest', 'reassign', 'status', 'concern', 'close', 'duty',
   'roles', 'open',
-  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report',
+  'identity', 'seat-move', 'fire', 'clock', 'clock-advance', 'clock-report', 'outcome',
   'schedule', 'schedule-due', 'schedule-skip', 'schedule-forward', 'schedule-book',
   'schedule-hold', 'meeting-brief',
 ])
@@ -229,6 +230,14 @@ async function chatPush($: EngineInterface): Promise<string> {
   return grantPush($, ids, IMPLIED_RISK, [], steps)
 }
 
+/** The end of a refusal on the publish path: no other route is to be tried. */
+const STOP_NOTE = ' Stop: do not try another remote, branch, tool or command to get around this; '
+  + 'report it and wait for the person.'
+
+/** A refusal that ends with the stop note once: the person decides, no other route is tried. */
+const refused = (text: string): { deny: string } =>
+  ({ deny: text.includes(STOP_NOTE) ? text : `${text}${STOP_NOTE}` })
+
 /** The refusal for a missing verdict a chat "push" may not pass over at this strictness. */
 async function impliedVerdictDenial(
   $: EngineInterface, tree: string, rules: { rule: string }[],
@@ -241,7 +250,7 @@ async function impliedVerdictDenial(
   const name = kept.rule === 'qa-pass' ? 'QA PASS' : 'Security CLEAR'
   return `${PLUGIN}: the ${name} for this tree is missing, and at the project's strictness a `
     + 'chat "push" does not pass over it. The person types /devops push-ok to override it, '
-    + 'or the seat finishes its check.'
+    + `or the seat finishes its check.${STOP_NOTE}`
 }
 
 /**
@@ -462,8 +471,37 @@ async function wordRun($: EngineInterface, word: string, args: string[]): Promis
   // The publication words read the gate's checkout, wherever the root is.
   const repo = REPO_WORDS.has(word) ? await checkoutRoot($) : undefined
   const where = repo === undefined ? [] : ['--repo', repo]
+  const since = new Date().toISOString()
   const ran = await runPluginScript($, ORCHESTRATE_SCRIPT, [word, ...args, ...where])
-  return ran.out === undefined ? `/devops ${word} could not be applied` : fencedOutput(ran.out)
+  return ran.out === undefined ? await unknownOutcome($, word, since) : fencedOutput(ran.out)
+}
+
+/**
+ * A word that timed out or printed nothing: its outcome is unknown, so the
+ * word log is read before anyone runs it again.
+ */
+async function unknownOutcome($: EngineInterface, word: string, since: string): Promise<string> {
+  const lead = `/devops ${word} did not answer`
+  const checked = await runPluginScript($, ORCHESTRATE_SCRIPT, ['outcome', word, since])
+  const found = parsedOutcome(checked.out, 'outcome')
+  if (found === 'applied') return `${lead}, but the log shows it was applied. Do not run it again.`
+  if (found === 'refused') return `${lead}; the log shows it was refused, so nothing changed.`
+  const decision = parsedOutcome(checked.out, 'decision')
+  if (decision === 'rerun') {
+    return `${lead}, and the log has no record of it. The board, the clock and the loop were `
+      + 'not written since it started, so nothing changed and it may be run again.'
+  }
+  return `${lead}, and the log has no record of it. A log write can fail, so check the `
+    + 'state before running it again.'
+}
+
+function parsedOutcome(out: string | undefined, key: 'outcome' | 'decision'): string | undefined {
+  try {
+    const value = (JSON.parse(out ?? '') as Record<string, unknown>)[key]
+    return typeof value === 'string' ? value : undefined
+  } catch {
+    return undefined
+  }
 }
 
 const UNBOUND_WARNING = 'WARNING: "unbound" can also mean the hook child cannot see the seat\'s '
@@ -653,13 +691,13 @@ async function publishDenial(
 ): Promise<string | undefined> {
   const tree = await headTreeFor($, call)
   if (tree === undefined) {
-    return `${PLUGIN}: ${what} is refused: the tree cannot be read. ${NO_CHECKOUT_HINT}`
+    return `${PLUGIN}: ${what} is refused: the tree cannot be read. ${NO_CHECKOUT_HINT}${STOP_NOTE}`
   }
   const granted = (await $.state.get(PUSH_KEY)).value
   if (granted !== tree) {
     return `${PLUGIN}: ${what} is refused until the person authorizes it `
       + '(/devops push-ok, or "push" in chat) on the current tree. '
-      + 'Their word is final and overrides seat gates for that one push.'
+      + `Their word is final and overrides seat gates for that one push.${STOP_NOTE}`
   }
   const qa = await latestQaVerdict($)
   const security = await latestSecurityVerdict($)
@@ -714,7 +752,7 @@ async function githubTargetDenial(
 ): Promise<string | undefined> {
   if (GITHUB_REFUSED.has(tool)) {
     return `${PLUGIN}: GitHub ${tool} is refused: it writes files that are not the checked HEAD, `
-      + 'or merges. Push HEAD with git push <remote> HEAD; the person merges on GitHub.'
+      + `or merges. Push HEAD with git push <remote> HEAD; the person merges on GitHub.${STOP_NOTE}`
   }
   return repoDenial($, `GitHub ${tool}`, `${String(owner ?? '')}/${String(repo ?? '')}`)
 }
@@ -730,7 +768,7 @@ async function repoDenial(
   const home = origin === undefined ? undefined : repoOf(origin)
   if (home !== undefined && home === target.toLowerCase()) return undefined
   return `${PLUGIN}: ${what} is refused: it names ${target}, `
-    + `not this checkout's origin (${home ?? 'none'}).`
+    + `not this checkout's origin (${home ?? 'none'}).${STOP_NOTE}`
 }
 
 /** The newest note whose name starts with `prefix`, read from the thought folders. */
@@ -1473,7 +1511,7 @@ export const register: Register = on => {
     const input = e as { owner?: unknown; repo?: unknown }
     const denied = await githubTargetDenial($, tool, input.owner, input.repo)
       ?? await publishDenial($, `GitHub ${tool}`)
-    if (denied !== undefined) return { deny: denied }
+    if (denied !== undefined) return refused(denied)
     const ran = await next(e)
     if (ran.deny === undefined) await consumeGrant($)
     return ran
@@ -1483,7 +1521,7 @@ export const register: Register = on => {
     on('tool.call', { tool: `mcp__github__${tool}` }, async ($, e, next) => {
       if (!(await skillActive($))) return next(e)
       const denied = await publishDenial($, `GitHub ${tool}`)
-      if (denied !== undefined) return { deny: denied }
+      if (denied !== undefined) return refused(denied)
       const ran = await next(e)
       if (ran.deny === undefined) await consumeGrant($)
       return ran
@@ -1495,23 +1533,23 @@ export const register: Register = on => {
     on('tool.call', { tool }, async ($, e, next) => {
       if (!(await skillActive($))) return next(e)
       const fired = await firedDenial($)
-      if (fired !== undefined) return { deny: fired }
+      if (fired !== undefined) return refused(fired)
       const target = fileTargetOf(e)
       const guarded = target === undefined || isProtectedLocation(target)
       if (!guarded) return next(e)
       if (!(await seatIsBound($))) return next(e)
-      if (target === undefined) return { deny: `${PLUGIN}: ${UNKNOWN_TARGET}.` }
-      return { deny: `${PLUGIN}: ${PROTECTED_REASON}.` }
+      if (target === undefined) return refused(`${PLUGIN}: ${UNKNOWN_TARGET}.`)
+      return refused(`${PLUGIN}: ${PROTECTED_REASON}.`)
     })
   }
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (!(await skillActive($))) return next(e)
     const fired = await firedDenial($)
-    if (fired !== undefined) return { deny: fired }
+    if (fired !== undefined) return refused(fired)
     const named = seatSealDenial(e.command)
     const sealed = named !== undefined && (await seatIsBound($)) ? named : undefined
-    if (sealed !== undefined) return { deny: `${PLUGIN}: ${sealed}.` }
+    if (sealed !== undefined) return refused(`${PLUGIN}: ${sealed}.`)
     const gatesOn = ((
       await $.state.get({ plugin: 'devops-multi-agent-team', key: 'gates' } as const)
     ).value ?? true) !== false
@@ -1527,7 +1565,10 @@ export const register: Register = on => {
         if (action.name !== undefined && allowed.includes(action.name)) continue
         if (action.name !== undefined && (await impliedBranch($, action.name))) continue
         return {
-          deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. Stay on the current branch and use a detached worktree (git worktree add --detach) for side work; the person can allow a branch with /devops allow-branch NAME.`,
+          deny: `${PLUGIN}: ${action.what}${action.name ? ` ${action.name}` : ''} is refused. `
+            + 'Stay on the current branch and use a detached worktree '
+            + '(git worktree add --detach) for side work; the person can allow a branch '
+            + `with /devops allow-branch NAME.${STOP_NOTE}`,
         }
       }
     }
@@ -1535,23 +1576,23 @@ export const register: Register = on => {
     const aliases = pushAliasesIn(aliasBodies, e.command)
     if (aliases.length > 0) {
       const names = aliases.join(', ')
-      return { deny: `${PLUGIN}: git alias ${names} is refused: it pushes or runs a shell.` }
+      return refused(`${PLUGIN}: git alias ${names} is refused: it pushes or runs a shell.`)
     }
     const reading = read(e.command, aliasBodies)
     const settings = configProblem(reading) ?? configFileProblem(reading)
-    if (settings !== undefined) return { deny: `${PLUGIN}: ${settings}.` }
+    if (settings !== undefined) return refused(`${PLUGIN}: ${settings}.`)
 // A merge onto the publication branch needs the person's push-ok.
     const merged = await mergeGate($, e.command, reading)
-    if (merged.deny !== undefined) return { deny: merged.deny }
+    if (merged.deny !== undefined) return refused(merged.deny)
     if (merged.consume) consumeAuthorization = true
     const personWord = scriptProblem(e.command, PERSON_WORDS)
-    if (personWord !== undefined) return { deny: `${PLUGIN}: ${personWord}` }
+    if (personWord !== undefined) return refused(`${PLUGIN}: ${personWord}`)
     const publish = actions.filter(action => action.kind === 'publish')
     if (publish.length > 0) {
       // The specific reason goes first.
       const scoped = publish.find(a => a.kind === 'publish' && a.problem !== undefined)
       if (scoped?.kind === 'publish') {
-        return { deny: `${PLUGIN}: ${scoped.what} is refused: ${scoped.problem}.` }
+        return refused(`${PLUGIN}: ${scoped.what} is refused: ${scoped.problem}.`)
       }
       if (!isSingleCommand(e.command)) {
         return {
@@ -1568,12 +1609,12 @@ export const register: Register = on => {
       if (publicationTarget !== undefined
         && (pushTarget(e.command) ?? await currentBranch($)) === publicationTarget) {
         const gated = await gateDenial($)
-        if (gated !== undefined) return { deny: gated }
+        if (gated !== undefined) return refused(gated)
       }
       const denied = await pushSetupDenial($, what)
         ?? (target === undefined ? undefined : await repoDenial($, what, target))
         ?? (side ? undefined : await publishDenial($, what))
-      if (denied !== undefined) return { deny: denied }
+      if (denied !== undefined) return refused(denied)
       consumeAuthorization = !side
       // Only a real git push records reports; a gh write does not.
       markPushed = !side && what === 'git push'
@@ -1637,7 +1678,8 @@ export const register: Register = on => {
     return { ...ran, context: [...(ran.context ?? []), context] }
   }).catch(($, e, next) =>
     next.called ? next(e) : {
-      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`,
+      deny: `${PLUGIN}: its gate failed to evaluate, so ${e.command.slice(0, 60)} is refused.`
+        + STOP_NOTE,
     },
   )
 

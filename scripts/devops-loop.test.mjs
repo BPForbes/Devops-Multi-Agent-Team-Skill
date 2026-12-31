@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  DEFAULT_SPRINT_LIMIT, STALL_SPRINTS, addReport, clientDecision, nextStep, nextTasks, pauseLoop,
-  publicationReady, recordAllocation, signReport, sprintReport, startLoop,
+  DEFAULT_SPRINT_LIMIT, STALL_SPRINTS, addReport, clientDecision, limitsOf, nextStep, nextTasks,
+  pauseLoop, publicationReady, recordAllocation, redChecks, setLimits, signReport, sprintReport,
+  startLoop,
 } from './devops-loop.mjs'
 
 const BA = 'agent-0b0b0b'
@@ -70,6 +71,52 @@ test('the loop waits for the BA\'s signature, then drafts the next sprint from t
   assert.ok(step.tasks.some(task => task.goal === NEW))
 })
 
+test('a missing tool stops the loop with tools-missing, the tool and its install line', () => {
+  const board = closedBoard()
+  let loop = addReport(running(), sprintReport(board, { sprint: 'sprint-000001', at: AT }))
+  loop = signReport(loop, { sprint: 'sprint-000001', by: BA, notes: 'on track', at: AT })
+  const tools = [{ id: 'rust', reason: 'cargo not found on PATH', install: ['rustup-init'] }]
+  const step = nextStep(loop, board, { tools })
+  assert.deepEqual([step.action, step.reason], ['wait', 'tools-missing'])
+  assert.deepEqual(step.tools, tools)
+  assert.equal(nextStep(loop, board, { tools: [] }).action, 'draft')
+  const done = clientDecision(loop, { decision: 'satisfied', at: AT })
+  assert.equal(nextStep(done, board, { tools }).action, 'none')
+})
+
+const LEDGER = [
+  'time (UTC) | check | where | exit/conclusion | attempt | class | first failing line | status',
+  '2026-12-15T10:00:00Z | npm test | local | non-zero | 1 | unclassified | see output | open',
+  '2026-12-15T10:01:00Z | npm run lint | local | non-zero | 1 | unclassified | see output | open',
+  '2026-12-15T10:05:00Z | npm run lint | local | 0 | 1 | - | - | verified',
+].join('\n')
+
+test('a check is red while its latest ledger row is a failure; no row is not red', () => {
+  assert.deepEqual(redChecks(LEDGER), [{ check: 'npm test', attempt: 1, status: 'open' }])
+  const fixed = `${LEDGER}\n2026-12-15T10:09:00Z | npm test | local | 0 | 1 | - | - | verified`
+  assert.deepEqual(redChecks(fixed), [])
+  assert.deepEqual(redChecks(''), [])
+  assert.deepEqual(redChecks(), [])
+})
+
+test('a red check holds the reported sprint, shows on the report and blocks publication', () => {
+  const board = closedBoard()
+  const checks = redChecks(LEDGER)
+  const report = sprintReport(board, { sprint: 'sprint-000001', at: AT, checks })
+  assert.deepEqual(report.checks, checks)
+  let loop = addReport(running(), report)
+  loop = signReport(loop, { sprint: 'sprint-000001', by: BA, notes: 'on track', at: AT })
+  const step = nextStep(loop, board, { checks })
+  assert.deepEqual([step.action, step.reason], ['wait', 'checks-red'])
+  assert.deepEqual(step.checks, checks)
+  assert.equal(nextStep(loop, board, { checks: [] }).action, 'draft')
+  const satisfied = { ...loop, state: 'satisfied' }
+  const cleared = { goals: {}, assignments: {} }
+  assert.deepEqual(publicationReady(satisfied, cleared, { checks }),
+    { ready: false, blockers: ['the check "npm test" is failing (open)'] })
+  assert.equal(publicationReady(satisfied, cleared).ready, true)
+})
+
 test('a question for the client pauses the loop until the client continues', () => {
   const board = closedBoard()
   let loop = addReport(running(), sprintReport(board, { sprint: 'sprint-000001', at: AT }))
@@ -89,6 +136,8 @@ test('the client being satisfied ends the loop', () => {
   assert.equal(loop.state, 'satisfied')
   assert.equal(nextStep(loop, board).action, 'none')
   assert.throws(() => clientDecision(loop, { decision: 'continue', at: AT }), /already satisfied/)
+  const more = () => recordAllocation(loop, { sprint: 'sprint-000002', carry: {}, deferred: [] })
+  assert.throws(more, /no new sprint is allocated/)
 })
 
 test('the loop pauses at the sprint limit, and continue allows more sprints', () => {
@@ -129,6 +178,34 @@ test('a waiting loop carries the idle seats it was given', () => {
   const loop = running()
   assert.deepEqual(nextStep(loop, closedBoard(), { idle: ['agent-00000a'] }).idle, ['agent-00000a'])
   assert.deepEqual(nextStep(loop, closedBoard()).idle, [])
+})
+
+test('a loop carries its rework limit: 3 by default, its own from 1 to 10', () => {
+  assert.equal(startLoop({ ba: BA, at: AT }).reworkLimit, 3)
+  assert.equal(startLoop({ ba: BA, reworkLimit: 5, at: AT }).reworkLimit, 5)
+  assert.throws(() => startLoop({ ba: BA, reworkLimit: 0, at: AT }), /rework limit/)
+  assert.throws(() => startLoop({ ba: BA, reworkLimit: 11, at: AT }), /rework limit/)
+})
+
+test('the client sets the sprint and rework limits; bad values are refused', () => {
+  const loop = startLoop({ ba: BA, at: AT })
+  assert.deepEqual(limitsOf(loop), { sprints: 'none', rework: 3, sprintsRun: 0 })
+  const next = setLimits(loop, { sprints: 25, rework: 5 })
+  assert.deepEqual(limitsOf(next), { sprints: 25, rework: 5, sprintsRun: 0 })
+  assert.equal(setLimits(next, { rework: 2 }).limit, 25, 'a limit not named is kept')
+  assert.equal(setLimits(next, { sprints: null }).limit, null, 'none removes the cap')
+  assert.throws(() => setLimits(loop, {}), /name a limit/)
+  assert.throws(() => setLimits(loop, { sprints: 0 }), /sprint limit is 1 to 100/)
+  assert.throws(() => setLimits(loop, { rework: 11 }), /rework limit/)
+})
+
+test('raising the sprint limit lifts a limit pause; other pauses stay', () => {
+  const ran = { ...startLoop({ ba: BA, limit: 1, at: AT }), sprints: [SPRINT] }
+  const paused = pauseLoop(ran, 'limit')
+  assert.equal(setLimits(paused, { sprints: 1 }).pause.reason, 'limit')
+  assert.equal(setLimits(paused, { sprints: 2 }).pause, null)
+  assert.equal(setLimits(paused, { sprints: null }).pause, null)
+  assert.equal(setLimits(pauseLoop(ran, 'ask-client'), { sprints: 2 }).pause.reason, 'ask-client')
 })
 
 test('a loop with no sprint recorded yet waits instead of failing', () => {
@@ -179,4 +256,21 @@ test('at high sprints strictness the loop pauses after every sprint for the pers
 test('more sprints named on a continue cap a loop that had no limit', () => {
   const loop = clientDecision(signedSprints(2, [DONE]), { decision: 'continue', more: 3, at: AT })
   assert.equal(loop.limit, 5)
+})
+
+test('S-44: a red check refuses both sign-offs and is not reported as done', () => {
+  const board = closedBoard()
+  const checks = redChecks(LEDGER)
+  const report = sprintReport(board, { sprint: SPRINT, at: AT, checks })
+  const loop = addReport(running(), report)
+  const signature = { sprint: SPRINT, by: BA, at: AT }
+  assert.throws(() => signReport(loop, { ...signature, checks }), /check is failing: "npm test"/)
+  const signed = signReport(loop, { ...signature, checks: [] })
+  const sign = extra => clientDecision(signed, { decision: 'satisfied', at: AT, ...extra })
+  assert.throws(() => sign({ checks }), /does not end while a check is failing/)
+  assert.equal(clientDecision(signed, { decision: 'continue', checks, at: AT }).state, 'running')
+  const done = sign({})
+  const step = nextStep(done, board, { checks })
+  assert.deepEqual([step.action, step.reason, step.checks], ['wait', 'checks-red', checks])
+  assert.equal(nextStep(done, board).action, 'none')
 })

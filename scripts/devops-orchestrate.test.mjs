@@ -44,6 +44,48 @@ test('the loop\'s sign-off words: satisfied ends it, continue keeps it going', (
   assert.equal(readJsonFile(dir, '.devops/loop.json').state, 'satisfied')
 })
 
+test('loop-advance waits with tools-missing while a profile language has no tool', () => {
+  const tool = 'dmat-no-such-tool'
+  const local = { languages: [{ id: 'nolang', toolchain: {
+    verify: `${tool} --version`, install: [`install ${tool}`],
+  } }] }
+  const dir = projectWith({
+    [path.join(THOUGHTS, 'board.json')]: board(),
+    '.devops/loop.json': {
+      ...startLoop({ ba: 'agent-0b0b0b', at: AT }), sprints: ['sprint-000001'],
+    },
+    '.devops/languages.local.json': local,
+  })
+  const profile = '| Language | Layer(s) |\n|---|---|\n| No lang (`nolang`) | core |\n'
+  fs.writeFileSync(path.join(dir, '.devops/project.md'), profile)
+  const step = runWord(dir, 'loop-advance', { caller: 'orchestration' })
+  assert.deepEqual([step.action, step.reason, step.busy], ['wait', 'tools-missing', []])
+  assert.deepEqual(step.tools, [{
+    id: 'nolang', reason: `${tool} not found on PATH`, install: [`install ${tool}`],
+  }])
+  fs.rmSync(path.join(dir, '.devops/project.md'))
+  assert.notEqual(runWord(dir, 'loop-advance', { caller: 'orchestration' }).reason, 'tools-missing')
+})
+
+test('the answer word reaches an idea and a client message the BA asked about', () => {
+  const idea = { id: 'idea-00000a', goal: GOAL, text: 'Use a trie', state: 'with_client',
+    history: [] }
+  const message = { id: 'msg-00000b', text: 'Keep accents?', goal: null, ba: 'agent-0b0b0b',
+    state: 'with_client', checked: ['docs', 'leads'], history: [] }
+  const start = {
+    ...board(), ideas: { [idea.id]: idea }, clientMessages: { [message.id]: message },
+  }
+  const dir = projectWith({ [path.join(THOUGHTS, 'board.json')]: start })
+  runWord(dir, 'answer', { id: idea.id, text: 'yes, do it' }, PERSON)
+  runWord(dir, 'answer', { id: message.id, text: 'Keep them' }, PERSON)
+  const saved = readJsonFile(dir, path.join(THOUGHTS, 'board.json'))
+  assert.equal(saved.ideas[idea.id].state, 'approved')
+  assert.equal(saved.goals[GOAL].vision.at(-1).source, 'client')
+  assert.equal(saved.clientMessages[message.id].answer.text, 'Keep them')
+  assert.throws(() => runWord(dir, 'answer', { id: idea.id, text: 'yes' }, { caller: 'x' }),
+    /client|person|unbound/)
+})
+
 test('messages shows the setting, and sets batches with a size', () => {
   const dir = projectWith()
   const show = () => runWord(dir, 'messages', { action: 'show' })

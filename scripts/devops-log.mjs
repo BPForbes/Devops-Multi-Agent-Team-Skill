@@ -61,6 +61,30 @@ export function recordLog(dest, entry, {
   }
 }
 
+/**
+ * What the log says became of `word` since `since` (an ISO time): `applied`,
+ * `refused` with its error, or `unknown` when no entry records it.
+ */
+export function outcomeOf(entries, { word, since }) {
+  const entry = entries.findLast(e => e.word === word && String(e.at) >= String(since))
+  if (entry === undefined) return { word, outcome: 'unknown' }
+  return entry.ok === true
+    ? { word, outcome: 'applied', at: entry.at }
+    : { word, outcome: 'refused', at: entry.at, ...(entry.error ? { error: entry.error } : {}) }
+}
+
+/**
+ * What to do after a word whose outcome the log may not know: `done` when it
+ * was applied, `fix` when it was refused, and for an unknown outcome `rerun`
+ * when no state file changed since it started, else `hold`: the state moved,
+ * so it is read and reported before anything runs again.
+ */
+export function decideOutcome(found, changed) {
+  if (found.outcome === 'applied') return 'done'
+  if (found.outcome === 'refused') return 'fix'
+  return changed.length === 0 ? 'rerun' : 'hold'
+}
+
 /** The newest `limit` entries, oldest first; a damaged log reads as empty. */
 export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
   if (limit <= 0) return []
@@ -70,4 +94,26 @@ export function readLog(dest, { limit = LOG_CAPACITY } = {}) {
   } catch {
     return []
   }
+}
+
+export const STUCK_RUNS = 3
+
+/**
+ * The callers going in circles: each one's last `runs` entries are the same
+ * word refused with the same error. One success ends a run.
+ */
+export function stuckCallers(entries, { runs = STUCK_RUNS } = {}) {
+  const byCaller = new Map()
+  for (const entry of entries.filter(e => e.caller)) {
+    byCaller.set(entry.caller, [...(byCaller.get(entry.caller) ?? []), entry])
+  }
+  const stuck = []
+  for (const [caller, own] of byCaller) {
+    const last = own.at(-1)
+    const run = own.slice(-runs)
+    const same = run.length === runs
+      && run.every(e => e.word === last.word && e.ok !== true && e.error === last.error)
+    if (same) stuck.push({ caller, word: last.word, error: last.error ?? '', count: runs })
+  }
+  return stuck
 }

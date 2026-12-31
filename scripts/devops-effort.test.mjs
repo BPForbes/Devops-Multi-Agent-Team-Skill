@@ -140,3 +140,12 @@ test('a seat whose turn ended is marked active on the clock (thinking is not idl
   assert.equal(await markThinking(dir, { ...record, seat: 'not-a-seat' }), false)
   assert.equal(await markThinking(dir, { ...record, active_ms: 0 }), false, 'no time, no mark')
 })
+
+test('S-22: the plugin registers the effort hook on Stop and SubagentStop', () => {
+  const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.json'), 'utf8'))
+  for (const event of ['Stop', 'SubagentStop']) {
+    const commands = hooks[event].flatMap(entry => entry.hooks.map(hook => hook.command))
+    assert.ok(commands.some(command => /devops-effort\.mjs" hook$/.test(command)), event)
+  }
+})

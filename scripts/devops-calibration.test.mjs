@@ -46,6 +46,16 @@ test('a closed item is stamped once with its ticks beside the estimate', () => {
   assert.equal(again, stamped, 'the first close wins')
 })
 
+test('two seats on one goal at the same ticks are charged those ticks once', () => {
+  const spans = [[0, 7], [0, 7]]
+  const stamped = stampActual(boardWith(RANGE), {
+    work: 'work-aaaaaa', item: closedItem(8), goalSpans: spans,
+  })
+  const actual = stamped.assignments['work-aaaaaa'].actual
+  assert.equal(actual.goal_charged_ticks, 8, 'eight elapsed ticks, not sixteen')
+  assert.equal(actual.ticks, 8, 'the seat keeps its own ticks')
+})
+
 test('an open item, or work the board does not know, stamps nothing', () => {
   const board = boardWith(RANGE)
   const open = itemView('work-aaaaaa', { seat: 'agent-111111', start: 0, ticks: 8 })
