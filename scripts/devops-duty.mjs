@@ -166,9 +166,13 @@ function checkKnown(known) {
   need(ok, 'known is the list knownSeats returns: seat records with an agent, not hashes')
 }
 
+/** A seat of a standing team that no sprint has given work: it is not lent. */
+const onStandby = (known, seat) =>
+  known.some(entry => entry.agent === seat && entry.standby === true)
+
 /**
- * Seats with no open work, no held work and no live loan; a team's lead and
- * a fired seat are never one.
+ * Seats with no open work, no held work and no live loan; a team's lead, a
+ * fired seat and a seat of a team not yet given work are never one.
  */
 export function idleSeats(board, known = []) {
   checkKnown(known)
@@ -178,7 +182,8 @@ export function idleSeats(board, known = []) {
   const leads = boardLeads(board)
   return [...seats].sort()
     .filter(seat => !busy.has(seat) && !leads.has(seat) && !isFired(board, seat)
-      && liveMarker(board, seat) === undefined && !isLead(known, seat))
+      && liveMarker(board, seat) === undefined && !isLead(known, seat)
+      && !onStandby(known, seat))
 }
 
 /**

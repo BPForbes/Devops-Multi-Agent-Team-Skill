@@ -1,5 +1,8 @@
 // Pure rules: the server reads the map and persists the draft and the board.
 import { RISKS, planAllocation, setupPayload, spinUp } from './devops-allocation.mjs'
+import {
+  WHOLE_PROJECT, handOverStanding, handOverWhole, standingCarry,
+} from './devops-project.mjs'
 import { OPEN_WORK_LIMIT, assignWork, carryOpenWork, mintId } from './devops-board.mjs'
 import { resolveScope } from './devops-catalog.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
@@ -120,6 +123,7 @@ function scopeWithAreas(map, scope) {
  * Business Analyst to choose.
  */
 export function measureTask(map, task) {
+  if (Object.keys(map.modules).length === 0) return wholeProject(task)
   const text = `${task.title} ${task.description ?? ''}`
   const given = scopeWithAreas(map, task.scope ?? {})
   const asked = [given.modules, given.files, given.symbols].some(list => (list ?? []).length > 0)
@@ -138,6 +142,22 @@ export function measureTask(map, task) {
     risks: risksOf(text, files, task.risks),
     owner,
     suggestedOwner: owner ?? (modules.length > 0 ? mostTouched(map, files, modules) : null),
+  }
+}
+
+/** A project with no code has one part, so its tasks need no owner chosen. */
+function wholeProject(task) {
+  const files = task.scope?.files ?? []
+  return {
+    scope: { modules: [], files, symbols: [] },
+    matchedBy: 'scope',
+    unknown: [],
+    files: files.length,
+    modules: [WHOLE_PROJECT],
+    languages: 0,
+    risks: risksOf(`${task.title} ${task.description ?? ''}`, files, task.risks),
+    owner: WHOLE_PROJECT,
+    suggestedOwner: WHOLE_PROJECT,
   }
 }
 
@@ -227,7 +247,7 @@ export function draftAutopilot(map, {
   title, tasks, weeks = DEFAULT_WEEKS, ba, mint, mapStale, waivers,
 }) {
   need(Array.isArray(tasks) && tasks.length > 0, 'autopilot needs one task or more')
-  need(isAgentId(ba), `the Business Analyst is an agent hash: ${ba}`)
+  need(isAgentId(ba), `the Business Analyst is an agent hash: ${ba ?? 'none given or set up'}`)
   const taken = {}
   const measured = tasks.map(task => {
     need(String(task.title ?? '').trim() !== '', 'every task needs a title')
@@ -459,17 +479,20 @@ export function allocateAutopilot(board, draft, options) {
     taken[id] = true
     return id
   }
-  const teams = mintTeams(draft.plan, mintHash, carry)
+  const parts = draft.plan.teams.filter(team => team.module !== null).map(carryKey)
+  const held = handOverStanding(board, parts)
+  const carried = handOverWhole({ ...carry, ...standingCarry(board) }, parts)
+  const teams = mintTeams(draft.plan, mintHash, carried)
   const goalOf = id => draft.tasks.find(task => task.id === id).goal ?? mintHash('goal')
   const goals = Object.fromEntries(draft.plan.teams.filter(t => t.authors)
     .flatMap(t => t.authors.streams).map(id => [id, goalOf(id)]))
   const leads = Object.fromEntries(Object.entries(teams)
     .map(([name, t]) => [name, { team: t.team, lead: t.lead }]))
-  const spun = spinUp(board, draft.plan, {
+  const spun = spinUp(held, draft.plan, {
     name: draft.title, weeks: draft.weeks, goals, teams: leads, at, mint, versions,
   })
   checkAllocation(spun, { draft, teams, ...options })
-  return finishAllocation(spun, { draft, teams, goals, at, mint, carry })
+  return finishAllocation(spun, { draft, teams, goals, at, mint, carry: carried })
 }
 
 /** Each minted team's names a next-sprint waiver may use: its hash, then its module or plan name. */
@@ -517,11 +540,26 @@ function finishAllocation(spun, { draft, teams, goals, at, mint, carry = {} }) {
     const t = teams[planned.name]
     return [carryKey(planned), { team: t.team, lead: t.lead, seats: t.seats, module: t.module }]
   }))
+  const standing = standingCarry(next)
   return {
-    sprint: spun.sprint, board: next, teamBoards, teamUpdates, carry: carryOut,
-    given, overflow, goals,
-    launch: launchList({ draft, teams, given, goals, sprint: spun.sprint, carry }),
+    sprint: spun.sprint, board: keepStanding(next, carryOut), teamBoards, teamUpdates,
+    carry: carryOut, given, overflow, goals,
+    launch: launchList({ draft, teams, given, goals, sprint: spun.sprint, carry, standing }),
   }
+}
+
+/** The board with each standing team holding the seats this sprint gave it. */
+function keepStanding(board, carried) {
+  const standing = standingCarry(board)
+  const used = Object.keys(standing).filter(key => carried[key] !== undefined)
+  if (used.length === 0) return board
+  const teams = { ...standing }
+  for (const key of used) {
+    const { team, lead, seats, module } = carried[key]
+    const kept = seats.map(({ agent, job }) => ({ agent, job }))
+    teams[key] = { team, lead, seats: kept, module }
+  }
+  return { ...board, project: { ...board.project, teams } }
 }
 
 /**
@@ -530,7 +568,7 @@ function finishAllocation(spun, { draft, teams, goals, at, mint, carry = {} }) {
  * each lead with the client's specification for its goals and the line pointing
  * it at the team lead brief; the BA.
  */
-export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
+export function launchList({ draft, teams, given, goals, sprint, carry = {}, standing = {} }) {
   const seats = Object.entries(teams).flatMap(([name, t]) => t.seats.map(seat => ({
     agent: seat.agent, team: t.team, teamName: name, module: t.module, roles: seat.roles,
     carried: seat.carried,
@@ -546,7 +584,8 @@ export function launchList({ draft, teams, given, goals, sprint, carry = {} }) {
   const analyst = AGENT_TYPE['business-analyst']
   const ba = { agent: draft.ba, subagent: `${PLUGIN}:${analyst}` }
   const planned = new Set(draft.plan.teams.map(carryKey))
-  const idle = Object.entries(carry).filter(([key]) => !planned.has(key))
+  const idle = Object.entries(carry)
+    .filter(([key]) => !planned.has(key) && standing[key] === undefined)
     .flatMap(([, t]) => t.seats.map(({ agent, job }) => ({ agent, job, team: t.team })))
   const resized = Object.values(teams)
     .flatMap(t => t.retired.map(seat => ({ ...seat, team: t.team })))

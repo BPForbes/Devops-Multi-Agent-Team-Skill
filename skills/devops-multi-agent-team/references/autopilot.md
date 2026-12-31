@@ -27,7 +27,8 @@ only when no other team can ([board.md](board.md), Same-team fallback).
 
 Give the tasks (`title`, and as you have them `description`, `scope`,
 `objective`, `acceptance`, `priority`, `risks`, `unknowns`, `newSurface`) and
-the Business Analyst's agent hash (`ba`). For each task the draft records:
+the Business Analyst's agent hash (`ba`; setup's analyst when left out). For each task the draft
+records:
 
 | Measure | From |
 |---------|------|
@@ -53,6 +54,11 @@ Tasks owned by the same module share one authoring team. On that team:
   (`docs/orchestrator-design.md` 16.31).
 - **Reviewers:** a team reviews another team's work (with one authoring team,
   `R1` does), one review seat per coder of the team it reviews.
+
+**Standing teams.** Setup makes these teams before there is a sprint
+(`board.project.teams`). An allocation reuses a standing team's hash, lead,
+seats and board for the same part; one with no work this sprint is kept, not
+retired. A project with no code has one authoring team, which takes every task.
 
 `Q1` gives the final QA and `S1` the final Security. Each is a team that
 authors nothing, and its lead holds manager plus its job.

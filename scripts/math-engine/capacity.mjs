@@ -111,10 +111,12 @@ const PLACEHOLDER_FOCUS = Object.freeze({ value: FOCUS_PLACEHOLDER, source: 'pla
  * factor with its label ({ value, source }); sigma_C is the deviation of the
  * last three velocities once they exist, else the placeholder share of C.
  */
-export function capacityRecord({ seats, focus = PLACEHOLDER_FOCUS, velocity = null, shared = [] }) {
+export function capacityRecord({
+  seats, focus = PLACEHOLDER_FOCUS, velocity = null, shared = [], ceiling,
+}) {
   const raw = rawPoints(seats)
   const capacity = focus.value * raw
-  return {
+  const record = {
     seats: seats.map(s => ({ agent: s.agent, role: s.role, working_ticks: seatTicks(s.role) })),
     raw_points: raw,
     f: focus.value,
@@ -127,6 +129,14 @@ export function capacityRecord({ seats, focus = PLACEHOLDER_FOCUS, velocity = nu
     plan_points: planAgainst(capacity, velocity?.mean),
     shared,
   }
+  return underBudget(record, ceiling)
+}
+
+/** A client's `--budget`, in points a seat, caps what the team plans against. */
+function underBudget(record, ceiling) {
+  const most = ceiling === undefined ? Infinity : ceiling * record.seats.length
+  if (most >= record.plan_points) return record
+  return { ...record, plan_points: most, plan_against: 'budget' }
 }
 
 /** Slack over spread; with no spread any slack at all (even 0) fits for sure. */

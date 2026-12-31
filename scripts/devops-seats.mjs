@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { movedTeam, normalizeBoard } from './devops-board.mjs'
+import { standingTeamIds } from './devops-project.mjs'
 import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
 import { need, projectPath } from './devops-store.mjs'
 import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.mjs'
@@ -29,9 +30,20 @@ function teamFiles(dest) {
 /** The job a seat is registered for: the first of its roles that is a job (researcher, coder, ...). */
 export const jobOfSeat = seat => seat.roles.find(isJob)
 
-/** The team hashes the sprint allocations name. */
-export const allocatedTeams = board => new Set(Object.values(board?.allocations ?? {})
-  .flatMap(allocation => (allocation.teams ?? []).map(row => row.team)))
+const sprintTeams = board => Object.values(board?.allocations ?? {})
+  .flatMap(allocation => (allocation.teams ?? []).map(row => row.team))
+
+/** The team hashes the sprint allocations and the standing teams name. */
+export const allocatedTeams = board =>
+  new Set([...sprintTeams(board), ...standingTeamIds(board)])
+
+/** The seats, each marked `standby` when no sprint has ever given its teams work. */
+function marked(board, seats) {
+  const worked = new Set(sprintTeams(board))
+  const waiting = new Set(standingTeamIds(board).filter(team => !worked.has(team)))
+  return seats.map(seat => seat.teams.every(team => waiting.has(team))
+    ? { ...seat, standby: true } : seat)
+}
 
 /** The reason a team file is not read, or undefined when it may be. */
 function refusal({ team }, allocated) {
@@ -65,7 +77,7 @@ export function knownSeats(dest, board) {
       skipped.push({ file: path.basename(entry.file), reason: error.message })
     }
   }
-  const seats = [...found.values()].map(seat => placed(board, seat))
+  const seats = marked(board, [...found.values()].map(seat => placed(board, seat)))
   return { seats: seats.sort((a, b) => a.agent.localeCompare(b.agent)), skipped }
 }
 
