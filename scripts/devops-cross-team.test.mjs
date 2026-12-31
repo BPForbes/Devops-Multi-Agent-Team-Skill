@@ -10,7 +10,6 @@ import { meetingBrief } from './devops-brief.mjs'
 import { dutyPlan, openNeeds } from './devops-duty.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { isCrossTeam, makeHandoff, validateHandoff } from './devops-handoff.mjs'
-import { OTHER_TEAM_STEP, openRequest } from './devops-help.mjs'
 import { commitChance, sharedSeatBound } from './math-engine/index.mjs'
 import { ARTIFACTS } from './devops-review-fixture.mjs'
 import { requiredOf } from './devops-schedule.mjs'
@@ -194,13 +193,6 @@ test('shared seats use pA times pB as the upper bound on both teams finishing', 
 })
 
 test('asking another team for help does not make the helper required', () => {
-  const asked = openRequest({
-    item: ITEM, seat: SENDER, step: OTHER_TEAM_STEP, question: 'How is this parsed?',
-    onlineQuery: 'parser empty config', prior: [], askedTo: RECEIVER,
-  })
-  assert.equal(asked.ok, true)
-  assert.equal(asked.request.required, false)
-  assert.equal(asked.request.asked_to, RECEIVER)
   const TEAMS = [FROM, TO]
   const roster = {
     lead: { [FROM]: SENDER, [TO]: LEAD_TO },

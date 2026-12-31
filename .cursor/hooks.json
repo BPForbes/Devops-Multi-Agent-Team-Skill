@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "hooks": {
+    "workspaceOpen": [
+      {
+        "command": "node scripts/devops-plugin-dir.mjs"
+      }
+    ],
+    "stop": [
+      {
+        "command": "node scripts/devops-effort.mjs hook"
+      }
+    ],
+    "subagentStop": [
+      {
+        "command": "node scripts/devops-effort.mjs hook"
+      }
+    ],
+    "subagentStart": [
+      {
+        "command": "node scripts/devops-team-gate.mjs TaskCreated"
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node scripts/devops-push-gate.mjs hook",
+        "matcher": "git|push",
+        "failClosed": true
+      }
+    ]
+  }
+}

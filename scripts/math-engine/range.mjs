@@ -26,12 +26,6 @@ export const pert = (low, likely, high) => ({
   sigma: (high - low) / PERT_DIVISOR,
 })
 
-/** The budget that suffices with probability `confidence`: TE + z * sigma. */
-export function budgetAt({ low, likely, high }, confidence) {
-  const { te, sigma } = pert(low, likely, high)
-  return te + zOf(confidence) * sigma
-}
-
 /** `value` is a number above zero. */
 export const checkPositive = (value, what) =>
   need(Number.isFinite(value) && value > 0, `${what} is a number above zero`)
@@ -83,8 +77,9 @@ export const pointsOf = (amount, unit) => (unit === 'hours'
 export function suggest(args, multipliers) {
   const { likely, low, high, confidence = DEFAULT_CONFIDENCE, unit = 'points' } = args
   need(CONFIDENCE_UNITS.includes(unit), `a budget is counted in ${CONFIDENCE_UNITS.join(' or ')}`)
-  const range = rangeOf({ low, likely, high }, multipliers)
-  const amount = ceilTo(budgetAt(range, confidence))
+  const estimate = new RangeEstimate({ low, likely, high }, multipliers)
+  const { range } = estimate
+  const amount = ceilTo(estimate.budgetAt(confidence))
   // `confidence` stays the one asked for, which work_budget can store.
   const reached = range.low === range.high ? 1 : confidence
   return {
@@ -95,8 +90,8 @@ export function suggest(args, multipliers) {
 
 /** A low, likely, high range: its TE and sigma, and the budget at a confidence. */
 export class RangeEstimate extends Estimator {
-  constructor(input, multipliers) {
-    super('range-estimate')
+  constructor(input, multipliers, name = 'range-estimate') {
+    super(name)
     this.range = rangeOf(input, multipliers)
   }
 
@@ -105,7 +100,10 @@ export class RangeEstimate extends Estimator {
     return pert(low, likely, high)
   }
 
+  /** The budget that suffices with probability `confidence`: TE + z * sigma. */
   budgetAt(confidence) {
-    return budgetAt(this.range, confidence)
+    const { low, likely, high } = this.range
+    const { te, sigma } = pert(low, likely, high)
+    return te + zOf(confidence) * sigma
   }
 }

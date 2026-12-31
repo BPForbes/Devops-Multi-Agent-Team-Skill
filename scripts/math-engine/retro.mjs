@@ -2,7 +2,7 @@
 // closed item, the bias, the share within one sigma and the commitment's
 // Brier score. No file access; the board is passed in.
 import { Estimator } from './estimator.mjs'
-import { closedItems } from './calibration.mjs'
+import { FAR_Z, closedItems } from './calibration.mjs'
 
 /** z above this needs attention; below its negative the item is going well. */
 const BAND_Z = 1
@@ -73,26 +73,32 @@ function commitment(board, { sprint, team }) {
   }
 }
 
-/** The three checks a retro makes on the team's sprint: bias, coverage and commitment. */
-export function sprintCheck(board, { sprint, team }) {
-  const scores = closedItems(board)
-    .filter(item => item.sprint === sprint && item.team === team && Number.isFinite(item.z))
-    .map(item => item.z)
-  return {
-    bias: biasOf(scores), coverage: coverageOf(scores),
-    commitment: commitment(board, { sprint, team }),
-  }
-}
-
-/** The retro checks of one team and sprint. */
+/** The checks a retro makes on the closed items of one team in one sprint. */
 export class SprintCheck extends Estimator {
-  constructor(board, scope) {
+  constructor(board, { sprint, team }) {
     super('sprint-check')
-    this.board = board
-    this.scope = scope
+    Object.assign(this, { board, sprint, team })
+    this.items = closedItems(board).filter(item => item.sprint === sprint && item.team === team)
   }
 
+  /** Bias, coverage and commitment. */
   estimate() {
-    return sprintCheck(this.board, this.scope)
+    const scores = this.items.map(item => item.z).filter(Number.isFinite)
+    return {
+      bias: biasOf(scores), coverage: coverageOf(scores),
+      commitment: commitment(this.board, this),
+    }
+  }
+
+  /**
+   * The items with their z-scores, and those more than FAR_Z sigmas from the
+   * estimate (to re-estimate at refinement).
+   */
+  scores() {
+    const items = this.items.map(({ work, goal, points, te, z }) =>
+      ({ work, goal, points, te: te ?? null, z: z ?? null }))
+    const far = items.filter(item => item.z !== null && Math.abs(item.z) > FAR_Z)
+      .map(item => item.work)
+    return { items, far_from_estimate: far }
   }
 }

@@ -86,7 +86,7 @@ export function findSection(docs: Doc[], topic: string, part = 1): string {
   const numbered = parts.length > 1 ? ` (part ${wanted} of ${parts.length})` : ''
   const more = ranked.slice(1, 1 + SEE_ALSO).map(r => `- ${title(r.section)}`)
   const also = more.length > 0 ? ['', 'Also matching:', ...more] : []
-  const body = parts[wanted - 1].trim()
+  const body = (parts[wanted - 1] ?? '').trim()
   return [`From ${title(best)}${numbered}:`, '', body, ...next, ...also].join('\n')
 }
 

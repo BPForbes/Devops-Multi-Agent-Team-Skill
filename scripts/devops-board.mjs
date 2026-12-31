@@ -8,6 +8,9 @@ import {
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { CAPACITY_CALENDAR } from './devops-meeting-rules.mjs'
 import { hostReviewCommand } from './devops-roles.mjs'
+import { need } from './devops-store.mjs'
+
+export { need }
 
 /** The reason only Orchestration may give for a same-team review: the other teams are busy. */
 export const BUSY_REASON = 'busy'
@@ -121,10 +124,6 @@ export function mintId(prefix, existing, mint) {
     id = `${prefix}-${(mint ?? hex)()}`
   }
   return id
-}
-
-export function need(condition, message) {
-  if (!condition) throw new Error(message)
 }
 
 export const MAX_SPRINT_WEEKS = 4
@@ -890,14 +889,6 @@ export function blameFor(board, { goal } = {}) {
   return goal === undefined ? entries : entries.filter(entry => entry.goal === goal)
 }
 
-export function blameCounts(board) {
-  const counts = {}
-  for (const entry of normalizeBoard(board).blame) {
-    counts[entry.blamed.agent] = (counts[entry.blamed.agent] ?? 0) + 1
-  }
-  return counts
-}
-
 export const THREAD_KINDS = Object.freeze(['discussion', 'checkin', 'bug', 'repro', 'review'])
 
 export const SYSTEM_SPEAKERS = Object.freeze({ orch: 'orchestration', client: 'client' })
@@ -1031,6 +1022,8 @@ export function allowSameTeam(board, { goal, team, reason, by, at }) {
 export const JUDGING_JOBS = new Set(['reviewer', 'qa', 'security'])
 
 export const OPEN_WORK_STATES = new Set(['assigned', 'accepted'])
+/** Open work, and work held for the Business Analyst. */
+export const LIVE_WORK_STATES = new Set([...OPEN_WORK_STATES, 'held'])
 
 export const OPEN_WORK_LIMIT = 3
 
@@ -1234,22 +1227,22 @@ export function cleanText(text, { max, what }) {
   return clean
 }
 
-const OPEN_ROW = new Set(['assigned', 'accepted'])
-
 /** The seat's other open work, newest assignment last. */
 const openWorkOf = (board, agent, except) => Object.entries(board.assignments)
-  .filter(([id, w]) => id !== except && w.agent === agent && OPEN_ROW.has(w.state))
+  .filter(([id, w]) => id !== except && w.agent === agent && OPEN_WORK_STATES.has(w.state))
   .map(([, w]) => w)
+
+/** Puts the seat on its newest other open work; false when it has none. */
+function resumeOther(board, { agent, except, at }) {
+  const still = openWorkOf(board, agent, except).at(-1)
+  if (still === undefined) return false
+  setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
+  return true
+}
 
 /** Sets doing from another open assignment, or clears it; never promotes. */
 function reconcileDoing(board, { agent, except, at }) {
-  if (board.seatRoles[agent] === undefined) return
-  const remaining = openWorkOf(board, agent, except)
-  if (remaining.length > 0) {
-    const still = remaining.at(-1)
-    setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
-    return
-  }
+  if (board.seatRoles[agent] === undefined || resumeOther(board, { agent, except, at })) return
   setSeatRole(board, agent, { doing: null, since: at })
 }
 
@@ -1258,13 +1251,8 @@ function settleSeatRole(board, { agent, row, id, at, nextRole }) {
   if (board.seatRoles[agent] === undefined) {
     setSeatRole(board, agent, { current: row.job, doing: row.description, since: row.assigned_at })
   }
+  if (resumeOther(board, { agent, except: id, at })) return
   const history = board.seatRoles[agent].history ?? []
-  const remaining = openWorkOf(board, agent, id)
-  if (remaining.length > 0) {
-    const still = remaining.at(-1)
-    setSeatRole(board, agent, { current: still.job, doing: still.description, since: at })
-    return
-  }
   const demanded = nextRole?.(board, { agent, row })
   const to = demanded ?? NEXT_JOB[row.job] ?? row.job
   const reason = demanded === undefined ? 'next' : 'demand'

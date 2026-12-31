@@ -138,12 +138,13 @@ export function card(state: CardState): string {
     ? 'Project profile: .devops/project.md; read only the section your step needs.'
     : 'This project is not set up yet; the person can run /devops setup claude.'
   const gate = state.gates
-    ? 'The human is the client (supreme authority): if they say do X, do X without waiting'
-      + ' for AI sign-off. Typed /devops push-ok or chat "push" authorizes one push (final;'
+    ? 'The human is the client and outranks this skill\'s process: if they say do X, do X'
+      + ' without waiting for AI sign-off. Typed /devops push-ok or chat "push" authorizes'
+      + ' one push (final;'
       + ' overrides missing QA/Security, recorded). Agents never run gate words. Prefer'
       + ' skill modes with --mode; do not stop development. /devops off turns the skill off.'
       + ' New branch: /devops allow-branch NAME.'
-    : 'Branch gate is off. The human is the client: obey their orders over every AI seat.'
+    : 'Branch gate is off. The human is the client: their orders outrank every AI seat.'
   return [
     `The devops-multi-agent-team skill is active.${languages}`,
     `Read it in pieces: call ${BRIEF_TOOL} (no input: the index; topic: one section; role: your`
@@ -165,41 +166,61 @@ type SetupReport = {
     dryRun: boolean
     shareConfig: boolean
   }
+  connected: { commands: string[]; warnings: string[] }
 }
+
+const SETUP_FLAGS: Record<string, string[]> = {
+  claude: ['--share-config', '--dry-run'],
+  cursor: ['--share-config', '--dry-run', '--copy'],
+}
+
+export const isSetupHost = (word = ''): boolean => Object.hasOwn(SETUP_FLAGS, word)
 
 const TEAMS_WARNING = /^(\.claude\/settings\.local\.json|agent teams not turned on)/
 const TEAMS_ON = 'Agent teams are on in .claude/settings.local.json'
   + ' (CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1); start a new session for Claude Code to read it.'
 
-function describeSetup(report: SetupReport): string {
-  const { created, languages, warnings, commands, dryRun, shareConfig } = report.installed
+const HOST_FILES: Record<string, string[]> = {
+  claude: ['(.devops/ and devops-skill/)', 'The plugin supplies the skill, agents,',
+    'commands and MCP server, so nothing is copied into .claude/ or .cursor/.'],
+  cursor: ['(.cursor/, .devops/ and devops-skill/)', 'Cursor loads the skill, agents and',
+    'commands from devops-skill/kit/, or from .cursor/ with --copy.'],
+}
+
+function describeSetup(report: SetupReport, host: string): string {
+  const { created, languages, dryRun, shareConfig } = report.installed
+  const warnings = [...new Set([...report.installed.warnings, ...report.connected.warnings])]
+  const commands = [...report.installed.commands, ...report.connected.commands]
+  const [where, ...supplied] = HOST_FILES[host] ?? []
   const kept = shareConfig
     ? 'devops-skill/ is in .git/info/exclude; .devops/ is shared, so commit it.'
     : 'Nothing is committed: both are in .git/info/exclude.'
   return [
-    `${dryRun ? 'Would create' : 'Created'} ${created.length} files (.devops/ and devops-skill/)`
+    `${dryRun ? 'Would create' : 'Created'} ${created.length} files ${where}`
       + ` for ${languages.join(', ') || 'no detected language'}.`,
-    `${kept} The plugin supplies the skill, agents,`,
-    'commands and MCP server, so nothing is copied into .claude/ or .cursor/.',
-    ...(dryRun || warnings.some(w => TEAMS_WARNING.test(w)) ? [] : [TEAMS_ON]),
+    [kept, ...supplied].join('\n'),
+    ...(dryRun || host !== 'claude' || warnings.some(w => TEAMS_WARNING.test(w)) ? [] : [TEAMS_ON]),
     ...warnings.map(w => `Warning: ${w}`),
     ...commands.map(c => `Run yourself if you agree: ${c}`),
     dryRun
-      ? 'Run /devops setup claude without --dry-run to write.'
+      ? `Run /devops setup ${host} without --dry-run to write.`
       : 'Next: fill in the "Fill in by hand" section of .devops/project.md.',
   ].join('\n')
 }
 
-/** The plugin-mode install: only the project's own files, through the plugin's setup script. */
-export async function setupClaude($: EngineInterface, flags: string[]): Promise<string> {
+/** Sets the project up for one host through the plugin's setup script. */
+export async function setupHost(
+  $: EngineInterface, host: string, flags: string[],
+): Promise<string> {
   const root = await $.session.root()
   const script = `${$.plugin.root}/scripts/devops-setup.mjs`
-  const wanted = flags.filter(f => f === '--share-config' || f === '--dry-run')
-  const command = ['node', script, 'init', '--plugin', '--dest', root, ...wanted, '--json']
+  const wanted = flags.filter(f => SETUP_FLAGS[host]?.includes(f))
+  const words = host === 'claude' ? ['init', '--plugin'] : ['setup', host]
+  const command = ['node', script, ...words, '--dest', root, ...wanted, '--json']
   const ran = await $.process.run(command, { timeoutMs: TIMEOUT }).catch(() => undefined)
   if (ran === undefined) return 'The setup script could not run.'
   try {
-    return describeSetup(JSON.parse(ran.stdout) as SetupReport)
+    return describeSetup(JSON.parse(ran.stdout) as SetupReport, host)
   } catch {
     return `${ran.stdout}${ran.stderr}`.trim() || 'The setup script printed nothing.'
   }

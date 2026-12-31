@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { movedTeam, normalizeBoard } from './devops-board.mjs'
 import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
-import { projectPath } from './devops-store.mjs'
+import { need, projectPath } from './devops-store.mjs'
 import { LEAD_ROLE, TEAM_DIR, readMemberRows, rolesFrom } from './devops-teams.mjs'
 
 const BOARD_EXT = '.json'
@@ -45,10 +45,6 @@ function seatsOfFile({ team, file }) {
   need(Array.isArray(rows), 'members is not a list')
   return rows.filter(member => isAgentId(member?.agent))
     .map(member => ({ agent: member.agent, team, roles: rolesFrom(member) }))
-}
-
-function need(condition, message) {
-  if (!condition) throw new Error(message)
 }
 
 /** The seats on the team boards, sorted by hash, each with its first team, all its teams. */

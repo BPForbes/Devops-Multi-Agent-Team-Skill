@@ -10,7 +10,7 @@ const STRATEGY_FLAG = /^(?:-[sX]\S*|--strategy(?:-option)?(?:=.*)?)$/
 /** What one `git merge` call brings in: the one non-option word after `merge`. */
 export function mergeOf(call: GitCall): MergeOf {
   const rest = call.args
-  const own = rest.filter((word, i) => !VALUE_FLAGS.includes(rest[i - 1]))
+  const own = rest.filter((word, i) => !VALUE_FLAGS.includes(rest[i - 1] ?? ''))
   const positional = own.filter(word => !word.startsWith('-'))
   return {
     branch: positional.length === 1 ? positional[0] : undefined,
@@ -98,13 +98,13 @@ export function moverOf(call: GitCall): Mover | undefined {
     checkout: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
     switch: () => ({ verb: sub, targets: resetBranch(call), harmless: true }),
   }
-  return Object.hasOwn(movers, sub) ? movers[sub]() : undefined
+  return Object.hasOwn(movers, sub) ? movers[sub]?.() : undefined
 }
 
 /** What `git symbolic-ref` points: a write (two operands) names HEAD or the ref it sets. */
 function symbolicTargets(args: string[]): string[] {
-  const names = positional(args)
-  return names.length < 2 ? [] : [branchOf(names[0]), branchOf(names[1])]
+  const [name, target] = positional(args)
+  return name === undefined || target === undefined ? [] : [branchOf(name), branchOf(target)]
 }
 
 /** The branches `git update-ref` writes; `--stdin` names none, so it counts as every one. */
@@ -136,7 +136,8 @@ const VALUE_OPTIONS = ['--file', '-f', '--blob', '--type', '--default', '--comme
 
 /** The words of a `git config` call that are keys or values (options and their values removed). */
 function configWords(args: string[]): string[] {
-  return args.filter((word, i) => !word.startsWith('-') && !VALUE_OPTIONS.includes(args[i - 1]))
+  return args.filter((word, i) => !word.startsWith('-')
+    && !VALUE_OPTIONS.includes(args[i - 1] ?? ''))
 }
 
 /** True when a `git config` call writes: a write flag, or a key with a value and no read flag. */
@@ -161,7 +162,7 @@ const DYNAMIC_CONFIG = 'git config with an expansion in its arguments is refused
 export function configProblem(reading: Reading): string | undefined {
   for (const call of reading.calls) {
     const guarded = (word: string): boolean => PERSON_SETTING.test(word)
-      || REDIRECTING_KEY.test(word.split('=')[0])
+      || REDIRECTING_KEY.test(word.split('=')[0] ?? '')
     const overrides = call.configs.some(guarded)
     const config = call.sub === 'config'
     if (config && call.dynamic) return DYNAMIC_CONFIG

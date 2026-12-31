@@ -1,5 +1,12 @@
 # Side-work and comments
 
+**Contents**
+
+- [Side-branch (skill-tracked, backed by a detached worktree)](#side-branch-skill-tracked-backed-by-a-detached-worktree)
+- [Coder <-> Coder (prevent merge conflicts)](#coder---coder-prevent-merge-conflicts)
+- [Run the change](#run-the-change)
+- [Coder → Reviewer comments](#coder--reviewer-comments)
+
 **Rule: one detached git worktree per Coder.** A throwaway
 `git clone --no-hardlinks` stays acceptable for throwaway probes only.
 To change the rule, change this paragraph and the matching line in the

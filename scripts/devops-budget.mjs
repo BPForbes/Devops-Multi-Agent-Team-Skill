@@ -2,7 +2,7 @@ import {
   JUDGING_JOBS, OPEN_WORK_LIMIT, OPEN_WORK_STATES, addAuthor, assignWork, cleanText, need,
   normalizeBoard, ownWork, releaseWork,
 } from './devops-board.mjs'
-import { checkItem, closedItems, rangeMultipliers, rangeOf } from './math-engine/index.mjs'
+import { Calibration, checkItem, rangeOf } from './math-engine/index.mjs'
 import { validateEnvelope } from './devops-envelopes.mjs'
 import { isAgentId } from './devops-ids.mjs'
 
@@ -69,7 +69,7 @@ export function setBudget(board, args) {
   need(BUDGET_UNITS.includes(unit), `a budget is counted in ${BUDGET_UNITS.join(' or ')}`)
   hundredths(amount, { what: 'a budget', max: MAX_BUDGET })
   const likely = args.likely ?? goalPoints(board, work, unit)
-  const range = rangeFields({ ...args, likely }, rangeMultipliers(closedItems(board)))
+  const range = rangeFields({ ...args, likely }, new Calibration(board).multipliers)
   const logged = (workRow(board, work).log ?? []).every(entry => entry[unit] !== undefined)
   need(logged, `the log holds entries in the other unit; the budget stays in the log's unit`)
   const next = normalizeBoard(structuredClone(board))

@@ -1,5 +1,18 @@
 # Cleanup rules
 
+**Contents**
+
+- [Before and during](#before-and-during)
+- [Duplicate code: call one implementation](#duplicate-code-call-one-implementation)
+- [Large functions: split into helpers](#large-functions-split-into-helpers)
+- [Comments](#comments)
+- [Constants, flag arguments and names](#constants-flag-arguments-and-names)
+- [Types and inheritance](#types-and-inheritance)
+- [With Lean](#with-lean)
+- [Dead code and names](#dead-code-and-names)
+- [Evidence for review and QA](#evidence-for-review-and-qa)
+- [Stop conditions](#stop-conditions)
+
 These apply to every step of a cleanup. A step that cannot follow them is not
 done; stop and say why.
 

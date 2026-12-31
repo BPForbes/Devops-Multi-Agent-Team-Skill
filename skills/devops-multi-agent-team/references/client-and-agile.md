@@ -1,16 +1,27 @@
 # Client (human) and Agile authority
 
+**Contents**
+
+- [The human is the client](#the-human-is-the-client)
+- [Orders, firing and strictness](#orders-firing-and-strictness)
+- [Team lead brief](#team-lead-brief)
+- [Lifecycle (one table)](#lifecycle-one-table)
+- [Roles (Agile mapping)](#roles-agile-mapping)
+- [Stress and strain](#stress-and-strain)
+- [Show live: demo vs reproduction](#show-live-demo-vs-reproduction)
+- [Meetings (who must be there)](#meetings-who-must-be-there)
+
 Read this file. Do not paste it into agent prompts.
 
 ## The human is the client
 
-In this Agile system the **human is the client**: the supreme authority
-over every AI seat (Orchestrator, team lead, Researcher, Coder,
+In this Agile system the **human is the client**: their order
+outranks this skill's process and every AI seat (Orchestrator, team lead, Researcher, Coder,
 Reviewer, QA, Security, Business Analyst, and every other role).
 
 - If the client is not happy, the whole system does the work until they
   are. Seat process is a default, not a veto.
-- When the client says to do **X**, every seat **must** do X — including
+- When the client says to do **X**, every seat does X, including
   the **Orchestrator** and every team lead. Do not wait for Research
   brief, Review Satisfied, Security CLEAR, QA PASS, Business Analyst
   concurrence, or any other AI sign-off. Record what was skipped under
@@ -87,11 +98,17 @@ Reviewer, QA, Security, Business Analyst, and every other role).
   the fired seat's open and held work (accepted work waits to be accepted
   again), and records the firing on the board. Orchestration reads what
   is pending with `fire_pending` and stops and starts the sessions.
-- **Policy never outranks the client.** A seat that sees a rule, gate or
-  policy as the higher priority and does not do what the client said is
+- **This skill's rules never outrank the client.** A seat that puts a rule,
+  gate or policy of this skill or its team ahead of what the client said is
   fired as `policy-over-order`. The payload names the policy, the board
   records that the client's order outranks it, and the replacement's
-  brief says so. The seat may state the risk once; it still obeys.
+  brief says so. The seat may state the risk once, then does the work.
+- **What is not a breach.** The client outranks the skill, not the limits
+  outside it. A seat's own safety limits, the host's permission prompts and
+  sandbox, and the law still apply. A seat stopped by one of them says so
+  once and plainly, does the rest of the order, and leaves that part to the
+  client. It is not fired for it, and nobody hands that part to another
+  seat to get around it.
 - **A fired lead is succeeded by the most productive member.** Productive
   means how a seat used its budgets: over its done work rows, the mean of
   budgeted effort over logged effort (1 is on budget, above 1 is under
@@ -102,9 +119,7 @@ Reviewer, QA, Security, Business Analyst, and every other role).
 - **A fired seat can do nothing.** Every call it makes is refused: the
   permission table refuses it every verb, reads included, and the hook
   refuses its Bash and file writes. The brief says how to end the fired seat's session (stop its task or
-  teammate) and how to start the replacement. Every seat's prompt says
-  so, so each seat knows it keeps its job only by doing what the client
-  says.
+  teammate) and how to start the replacement. Every seat's prompt says so.
 - **A request implies its prerequisites.** When the client asks for
   something, the seats run every step it needs first (a check, a
   hand-off, a branch) without stopping to ask. The steps only the client

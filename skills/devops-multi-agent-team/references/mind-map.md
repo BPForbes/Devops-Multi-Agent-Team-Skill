@@ -1,5 +1,16 @@
 # Repository mind map
 
+**Contents**
+
+- [The tree and the graph](#the-tree-and-the-graph)
+- [Documentation in the map](#documentation-in-the-map)
+- [Wording: nothing is written in the code](#wording-nothing-is-written-in-the-code)
+- [What is in it](#what-is-in-it)
+- [Plain chat (no DevOps team)](#plain-chat-no-devops-team)
+- [DevOps team run: the Researcher owns it](#devops-team-run-the-researcher-owns-it)
+- [Limits](#limits)
+- [Commit it or not](#commit-it-or-not)
+
 The mind map is a shared picture of the repository: how the
 documentation is organised, how modules depend on each other, which file
 imports which, which function calls which, and which libraries are used where.

@@ -40,13 +40,29 @@ function refuse(reason) {
   process.exitCode = BLOCK
 }
 
+/** The reason to refuse the shell command; an error while checking a push is one. */
+function hookRefusal() {
+  try {
+    const { dest, command } = hookCommand(fs.readFileSync(0, 'utf8'))
+    return namesPush(command) ? pushRefusal(dest) : undefined
+  } catch (error) {
+    return `the push check could not run: ${error.message}`
+  }
+}
+
+/** The decision as JSON: the hook is failClosed, so printing nothing would block. */
+function decide(reason) {
+  const decision = reason === undefined
+    ? { permission: 'allow' }
+    : { permission: 'deny', user_message: reason, agent_message: reason }
+  console.log(JSON.stringify(decision))
+  refuse(reason)
+}
+
 function main(argv) {
-  const word = argv[2] ?? 'hook'
-  const text = fs.readFileSync(0, 'utf8')
-  if (word === 'pre-push') return refuse(pushRefusal(process.cwd()))
-  const { dest, command } = hookCommand(text)
-  if (!namesPush(command)) return
-  refuse(pushRefusal(dest))
+  if (argv[2] !== 'pre-push') return decide(hookRefusal())
+  fs.readFileSync(0, 'utf8')
+  refuse(pushRefusal(process.cwd()))
 }
 
 if (isMain(import.meta.url)) main(process.argv)

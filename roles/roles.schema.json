@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "roles.schema.json",
+  "$id": "https://devops-multi-agent-team/schemas/roles.schema.json",
   "title": "DevOps team role registry",
   "description": "The one source of the standard roles' data. Each role's instructions are the hand-written text of agents/devops-<stem>.md; node scripts/sync-agents.mjs generates that file's frontmatter and Feedback line from this registry, and setup renders the same role for Claude Code, Cursor and Codex.",
   "type": "object",
@@ -107,7 +107,7 @@
             "description": "inherit (default) or a model name.",
             "type": "string", "maxLength": 80
           },
-          "background": { "description": "Written as is_background.", "type": "boolean" }
+          "background": { "description": "Written as is_background for Cursor. Claude Code starts subagents in the background by default.", "type": "boolean" }
         }
       }
     }

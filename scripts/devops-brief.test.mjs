@@ -4,9 +4,9 @@ import test from 'node:test'
 import {
   LEAD_AND_CODER as SEATS, SEAT, TEAM, seededBoard as seeded, withOpenWork,
 } from './devops-acceptance-fixture.mjs'
-import { meetingBrief, replanWidest, stopOf, widestOpenItem } from './devops-brief.mjs'
+import { meetingBrief, replanWidest, widestOpenItem } from './devops-brief.mjs'
 import {
-  boxOf, capacityFor, commitChance, goalBudget, mvtPoint, pert, rangeOf,
+  StopRule, boxOf, commitChance, goalBudget, pert, rangeOf,
 } from './math-engine/index.mjs'
 import { MEETING_KINDS } from './devops-scrum.mjs'
 
@@ -177,14 +177,14 @@ test('the review brief bands z above 1, below -1, on estimate, and no spread wit
 
 /** The MVT window of a single range: its 50% budget to its 85% budget. */
 function windowOf(range) {
-  return { low: capacityFor(0.5, boxOf(range)), high: goalBudget(range).budget }
+  return { low: new StopRule(boxOf(range)).capacityFor(0.5), high: goalBudget(range).budget }
 }
 
 test('the planning brief gives the MVT point between the 50% and 85% budgets', () => {
   const row = sizedGoal(5).row()
   const range = rangeOf({ likely: 5 })
   const { low, high } = windowOf(range)
-  assert.equal(row.mvt_point, mvtPoint(low, high, boxOf(range)).c)
+  assert.equal(row.mvt_point, new StopRule(boxOf(range)).mvtPoint(low, high).c)
   assert.ok(row.mvt_point >= low && row.mvt_point <= high)
   assert.equal(row.past_stop, false, 'the next point at the commit budget is above the floor')
 })
@@ -202,27 +202,28 @@ test('the planning brief takes efficiency from the stored planning budget', () =
 
 test('the plan worked example: the MVT point of the window [20, 24] is 22.45', () => {
   const box = { o: [14, 16], m: [18, 20], p: [30, 40] }
-  const out = stopOf(box, { low: 20, high: 24, buffer_limit: 30, efficiency: 0.64 })
+  const out = new StopRule(box).stopAt({ low: 20, high: 24, buffer_limit: 30, efficiency: 0.64 })
   assert.ok(Math.abs(out.mvt_point - 22.45) < 0.01)
 })
 
 test('past_stop is true under the efficiency floor and false above it', () => {
   const range = rangeOf({ likely: 5 })
   const given = { ...windowOf(range), buffer_limit: goalBudget(range).buffer_limit }
-  assert.equal(stopOf(boxOf(range), { ...given, efficiency: 0.49 }).past_stop, true)
-  assert.equal(stopOf(boxOf(range), { ...given, efficiency: 0.5 }).past_stop, false)
-  assert.equal(stopOf(boxOf(range), { ...given, efficiency: 0.9 }).past_stop, false)
+  const rule = new StopRule(boxOf(range))
+  assert.equal(rule.stopAt({ ...given, efficiency: 0.49 }).past_stop, true)
+  assert.equal(rule.stopAt({ ...given, efficiency: 0.5 }).past_stop, false)
+  assert.equal(rule.stopAt({ ...given, efficiency: 0.9 }).past_stop, false)
 })
 
 test('the MVT point falls back to [0, buffer_limit] and is null when no window has one', () => {
   const range = rangeOf({ likely: 5 })
-  const box = boxOf(range)
+  const rule = new StopRule(boxOf(range))
   const { buffer_limit: limit } = goalBudget(range)
-  const fallback = stopOf(box, { low: 0, high: 0, buffer_limit: limit, efficiency: 0.6 })
-  assert.equal(fallback.mvt_point, mvtPoint(0, limit, box).c)
-  const flat = boxOf({ low: 1, likely: 1, high: 1 })
-  assert.equal(stopOf(flat, { low: 1, high: 3, buffer_limit: 4, efficiency: 0.6 }).mvt_point, null)
-  assert.equal(stopOf(box, { low: 0, high: 0, buffer_limit: 0, efficiency: 0.6 }).mvt_point, null)
+  const fallback = rule.stopAt({ low: 0, high: 0, buffer_limit: limit, efficiency: 0.6 })
+  assert.equal(fallback.mvt_point, rule.mvtPoint(0, limit).c)
+  const flat = new StopRule(boxOf({ low: 1, likely: 1, high: 1 }))
+  assert.equal(flat.stopAt({ low: 1, high: 3, buffer_limit: 4, efficiency: 0.6 }).mvt_point, null)
+  assert.equal(rule.stopAt({ low: 0, high: 0, buffer_limit: 0, efficiency: 0.6 }).mvt_point, null)
 })
 
 test('the review brief lists every team closed items of the sprint, each with its team', () => {
@@ -282,7 +283,7 @@ test('S-62: the planning brief uses the range estimate, window 20 to 24, MVT poi
   const row = sizedGoal(20, WIDE).row()
   const { low, high } = windowOf(rangeOf(WIDE))
   assert.ok(Math.abs(low - 20) < 0.01 && Math.abs(high - 24) < 0.01)
-  assert.equal(row.mvt_point, mvtPoint(low, high, boxOf(rangeOf(WIDE))).c)
+  assert.equal(row.mvt_point, new StopRule(boxOf(rangeOf(WIDE))).mvtPoint(low, high).c)
   assert.ok(row.mvt_point > 22 && row.mvt_point < 23, `${row.mvt_point}`)
   assert.equal(row.past_stop, false, 'no budget set past the stop')
   assert.equal(row.set_budget, null)

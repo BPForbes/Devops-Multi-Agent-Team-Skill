@@ -1,5 +1,11 @@
 # Push JSON (notification index, not the review)
 
+**Contents**
+
+- [First handoff (required)](#first-handoff-required)
+- [Q&A](#qa)
+- [Shape](#shape)
+
 Coder and Reviewer bounce a **Push JSON** until both are happy.
 Companion to the review thread and Handoff — not a replacement.
 Reviewers **always** compare it to the side-branch tree vs

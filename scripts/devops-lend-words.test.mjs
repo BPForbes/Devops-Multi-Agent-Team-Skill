@@ -262,3 +262,19 @@ test('accepted lent work holds the receiving teammate, not the team that lent th
   assert.match(idle('team-000001'), new RegExp(`still holds accepted work: ${work}`))
   assert.doesNotMatch(String(idle('team-000002')), /still holds accepted work/)
 })
+
+const startHook = (event, input) => spawnSync(process.execPath, [GATE, 'TaskCreated'], {
+  input: JSON.stringify({ hook_event_name: event, ...input }), encoding: 'utf8',
+})
+
+test('a subagent start Cursor may allow is answered in Cursor\'s form', () => {
+  const ran = startHook('subagentStart', { workspace_roots: [path.dirname(GATE)] })
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.deepEqual(JSON.parse(ran.stdout), { permission: 'allow' })
+})
+
+test('Claude Code\'s task hooks get no Cursor answer', () => {
+  const ran = startHook('TaskCreated', { cwd: path.dirname(GATE) })
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.equal(ran.stdout, '')
+})

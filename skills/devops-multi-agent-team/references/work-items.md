@@ -1,5 +1,17 @@
 # Work items: statuses, comments, hours, closure
 
+**Contents**
+
+- [Who may do what](#who-may-do-what)
+- [Sprint gates](#sprint-gates)
+- [Status](#status)
+- [Comments and check-ins](#comments-and-check-ins)
+- [Hours and budget](#hours-and-budget)
+- [Found in and fixed in](#found-in-and-fixed-in)
+- [Closure](#closure)
+- [Idle seats](#idle-seats)
+- [Moving a seat to another team](#moving-a-seat-to-another-team)
+
 A **work item is a goal** ([goal-hashes.md](goal-hashes.md)). The assignment
 row (`work_assign`) is its per-seat child and carries the hours and the
 budget. Team-board items ([department-pods.md](department-pods.md)) are a
@@ -240,8 +252,9 @@ new subagent for it. In one board change it:
    a reviewer, QA or security seat cannot join a team whose goals it coded or
    any goal of which it may not judge there (`joinRefusal`);
 5. returns `brief`: the role's registry data, the checkpoint (fenced as
-   untrusted in its `prompt`), recent history, the held work, `env`
-   (`DEVOPS_SEAT`, `DEVOPS_TEAM`) and the subagent `type`.
+   untrusted in its `prompt`), recent history, the held work, the subagent
+   `type`, and the `env` (`DEVOPS_SEAT`, `DEVOPS_TEAM`) for a server started
+   by hand.
 
 A seat cannot move itself or another seat, and a seat on a loan is refused
 until the loan ends. Orchestration moves no seat whose team has work left; the
