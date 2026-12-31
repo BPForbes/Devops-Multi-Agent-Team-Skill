@@ -26,20 +26,22 @@ import {
   entryFor, finalize, goalTrail, grant, moduleByHash, pendingRequests, pull, release,
   requestModule, sliceFor,
 } from '../scripts/devops-catalog.mjs'
+import { acceptHandoff } from '../scripts/devops-receive.mjs'
 import { moduleMap, reuseSearch } from '../scripts/devops-research.mjs'
 import { packageReport, recommendations } from '../scripts/devops-packages.mjs'
 import { checkBoundaries } from '../scripts/devops-boundaries.mjs'
 import { findSymbol, projectDigest, projectMap } from '../scripts/devops-project-map.mjs'
 import { gitdiagram } from '../scripts/devops-gitdiagram.mjs'
 import {
-  acceptWork, allowSameTeam, ackHandoff, addGoal, assignWork, BUSY_REASON, isExempt,
+  acceptWork, allowSameTeam, addGoal, assignWork, BUSY_REASON, isExempt,
   need, blameFor, closeHandoff, LEAD_DECISIONS, leadReviewDecision,
-  completeWork, createSprint, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
+  completeWork, emptyBoard, GOAL_STATES, JUDGING_JOBS, inboxFor, markThreadRead,
   moveGoal,
   normalizeBoard, openThread, replyThread, routeHandoff, sendHandoff, sprintView,
   threadsFor, teamSeats, unreadThreads, workInbox, backlogView, BOARD_FILE, MAX_SPRINT_WEEKS,
-  mintId, teamRowOf,
+  mintId, teamLead, teamRowOf,
 } from '../scripts/devops-board.mjs'
+import { lentSeats } from '../scripts/devops-loans.mjs'
 import {
   CLOCK_CONFIG, MAX_ADVANCE_TICKS, MAX_REPORT_TICKS, MEETING_TICKS,
 } from '../scripts/devops-clock.mjs'
@@ -47,7 +49,9 @@ import { MAX_NOTE_CHARS } from '../scripts/devops-schedule.mjs'
 import {
   SEEN_FILE, setVersion, tagCreate, tagHistory, tagPlan, tagPr, versionSeen,
 } from '../scripts/devops-tags.mjs'
-import { demandedRole } from '../scripts/devops-duty.mjs'
+import { demandedRole, freestSeat, outsideRefusal, roleOf } from '../scripts/devops-duty.mjs'
+import { allocatedGoals } from '../scripts/devops-progress.mjs'
+import { analystFor } from '../scripts/devops-roster.mjs'
 import { isAgentId, isItemId, isTeamId } from '../scripts/devops-ids.mjs'
 import { RISKS, planAllocation, spinUp } from '../scripts/devops-allocation.mjs'
 import * as orch from '../scripts/devops-orchestrate.mjs'
@@ -55,12 +59,13 @@ import { afterHandoff, memoryTools } from './memory-tools.mjs'
 import { TOOL_VERB, VERBS, authorize, guard } from '../scripts/devops-permissions.mjs'
 import { checkShape } from '../scripts/devops-schema-lite.mjs'
 import { hostOfClient } from '../scripts/devops-roles.mjs'
-import { knownSeats } from '../scripts/devops-seats.mjs'
+import { allocatedTeams, knownSeats } from '../scripts/devops-seats.mjs'
+import { isCrossTeam } from '../scripts/devops-handoff.mjs'
 import { fenceFields, untrusted } from '../scripts/devops-untrusted.mjs'
 import { baseCommitOf } from '../scripts/devops-closure.mjs'
 import { placeAt } from '../scripts/devops-publication.mjs'
 import {
-  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, steerAutopilot,
+  AUTOPILOT_FILE, allocateAutopilot, draftAutopilot, measureTask, rosterSeats, steerAutopilot,
 } from '../scripts/devops-autopilot.mjs'
 import { writeDashboard } from '../scripts/devops-dashboard.mjs'
 import { MESSAGES_FILE, batchItems, messagePolicy } from '../scripts/devops-messages.mjs'
@@ -81,8 +86,8 @@ import {
   raiseToAnalyst, recordIssue, reportsFor, resolveOn, scheduleMeeting, teamSchedule,
 } from '../scripts/devops-scrum.mjs'
 import {
-  TEAM_DIR, isLead, needsAttention, openBoard, readMembers, recordRefusal, teamIntake, teamMove,
-  teamSignOff,
+  TEAM_DIR, isLead, needsAttention, openBoard, readMembers, receiveHandoffItem, recordRefusal,
+  teamIntake, teamMove, teamSignOff,
 } from '../scripts/devops-teams.mjs'
 
 import { outputSchemaOf, structured, withFormatWarning } from './output-shapes.mjs'
@@ -139,11 +144,10 @@ const BOUND_TEAM = process.env.DEVOPS_TEAM
 let clientHost = hostOfClient(undefined, process.env.DEVOPS_HOST)
 
 /**
- * The host of the seat `caller`: this client's host when the server is bound
- * to that seat, else undefined (an unbound server's host is not the signer's).
+ * The signer's host: this client's when the server is bound (a named seat is
+ * then the bound one or its teammate's), else undefined (not the signer's).
  */
-const hostOf = caller => (BOUND_SEAT !== undefined && BOUND_SEAT === caller
-  ? clientHost : undefined)
+const hostOf = () => (BOUND_SEAT === undefined ? undefined : clientHost)
 
 /** Who a new tool acts as: its bound seat, else Orchestration. A typed caller is never read. */
 const seatCaller = () => BOUND_SEAT ?? 'orchestration'
@@ -152,8 +156,17 @@ const seatCaller = () => BOUND_SEAT ?? 'orchestration'
 const WORD_NAME_CHARS = 64
 const ISO_TIME_CHARS = 40
 
-const claimedCaller = (args, orchOnly = false) =>
-  BOUND_SEAT ?? args.caller ?? (orchOnly ? undefined : args.agent) ?? 'orchestration'
+/** The named seat, else the bound one. */
+const actingAs = named => (BOUND_SEAT === undefined ? named : named ?? BOUND_SEAT)
+  ?? 'orchestration'
+const claimedCaller = args => actingAs(args.caller ?? args.agent)
+const orchCaller = args => actingAs(args.caller)
+
+/** The seat one tool call acts as. */
+function toolCaller(tool, args) {
+  if (NEW_TOOLS.has(tool.name)) return seatCaller()
+  return onlyOrch(tool) ? orchCaller(args) : claimedCaller(args)
+}
 
 /** The arguments with the caller an older word runs as (a claim on an unbound server). */
 const claimed = args => ({ ...args, caller: claimedCaller(args) })
@@ -198,14 +211,16 @@ const runAsSeat = (args, word) => orch.runWord(
 function clockFor(args) {
   if (args.dest === undefined) return undefined
   try {
-    return orch.runWord(projectDir(args), 'clock', {}).now
+    return orch.runWord(projectDir(args), 'clock', {}).clock
   } catch {
     return undefined
   }
 }
 
 const NEW_TOOLS = new Set([
-  'work_comment', 'work_hours', 'work_budget', 'budget_suggest', 'work_reassign', 'goal_status',
+  'work_assign', 'work_comment', 'work_hours', 'work_budget', 'work_estimate',
+  'budget_suggest', 'work_reassign',
+  'goal_status',
   'goal_concern',
   'closure_show', 'goal_close', 'duty_run', 'roles_balance', 'seat_move', 'strictness_show',
   'seat_fire', 'packages_report', 'project_map', 'symbol_find', 'boundaries_check',
@@ -301,21 +316,53 @@ function errorText(message) {
   return untrusted(message, { source: 'error' })
 }
 
+/**
+ * Route A: the seats a server bound to a team's lead also acts as, read from
+ * the project's own allocation, team and loan records, never from the call.
+ */
+function teammateSeats(args) {
+  if (BOUND_SEAT === undefined || BOUND_TEAM === undefined) return new Set()
+  try {
+    const board = readBoard(args)
+    if (teamLead(board, BOUND_TEAM) !== BOUND_SEAT) return new Set()
+    return rosterSeats(board, BOUND_TEAM, knownSeats(dirOf(args), board).seats)
+  } catch {
+    return new Set()
+  }
+}
+
+/** The seat a call names that this server may not act as, or undefined. */
+function foreignSeat(tool, args) {
+  const acting = TARGET_SEAT_TOOLS.has(tool) ? [] : [args.agent]
+  const named = [args.caller, ...acting].filter(name => name !== undefined)
+  const other = named.find(name => name !== BOUND_SEAT)
+  if (other === undefined) return undefined
+  // One call acts as one seat.
+  const mixed = named.find(name => name !== other)
+  if (mixed !== undefined) return other
+  return teammateSeats(args).has(other) ? undefined : other
+}
+
+/** The team a call claims that is not the bound one, or undefined. */
+function foreignTeam(tool, args) {
+  if (!BOUND_TEAM) return undefined
+  const named = TARGET_TEAM_TOOLS.has(tool) ? undefined : args.team
+  // A teammate seat sends its hand-off from the bound team only.
+  const member = args.caller !== undefined && args.caller !== BOUND_SEAT
+  const sent = member ? args.payload?.from?.team : undefined
+  return [named, sent].find(team => team !== undefined && team !== BOUND_TEAM)
+}
+
 /** Refuses a tool call that names another seat. Returns true when it refused. */
 function refuseForeignSeat(message) {
-  if (message.method !== 'tools/call') return false
+  if (message.method !== 'tools/call' || !BOUND_SEAT) return false
   const args = message.params?.arguments ?? {}
-  const acting = TARGET_SEAT_TOOLS.has(message.params?.name) ? [] : [args.agent]
-  const named = [args.caller, ...acting]
-  const claimed = named.find(name => name !== undefined && name !== BOUND_SEAT)
-  const seatOk = !BOUND_SEAT || claimed === undefined
-  const namedTeam = TARGET_TEAM_TOOLS.has(message.params?.name)
-  const teamOk = !BOUND_SEAT || !BOUND_TEAM || namedTeam || args.team === undefined
-    || args.team === BOUND_TEAM
-  if (seatOk && teamOk) return false
-  const error = seatOk
-    ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${args.team}`
-    : `this server is bound to ${BOUND_SEAT}; it cannot act as ${claimed}`
+  const seat = foreignSeat(message.params?.name, args)
+  const team = seat === undefined ? foreignTeam(message.params?.name, args) : undefined
+  if (seat === undefined && team === undefined) return false
+  const error = seat === undefined
+    ? `this server is bound to ${BOUND_TEAM}; it cannot act for ${team}`
+    : `this server is bound to ${BOUND_SEAT}; it cannot act as ${seat}`
   reply(message.id, { isError: true, content: [{ type: 'text', text: errorText(error) }] })
   return true
 }
@@ -389,6 +436,43 @@ const readBoard = args => orch.readBoard(dirOf(args))
 const boardChange = (args, change) => orch.boardChange(dirOf(args), change)
 
 /**
+ * The allocation of `args.team` the dictionary reads in: the goals it builds
+ * or judges, its work, and its seats (the floating BA too) with their job.
+ */
+function dictionaryScope(args) {
+  const { team } = args
+  if (team === undefined) return undefined
+  const board = readBoard(args)
+  const work = Object.entries(board.assignments ?? {})
+    .filter(([, row]) => row.team === team).map(([id]) => id)
+  const { seats: known } = knownSeats(dirOf(args), board)
+  const loopBa = orch.analystOf(dirOf(args))
+  const seats = [...teamSeats(board, team), analystFor(board, team, { loopBa }),
+    ...known.filter(seat => seat.teams.includes(team)).map(seat => seat.agent)]
+  const jobs = seats.filter(Boolean).map(seat => [seat, roleOf(board, seat, known)])
+  return { team, goals: allocatedGoals(board, team), work, seats: Object.fromEntries(jobs) }
+}
+
+/** Assigns `args.job`'s work: to the named seat, else the team's freest seat in that role. */
+function assignOnBoard(args, given) {
+  const { goal, job, team, description, brief } = args
+  need(given.goals[goal] !== undefined, `goal is not on the board: ${goal}`)
+  const { seats: known } = knownSeats(dirOf(args), given)
+  const agent = args.agent ?? freestSeat(given, { team, role: job, known })
+  need(agent !== undefined, `no seat on ${team} holds ${job}: name one with agent`)
+  const kept = outsideRefusal(given, { seat: agent, team, known })
+  need(kept === undefined, kept)
+  const board = orch.fallbackFor(dirOf(args))(given, { goal, job, team, agent, at: now() })
+  const judging = JUDGING_JOBS.has(job)
+  const exempt = judging && isExempt(board, goal, { team, agent, job })
+  need(!judging || orch.judgeFor(dirOf(args))(board, agent, goal, { exempt, team }),
+    `${agent} cannot judge ${goal}: it coded or judged it or shares a team`)
+  const by = BOUND_SEAT || 'orchestration'
+  const made = assignWork(board, { goal, job, agent, team, description, brief, by, at: now() })
+  return args.agent === undefined ? { ...made, agent } : made
+}
+
+/**
  * meeting_hold again by the lead who held it: the board is already saved, so
  * only the clock step runs (it marks nothing twice). Undefined otherwise.
  */
@@ -455,6 +539,46 @@ function teamChange(args, change) {
 
 function readTeam(args) {
   return boardOrThrow(readJson(teamFile(args), null), args.team)
+}
+
+/** Teams named on the allocation or holding a team board file. */
+function knownTeamsOf(args) {
+  const board = readBoard(args)
+  const named = [...allocatedTeams(board)]
+  for (const row of Object.values(board.assignments ?? {})) {
+    if (row.team) named.push(row.team)
+  }
+  const dir = projectPath(projectDir(args), TEAM_DIR)
+  if (!fs.existsSync(dir)) return named
+  for (const file of fs.readdirSync(dir)) {
+    if (file.endsWith('.json')) named.push(file.slice(0, -'.json'.length))
+  }
+  return named
+}
+
+/** Opens the receiving team's board from its allocated lead when none exists. */
+function receivingBoard(current, args, team) {
+  if (current !== null) return current
+  const lead = teamLead(readBoard(args), team)
+  if (lead === undefined) return null
+  const opened = openBoard({ team, members: [{ agent: lead, roles: ['manager'] }] })
+  if (!opened.ok) throw new Error(opened.reason)
+  return opened.board
+}
+
+/** Writes a cross-team hand-off onto the receiving team's board. */
+function writeReceivingHandoff(args, payload, id) {
+  if (!isCrossTeam(payload)) return
+  const team = payload.to.team
+  const file = teamFile({ dest: args.dest, team })
+  if (!fs.existsSync(file) && teamLead(readBoard(args), team) === undefined) return
+  teamAction({ dest: args.dest, team }, current => {
+    const board = receivingBoard(current, args, team)
+    if (board === null) throw new Error(`${team} has no board yet: open it with team_board_open`)
+    const placed = receiveHandoffItem(board, readBoard(args), payload, id)
+    if (!placed.ok) throw new Error(placed.reason)
+    return { board: placed.board }
+  })
 }
 
 
@@ -576,6 +700,21 @@ const RANGE_PROPERTIES = {
   confidence: { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1 },
 }
 
+/** An estimate in points: likely, with low and high together or neither. */
+const POINTS_RANGE = {
+  type: 'object',
+  properties: {
+    low: RANGE_PROPERTIES.low, likely: RANGE_PROPERTIES.likely, high: RANGE_PROPERTIES.high,
+  },
+  required: ['likely'],
+  additionalProperties: false,
+}
+
+/** One end of a range: a number, or its [least, most] when it is not certain itself. */
+const rangeEnd = number => ({
+  anyOf: [number, { type: 'array', items: number, minItems: 2, maxItems: 2 }],
+})
+
 /** The tool registry; exported so a test can add a tool that fails in an unusual way. */
 export const TOOLS = [
   defineTool({
@@ -594,13 +733,17 @@ export const TOOLS = [
         dest, text: { type: 'string', description: 'What was said or written.' },
         seat: { type: 'string', description: 'The seat that said it.' },
         item: { type: 'string', description: 'The goal or work item it was said about.' },
+        team: { type: 'string', description: 'Read the phrase in this team allocation.' },
       },
       required: ['text'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false },
     run: args => ({
-      matches: triggersFor(args.text, { seat: args.seat, item: args.item, clock: clockFor(args) }),
+      matches: triggersFor(args.text, {
+        seat: args.seat, item: args.item, clock: clockFor(args),
+        scope: dictionaryScope(args),
+      }),
     }),
   }),
   defineTool({
@@ -1419,9 +1562,7 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => createSprint(board, {
-      name: args.name, weeks: args.weeks, at: now(),
-    })),
+    run: args => orch.openSprint(dirOf(args), { name: args.name, weeks: args.weeks }),
   }),
   defineTool({
     name: 'board_add_goal',
@@ -1483,8 +1624,10 @@ export const TOOLS = [
     run: args => {
       const sent = boardChange(args, board => sendHandoff(board, {
         payload: args.payload, caller: args.caller, at: now(), waivers: waiversOf(args),
-        host: hostOf(args.caller),
+        host: hostOf(), knownTeams: knownTeamsOf(args),
+        fallback: orch.fallbackFor(dirOf(args)),
       }))
+      writeReceivingHandoff(args, args.payload, sent.id)
       afterHandoff(projectDir(args), args.payload)
       return sent
     },
@@ -1502,12 +1645,18 @@ export const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: routeHandoff(board, {
-        id: args.id, agent: args.agent, team: args.team, at: now(),
-        mayJudge: orch.judgeFor(dirOf(args)),
-      }),
-    })),
+    run: args => {
+      const next = boardChange(args, board => ({
+        board: routeHandoff(board, {
+          id: args.id, agent: args.agent, team: args.team, at: now(),
+          mayJudge: orch.judgeFor(dirOf(args)), knownTeams: knownTeamsOf(args),
+          fallback: orch.fallbackFor(dirOf(args)),
+        }),
+      }))
+      const payload = readBoard(args).handoffs[args.id].payload
+      writeReceivingHandoff(args, payload, args.id)
+      return next
+    },
   }),
   defineTool({
     name: 'handoff_lead_decide',
@@ -1541,18 +1690,29 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'handoff_ack',
-    output: NO_RESULT,
-    description: 'The addressee acknowledges a handoff it has read.',
+    output: { envelope: 'object' },
+    description: [
+      'The addressee acknowledges a handoff it has read. Work from another team is accepted',
+      'only with your team\'s `estimate` ({ likely, low, high } in points), unless your',
+      'team\'s work on it already has a budget or an estimate.',
+    ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, id: { type: 'string' }, agent: { type: 'string' } },
+      properties: {
+        dest, id: { type: 'string' }, agent: { type: 'string' }, estimate: POINTS_RANGE,
+      },
       required: ['id', 'agent'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
-    run: args => boardChange(args, board => ({
-      board: ackHandoff(board, { id: args.id, agent: args.agent, at: now() }),
-    })),
+    run: (args, { role }) => {
+      boardChange(args, board => ({
+        board: acceptHandoff(board, {
+          id: args.id, agent: args.agent, at: now(), role, estimate: args.estimate,
+        }),
+      }))
+      return { envelope: readBoard(args).handoffs[args.id].ack }
+    },
   }),
   defineTool({
     name: 'thread_open',
@@ -1725,7 +1885,8 @@ export const TOOLS = [
       'With a running clock, a hold before the meeting is due is refused until each attendee',
       'with open work has logged up to its start; one daily a team a virtual day.',
       '(scrum-meetings.md, client-and-agile.md).',
-      'Daily: stress/strain + reallocations (no repro by default). Review: one joint',
+      'Daily: stress/strain + reallocations (no repro by default); the record keeps the',
+      'chance to finish, which the next daily brief compares with. Review: one joint',
       'review, refused until every goal of the sprint (every team\'s) is done; demos of',
       'features/improvements; the roster lists every Done goal. The retro follows it.',
       'AI↔AI on a feature/bug: reproduce live. record.businessAnalyst names the BA when it',
@@ -1762,6 +1923,7 @@ export const TOOLS = [
           id: args.id, by: args.caller, minutes: args.minutes, attendees: args.attendees,
           record: args.record, at: now(), waivers: waiversOf(args),
           loopBa: orch.analystOf(dirOf(args)), seats: orch.capacitySeatsFor(dirOf(args), args.id),
+          chance: orch.dailyChanceFor(dirOf(args), board, args.id),
           day: orch.virtualDayOf(dirOf(args)),
         }),
       }))
@@ -2141,11 +2303,13 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'work_assign',
-    output: { context: 'object', held: 'scalar', id: 'scalar' },
+    output: { agent: 'scalar', context: 'object', held: 'scalar', id: 'scalar' },
     description: [
-      'Give a seat a piece of work on a goal, with what it has to do. `brief` states the',
-      'objective, the output wanted, the tools to use and the boundaries, so the seat need not',
-      'guess. Past the seat\'s open-work limit (3) the work is held for the BA (work_decide).',
+      'Give a seat a piece of work on a goal, with what it has to do. Orchestration or the',
+      'team lead may call it. Without `agent` it goes by role: to the team\'s seat in `job`',
+      'with the least open work (the lead last), and the reply names it. `brief` states the',
+      'objective, the output wanted, the tools to use and the boundaries, so the seat need',
+      'not guess. Past the seat\'s open-work limit (3) the work is held for the BA (work_decide).',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -2163,24 +2327,17 @@ export const TOOLS = [
           description: 'Dependency steps around the scope to include as references (default 1).',
         },
       },
-      required: ['goal', 'job', 'agent', 'team', 'description'],
+      required: ['goal', 'job', 'team', 'description'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => {
-      onlyOrchestration('may assign work')
-      const assigned = boardChange(args, board => {
-        const judging = JUDGING_JOBS.has(args.job)
-        const who = { team: args.team, agent: args.agent, job: args.job }
-        const exempt = judging && isExempt(board, args.goal, who)
-        const options = { exempt, team: args.team }
-        need(!judging || orch.judgeFor(dirOf(args))(board, args.agent, args.goal, options),
-          `${args.agent} cannot judge ${args.goal}: it coded or judged it or shares a team`)
-        return assignWork(board, {
-          goal: args.goal, job: args.job, agent: args.agent, team: args.team,
-          description: args.description, brief: args.brief, by: 'orchestration', at: now(),
-        })
-      })
+      if (BOUND_SEAT && BOUND_SEAT !== 'orchestration') {
+        const board = readBoard(args)
+        need(teamLead(board, args.team) === BOUND_SEAT,
+          'only Orchestration or the team lead may assign work')
+      }
+      const assigned = boardChange(args, board => assignOnBoard(args, board))
       if (args.scope === undefined || assigned.held) return assigned
       const row = workRow(args, assigned.id)
       const slice = sliceFor(currentMap(args), {
@@ -2714,7 +2871,8 @@ export const TOOLS = [
     output: { raised: 'array', team: 'scalar' },
     description: [
       'The team lead (`caller`) raises the noted blockers of `team` at the daily. Returns the',
-      'blockers raised; only these are discussed.',
+      'blockers raised, the costliest to other teams first (`cost` is `te` x `gate_chance`);',
+      'only these are discussed.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -3128,16 +3286,20 @@ export const TOOLS = [
   defineTool({
     name: 'loop_status',
     output: {
-      ba: 'scalar', client: 'any', deferred: 'array', limit: 'any', next: 'object', pause: 'any',
-      reports: 'object', reworkLimit: 'scalar', sprints: 'array', started: 'scalar',
-      state: 'scalar', team: 'object', waivers: 'object', client_asks: 'object',
+      ba: 'scalar', client: 'any', client_asks: 'object', deferred: 'array', limit: 'any',
+      moves: 'array', next: 'object', pause: 'any', progress: 'object', reports: 'object',
+      reworkLimit: 'scalar', sprints: 'array', started: 'scalar', state: 'scalar',
+      team: 'object', waivers: 'object',
     },
     description: [
       'The sprint loop: running, paused (why) or satisfied; its sprints, the sprint limit,',
       'each sprint\'s report with the BA\'s signature and the client\'s sign-off, and what the',
       'loop does next, and `team`: the teammates to spawn for the latest sprint when agent',
       'teams are enabled (each with its agent type and prompt, at most 5, the rest',
-      'deferred), else the subagent launch list. `client_asks`: questions counted this sprint.',
+      'deferred, a finished team in `finished`), else the subagent launch list. `progress`',
+      'is each team\'s p, signed over allocated goals, and `open` the teams still below 1;',
+      '`moves` are the seats lent between teams now: end the seat\'s subagent on one team,',
+      'start it on the other. `client_asks`: questions counted this sprint.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
@@ -3204,11 +3366,16 @@ export const TOOLS = [
   }),
   defineTool({
     name: 'loop_advance',
-    output: { action: 'scalar', busy: 'array', idle: 'array', reason: 'scalar' },
+    output: {
+      action: 'scalar', busy: 'array', idle: 'array', main: 'object', missingHeads: 'array',
+      moves: 'array', reason: 'scalar', teamsOpen: 'array', workOpen: 'array',
+    },
     description: [
       'Orchestration only: move the loop on after the client answers (/devops continue), or',
       'after the BA steers a draft that had questions. Pauses, drafts or allocates the next',
-      'sprint the same way the BA\'s signature does.',
+      'sprint the same way the BA\'s signature does. Once the client is satisfied it waits',
+      '(`team-open`, with `teamsOpen`) until every team\'s goals are signed. `moves` are the',
+      'subagents to end on one team and start on another for the seats lent or returned.',
     ].join(' '),
     inputSchema: { type: 'object', properties: { dest }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -3381,23 +3548,34 @@ export const TOOLS = [
   defineTool({
     name: 'meeting_brief',
     output: {
-      backlog: 'array', blockers: 'array', capacity: 'any', chance_to_finish: 'any', closed: 'any',
-      commit: 'any', done: 'array', done_since: 'array', f: 'object', far_from_estimate: 'array',
-      far_from_peers: 'array', finish: 'any', flagged: 'array', goals: 'array', items: 'array',
-      kind: 'scalar', measured: 'object', multipliers: 'any', open_blockers: 'any',
-      over_budget: 'array', oversized: 'array', plan_points: 'any', record: 'object',
-      shared: 'array', split_cutoff: 'any', sprint: 'scalar', team: 'scalar', unsized: 'array',
-      velocity: 'any',
+      backlog: 'array', blockers: 'array', buffer: 'any', capacity: 'any',
+      chance_to_finish: 'any', check: 'object', closed: 'any',
+      commit: 'any', commit_preview: 'any', done: 'array', done_since: 'array',
+      effort_by_job: 'object', f: 'object',
+      far_from_estimate: 'array', far_from_peers: 'array', finish: 'any', flagged: 'array',
+      goals: 'array', handoffs: 'array', items: 'array', kind: 'scalar', measured: 'object',
+      multipliers: 'any', next_point: 'any',
+      open_blockers: 'any', open_items: 'array', over_budget: 'array', oversized: 'array',
+      plan_points: 'any', previous_chance: 'any', record: 'object', refine_first: 'array',
+      replan: 'any', shared: 'array', simulated: 'any', split_cutoff: 'any',
+      sprint: 'scalar', team: 'scalar', unsized: 'array', velocity: 'any',
+      widest_first: 'array',
     },
     description: [
       'Read-only: the brief a lead walks into a meeting with. Give `id` (a board meeting id or',
       'a clock meeting id), or `kind` and `team` (the team\'s open sprint unless `sprint` is',
       'given). Every kind returns its items of concern. Capacity adds f, the velocity and the',
       'record the meeting would store; planning adds the capacity record, the candidate goals',
-      'with a suggested budget each and the stored commit chance; daily adds work over budget;',
-      'refinement adds the split cutoff and items far from their estimate; retro adds the',
-      'measured figures, each labelled placeholder or measured. It changes nothing and no',
-      'tool waits on it.',
+      'with a suggested budget, TE and sigma each, and the commit chance (stored, or previewed',
+      'before planning is held); daily adds work over budget, each open item\'s TE and sigma,',
+      '`replan` (the widest open item, when the chance fell since the last daily, or is under',
+      '85% with no last one) and the open blockers, the costliest to other teams first;',
+      'refinement adds the split cutoff, items far from their estimate and the open refinement',
+      'and spike items, widest first, and `refine_first` (which end of each range to narrow);',
+      'retro adds the measured figures, each labelled placeholder or measured, and `check`',
+      '(bias, coverage and the commitment\'s Brier score). Planning also adds `buffer` (who',
+      'holds it) and `simulated`; daily adds `handoffs` (their estimate and the chance both',
+      'teams finish) and `next_point`. It changes nothing and no tool waits on it.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -3414,8 +3592,8 @@ export const TOOLS = [
     name: 'clock_advance',
     output: {
       ba: 'scalar', carry: 'array', clock: 'scalar', delayed: 'array', due: 'array',
-      fired: 'array', moved: 'scalar', notes: 'array', presence_error: 'scalar',
-      raised: 'array', stop: 'object', waiting_on: 'array',
+      fired: 'array', moved: 'scalar', moves: 'array', notes: 'array',
+      presence_error: 'scalar', raised: 'array', stop: 'object', waiting_on: 'array',
     },
     description: [
       'Orchestration only: move the shared clock up to `ticks` ticks (default one day). A',
@@ -3615,25 +3793,50 @@ export const TOOLS = [
     run: args => runAsSeat(args, 'budget'),
   }),
   defineTool({
+    name: 'work_estimate',
+    output: { item: 'scalar', points: 'scalar' },
+    description: [
+      'Store a validated work.estimate envelope on the board. The math engine and',
+      'meetingBrief read the stored points. The envelope is checked by validateEnvelope;',
+      'unknown kinds, versions and ids are refused.',
+    ].join(' '),
+    inputSchema: {
+      type: 'object',
+      properties: { dest, envelope: { type: 'object' } },
+      required: ['envelope'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    run: args => runAsSeat(args, 'estimate'),
+  }),
+  defineTool({
     name: 'budget_suggest',
     output: {
-      amount: 'scalar', cold: 'scalar', confidence: 'scalar', high: 'scalar', likely: 'scalar',
-      low: 'scalar', percent: 'scalar', points: 'scalar', ticks: 'scalar', unit: 'scalar',
+      amount: 'scalar', best: 'object', bound: 'scalar', buffer_limit: 'scalar',
+      ceiling: 'scalar', cold: 'scalar', confidence: 'scalar', efficiency: 'scalar',
+      floor: 'scalar', high: 'any', likely: 'any', low: 'any', next_point: 'scalar',
+      percent: 'scalar', points: 'scalar', ticks: 'scalar', unit: 'scalar',
     },
     description: [
       'Read-only: a budget for a likely value, from the PERT mean and the chance it suffices',
       '(default 85%). Give low and high together, or neither for the cold start (0.7 and 1.75',
       'times likely until 8 closed items measure the multipliers). Returns amount, points,',
-      'ticks (rounded up), percent, low, likely, high, confidence and cold.',
+      'ticks (rounded up), percent, low, likely, high,',
+      'confidence and cold, and what the budget buys: floor, ceiling and bound of the',
+      'confidence, efficiency, buffer_limit and next_point (the gain of one more). Each of',
+      'low, likely and high may be [least, most] when that end is not certain. With `value`',
+      '(of the finished work) and `cost` (of a point) it adds `best`, the budget worth most.',
       'low = likely = high is certain: that value at percent 100.',
       'An estimate until measured; store it with work_budget.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
-        dest, likely: RANGE_PROPERTIES.likely, low: RANGE_PROPERTIES.low,
-        high: RANGE_PROPERTIES.high, confidence: RANGE_PROPERTIES.confidence,
+        dest, likely: rangeEnd(RANGE_PROPERTIES.likely), low: rangeEnd(RANGE_PROPERTIES.low),
+        high: rangeEnd(RANGE_PROPERTIES.high), confidence: RANGE_PROPERTIES.confidence,
         unit: { enum: ['points', 'hours'] },
+        value: { type: 'number', exclusiveMinimum: 0 },
+        cost: { type: 'number', exclusiveMinimum: 0 },
       },
       required: ['likely'],
       additionalProperties: false,
@@ -3902,14 +4105,16 @@ export const TOOLS = [
   defineTool({
     name: 'duty_run',
     output: {
-      assigned: 'array', idle: 'array', lent: 'object', line: 'scalar', plan: 'array',
-      registry: 'array', roles: 'array', temporary: 'array',
+      assigned: 'array', idle: 'array', lent: 'object', line: 'scalar', moves: 'array',
+      plan: 'array', registry: 'array', returned: 'array', roles: 'array', skipped: 'array',
+      temporary: 'array',
     },
     description: [
       'Orchestration only: list the idle seats, and with assign true give each temporary',
       'work in another role. With signer GOAL, lend one idle seat that did not write the',
       'goal (lend, else the first such idle seat) to its building team, to take the lead',
-      'decision or a done step no author may take.',
+      'decision or a done step no author may take. `moves` are the subagents to end on one',
+      'team and start on another.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -4010,7 +4215,9 @@ export const TOOLS = [
 ]
 
 function gitAllowed() {
-  if (process.env.DEVOPS_MCP_NO_GIT === '1') throw new Error('the tag tools are disabled (DEVOPS_MCP_NO_GIT=1)')
+  if (process.env.DEVOPS_MCP_NO_GIT === '1') {
+    throw new Error('the tag tools are disabled (DEVOPS_MCP_NO_GIT=1)')
+  }
 }
 
 /** Catalog reads work with no project open. */
@@ -4023,12 +4230,30 @@ function projectDirOrPackage(args) {
 }
 
 const RESOURCES = [
-  { uri: 'devops://languages', name: 'languages.json', mimeType: 'application/json', file: 'languages.json' },
-  { uri: 'devops://languages.md', name: 'LANGUAGES.md', mimeType: 'text/markdown', file: 'LANGUAGES.md' },
-  { uri: 'devops://services', name: 'services.json', mimeType: 'application/json', file: 'services.json' },
-  { uri: 'devops://services.md', name: 'SERVICES.md', mimeType: 'text/markdown', file: 'SERVICES.md' },
-  { uri: 'devops://setup', name: 'setup-script.md', mimeType: 'text/markdown', file: 'mcp/setup-script.md' },
-  { uri: 'devops://skill', name: 'SKILL.md', mimeType: 'text/markdown', file: 'skills/devops-multi-agent-team/SKILL.md' },
+  {
+    uri: 'devops://languages', name: 'languages.json', mimeType: 'application/json',
+    file: 'languages.json',
+  },
+  {
+    uri: 'devops://languages.md', name: 'LANGUAGES.md', mimeType: 'text/markdown',
+    file: 'LANGUAGES.md',
+  },
+  {
+    uri: 'devops://services', name: 'services.json', mimeType: 'application/json',
+    file: 'services.json',
+  },
+  {
+    uri: 'devops://services.md', name: 'SERVICES.md', mimeType: 'text/markdown',
+    file: 'SERVICES.md',
+  },
+  {
+    uri: 'devops://setup', name: 'setup-script.md', mimeType: 'text/markdown',
+    file: 'mcp/setup-script.md',
+  },
+  {
+    uri: 'devops://skill', name: 'SKILL.md', mimeType: 'text/markdown',
+    file: 'skills/devops-multi-agent-team/SKILL.md',
+  },
 ]
 
 const PROMPTS = [
@@ -4038,14 +4263,34 @@ const PROMPTS = [
       'Set up the DevOps multi-agent team in this project, step by step, asking before',
       'anything is written.',
     ].join(' '),
-    arguments: [{ name: 'languages', description: 'Optional: comma-separated language ids; default is to detect.', required: false }, { name: 'services', description: 'Optional: comma-separated service ids, e.g. docker,ollama.', required: false }],
-    build: a => `${SETUP_SCRIPT}\n\nStart now.${a.languages ? ` Use these languages: ${a.languages}.` : ''}${a.services ? ` Also set up these services: ${a.services}.` : ''}`,
+    arguments: [
+      {
+        name: 'languages', required: false,
+        description: 'Optional: comma-separated language ids; default is to detect.',
+      },
+      {
+        name: 'services', required: false,
+        description: 'Optional: comma-separated service ids, e.g. docker,ollama.',
+      },
+    ],
+    build: a => [
+      `${SETUP_SCRIPT}\n\nStart now.`,
+      a.languages ? ` Use these languages: ${a.languages}.` : '',
+      a.services ? ` Also set up these services: ${a.services}.` : '',
+    ].join(''),
   },
   {
     name: 'add_language',
     description: 'Define a language that is not in the list.',
     arguments: [{ name: 'name', description: 'The language, e.g. Elm.', required: true }],
-    build: a => `Define the language "${a.name ?? '(name it)'}" for this project. Call get_language on a similar one to see the entry shape, draft a complete entry (detect markers, install lines, validate commands, security tools or null with unanalysed, style, interactsWith, sandboxImage or null; toolchain.verify must be "<tool> --version"), call add_language with apply=false and show me the result, and save it with apply=true only after I agree.`,
+    build: a => [
+      `Define the language "${a.name ?? '(name it)'}" for this project.`,
+      'Call get_language on a similar one to see the entry shape, draft a complete entry',
+      '(detect markers, install lines, validate commands, security tools or null with',
+      'unanalysed, style, interactsWith, sandboxImage or null; toolchain.verify must be',
+      '"<tool> --version"), call add_language with apply=false and show me the result,',
+      'and save it with apply=true only after I agree.',
+    ].join(' '),
   },
 ]
 
@@ -4119,7 +4364,7 @@ const boundToSeat = () => Boolean(BOUND_SEAT) && BOUND_SEAT !== 'orchestration'
 function resourceRefusal(uri) {
   if (!boundToSeat()) return undefined
   const owner = OWNED_RESOURCE.exec(uri ?? '')?.[1]
-  if (owner !== undefined && owner !== BOUND_SEAT) {
+  if (owner !== undefined && owner !== BOUND_SEAT && !teammateSeats({}).has(owner)) {
     return `${uri} belongs to ${owner}; this server is bound to ${BOUND_SEAT}`
   }
   const goal = GOAL_RESOURCE.exec(uri ?? '')?.[1]
@@ -4315,11 +4560,24 @@ function onlyOrch(tool) {
   return who?.length === 1 && who[0] === 'orch'
 }
 
-/** Refuses a bound seat that names a team the board's allocation does not put it on, or. */
+/**
+ * The seats that act on `team`: its own, and those other teams lent it now
+ * (S-69).
+ */
+const actingSeats = (board, team) => new Set([...teamSeats(board, team), ...lentSeats(board, team)])
+
+/**
+ * Refuses a bound seat that names a team the board neither puts it on nor
+ * lends it to.
+ */
 function refuseOutOfScope(tool, args, board, ctx) {
   if (!boundToSeat() || onlyOrch(tool)) return
-  if (args.team !== undefined && !teamSeats(board, args.team).has(BOUND_SEAT)) {
+  if (args.team !== undefined && !actingSeats(board, args.team).has(BOUND_SEAT)) {
     throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${args.team} by the board's allocation`)
+  }
+  const boundMembers = BOUND_TEAM ? actingSeats(board, BOUND_TEAM) : undefined
+  if (boundMembers !== undefined && boundMembers.size > 0 && !boundMembers.has(BOUND_SEAT)) {
+    throw new Error(`${tool.name}: ${BOUND_SEAT} is not on ${BOUND_TEAM} by the board's allocation`)
   }
   const open = VERBS[TOOL_VERB[tool.name] ?? tool.name]?.who.includes('anyone')
   if (!tool.annotations?.readOnlyHint || args.goal === undefined || open) return
@@ -4331,11 +4589,14 @@ function refuseOutOfScope(tool, args, board, ctx) {
  * S-09, log then attend: refuses a tool that records work (or a write tool the
  * gate table does not name) while a meeting that takes the calling seat is
  * due. The seat is the bound one, never a typed caller; an unbound server is
- * strict, so every due meeting counts there. No clock file, no gate.
+ * strict, so every due meeting counts there, except for work_accept: the board
+ * lets only the assigned seat accept, so the seat it names is the one held.
+ * No clock file, no gate.
  */
 function meetingGate(tool, args) {
   if (!waitsForMeeting(tool)) return
-  const due = orch.clockMeetingRefusal(dirOf(args), BOUND_SEAT)
+  const seat = BOUND_SEAT ?? (tool.name === 'work_accept' ? args.agent : undefined)
+  const due = orch.clockMeetingRefusal(dirOf(args), seat)
   if (due !== undefined) throw new Error(`${tool.name} waits: ${due}`)
 }
 
@@ -4348,7 +4609,7 @@ function meetingGate(tool, args) {
 function markActive(tool, args) {
   const bound = boundToSeat() && !tool.annotations?.readOnlyHint
   if (!bound && !isActivity(tool)) return
-  const seat = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  const seat = toolCaller(tool, args)
   if (!isAgentId(seat)) return
   try {
     orch.clockTouch(dirOf(args), seat)
@@ -4366,7 +4627,7 @@ function authorizeCall(tool, args) {
   const trusted = { person: false, loopBa: orch.analystOf(dir), mayJudge: orch.judgeFor(dir) }
   refuseOutOfScope(tool, args, board, trusted)
   if (tool.annotations?.readOnlyHint) return {}
-  const caller = NEW_TOOLS.has(tool.name) ? seatCaller() : claimedCaller(args, onlyOrch(tool))
+  const caller = toolCaller(tool, args)
   try {
     return { role: guard(board, tool.name, { ...args, caller }, trusted) }
   } catch (error) {
@@ -4687,29 +4948,32 @@ const CHANGE_TOOLS = [
   defineTool({
     name: 'idea_raise',
     output: {
-      by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', raised: 'scalar',
-      state: 'scalar', text: 'scalar',
+      by: 'scalar', estimate: 'any', goal: 'scalar', history: 'array', id: 'scalar',
+      raised: 'scalar', state: 'scalar', text: 'scalar',
     },
     description: [
       'Raise a better idea on a goal before changing course (S-26). It goes to the team lead,',
       'then the BA, then the client through the BA if needed. Nothing on the goal changes: the',
-      'approved objective goes on while the idea is weighed.',
+      'approved objective goes on while the idea is weighed. `estimate` (points) sizes its',
+      'spike: idle seats take the widest first.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { dest, goal: { type: 'string' }, text: longText },
+      properties: { dest, goal: { type: 'string' }, text: longText, estimate: POINTS_RANGE },
       required: ['goal', 'text'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     run: args => changedBoard(args,
-      board => raiseIdea(board, { goal: args.goal, text: args.text, by: seatCaller(), at: now() }),
+      board => raiseIdea(board, {
+        goal: args.goal, text: args.text, estimate: args.estimate, by: seatCaller(), at: now(),
+      }),
       (board, made) => board.ideas[made.id]),
   }),
   defineTool({
     name: 'idea_lead_decide',
     output: {
-      by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
+      by: 'scalar', estimate: 'any', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
       raised: 'scalar', state: 'scalar', text: 'scalar',
     },
     description: [
@@ -4736,8 +5000,8 @@ const CHANGE_TOOLS = [
   defineTool({
     name: 'idea_ba_decide',
     output: {
-      ba: 'object', by: 'scalar', goal: 'scalar', history: 'array', id: 'scalar', lead: 'object',
-      raised: 'scalar', state: 'scalar', text: 'scalar',
+      ba: 'object', by: 'scalar', estimate: 'any', goal: 'scalar', history: 'array',
+      id: 'scalar', lead: 'object', raised: 'scalar', state: 'scalar', text: 'scalar',
     },
     description: [
       'The BA decides an idea after checking its records and the product vision (read them with',

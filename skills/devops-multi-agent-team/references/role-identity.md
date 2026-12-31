@@ -83,11 +83,19 @@ by every agent on that pod:
 Spin-up does not set `DEVOPS_SEAT` or `DEVOPS_TEAM` for any seat. It
 hands each team lead a `seat.setup` payload (`board_spin_up` returns them
 as `setup`; Orchestration delivers each): the recommended settings for
-the lead (`settings`) and for its members (`member_settings`, each seat
-using its own agent hash), the versions of the systems involved (node,
+the lead (`settings`) and for its members (`member_settings`, the lead
+binding under Route A: subagents act through the lead seat), the versions
+of the systems involved (node,
 plugin, MCP server, envelope schema) and the setup steps. The seat that
 receives it checks the versions and does the setup itself, with the same
 steps as below.
+
+Route A binds the teammate to the lead: `DEVOPS_SEAT` is the lead hash
+and `DEVOPS_TEAM` is the team hash. The launch list carries that `env`.
+Every envelope the teammate sends uses `from.agent` equal to the lead
+hash. `validateEnvelope` refuses an envelope whose `from.agent` is not
+the lead. A bound server refuses a call when the board lists the team
+and the bound seat is not on it.
 
 #### Reproduce a seat binding
 
@@ -249,7 +257,8 @@ when any of these hold (Orchestrator checks before routing):
 1. its **agent hash** is in `Authors:` (own work); or
 2. its **handle** matches an author's handle; or
 3. its **team hash** matches any authoring **team hash** (own pod's
-   work — even if this agent did not touch the files).
+   work — even if this agent did not touch the files), unless the server
+   recorded it as the same-team fallback ([board.md](board.md)).
 
 A rotated agent keeps its hashes; see
 [department-pods.md](department-pods.md), Multiple teams. Every

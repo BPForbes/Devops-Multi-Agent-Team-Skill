@@ -275,7 +275,7 @@ export function setupPayload({ team, lead }, versions = {}) {
       lead,
       settings: { DEVOPS_SEAT: lead, DEVOPS_TEAM: team, DEVOPS_HOST: hostHint() },
       member_settings: {
-        DEVOPS_SEAT: '<your agent hash>', DEVOPS_TEAM: team, DEVOPS_HOST: hostHint(),
+        DEVOPS_SEAT: lead, DEVOPS_TEAM: team, DEVOPS_HOST: hostHint(),
       },
       versions: { ...versions },
       instructions: [...SETUP_STEPS],

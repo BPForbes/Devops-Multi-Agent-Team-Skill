@@ -13,8 +13,10 @@ import './server.mjs'
 import { recording } from './mcp-test-client.mjs'
 import { makeHandoff } from '../scripts/devops-handoff.mjs'
 import { CLOCK_FILE, initialClock } from '../scripts/devops-clock.mjs'
-import { hookKeyEnv, personCall } from '../scripts/devops-acceptance-fixture.mjs'
-import { REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
+import {
+  allocatedTo, hookKeyEnv, personCall, signGoals,
+} from '../scripts/devops-acceptance-fixture.mjs'
+import { ARTIFACTS, REVIEW_FIXTURE, securityReviewOf } from '../scripts/devops-review-fixture.mjs'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs')
 
@@ -92,7 +94,7 @@ test('initialize negotiates, lists 34 tools, prompts and resources', async () =>
     for (const name of ['detect_project', 'install_devops_team', 'ensure_gitignore', 'add_language', 'check_toolchain', 'sandbox_plan', 'list_languages', 'list_services', 'module_map', 'reuse_search', 'tag_history', 'tag_plan', 'tag_create', 'ghas_plan', 'comment_audit', 'story_parse', 'story_graph', 'story_new', 'story_link', 'story_check', 'story_guidance', 'cleanup_brief', 'cleanup_scan', 'formal_check', 'mindmap_overview', 'mindmap_tree', 'mindmap_note', 'mindmap_build', 'mindmap_status', 'mindmap_query']) assert.ok(tools.includes(name), name)
     const added = ['lint_check', 'lint_commands', 'config_get', 'config_set']
     for (const name of added) assert.ok(tools.includes(name), name)
-    assert.equal(tools.length, 174)
+    assert.equal(tools.length, 175)
     const catalogTools = [
       'catalog_index', 'catalog_release', 'catalog_pull', 'catalog_request', 'catalog_decide',
       'catalog_finalize', 'goal_trail',
@@ -500,13 +502,31 @@ test('a thread on a goal is pushed to the coder inbox and readable as a resource
     goal: 'goal-3c9e41', job: 'coder', agent: coder, team: 'team-1a2b3c', description: 'Lint gate',
   })
   assert.notEqual(coding.isError, true, coding.text)
+  seedLead(root, 'team-7a8b9c', 'agent-0b0b0b')
+  const boardFile = path.join(root, 'devops-skill', 'thoughts', 'non-final', 'board.json')
+  const seeded = JSON.parse(fs.readFileSync(boardFile, 'utf8'))
+  seeded.handoffs = {
+    ...seeded.handoffs,
+    'handoff-0a0a01': {
+      state: 'done',
+      payload: {
+        kind: 'research-to-coder', item: 'item-3c9e41', goal: 'goal-3c9e41',
+        signed_by: 'agent-0f0f0f',
+        from: { job: 'researcher', agent: 'agent-0f0f0f', team: 'team-1a2b3c' },
+        to: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
+        reason: '', blame: null, created: '2026-11-23T10:00:00Z', artifacts: ARTIFACTS,
+      },
+    },
+  }
+  fs.writeFileSync(boardFile, JSON.stringify(seeded))
   const sentReview = await c.call('handoff_send', {
     caller: coder,
     payload: {
       kind: 'coder-to-review', item: 'item-3c9e41', goal: 'goal-3c9e41', signed_by: coder,
       from: { job: 'coder', agent: coder, team: 'team-1a2b3c' },
       to: { job: 'reviewer', agent: '', team: 'team-7a8b9c' },
-      reason: '', blame: null, created: '2026-11-23T10:00:00Z', review: REVIEW_FIXTURE,
+      reason: 'ready for review', blame: null, created: '2026-11-23T10:00:00Z',
+      review: REVIEW_FIXTURE, artifacts: ARTIFACTS,
     },
   })
   assert.notEqual(sentReview.isError, true, sentReview.text)
@@ -559,15 +579,30 @@ test('the board is never written through a symbolic link out of the project', as
   c.close()
 })
 
-test('only Orchestration, not a bound seat, may assign work', async () => {
+test('a bound seat that is not the team lead may not assign work', async () => {
   const root = tmp()
+  seedLead(root, 'team-1a2b3c', 'agent-0c0c0c')
+  seedMember(root, 'team-1a2b3c', 'agent-0a0a0a')
   const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_SEAT: 'agent-0a0a0a' } })
   const refused = await c.call('work_assign', {
     goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0a0a0a', team: 'team-1a2b3c',
     description: 'Fix the parser',
   })
   assert.equal(refused.isError, true)
-  assert.match(refused.text, /only Orchestration/)
+  assert.match(refused.text, /lead/)
+  c.close()
+})
+
+test('the team lead may assign work on that team', async () => {
+  const root = tmp()
+  seedLead(root, 'team-1a2b3c', 'agent-0a0a0a')
+  seedGoal(root, 'goal-3c9e41')
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_SEAT: 'agent-0a0a0a' } })
+  const assigned = await c.call('work_assign', {
+    goal: 'goal-3c9e41', job: 'coder', agent: 'agent-0b0b0b', team: 'team-1a2b3c',
+    description: 'Fix the parser',
+  })
+  assert.notEqual(assigned.isError, true, assigned.text)
   c.close()
 })
 
@@ -791,19 +826,20 @@ test('research plans the teams, Orchestration spins up the board, the lead plans
   assert.match(early.text, /no review hand-off to QA \(team-c3c3c3\)/)
   const qa = 'agent-0c0c0c'
   const sec = 'agent-0d0d0d'
-  const base = { item: 'item-3c9e41', goal, created: '2026-11-24T10:00:00Z' }
+  const base = { item: 'item-3c9e41', goal, created: '2026-11-24T10:00:00Z', reason: 'pass' }
   const rev = 'agent-0b0b0b'
   const reviewed = makeHandoff('review-to-qa', {
     ...base, signedBy: rev, fromAgent: rev, fromTeam: 'team-b2b2b2',
-    toAgent: qa, toTeam: 'team-c3c3c3',
+    toAgent: qa, toTeam: 'team-c3c3c3', artifacts: ARTIFACTS,
   })
   const toSecurity = makeHandoff('qa-to-security', {
     ...base, signedBy: qa, fromAgent: qa, fromTeam: 'team-c3c3c3',
-    toAgent: sec, toTeam: 'team-d4d4d4',
+    toAgent: sec, toTeam: 'team-d4d4d4', artifacts: ARTIFACTS,
   })
   const clear = makeHandoff('security-signoff', {
     ...base, signedBy: sec, fromAgent: sec, fromTeam: 'team-d4d4d4',
     toAgent: '', toTeam: '', result: 'clear', securityReview: securityReviewOf(base.item),
+    artifacts: ARTIFACTS,
   })
   const judges = [['reviewer', rev, 'team-b2b2b2'], ['qa', qa, 'team-c3c3c3'],
     ['security', sec, 'team-d4d4d4']]
@@ -900,6 +936,18 @@ test('a seat bound to a team hash cannot act under another team', async () => {
   assert.match(foreign.text, /bound to team-a1a1a1; it cannot act for team-b2b2b2/)
   const own = await c.call('goal_merge', { ...merge, team: 'team-a1a1a1' })
   assert.match(own.text, /not on team-a1a1a1 by the board's allocation/)
+  c.close()
+})
+
+test('a bound seat that is not on its team is refused', async () => {
+  const root = tmp()
+  seedLead(root, 'team-a1a1a1', 'agent-0c0c0c')
+  const env = { DEVOPS_MCP_ROOTS: root, DEVOPS_SEAT: 'agent-0a0a0a', DEVOPS_TEAM: 'team-a1a1a1' }
+  const c = await client({ env })
+  const refused = await c.call('goal_merge', {
+    dest: root, caller: 'agent-0a0a0a', goal: 'goal-111111', decision: 'ok',
+  })
+  assert.match(refused.text, /agent-0a0a0a is not on team-a1a1a1/)
   c.close()
 })
 
@@ -1025,6 +1073,23 @@ function seedLead(root, team, lead) {
   const teams = [...(board.allocations?.['sprint-0000a1']?.teams ?? []), { team, lead, goals: [] }]
   board.allocations = { ...board.allocations, 'sprint-0000a1': { teams } }
   put(root, BOARD, board)
+}
+
+function seedGoal(root, goal) {
+  const file = path.join(root, BOARD)
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  board.goals = { ...board.goals, [goal]: { title: 'Lint gate', state: 'ready', history: [] } }
+  fs.writeFileSync(file, JSON.stringify(board))
+}
+
+function seedMember(root, team, agent) {
+  const file = path.join(root, BOARD)
+  const board = JSON.parse(fs.readFileSync(file, 'utf8'))
+  board.assignments = {
+    ...board.assignments,
+    'work-0000aa': { goal: 'goal-3c9e41', job: 'coder', agent, team, state: 'accepted' },
+  }
+  fs.writeFileSync(file, JSON.stringify(board))
 }
 
 /** Adds the coder's side-branch hand-off and the BA's two signatures to the board on disk. */
@@ -1213,6 +1278,10 @@ test('sprint loop: a closed sprint is reported, the BA signs, the next sprint ru
     const board = readJson(root, BOARD)
     for (const row of Object.values(board.assignments)) row.state = 'done'
     put(root, BOARD, board)
+    const open = (await c.call('loop_advance')).json()
+    assert.deepEqual([open.action, open.reason], ['wait', 'team-open'], 'no goal is signed yet')
+    assert.ok(open.teamsOpen.length > 0, 'the open teams are named')
+    signGoals(root, allocatedTo(board))
     assert.equal((await c.call('loop_advance')).json().action, 'none')
   } finally {
     c.close()
@@ -1444,4 +1513,25 @@ test('a notification is never answered, and tool calls are rate limited', async 
   assert.match(third.text, /rate limit: 2 tool calls a minute/)
   assert.equal(c.notes.filter(note => note.stray).length, 0)
   c.close()
+})
+
+test('S-70: a later board_create_sprint appears in loop_status.team', async () => {
+  const root = tmp(CATALOG_PROJECT)
+  const c = await client({ env: { DEVOPS_MCP_ROOTS: root, DEVOPS_AGENT_TEAMS: '1' } })
+  try {
+    await c.call('mindmap_build', { save: true })
+    await c.call('autopilot_draft', {
+      ba: AUTOPILOT_BA, tasks: [{ title: 'Make slugify safe' }, { title: 'Use pageTitle' }],
+    })
+    const first = (await c.call('autopilot_allocate', { caller: AUTOPILOT_BA })).json()
+    const before = (await c.call('loop_status')).json()
+    assert.equal(before.team.sprint, first.sprint)
+    const opened = (await c.call('board_create_sprint', { name: 'S2' })).json()
+    const after = (await c.call('loop_status')).json()
+    assert.ok(after.sprints.includes(opened.id))
+    assert.equal(after.sprints.at(-1), opened.id)
+    assert.equal(after.team.sprint, opened.id)
+  } finally {
+    c.close()
+  }
 })

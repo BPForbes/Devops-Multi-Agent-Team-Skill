@@ -121,9 +121,10 @@ test('spin-up opens the sprint, backlogs each stream, and hands each lead its pl
   assert.deepEqual([setup.kind, setup.to, setup.body.settings],
     ['seat.setup', 'agent-a1a1a1', {
       DEVOPS_SEAT: 'agent-a1a1a1', DEVOPS_TEAM: 'team-a1a1a1',
-      DEVOPS_HOST: '<your host: claude, cursor, codex>',
+      DEVOPS_HOST: '<your host: claude, cursor, codex, grok>',
     }])
   assert.equal(validateEnvelope(setup).ok, true)
+  assert.equal(setup.body.member_settings.DEVOPS_SEAT, 'agent-a1a1a1')
   const versions = { node: '22.0.0', plugin: '0.1.0' }
   const pinned = spinUp(emptyBoard(), plan, {
     name: 'S', goals: { parser: 'goal-111111' }, teams, at: AT, versions,

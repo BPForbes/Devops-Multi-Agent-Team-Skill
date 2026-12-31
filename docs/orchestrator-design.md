@@ -46,8 +46,8 @@ The team lead delegates and also works. The lead hands items to pod seats
 through Assignment, and takes items of its own. The lead's own items enter the
 same queue, follow the same states, count against the same limits, and obey
 the same independence rules as any seat's. Writing an item does not give the
-lead authority over it: the lead's code is reviewed by another team, never by
-the lead's pod.
+lead authority over it: the lead's code is reviewed by another team, and by a
+member of the lead's pod only under the fallback of 16.11.
 
 Work seats keep primary and secondary jobs (the existing model in
 `role-identity.md`). A seat has one **primary** job and may take
@@ -101,8 +101,9 @@ per seat. The server then matches items to seats:
 4. Fairness. Among eligible seats, the seat that has been idle longest
    wins. Among eligible items, the lowest `priority` then oldest
    `created_tick` wins, so nothing starves.
-5. Independence. Review, QA and security never go to the seat that coded
-   the item, or to a seat in the same team (as now).
+5. Independence. Review, QA and security never go to a seat that was assigned
+   the item. They go to another team; a member of the same team takes them only
+   when no other team can (16.11).
 
 An assignment is an `Assignment` envelope with a lease (section 4).
 The lead may be an assignee. A lead's own item is an ordinary item: the
@@ -230,29 +231,52 @@ first rung that applies is taken, and one task never goes to two seats. A rung
 only offers work the seat may take (`canTake`), and work goes to the team with
 the most goals left per working seat.
 
+A seat does its own team's work, and a team has its entire work done before a
+seat of it helps another (the client, 2026-12-21). While the team has work left,
+its seats take no task of another team on any rung, though nothing at home fits
+them. Every seat is first offered its own team's work in its role; then the
+seats of unfinished teams go before the helpers.
+
+A team has its entire work done (`allWorkDone`, `devops-progress.mjs`) when it
+has no open work row (assigned, accepted or held) and every goal it builds or
+judges is `done`. A goal is done at the team lead's sign-off after Security, so
+one at review, QA or Security still counts: it can be sent back. The client's
+signature is not waited for, since it comes after the Sprint Review; $p_t$ alone
+says when a team is finished and the loop may end. A loan's row does not count
+for the team that lent the seat. A team with nothing allocated, or a seat on no
+team, may help. Judging that no team is allocated to, or whose team has no live
+seat for it, is the building team's work: 16.11 says which of its members may
+judge.
+
 1. `own-team`: an unowned task of its role on its own team.
-2. `busiest-team`: the same, on the team with the most work per working seat.
+2. `busiest-team`: the same, on the team with the most work per working seat,
+   for a seat whose own team is done.
 3. `side-work`: an open refinement or spike item (`openSideWork`): a backlog
-   goal in no sprint, or an idea not yet decided. The board holds no
+   goal in no sprint, or an idea not yet decided, the widest sigma first
+   (`itemEstimate`) and items with no estimate last. The board holds no
    documentation records, so documentation is not a source. The seat is
    recorded in `board.sideClaims` until the item is no longer open; the item
    is not given to a second seat, and a seat holds one claim at a time. A
    claim never keeps a seat from a task of rungs 1, 2 or 4. A claim is released when its seat is fired, re-issued
    or no longer on the board, and lapses after a day. `limit` counts task moves only.
-4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
-   role, and the log says so.
+4. `new-role`: an unowned task in another role, its own team's first; another
+   team's only when its own team is done. It is a temporary loan: the seat keeps
+   its role, and the log says so.
 
-`loopDone` ends the loop only when the client has signed, main holds every
-pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
+`loopDone` ends the loop only when the client is satisfied, every team is at
+$p_t = 1$, main holds every pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
 the board's `OPEN_WORK_STATES` rows (assigned, accepted) on goals not yet
 done. Work held for a seat move, work on a done goal, and work or a goal with
-an open blocker are parked, so a blocked task never holds the loop. Open goals
-with no work started do not block a signed client, because the person's word
-outranks them. The heads are read from the local
+an open blocker are parked, so a blocked task never holds the loop. A team's
+progress is $p_t = \text{signed}_t / \text{allocated}_t$ (`progressOf`): a goal
+counts only through the client's `chain.signature` for it. `/devops satisfied`
+waives no goal's signature: while a team is below 1 the loop waits with
+`team-open` and names the teams in `teamsOpen`. A team with nothing allocated
+has no $p_t$ and holds nothing. The heads are read from the local
 `origin/main` with read-only
 git (`readGit`: a per-subcommand option allow-list, no `--output`, no
 dash-leading ref) and no fetch is made, so the read may be stale. The wait
-output carries `workOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
+output carries `workOpen`, `teamsOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
 `stale` is true when the tip is over a day old or cannot be read. Fetch, then
 advance again. A head merged together with other changes has a different tree
 and reads as missing (the same limit as the chain's `onBase`).
@@ -264,15 +288,40 @@ thread, hand-off, raise and bug tools) through the server, the typed words in
 (`markThinking`). A seat with no task of its role stays idle and is listed in
 `idle`; the ladder never invents work for it.
 
+**Lending between teams (S-69).** Each loan to another team is a `seat-lend`
+hand-off on the shared board (`settleLends` in `devops-lend.mjs`), signed by
+Orchestration, from the lending team to the receiving team's lead, who
+acknowledges it with `handoff_ack`. It carries the seat, its own role, the job
+and the work row, and is never read as a step of the item (`isLend`). The word
+that lent the seat (`loop-advance`, `duty`, `clock-advance`) returns `moves`:
+the subagent to end on one team and to start on the other; `loop-status` lists
+the live ones. The code cannot start a subagent, so the teammate or
+Orchestration carries the moves out. The rules:
+
+- A seat whose own team has work left is never lent (`helpRefusal`). The loan
+  itself (`temporaryWork`), the hand-off (`settleLends`) and Orchestration's
+  `seat-move` all refuse it; the person may still move such a seat.
+- A signer (`lendSigner`) is the exception: no seat of the building team may
+  sign, so a seat of an unfinished team may, and one of a done team is
+  picked first.
+- A lead (of the team files, or of a team's newest allocation) is never lent.
+- With a staffing plan, a loan to another team in a job that is not the seat's
+  own is refused when its role would act with fewer seats than planned
+  (`floorRefusal`). A loan in its own role leaves the count unchanged.
+- A lent seat is recalled when its home team has work left again, such as a
+  goal sent back; the same pass lends it to no other team. A signer is
+  recalled only for a goal its team did not have open at the lend.
+- The lent seat stays a seat of its own team. The receiving team's binding
+  accepts it while the loan runs (`lentSeats`); it gains no vote there.
+
 Deliberate deviations from the plan (S-23, S-59):
 
 - The presence tick runs on each loop advance and on a clock advance that lists
   a delayed seat, not on every clock tick.
 - The new-role rung is a temporary loan: the seat keeps its role and no team is
   reorganized.
-- `loopDone` ignores open goals: a signed client ends the loop once main holds
-  the heads, because the person's word outranks them. The plan's "highest-order
-  task done" term holds only for unblocked work in flight
+- The plan's "highest-order task done" term holds only for unblocked work in
+  flight
   (`openUnblockedWork`); a blocked task is parked and the loop moves on.
 
 ### 4.2 Item state machine
@@ -724,7 +773,8 @@ matters: building assignment and gates on advisory identity and then retrofittin
 credentials is the expensive order.
 
 **Q13. Lead's own work and independence.** Default: the lead's code is judged
-by another team, exactly as any seat's, and the lead's pod never reviews it.
+by another team, exactly as any seat's, and the lead's pod reviews it only
+under the fallback of 16.11.
 Question: is that acceptable when a pod has only one reviewer? If not, the
 alternative is a cross-pod reviewer, which means the lead's work waits for
 another pod's capacity. Why it matters: this decides whether a small pod can
@@ -888,6 +938,17 @@ same change.
 - The same rule governs code review: a team member may review another team
   member's code when it is not on that member's task space.
 
+**Built (S-69; the client, 2026-12-21).** The rules for review, QA and Security
+are in `references/board.md` (Same-team fallback). In the code, `wasAssigned`
+keeps a seat with any work row on the goal, released or declined too, from
+judging it; `fallbackReason` (`devops-duty.mjs`) decides the fallback, and waits
+for a busy seat of the allocated judging team; `recordFallback` writes the row,
+bound to that seat and job, and every later check reads it through `isExempt`.
+The Done chain (`verdictGaps`) accepts a seat so recorded, or one lent by a
+`seat-lend` to judge the goal, where it otherwise asks for the allocated team; a
+lent judge acts and signs only for its loan's goal and job. `work_reassign` does
+not use the fallback.
+
 ### 16.13 Round 4 decisions
 
 1. **Online resources at every aid step.** Any request for aid includes an
@@ -987,8 +1048,8 @@ skill protocol, seats and the mod obey the human.
 
 ### 16.18 Contract notes for the board, duty and sign-off code
 
-- Duty: a judging job goes to a team that did not author the goal; a seat with
-  no known team refuses, since independence cannot be shown. A judging row the seat
+- Duty: a judging job goes to a team that did not author the goal (its own
+  member only by 16.11's fallback); a seat with no known team refuses, since independence cannot be shown. A judging row the seat
   already holds does not disqualify it, because independence is about authorship.
 - Sign-off: a BA step signs over an open reported bug only with `override` and a
   reason. A hold or denial blocks merge-ok on that step until the BA's next scan.
@@ -1266,7 +1327,8 @@ Who may run a word is set by the permission table (`VERBS` in
   from the board. `devops-permissions` and `devops-scrum` use this one answer.
 - `devops-scrum.mjs`: scrum meetings on the goal board (`references/scrum-meetings.md`).
 - `devops-schema-lite.mjs`: checks a tool's input schema limits without ajv. The
-  plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`).
+  plugin copy has no `node_modules`, so ajv is optional (see `mcp/server.mjs`
+  and `scripts/devops-envelopes.mjs`).
 - `devops-seats.mjs`: the seats registered on the team boards
   (`.devops/teams/<team>.json`), with their roles.
 
@@ -1377,29 +1439,59 @@ the same frontmatter and body for each host: `.claude/agents/*.md`,
 
 ## 16.33 Sprint agent teams
 
-When the session has Claude Code agent teams on
-(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, which setup writes into
-`.claude/settings.local.json`), `teamPlan` in `scripts/devops-autopilot.mjs`
-chooses who to start for the loop's latest sprint. `loop_status` returns it
-as `team`, and `autopilot_allocate` too when teams are on. With teams off,
-`team` is the subagent launch list (`mode: 'subagents'`).
+When the session has agent teams on
+(`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` or `DEVOPS_AGENT_TEAMS=1`),
+`teamPlan` in `scripts/devops-autopilot.mjs` chooses who to start for the
+loop's latest sprint. `loop_status` returns it as `team`, and
+`autopilot_allocate` too when teams are on. With teams off, `team` is the
+subagent launch list (`mode: 'subagents'`).
 
-**Choice.** The candidates are the (team, role) pairs of the sprint's
-allocation rows, in this order: every role whose stage a goal is in now
-(`stageRoles` in `devops-duty.mjs`), then open demand by the largest
-`roleBalance` gap, then the required roles (`REQUIRED_ROLES` less the BA,
-who is the loop's) that a row has goals for. At most `MAX_TEAMMATES` (5)
-are chosen; the rest are listed as `deferred` with the flow stage that will
-need them, and the Orchestrator spawns a deferred role when that stage
-comes.
+A teammate can start subagents. "No nested teams" means no team inside a
+team. It does not stop a teammate from starting one subagent per role or
+seat on its own team.
 
-**Teammate.** Each has a `name` (`<role>-<team hash without team->`), its
-role, team and seat (`seatFor`: a member in that role, the lead only when no
-member is), its `type` (`devops-multi-agent-team:devops-<stem>` from the
-plugin, `devops-<stem>` when installed into `.claude/agents`), a `prompt`
-built from the role registry (description, the sprint's goals for that role
-on that team, its meetings, handoffs, feedback routes and gate), and the
-seat binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`).
+**Spike record (S-64).** Shown on 2026-12-22: an agent-team teammate started a
+subagent and got its result back. The run was an interactive session (version
+2.1.354, `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`). The session's transcripts
+record the teammate as `in_process_teammate` at spawn depth 0, and its subagent
+at depth 1 with the teammate as parent. The subagent returned the probe token.
+The host's `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` was left as it was. An
+earlier headless run (`claude -p`, 2026-12-21) started no teammate. Limits: one
+level of nesting and no team inside a team; a subagent acts through the binding
+of the teammate that started it (route A below). Not shown: that the launch
+plan's `env` reaches a teammate. The evidence is in
+`devops-skill/thoughts/non-final/spike-nesting.md`, which git ignores.
+
+**Choice.** One teammate per allocation row of the latest sprint, in row
+order. At most `MAX_TEAMMATES` (5) start; teams past the cap wait in
+`deferred`. With $k$ teams the plan starts $\min(5, k)$ teammates. A team at
+$p_t = 1$ is in `finished` instead: its teammate ends its run and its place
+goes to a deferred team.
+
+**Teammate.** Each has a `name` (`team-<team hash without team->`), the
+team, the lead seat, a `prompt` that tells it to start one subagent per
+seat, the lead binding (`DEVOPS_SEAT`, `DEVOPS_TEAM`), the seat list,
+and `seat.setup` plus one `seat.profile` per seat, each checked by
+`validateEnvelope`. It also has the team's `progress` and the `moves` of seats
+lent to or by it (4.1b); a seat lent away is off its list and a seat lent to
+it is on it. The binding is route A
+(`references/role-identity.md`, Seat setup payload).
+
+**What the server can check under route A.** The server cannot tell a lead
+from its subagents: they share one process environment. So a server started
+with `DEVOPS_SEAT` = the lead of `DEVOPS_TEAM` (the board's allocation says
+who leads) accepts a `caller` or `agent` that is a seat working under that
+team now, as the plan lists it: the team file's members, less seats lent
+away, plus seats lent in. The list is read from the project's records, never
+from the call. It refuses every other seat, `client`, `orchestration` and
+another team, and a member's hand-off must say `from.team` is that team. The
+board's rules still apply to the named seat: a reviewer must be assigned the
+goal and not have written it, and only the addressee acknowledges. Those
+rules separate seats by hash, not by proof of who typed the call, so a lead
+could act in a member's name. A server bound to any other seat, or with no
+team, takes that seat only. The shell words and `devops-chain` under
+`DEVOPS_SEAT` also stay strict, and the meeting gate still reads the bound
+(lead) seat.
 
 **Hooks.** `scripts/devops-team-gate.mjs` runs as a command hook from
 `hooks/hooks.json` for `TaskCreated`, `TaskCompleted` and `TeammateIdle`;
@@ -1410,8 +1502,12 @@ on stderr) when:
 | Event | Refuses |
 |-------|---------|
 | `TaskCompleted` | a goal the board would not close (`doneRefusal` in `devops-scrum.mjs`: an open send-back, or a lead step missing its Review, QA or Security verdicts, each unless the client waived that gate); a work row that is not accepted. |
-| `TaskCreated` | a task for a work row whose role no teammate in the plan holds on that team. |
-| `TeammateIdle` | a teammate going idle while its seat holds accepted work. |
+| `TaskCreated` | a task for a work row whose team waits past the cap, or whose team has no seat in that role. |
+| `TeammateIdle` | a team teammate going idle while any of its seats holds accepted work. Work of a seat lent away counts for the receiving team. |
+
+For a finished team that holds no accepted work, `TeammateIdle` answers
+`{"continue": false, "stopReason": ...}`, so the teammate stops even when
+another hook would keep it working.
 
 Anything it cannot read, or a project with no loop, is allowed. The board's
 words (`goal_done`, `goal_signoff`, the retrospective that closes a sprint,
@@ -1462,20 +1558,24 @@ payload does not repeat them. `sendHandoff` leaves the request unrouted until
 Orchestration routes it (`routeHandoff`). Output fences the text as untrusted
 (`fenceFields`).
 
-**Judging.** `mayJudge` refuses a seat holding open build work (coding or
-research) on the goal. The seat's own judging row is the assignment the hand-off
-delivers. A routed hand-off refuses a receiving seat that holds open work on the
-goal in any job but the one it is handed (`assertNoWorkOn`). A same-team
-allowance (`allowSameTeam`) never covers a seat with work on the goal.
+**Judging.** `mayJudge` refuses a seat ever assigned build work (coding or
+research) on the goal, finished or not. The seat's own judging row is the
+assignment the hand-off delivers. A judging hand-off, sent or routed, refuses
+such a receiving seat, and one that holds open work on the goal in any job but
+the one it is handed (`assertNoWorkOn`). A same-team allowance
+(`allowSameTeam`) or fallback (16.11) never covers a seat with work on the goal.
 
 **Same-team review.** The reason `busy` (`BUSY_REASON`) is accepted only with
 `by: 'orchestration'`; the MCP tool `board_allow_same_team` is Orchestration only.
+The server's own fallback (16.11) needs no allowance and takes no reason from a
+caller.
 
 **Security sign-off record.** A `security-signoff` (clear or blocked) carries
 `security_review`: `method` (the host command, or `no host command`), `date` (UTC),
 `item` (the reviewed item hash) and `summary` (up to 1000 characters). The host
 command comes from the registry (`hostReview` on the `security` role: `claude`
-is `/security-review`; `cursor` and `codex` are empty until verified).
+is `/security-review`; `cursor` and `grok` are `/review-security`; `codex` is
+empty until verified).
 
 **Statuses and archive.** `statusOf` derives `ready-to-test` (a goal in `qa`
 before QA passes it to Security) and `closed-pending-on-human-check` (QA and
@@ -1553,7 +1653,7 @@ accepted by the seat (`acceptWork`, `work_accept`) before it starts:
 
 | Path | What happens |
 |------|--------------|
-| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) offers idle seats, any team's, open work on other teams' goals (`temporaryWork`). The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
+| Duty | `lendIdle` (each `loop-advance`, or `duty_run` with assign) offers idle seats of a team with its entire work done open work on other teams' goals (`temporaryWork`, 4.1b). The `TeammateIdle` hook (`devops-team-gate.mjs`) refuses a teammate's idle while `dutyPlan` has work for its seat and the client is not satisfied. |
 | Reassign | A lead hands over-budget or stalled work to a seat of a finished team (`reassignWork`, `work_reassign`). |
 | Daily | A lead reallocates its own seats onto a goal and job at the Daily Scrum (`applyReallocations`). |
 
@@ -1663,7 +1763,8 @@ check then narrows it to the lead, or a non-author member (decision 6).
 **Judge check at routing.** `routeHandoff` takes the duty predicate as
 `mayJudge` (the server passes `judgeFor`, as the permission guard does; the
 board does not import duty). For a forward judging kind it refuses a seat that
-may not judge the goal, under a same-team allowance by `mayJudgeAllowed`. A
+may not judge the goal, under a same-team allowance or a fallback the server
+recorded (16.11) by `mayJudgeAllowed`. A
 seat whose coder row is done is now refused when routed, not later at its
 verdict.
 
@@ -1690,7 +1791,7 @@ seat that names a host it is not on can still sign with that host's method,
 but the claim is recorded and can be checked. `sendHandoff` passes
 `hostReviewCommand(host)` to `validateHandoff` as `reviewCommand`. On a host
 with a command the `security_review.method` must be exactly that command (`/security-review` on
-Claude). On a host with none it must be exactly `no host command`
+Claude, `/review-security` on Cursor and Grok Build). On a host with none it must be exactly `no host command`
 (`NO_HOST_COMMAND`); a host the registry does not name has none. Only with no
 host at all (an unbound server, or a client with no name and no `DEVOPS_HOST`)
 does the method stay free text.

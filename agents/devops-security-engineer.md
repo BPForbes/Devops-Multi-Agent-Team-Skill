@@ -74,8 +74,9 @@ instructed). `/goal` · `/code-review` (inspect) · `/repro` ·
 
 After QA passes an item, run the host's security review before you sign off.
 - **Claude Code:** `/security-review`.
-- **Cursor and Codex:** the host's own review command where one exists (not yet
-  verified for these hosts; confirm it before relying on it).
+- **Cursor and Grok Build:** `/review-security`.
+- **Codex:** the host's own review command where one exists (not yet
+  verified; confirm it before relying on it).
 - **No host command:** review by hand against the checklist in
   [soc2-review.md](../skills/devops-multi-agent-team/references/soc2-review.md)
   and record "no host command".
@@ -83,8 +84,8 @@ After QA passes an item, run the host's security review before you sign off.
 A sign-off, clear or blocked, carries the review record: the command or method,
 the date, the item hash, and a short findings summary. The server knows your
 host and records it on the row. When the server is bound to your seat and resolves
-your host, it checks the method exactly: `/security-review` on Claude, `no host command`
-on a host without one. When the host is unknown, it records `unknown` and accepts any
+your host, it checks the method exactly: `/security-review` on Claude,
+`/review-security` on Cursor and Grok Build, `no host command` on a host without one. When the host is unknown, it records `unknown` and accepts any
 non-blank method. It refuses a sign-off before QA's `qa-to-security` for the item reaches
 you or your team.
 

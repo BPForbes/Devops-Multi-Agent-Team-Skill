@@ -1,8 +1,11 @@
 // Pure rules, no file access.
+import { isAgentId } from './devops-ids.mjs'
 
 export const LADDER = Object.freeze([
   'project docs', 'tool docs', 'online', 'teammate', 'team lead', 'other team',
 ])
+/** The ladder step that asks a seat on another team. */
+export const OTHER_TEAM_STEP = 6
 const TEAMMATE_STEP = 4
 const LEAD_STEP = 5
 const MIN_TEAM_FOR_TEAMMATE = 2
@@ -32,7 +35,7 @@ export function nextStep({ step, teamSize, askerIsLead }) {
  * Opens a HelpRequest. Every request carries an online query. After the
  * item's third request the seat is escalated to the manager instead.
  */
-export function openRequest({ item, seat, step, question, onlineQuery, prior }) {
+export function openRequest({ item, seat, step, question, onlineQuery, prior, askedTo }) {
   if (!Number.isInteger(step) || step < 1 || step > LADDER.length) {
     return { ok: false, reason: `step must be 1 to ${LADDER.length}` }
   }
@@ -46,7 +49,13 @@ export function openRequest({ item, seat, step, question, onlineQuery, prior }) 
   if (mine >= MAX_REQUESTS_PER_ITEM) {
     return { ok: false, escalate: 'manager', reason: `${seat} has used its requests on ${item}` }
   }
-  return { ok: true, request: { item, seat, step, question, online_query: onlineQuery } }
+  if (askedTo !== undefined && askedTo !== '' && !isAgentId(askedTo)) {
+    return { ok: false, reason: 'asked_to must be an agent hash' }
+  }
+  const request = { item, seat, step, question, online_query: onlineQuery }
+  if (askedTo) request.asked_to = askedTo
+  if (step === OTHER_TEAM_STEP) request.required = false
+  return { ok: true, request }
 }
 
 function validEvidence(evidence) {

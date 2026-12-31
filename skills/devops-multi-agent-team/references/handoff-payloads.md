@@ -8,13 +8,26 @@ record of who asked for what, for which goal, and which pod.
 
 Read this file. Do not paste it into agent prompts.
 
+## Cross-team hand-off
+
+A hand-off whose `from.team` and `to.team` differ reuses an existing
+kind. It is written to the receiving team's board (`team_item_add` path),
+never as a private message. Chargeable ticks stay on the receiving team.
+The sender's chance of finishing counts the receiver's TE and sigma as
+one more item (`commitChance`). Orchestration only routes; it does not
+assign inside the receiving team.
+
 ## Same-team rule
 
-No item is judged by the team that authored it, and a judging hand-off must
+An item is judged by a team that did not author it, and a judging hand-off must
 name a different team from its sender. The board refuses a judge from an
-authoring team. The only exception is one Orchestration allowance for that
-goal and that team, recorded with a reason
-([board.md](board.md), Independence). Use it only when resources are low.
+authoring team, with two exceptions ([board.md](board.md), Independence):
+
+- the server's fallback: no other team has a seat for the job, and the named
+  member was never assigned the goal. Name that seat in `to`; the server checks
+  the board and records why. It takes no flag, and `reason` does not decide it;
+- one Orchestration allowance for that goal and that team, recorded with a
+  reason. Use it only when resources are low.
 
 ## Handoff policy: the receiving team answers
 
@@ -48,7 +61,7 @@ goal board ([board.md](board.md)):
 | `handoff_lead_decide` | the sending team's lead (a member when the lead wrote the goal) | approves an unrouted `coder-to-review`, or sends it back to the coder with a reason |
 | `handoff_route` | Orchestration | picks the receiving seat and its team for an unrouted hand-off; a review request needs its lead's approval first |
 | `devops://inbox/<agent>` (resource) | the receiving seat | reads its hand-offs, work and unread threads |
-| `handoff_ack` | the addressee | acknowledges a handoff it has read |
+| `handoff_ack` | the addressee | acknowledges a handoff it has read; returns a `handoff.ack` envelope whose `in_reply_to` is the hand-off id |
 | `handoff_close` | the addressee | marks the handoff done once its work is finished |
 
 The payload is the request body (the DTO). Its tool `inputSchema` is the
@@ -69,7 +82,21 @@ the addressee can acknowledge or close.
 | `coder-to-review` | Coder | Reviewer | the reviewer's pod differs |
 | `review-to-qa` | Reviewer | QA | QA's pod differs |
 | `qa-to-security` | QA | Security | Security's pod differs |
-| `security-signoff` | Security | Orchestration | `result` is `clear` or `blocked` |
+| `security-signoff` | Security | BA | `result` is `clear` or `blocked` |
+| `ba-signoff` | BA | Orchestration | pass; carries artifacts |
+| `ba-send-back` | BA | Coder | the pods differ; send-back |
+| `human-signoff` | Human | Orchestration | pass; the signature stays `chain.signature` |
+| `human-send-back` | Human | Coder | send-back |
+| `seat-lend` | Orchestration | the receiving team's lead | the teams differ; moves a seat, never an item |
+
+A `qa-to-security` item arrives on the Security team's board already
+`in_security` (also on a resend after a send-back), so a team of Security seats
+alone can sign it off. Every other hand-off arrives `queued`.
+
+Only a seat holding the sending job may file a kind with `handoff_send`: a
+work row for that job on the goal in `from.team` (research, coder, reviewer,
+QA, security), or being the Business Analyst (`ba-signoff`, `ba-send-back`).
+Seats do not file the human kinds or `seat-lend`.
 
 ## Fields
 
@@ -101,16 +128,29 @@ Every payload has these fields, in this order:
   usually goes out with `to.agent` empty, because the Coder who picks
   it up is not known yet; Orchestration fills it in and records it.
 - `reason`: one line saying why the item came back. **Required on every
-  send-back**, empty elsewhere.
+  send-back**, and on every cross-team hand-off (`from.team` differs from
+  `to.team`). Empty elsewhere. A named `to.team` that is not on the plan
+  is refused.
 - `blame`: the author the work goes back to, `{ "agent": "agent-…", "team": "team-…" }`.
   **Required on every send-back**, `null` elsewhere. It is the agent hash of the
   coder (or researcher) whose signed virtual push the work came from
   ([virtual-git.md](virtual-git.md)).
 - `created`: UTC timestamp.
 - `result` (only `security-signoff`): `clear` or `blocked`.
+- `lend` (only `seat-lend`): `{ "seat", "role", "job", "work" }`: the seat, its
+  own role, the job it takes on the receiving team and the loan's work row.
 - `tree` (optional): the git tree the sender reviewed (`git rev-parse HEAD^{tree}` of the side
   branch), 40 or 64 hex digits. A closure by policy needs it on the review, QA and security hand-offs
   and equal to the tree the person's push covered; without it the person closes.
+
+## Lending a seat
+
+`loop_advance`, `duty_run` and `clock_advance` file a `seat-lend` for every
+loan to another team; no seat sends one. `signed_by` and `from.agent` are
+`orchestration`, `from.team` lends and `to.team` receives. The receiving lead
+acknowledges it with `handoff_ack`. No check on the item reads it: it is not a
+review, QA, research, BA or human step. When the loan ends or the seat is
+recalled, Orchestration closes it.
 
 ## Triage resend
 

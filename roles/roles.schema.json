@@ -62,7 +62,8 @@
             "properties": {
               "claude": { "type": "string", "maxLength": 80 },
               "cursor": { "type": "string", "maxLength": 80 },
-              "codex": { "type": "string", "maxLength": 80 }
+              "codex": { "type": "string", "maxLength": 80 },
+              "grok": { "type": "string", "maxLength": 80 }
             }
           },
           "feedbackTo": {

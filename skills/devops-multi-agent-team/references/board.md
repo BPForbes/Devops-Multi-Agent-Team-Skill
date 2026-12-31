@@ -10,13 +10,15 @@ Read this file. Do not paste it into agent prompts.
 ## Shape
 
 - **Sprint**: a named batch of goals, `sprint-<6 hex>`. Opened with
-  `board_create_sprint`. Goals are moved between sprints, and a goal is in
-  one sprint at most.
+  `board_create_sprint`. After the loop has started, that sprint is recorded
+  on the loop so `loop_status.team` describes it. Goals are moved between
+  sprints, and a goal is in one sprint at most.
 - **Goal**: a goal hash from the goal memory file ([goal-hashes.md](goal-hashes.md)),
   with a title, a state and a history. It is put on the board with
   `board_add_goal` (into a sprint, or the backlog).
 - **Handoff**: a payload sent through the server, shown on the board until
-  it is done ([handoff-payloads.md](handoff-payloads.md)).
+  it is done ([handoff-payloads.md](handoff-payloads.md)). A cross-team
+  hand-off is also written to the receiving team's own board.
 
 ## Goal states
 
@@ -37,7 +39,8 @@ hand-off kinds, so the board tells a reader which hand-off is next.
 
 ## Independence
 
-A team never judges an item it authored. The board enforces this:
+Another team judges an item, never a seat that was assigned it. The board
+enforces this:
 
 - A team that sends a `coder-to-review` or `research-to-coder` hand-off is
   recorded as an author of the goal.
@@ -46,6 +49,18 @@ A team never judges an item it authored. The board enforces this:
   send-back or `security-signoff`. Its team must not be an author team.
 - Routing a judge checks the same rule, so a seat cannot be routed in from an
   authoring team.
+- A seat that wrote the goal or was ever assigned coding or research on it,
+  finished or released, never judges it. No exception below changes that.
+
+**Same-team fallback.** When no other team has a seat for the job, a member of
+the authoring team that was never assigned the goal may judge it. The server
+decides this from the board at each `work_assign`, `handoff_send`,
+`handoff_route` and duty loan; a claim that the other teams are unavailable
+does nothing. Another team is available when the allocated judging team has a
+live seat for the job, busy or not, or an idle seat of a team with its entire
+work done may take it. The lead and a seat that judged the goal in another job
+are not taken. The board records it in `exceptions` with `fallback: true`, the
+goal, `job`, `judge` and why no other team was available.
 
 When resources are low, Orchestration may allow one same-team review with
 `board_allow_same_team`, which records a reason. The allowance covers only
@@ -61,16 +76,17 @@ does not change the authors.
 
 ## Assigned work
 
-Orchestration gives a seat a piece of work on a goal with `work_assign`:
-the seat's job (coder, reviewer, qa, security, ...), its agent and team hash,
-and a description of what it has to do. Only an unbound server
-(Orchestration) may call it, and the server records
-`assigned_by: "orchestration"` itself. The seat sees its work with
+Orchestration, or a team's lead on that team, gives a seat a piece of work
+on a goal with `work_assign`: the seat's job (coder, reviewer, qa, security,
+...), its agent and team hash, and a description of what it has to do.
+The server records `assigned_by` as Orchestration or the lead. The seat
+sees its work with
 `devops://work/<agent>`, accepts it with `work_accept`, and reports it done with
 `work_complete`. Only the assigned seat can accept or complete its work, and
 completing requires accepting first. Given a `scope` (modules, files or
 symbols), `work_assign` also delivers the seat a context catalog from the mind
-map ([context-catalogs.md](context-catalogs.md)).
+map ([context-catalogs.md](context-catalogs.md)). `agent` may be left out: the
+team's seat in that job with the least open work gets it, and the reply names it.
 
 A judging job (reviewer, qa, security) cannot go to a team that authored the
 goal, under the same rule as hand-offs.
@@ -151,13 +167,18 @@ A seat with no open work is lent temporary work in another role; the rules are
 in [work-items.md](work-items.md), Idle seats. `seatRoles` keeps the primary,
 current and temporary role.
 
-**Finished teams help the busiest team.** When a team has no work left, its
-seats are lent to the team with the most unfinished goals per working seat,
+**Finished teams help the busiest team.** A seat does its own team's work, and
+a team has its entire work done before a seat of it helps another: no open work
+row, and every goal it builds or judges is done (the lead's sign-off; the
+client's signature comes later and is not waited for). A goal at review, QA or
+Security still counts. Until then an idle seat stays home, though nothing there
+fits it. A done team's seats are lent to the team with the most unfinished
+goals per working seat,
 so helpers spread out: if A already helps B, a finished C goes to D, not B.
 Where two teams tie, the goal closest to done comes first. Each loan is
 logged as `<team> joined <team>`. When that work ends, the next advance
 lends the seats again, and the helpers keep merging until every goal is
-done. Team and goal ids are
+done. A goal sent back to the seat's own team brings the seat home. Team and goal ids are
 hex like every other id ([role-identity.md](role-identity.md)).
 
 ## Staffing plan and report

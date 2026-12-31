@@ -63,6 +63,34 @@ test('cursor writes Cursor agents and no Claude settings', () => {
   assert.equal(has(dir, SETTINGS), false)
 })
 
+test('cursor writes hooks that call the existing gate, effort and push-gate scripts', () => {
+  const dir = project()
+  install({ dest: dir, target: 'cursor', kit: false })
+  const hooks = JSON.parse(read(dir, '.cursor/hooks.json'))
+  assert.equal(hooks.version, 1)
+  assert.match(hooks.hooks.stop[0].command, /devops-effort\.mjs hook$/)
+  assert.match(hooks.hooks.subagentStop[0].command, /devops-effort\.mjs hook$/)
+  assert.match(hooks.hooks.subagentStart[0].command, /devops-team-gate\.mjs TaskCreated$/)
+  assert.match(hooks.hooks.beforeShellExecution[0].command, /devops-push-gate\.mjs hook$/)
+  assert.match(read(dir, '.cursor/hooks/pre-push'), /devops-push-gate\.mjs pre-push/)
+  assert.equal(has(dir, '.cursor/skills/devops-multi-agent-team/SKILL.md'), true)
+  assert.equal(has(dir, '.cursor/commands/goal.md'), true)
+  assert.equal(has(dir, '.cursor/rules/comments.mdc'), true)
+})
+
+test('a custom Cursor hook file stays visible to git', () => {
+  const dir = project()
+  install({ dest: dir, target: 'cursor', kit: false })
+  fs.writeFileSync(path.join(dir, '.cursor/hooks.json'), '{"version":1,"hooks":{}}\n')
+  install({ dest: dir, target: 'cursor', kit: false })
+  const exclude = fs.readFileSync(path.join(dir, '.git/info/exclude'), 'utf8')
+  assert.doesNotMatch(exclude, /\.cursor\/hooks\.json/)
+  const status = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], {
+    cwd: dir, encoding: 'utf8',
+  })
+  assert.match(status.stdout, /\.cursor\/hooks\.json/)
+})
+
 test('codex writes TOML agents and one team block in AGENTS.md, kept on a rerun', () => {
   const dir = project({ 'AGENTS.md': '# Project\n\nOwn notes.\n' })
   install({ dest: dir, target: 'codex', kit: false })
@@ -116,6 +144,7 @@ test('codex connect appends the server once and keeps the rest of config.toml', 
   const text = read(dir, '.codex/config.toml')
   assert.ok(text.startsWith('model = "x"\n\n[mcp_servers.devops-multi-agent-team]\n'))
   assert.match(text, /^command = "npx"$/m)
+  assert.match(text, /DEVOPS_AGENT_TEAMS = "1"/)
   assert.equal(text.split('[mcp_servers.').length, 2)
   assert.equal(again.kept.length, 1)
 })

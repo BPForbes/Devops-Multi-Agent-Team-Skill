@@ -25,7 +25,8 @@ export const GATE_ALLOW = Object.freeze([
   'meeting_hold', 'meeting_schedule', 'clock_advance', 'schedule_skip', 'schedule_forward',
   'schedule_book', 'schedule_hold',
   // Finishing and judging work already taken.
-  'work_complete', 'work_decide', 'work_comment', 'work_assign', 'work_budget', 'work_reassign',
+  'work_complete', 'work_decide', 'work_comment', 'work_assign', 'work_budget', 'work_estimate',
+  'work_reassign',
   'goal_merge', 'goal_scan', 'goal_done', 'goal_raise', 'goal_signoff', 'goal_vision',
   'goal_concern', 'goal_close',
   'handoff_send', 'handoff_route', 'handoff_lead_decide', 'handoff_ack', 'handoff_close',

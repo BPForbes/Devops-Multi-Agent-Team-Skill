@@ -164,7 +164,7 @@ No seat can be assigned the `team-lead` job; it is a brief, not a role.
 |--------|-------------------------|---------|
 | `open` | `backlog`, `ready` | Waiting for a sprint or for work |
 | `in-development` | `in_progress` | A coder is building it |
-| `testing` | `review` | Under review by another team |
+| `testing` | `review` | Under review, by another team when one is available |
 | `in-development` | `qa`, `security` after a QA or Security send-back | The coder fixes it |
 | `ready-to-test` | `qa`, QA not yet PASS, or back with QA after a send-back | QA has the goal and has not passed it |
 | `qa` | `qa` after QA PASS, or `security`, until Security clears | QA passed; Security runs its review |

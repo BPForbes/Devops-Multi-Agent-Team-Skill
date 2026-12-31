@@ -250,7 +250,7 @@ never review-bot-exempt.
 ### Web, backend and scripting additions
 
 #### `html` — HTML
-Install: npm i -D html-validate. Validate: `npx html-validate "**/*.html"`; `run the accessibility check the project uses (axe or pa11y) in the Verifier smoke`; `check links on the built site (linkinator or the framework's own)`. No scanner reads it: reviewed by hand and reported as not analysed. Sandbox image `node:22-slim`. Templates in a server framework (Blade, ERB, Razor, Jinja) are reviewed as that language for injection and as HTML for structure.
+Install: npm i -D html-validate. Validate: `npx html-validate "**/*.html"`; `run the accessibility check the project uses (axe or pa11y) in the Verifier smoke`; `check links on the built site (linkinator or the framework's own)`. No scanner reads it: reviewed by hand and reported as not analysed. Sandbox image `node:26-slim`. Templates in a server framework (Blade, ERB, Razor, Jinja) are reviewed as that language for injection and as HTML for structure.
 
 #### `php` — PHP
 Install: install PHP 8.3+ and Composer (https://getcomposer.org). Validate: `composer validate --strict`; `composer install --no-interaction --prefer-dist`; `vendor/bin/php-cs-fixer fix --dry-run --diff`. Scanner: psalm. Sandbox image `composer:2`. Laravel and Symfony have their own console test and lint commands; put them in the profile instead of guessing.

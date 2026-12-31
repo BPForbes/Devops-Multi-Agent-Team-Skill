@@ -5,12 +5,16 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { put, tempDir, withEnv } from './devops-test-tmp.mjs'
-import { acceptWork, addGoal, assignWork, createSprint, moveGoal } from './devops-board.mjs'
+import {
+  acceptWork, addGoal, allocatedSprintOf, assignWork, createSprint, moveGoal,
+} from './devops-board.mjs'
 import { main as chainMain } from './devops-chain.mjs'
 import { readLog } from './devops-log.mjs'
+import { LOOP_FILE, recordAllocation, startLoop } from './devops-loop.mjs'
 import { buildMindMap } from './devops-mindmap.mjs'
 import { boardChange, readBoard, runWord } from './devops-orchestrate.mjs'
 import { HOOK_KEY_ENV, registerHookKey } from './devops-token.mjs'
+import { ARTIFACTS } from './devops-review-fixture.mjs'
 import { REWORK_LIMIT } from './devops-vision.mjs'
 
 export { readBoard, readLog }
@@ -109,7 +113,23 @@ function seedBoard(board, mint) {
   const seeded = seedWork(next, mint)
   seatJudges(seeded.board, mint)
   seatIdle(seeded.board, mint)
+  seedResearch(seeded.board)
   return seeded
+}
+
+/** Research is the first stage of every item: seed it so later hops can run. */
+function seedResearch(board) {
+  const row = (goal, item) => ({
+    state: 'done',
+    payload: {
+      kind: 'research-to-coder', goal, item, signed_by: SEAT.coder2,
+      from: { job: 'researcher', agent: SEAT.coder2, team: TEAM },
+      to: { job: 'coder', agent: SEAT.coder, team: TEAM },
+      reason: '', blame: null, created: AT, artifacts: ARTIFACTS,
+    },
+  })
+  board.handoffs['handoff-0a0a01'] = row(GOAL, 'item-3c9e41')
+  board.handoffs['handoff-0a0a02'] = row(GOAL_B, 'item-3c9e42')
 }
 
 /** A fresh project folder; returns { dest, work } with work ids by name (main, second, other). */
@@ -209,7 +229,10 @@ const FIX_BRANCH = 'side/fix'
 /** The goal as the Done chain leaves it at the BA's final signature (devops-closure reads it). */
 export function reachBaFinal(dest, goal, kind = 'feature') {
   const signoffs = SIGNOFFS.map(step => ({ step }))
-  patchGoal(dest, goal, { state: 'done', kind, signoffs })
+  patchGoal(dest, goal, {
+    state: 'done', kind, signoffs,
+    sprint_review: { held_at: AT, meeting: 'meeting-a0a0a0' },
+  })
 }
 
 /** The client's push-ok on the goal's merge report, through `devops-chain approve`. */
@@ -260,7 +283,7 @@ export function handoffIds(goal) {
 
 function addJudgeTeam(teams, team, job, goal) {
   const row = teams.find(t => t.team === team)
-  if (row === undefined) teams.push({ team, goals: [], [`${job}_goals`]: [goal] })
+  if (row === undefined) teams.push({ team, lead: SEAT[job], goals: [], [`${job}_goals`]: [goal] })
   else row[`${job}_goals`] = [...(row[`${job}_goals`] ?? []), goal]
 }
 
@@ -273,7 +296,8 @@ function judgeRow(goal, job, agent, team) {
 function judged(dest, goal, { security, tree }) {
   const [review, qa, clear] = handoffIds(goal)
   boardChange(dest, board => {
-    const teams = board.allocations[board.goals[goal].sprint].teams
+    const sprint = board.goals[goal].sprint || allocatedSprintOf(board, goal)
+    const { teams } = board.allocations[sprint]
     addJudgeTeam(teams, QA_TEAM, 'qa', goal)
     addJudgeTeam(teams, SECURITY_TEAM, 'security', goal)
     const on = { tree }
@@ -299,6 +323,13 @@ export function clientDenies(dest, goal, reason) {
 /** A seat's own Done-chain word (`devops-chain merge-deny` and so on) as DEVOPS_SEAT. */
 export function seatChain(dest, seat, args) {
   return withEnv({ DEVOPS_SEAT: seat }, () => chainMain([...args, '--dest', dest]))
+}
+
+/** Writes the file of a running loop whose one sprint is `sprint`, the board's by default. */
+export function seedLoop(dest, sprint = Object.keys(readBoard(dest).sprints)[0]) {
+  put(dest, LOOP_FILE, recordAllocation(startLoop({ ba: SEAT.ba, at: AT }),
+    { sprint, carry: {}, scopes: {}, deferred: [] }))
+  return sprint
 }
 
 /** Writes the team file of `team`, listing `seats` as coders; returns its path in `dest`. */
@@ -346,6 +377,39 @@ export function closableGoal(dest, goal, { kind, files, security = true }) {
   return { found, fixed, check: handoffIds(goal)[1] }
 }
 
+/**
+ * The goal's research hand-off, the first stage, when the board has none for
+ * it.
+ */
+function researched(dest, goal) {
+  const kind = 'research-to-coder'
+  const has = Object.values(readBoard(dest).handoffs)
+    .some(({ payload }) => payload.goal === goal && payload.kind === kind)
+  if (has) return
+  const row = { state: 'done', payload: { kind, goal, from: {}, to: {} } }
+  boardChange(dest, board => {
+    board.handoffs[`handoff-${goal.slice(-HEX_WIDTH)}`] = row
+    return { board }
+  })
+}
+
+/**
+ * Takes each goal through every gate to the client's real `chain.signature`
+ * on it.
+ */
+export function signGoals(dest, goals) {
+  for (const goal of goals) {
+    researched(dest, goal)
+    reachBaFinal(dest, goal)
+    judged(dest, goal, { security: true, tree: ARTIFACTS.tree })
+    clientSigns(dest, goal)
+  }
+}
+
+/** Every goal the board's allocations give a team to build. */
+export const allocatedTo = board => [...new Set(Object.values(board.allocations)
+  .flatMap(allocation => allocation.teams).flatMap(team => team.goals ?? []))]
+
 /** Moves the side branch on by a commit that changes its tree. */
 export function moveFixOn(dest, fixBranch) {
   git(dest, ['checkout', '-q', fixBranch])
@@ -379,4 +443,28 @@ export function stall(dest, goal, count = REWORK_LIMIT) {
     board.goals[goal].history.push(...entries)
     return { board }
   })
+}
+
+/** The seeded project's board and the sprint TEAM is allocated to. */
+export function seededBoard() {
+  const board = readBoard(makeProject().dest)
+  const sprint = Object.keys(board.allocations)[0]
+  return { board, sprint }
+}
+
+export const LEAD_AND_CODER = [
+  { agent: SEAT.lead, role: 'lead' }, { agent: SEAT.coder, role: 'coder' },
+]
+
+/**
+ * One budgeted work row per range on TEAM, under a capacity record of `k`
+ * points. `id` names a row from its index; rows have an owner if one is passed.
+ */
+export function withOpenWork(board, { sprint, k, ranges, id = i => `w${i}`, agent }) {
+  const goal = board.allocations[sprint].teams.find(t => t.team === TEAM).goals[0]
+  board.meetings = { m1: { kind: 'capacity', state: 'held', sprint, team: TEAM,
+    record: { raw_points: k, plan_points: k, sigma_c: 0 } } }
+  const owned = agent === undefined ? {} : { agent }
+  board.assignments = Object.fromEntries(ranges.map((budget, i) => [id(i),
+    { goal, team: TEAM, ...owned, state: 'accepted', budget: { unit: 'points', ...budget } }]))
 }
