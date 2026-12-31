@@ -1,12 +1,13 @@
 // Pure measurement of closed work (stage 4): each closed item's actual ticks
 // beside its estimate, and the figures a retro measures from them. No file
 // access; the board is passed in.
+import { Estimator } from './estimator.mjs'
 import {
   FOCUS_PLACEHOLDER, SIGMA_C_SHARE, SPLIT_CUTOFF, VELOCITY_SPRINTS, deliveredPoints, teamIn,
   velocityOf,
-} from './devops-capacity.mjs'
-import { CLOCK_CONFIG, chargedTicks } from './devops-clock.mjs'
-import { COLD_HIGH, COLD_LOW, pert, rangeOf } from './devops-confidence.mjs'
+} from './capacity.mjs'
+import { CLOCK_CONFIG, chargedTicks } from '../devops-clock.mjs'
+import { COLD_HIGH, COLD_LOW, pert, rangeOf } from './range.mjs'
 
 const MINUTES_PER_HOUR = 60
 /** Hours of one story point: 8 ticks of 15 minutes. */
@@ -74,6 +75,7 @@ export function stampActual(board, { work, item, goalSpans = [] }) {
     clock_sprint: item.end.sprint, sprint: board.goals?.[row.goal]?.sprint ?? '',
     estimate, goal_charged_ticks: chargedTicks(goalSpans),
     ...(item.provisional ? { provisional: true } : {}),
+    ...(item.spans === undefined ? {} : { spans: item.spans }),
   }
   return next
 }
@@ -216,6 +218,12 @@ export function correlation(items) {
   return labelled(clamp(top / bottom, 0, RHO_MAX), have)
 }
 
+/** The correlation once measured; undefined while it is only the placeholder (no correlation). */
+export function measuredRho(items) {
+  const rho = correlation(items)
+  return rho.source === MEASURED ? rho.value : undefined
+}
+
 /**
  * The cold-start multipliers of likely: the 10th and 90th percentile of
  * actual over likely. A measured pair that does not straddle 1 is rejected
@@ -247,6 +255,49 @@ export function splitCutoff(items) {
   return labelled(Math.max(CUTOFF_FLOOR, percentile(spreads, CUTOFF_PERCENTILE)), have)
 }
 
+/** The geometric mean of positive `values`; undefined when there are none. */
+export function geometricMean(values) {
+  const positive = values.filter(value => value > 0)
+  if (positive.length === 0) return undefined
+  return Math.exp(positive.reduce((sum, value) => sum + Math.log(value), 0) / positive.length)
+}
+
+/**
+ * The geometric mean of actual over likely for each job type of the closed
+ * items, labelled measured once a job has ITEMS_NEEDED of them. A ratio is
+ * multiplicative, so the geometric mean treats 2x and 0.5x as opposites.
+ */
+export function ratioByJob(board) {
+  const byJob = new Map()
+  for (const item of closedItems(board)) {
+    const job = board.assignments[item.work]?.job
+    if (job === undefined || !(item.ratio > 0)) continue
+    byJob.set(job, [...(byJob.get(job) ?? []), item.ratio])
+  }
+  return Object.fromEntries([...byJob].map(([job, ratios]) => [
+    job, labelled(geometricMean(ratios), { have: ratios.length, needs: ITEMS_NEEDED }),
+  ]))
+}
+
+/**
+ * The goals whose points sit more than FAR_Z deviations from their peers, on
+ * the log scale (points grow by ratio). `sized` is [{ goal, points }]; each
+ * goal is judged against the others and only when they number ITEMS_NEEDED.
+ */
+export function farFromPeers(sized) {
+  const logs = sized.filter(row => row.points > 0)
+    .map(row => [row.goal, Math.log(row.points), row.points])
+  return logs.flatMap(([goal, value, points]) => {
+    const peers = logs.filter(([other]) => other !== goal).map(([, log]) => log)
+    if (peers.length < ITEMS_NEEDED) return []
+    const mean = peers.reduce((sum, log) => sum + log, 0) / peers.length
+    const squares = peers.reduce((sum, log) => sum + (log - mean) ** 2, 0)
+    const sd = Math.sqrt(squares / (peers.length - 1))
+    const z = sd > 0 ? (value - mean) / sd : Math.sign(value - mean) * Infinity
+    return Math.abs(z) > FAR_Z ? [{ goal, points, z: Number.isFinite(z) ? z : null }] : []
+  })
+}
+
 /**
  * Every measured figure with its label: f per team, the rest over the whole
  * project. Derived from the board on each call; nothing is stored.
@@ -261,6 +312,7 @@ export function calibrationFor(board, { team, sprint } = {}) {
     rho: correlation(items),
     multipliers: rangeMultipliers(items),
     split_cutoff: splitCutoff(items),
+    ratio_by_job: ratioByJob(board),
     items: items.length,
     unmeasured: unmeasuredCount(board),
   }
@@ -276,4 +328,17 @@ export function sprintScoresOf(board, { team, sprint }) {
   const far = items.filter(item => item.z !== null && Math.abs(item.z) > FAR_Z)
     .map(item => item.work)
   return { items, far_from_estimate: far }
+}
+
+/** Every measured figure of one team and sprint, derived from the board. */
+export class Calibration extends Estimator {
+  constructor(board, scope = {}) {
+    super('calibration')
+    this.board = board
+    this.scope = scope
+  }
+
+  estimate() {
+    return calibrationFor(this.board, this.scope)
+  }
 }

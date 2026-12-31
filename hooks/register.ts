@@ -36,13 +36,13 @@ const HUMAN_ONLY_WORDS = new Set([
   'push-ok', 'push-reset', 'gates', 'allow-branch', 'comments', 'monitor', 'bug', 'load',
   'satisfied', 'continue', 'answer', 'vision', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve', 'sprint-waive', 'override', 'limits', 'package-override',
-  'clock-waive', 'clock-join', 'clock-leave',
+  'blocker-answer', 'clock-waive', 'clock-join', 'clock-leave',
 ])
 /** Words only the person types: the client's own voice, the sign-offs. */
 const PERSON_WORDS = new Set([
   'vision', 'answer', 'satisfied', 'continue', 'messages', 'publication', 'push-scope',
   'documents', 'publish-approve', 'closure', 'sprint-waive', 'strictness', 'limits',
-  'package-override',
+  'package-override', 'blocker-answer',
   'clock-waive', 'clock-join', 'clock-leave',
 ])
 const ORCHESTRATION_WORDS = new Set([

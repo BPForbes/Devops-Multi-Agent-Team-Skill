@@ -84,6 +84,14 @@ The lead also:
   delivering it through this team's goals, and for the team's overruns and
   stalls.
 
+## Advisor
+
+Consult the advisor before you continue when you replan a seat that keeps
+repeating or settle a deadlock. Sign or decline a blocker's options with
+`advice_sign` on your own judgement: a blocker gets one consult only
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## Limits
 
 - No push, and no sign-off of a publish: the client authorizes every push.

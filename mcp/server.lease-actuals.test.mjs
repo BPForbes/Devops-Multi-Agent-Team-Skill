@@ -1,6 +1,6 @@
 // S-20, S-21 and S-23 through the running paths: the server and the hooks.
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -9,33 +9,24 @@ import { fileURLToPath } from 'node:url'
 import {
   OTHER_TEAM, SEAT, TEAM, call, makeProject, personCall, readBoard,
 } from '../scripts/devops-acceptance-fixture.mjs'
-import { closedItems, stampActual } from '../scripts/devops-calibration.mjs'
+import { closedItems, stampActual } from '../scripts/math-engine/index.mjs'
 import { closeItem, initialClock, itemView, meetingId, report } from '../scripts/devops-clock.mjs'
 import { readClock } from '../scripts/devops-orchestrate.mjs'
+import { openServer } from './mcp-test-client.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SERVER = path.join(HERE, 'server.mjs')
 const EFFORT = path.join(HERE, '..', 'scripts', 'devops-effort.mjs')
 const HOOKS = path.join(HERE, '..', 'hooks', 'hooks.json')
 
 /** One tool call on a fresh server bound to `seat`. */
-function toolCall(dest, seat, { name, args }) {
-  const env = { PATH: process.env.PATH, DEVOPS_MCP_ROOTS: dest, DEVOPS_SEAT: seat }
-  const child = spawn(process.execPath, [SERVER], { cwd: dest, env })
-  const send = message => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
-  return new Promise(resolve => {
-    let buffer = ''
-    child.stdout.on('data', chunk => {
-      buffer += chunk
-      const reply = buffer.split('\n').slice(0, -1).map(JSON.parse).find(m => m.id === 2)
-      if (reply === undefined) return
-      child.kill()
-      resolve(reply.result)
-    })
-    const info = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't' } }
-    send({ id: 1, method: 'initialize', params: info })
-    send({ id: 2, method: 'tools/call', params: { name, arguments: { dest, ...args } } })
-  })
+async function toolCall(dest, seat, { name, args }) {
+  const server = await openServer(dest, seat)
+  try {
+    const params = { name, arguments: { dest, ...args } }
+    return (await server.rpc('tools/call', params)).result
+  } finally {
+    server.close()
+  }
 }
 
 /** A seeded project whose clock is past planning, so work can be reported. */

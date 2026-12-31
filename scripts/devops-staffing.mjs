@@ -1,6 +1,6 @@
 // The staffing plan (S-29, S-30): seats per role, a lead who also holds a
 // primary role, and a read-only report against the board. Pure rules.
-import { isFired, need, normalizeBoard, successorOf } from './devops-board.mjs'
+import { isFired, need, normalizeBoard } from './devops-board.mjs'
 import { dutyPlan, idleSeats, openNeeds } from './devops-duty.mjs'
 import { isAgentId, isJob, isTeamId } from './devops-ids.mjs'
 
@@ -55,14 +55,42 @@ export function seatsPerRole(plan) {
   return count
 }
 
+const MAX_CHAIN = 16
+
+/** The last seat in `seat`'s chain of replacements; it is fired only when nothing took over. */
+function chainEnd(board, seat) {
+  let at = seat
+  for (let step = 0; step < MAX_CHAIN && board.fired?.[at]?.replacement !== undefined; step += 1) {
+    at = board.fired[at].replacement
+  }
+  return at
+}
+
+/**
+ * The plan's seats with no holder: fired with no replacement, or, when `live`
+ * (the seats with a running session) is given, held by a seat that is not live.
+ * Each carries its `team` and the `holder` a re-issue replaces.
+ */
+export function vacancies(board, plan, live) {
+  const next = normalizeBoard(board)
+  return seatsOf(plan).map(seat => ({ ...seat, holder: chainEnd(next, seat.agent) }))
+    .filter(seat => isFired(next, seat.holder) || (live !== undefined && !live.has(seat.holder)))
+}
+
+/**
+ * The holders of plan seats that no team file can show: shared seats and seats of a
+ * team with no file in `filed`. The team-file source cannot judge them, so they count as live.
+ */
+export function unobservedHolders(board, plan, filed) {
+  const next = normalizeBoard(board)
+  return seatsOf(plan).filter(seat => seat.team === null || !filed.has(seat.team))
+    .map(seat => chainEnd(next, seat.agent))
+}
+
 /** The plan's seats still filled: a fired seat counts only through a replacement. */
 function seated(board, plan) {
-  const next = normalizeBoard(board)
-  const filled = seat => {
-    const holder = successorOf(next, seat.agent)
-    return holder !== undefined && !isFired(next, holder)
-  }
-  return seatsOf(plan).filter(filled)
+  const gone = new Set(vacancies(board, plan).map(seat => seat.agent))
+  return seatsOf(plan).filter(seat => !gone.has(seat.agent))
 }
 
 /** The roles below plan: how many seats each lacks now. */
@@ -97,6 +125,8 @@ export function staffingReport(board, plan, { known = [] } = {}) {
     plan: planned === null ? null : {
       headcount: headcount(planned), have: seated(board, planned).length,
       seats: seatsPerRole(planned), shortfall: shortfall(board, planned),
+      vacant: vacancies(board, planned).map(({ agent, holder, primary, team }) =>
+        ({ agent, holder, role: primary, team })),
     },
     idle: idleSeats(board, known), unowned: unownedByTeam(board),
     moves: moves.map(({ seat, goal, job }) => ({ seat, goal, job })),

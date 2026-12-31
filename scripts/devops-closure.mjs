@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -43,6 +44,56 @@ export const INTEGRATION_BASE = 'origin/main'
 const PROFILE = '.devops/project.md'
 const PROFILE_LINE = /sensitive paths/i
 const BACKTICKED = /`([^`]+)`/g
+
+/** The options each read-only git subcommand may take; any other option is refused. */
+const READ_FLAGS = Object.freeze({
+  log: new Set(['--format=%T', '--format=%H', '--format=%cI', '-1']),
+  'rev-parse': new Set(['--verify']),
+  'merge-base': new Set(['--is-ancestor']),
+  diff: new Set(['--numstat', '--no-renames', '--no-ext-diff', '--no-textconv']),
+})
+const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/@^~{}-]*$/
+
+/** Output cap of one read-only git call: a numstat of a big change is not 1 MiB. */
+const BYTES_PER_MIB = 1024 * 1024
+const GIT_MAX_BUFFER = 256 * BYTES_PER_MIB
+
+const KEPT_ENV = new Set(['PATH', 'SYSTEMROOT', 'LANG', 'LC_ALL'])
+
+/** The environment a read-only git child gets: no GIT_* variable (config, exec path, dir) passes. */
+const gitEnv = () => Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => KEPT_ENV.has(name)),
+)
+
+/**
+ * Runs a read-only git command or refuses it. Only the subcommands and options in
+ * READ_FLAGS pass (no `--output`, no option that takes a path or runs a program), a
+ * word that starts with a dash is an option and never a ref, and `--end-of-options`
+ * goes before every ref.
+ */
+export function readGit(root, args) {
+  const [sub, ...rest] = args
+  const flags = Object.hasOwn(READ_FLAGS, sub) ? READ_FLAGS[sub] : undefined
+  need(flags !== undefined, `the loop only reads git state, not ${sub}`)
+  const words = rest.at(-1) === '--' ? rest.slice(0, -1) : rest
+  const options = words.filter(word => word.startsWith('-'))
+  const refs = words.filter(word => !word.startsWith('-'))
+  for (const word of options) need(flags.has(word), `not allowed in a read-only git call: ${word}`)
+  for (const word of refs) {
+    need(SAFE_REF.test(word) && !word.includes('..'), `not a plain ref: ${word}`)
+  }
+  const argv = [sub, ...options, '--end-of-options', ...refs, ...rest.slice(words.length)]
+  const stdio = ['ignore', 'pipe', 'ignore']
+  return execFileSync('git', argv, {
+    cwd: root, encoding: 'utf8', stdio, env: gitEnv(), maxBuffer: GIT_MAX_BUFFER,
+  })
+}
+
+/** The trees of the commits on `base`, read with `git`; no fetch is made. */
+export function treesOn(root, base, git = readGit) {
+  const out = git(root, ['log', '--format=%T', base, '--'])
+  return new Set(out.split('\n').filter(Boolean))
+}
 
 /** The closure level; a missing or unknown value is `all`. */
 export function closureOf(dest) {

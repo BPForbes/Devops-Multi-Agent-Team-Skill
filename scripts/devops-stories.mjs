@@ -4,6 +4,7 @@ import path from 'node:path'
 import { PACKAGE_ROOT, assertInside, lexists, resolveDest } from './devops-setup.mjs'
 import { git } from './devops-tags.mjs'
 import { isMain } from './devops-main.mjs'
+import { writeConfig, writeGenerated } from './devops-store.mjs'
 
 export const STATUSES = ['PROPOSED', 'DECIDED', 'REVISED', 'IN-PROGRESS', 'DONE', 'SUPERSEDED', 'DROPPED']
 export const STORY_ID = /^[A-Z]{1,6}-\d{1,4}$/
@@ -83,7 +84,7 @@ function saveCatalog(dest, catalog) {
   const file = path.join(storiesDir(dest), 'catalog.json')
   assertInside(dest, file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(catalog, null, 2) + '\n')
+  writeConfig(file, JSON.stringify(catalog, null, 2) + '\n')
   return file
 }
 
@@ -204,7 +205,7 @@ export function newStory(destInput, spec, { apply = false, roots } = {}) {
     if (lexists(target)) throw new Error(`${entry.file} already exists`)
     assertInside(dest, target)
     fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, `# ${id}: ${title}\n\n${body}`)
+    writeConfig(target, `# ${id}: ${title}\n\n${body}`)
     catalog.stories.push(entry)
     saveCatalog(dest, catalog)
   }
@@ -294,7 +295,7 @@ export function guidance(destInput, { apply = false, roots } = {}) {
   const target = path.join(storiesDir(dest), 'guidance.md')
   if (apply) {
     assertInside(dest, target)
-    fs.writeFileSync(target, out.join('\n'))
+    writeGenerated(target, out.join('\n'))
   }
   return { applied: apply, file: path.relative(dest, target), patterns: Object.keys(graph.patterns).length, text: out.join('\n') }
 }

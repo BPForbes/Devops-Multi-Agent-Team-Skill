@@ -26,10 +26,20 @@ function reachable(start) {
   return seen
 }
 
+const excluded = PKG.files.filter(entry => entry.startsWith('!')).map(entry => entry.slice(1))
 const published = rel => PKG.files.some(entry => rel === entry || rel.startsWith(`${entry}/`))
+  && !excluded.some(glob => path.matchesGlob(rel, glob))
 
-test('every module a published command imports is in package.json files', () => {
-  const entries = Object.values(PKG.bin)
+/** The scripts the hooks run, by the names in hooks.json and the hook modules. */
+function hookScripts() {
+  const files = fs.readdirSync(path.join(ROOT, 'hooks')).filter(name => !name.includes('.test.'))
+  const text = files.map(name => fs.readFileSync(path.join(ROOT, 'hooks', name), 'utf8')).join('\n')
+  return [...new Set(text.match(/devops-[\w-]+\.mjs/g))].map(name => `scripts/${name}`)
+    .filter(rel => fs.existsSync(path.join(ROOT, rel)))
+}
+
+test('every module a published command or a hook imports is in package.json files', () => {
+  const entries = [...Object.values(PKG.bin), ...hookScripts()]
   const missing = [...new Set(entries.flatMap(entry => [...reachable(entry)]))]
     .filter(rel => !published(rel))
     .sort()

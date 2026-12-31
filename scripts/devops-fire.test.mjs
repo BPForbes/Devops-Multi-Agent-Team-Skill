@@ -9,7 +9,8 @@ import {
 } from './devops-acceptance-fixture.mjs'
 import { isFired, successorOf, teamLead } from './devops-board.mjs'
 import { DASHBOARD_FILE as DASHBOARD } from './devops-dashboard.mjs'
-import { fireSeat } from './devops-fire.mjs'
+import { STALL_ORDER } from './devops-clock.mjs'
+import { fireSeat, reissueSeat } from './devops-fire.mjs'
 import { boardChange } from './devops-orchestrate.mjs'
 import { authorize } from './devops-permissions.mjs'
 import { productivityOf, rankSeats } from './devops-productivity.mjs'
@@ -164,4 +165,56 @@ test('a fired lead\'s scheduled meetings pass to the member who takes the lead',
   })
   const out = baFires(dest, lead)
   assert.equal(readBoard(dest).meetings.m1.lead, out.fired.lead.promoted)
+})
+
+test('the fire word takes the clock\'s delayed payload unchanged', () => {
+  const { dest } = makeProject()
+  const fire = { seat: SEAT.coder, kind: 'delayed', reason: 'held the clock', order: STALL_ORDER }
+  const out = call(dest, 'fire', SEAT.ba, fire)
+  assert.equal(out.fired.seat, SEAT.coder)
+  assert.equal(readBoard(dest).fired[SEAT.coder].breach.kind, 'delayed')
+})
+
+const reissue = (board, seat, more = {}) => reissueSeat(board, {
+  seat, role: 'coder', team: TEAM, at: 't', loopBa: SEAT.ba, ...more,
+})
+
+test('a re-issued lead goes by the rule a fired lead does', () => {
+  const { dest } = makeProject()
+  const board = readBoard(dest)
+  const lead = teamLead(board, TEAM)
+  const fired = fireSeat(board, { seat: lead, by: SEAT.ba, at: 't', reason: REASON, order: ORDER,
+    loopBa: SEAT.ba })
+  const again = reissue(board, lead)
+  assert.ok(fired.fired.lead.promoted, 'a member can take the lead')
+  assert.deepEqual(again.fired.lead, fired.fired.lead)
+  assert.equal(teamLead(again.board, TEAM), fired.fired.lead.promoted)
+})
+
+test('a re-issue settles loans that ended, as a firing does', () => {
+  const { dest } = makeProject()
+  const board = readBoard(dest)
+  board.assignments.w9 = { agent: SEAT.coder2, state: 'released', goal: 'g', job: 'qa' }
+  board.seatRoles[SEAT.coder2] = {
+    primary: 'coder', current: 'qa', history: [], doing: 'w9',
+    temporary: { job: 'qa', goal: 'g', work: 'w9', from: 'coder', at: 't' },
+  }
+  const out = reissue(board, SEAT.coder3)
+  assert.equal(out.board.seatRoles[SEAT.coder2].temporary, undefined)
+})
+
+test('a re-issue keeps the earlier firing record whole and adds its own', () => {
+  const { dest } = makeProject()
+  const first = baFires(dest, SEAT.coder, { kind: 'delayed' })
+  const board = readBoard(dest)
+  const before = structuredClone(board.fired[SEAT.coder])
+  delete board.fired[SEAT.coder].replacement
+  const out = reissue(board, SEAT.coder)
+  const record = out.board.fired[SEAT.coder]
+  assert.equal(record.breach.kind, 'missing')
+  assert.notEqual(record.replacement, first.fired.replacement)
+  const { replacement, ...kept } = before
+  assert.deepEqual(record.earlier.map(({ replacement: gone, ...rest }) => rest), [kept])
+  assert.equal(record.earlier[0].by, SEAT.ba)
+  assert.ok(record.earlier[0].brief)
 })

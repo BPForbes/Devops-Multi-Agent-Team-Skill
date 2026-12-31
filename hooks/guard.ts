@@ -446,7 +446,8 @@ const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/(?:exclude|at
   + '|hooks(?:/|$))'
   + '|\\.gitattributes$'
   + '|\\.claude/settings[^/]*\\.json'
-  + '|\\.devops/(?:standards\\.json|languages\\.local\\.json|catalogs\\.json|loop\\.json'
+  + '|\\.devops/(?:standards\\.json|advisor\\.json|languages\\.local\\.json'
+  + '|catalogs\\.json|loop\\.json'
   + '|autopilot\\.json|teams(?:/|$))'
   + '|devops-skill/kit(?:/|$)'
   + '|devops-skill/thoughts/non-final/'
@@ -456,7 +457,7 @@ const PROTECTED_PATH = new RegExp('(?:^|/)(?:\\.git/(?:config|info/(?:exclude|at
 const SEALED_NAMES = new Set([
   'hook-key.json', 'hook-key.seen', 'person-token.json', 'board.json', 'messages.json',
   'recent-log.json', 'version.json', 'loop.json', 'autopilot.json', 'catalogs.json',
-  'standards.json',
+  'standards.json', 'advisor.json',
 ])
 const SEALED_DIRS = /(?:^|\/)(?:devops-skill|thoughts|non-final)$/
 

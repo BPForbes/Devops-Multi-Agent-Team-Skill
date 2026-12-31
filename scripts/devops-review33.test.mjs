@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { tempDir } from './devops-test-tmp.mjs'
+import { counterMint, tempDir } from './devops-test-tmp.mjs'
 import {
   acceptWork, addGoal, assignWork, completeWork, emptyBoard, roleView,
 } from './devops-board.mjs'
@@ -19,8 +19,7 @@ const AT = '2026-11-29T10:00:00Z'
 const A = 'agent-00000a'
 const TEAM = 'team-00000a'
 const ORCH = 'orchestration'
-let counter = 0
-const mint = () => (counter += 1).toString(16).padStart(6, '0')
+const mint = counterMint()
 
 test('a damaged recent log is set aside and logging continues', () => {
   const dest = tmp()

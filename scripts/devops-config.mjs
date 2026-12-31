@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
 import path from 'node:path'
+import {
+  changeAdvisorSetting, getAdvisorSetting, loadAdvisor,
+} from './devops-advisor-config.mjs'
 import { assertInside, loadLanguages, resolveDest } from './devops-setup.mjs'
 import {
   deepMerge, loadStandards, packageStandards, standardsFor, validateStandards,
 } from './devops-standards.mjs'
 import { isMain } from './devops-main.mjs'
+import { writeConfig } from './devops-store.mjs'
 
 const PROJECT_FILE = path.join('.devops', 'standards.json')
 const PROJECT_SOURCE = '.devops/standards.json'
@@ -23,6 +27,7 @@ const USAGE = [
   '  add PATH VALUE [--dry-run]    add to a list (lint.exclude, magicLiterals.allowed)',
   '  remove PATH VALUE [--dry-run] remove from a list',
   '  rule RULE error|off           turn a lint rule on or off',
+  'advisor.model and advisor.method are kept in .devops/advisor.json.',
   'PATH is dotted (defaults.lineLength.code); write \\. for a dot inside a key.',
   'VALUE is JSON when it parses (120, true, [0,1,2]), else text.',
 ].join('\n')
@@ -80,10 +85,15 @@ function sourceOf(project, keys, language) {
 /** The settings in effect, or one of them; with `language`, `defaults` shows that language's values. */
 export function getSetting(destInput, { path: dotted, language, roots } = {}) {
   const dest = resolveDest(destInput, roots)
+  const keys = dotted ? parsePath(dotted) : []
+  if (keys[0] === 'advisor') {
+    const found = getAdvisorSetting(dest, keys)
+    return { dest, path: dotted, language: null, ...found }
+  }
   const standards = loadStandards(dest)
   const view = language ? { ...standards, defaults: standardsFor(standards, language) } : standards
-  const keys = dotted ? parsePath(dotted) : []
-  const value = valueAt(view, keys)
+  const merged = keys.length > 0 ? view : { ...view, advisor: loadAdvisor(dest) }
+  const value = valueAt(merged, keys)
   if (value === undefined) throw new Error(`no setting at ${dotted}`)
   const source = keys.length > 0 ? sourceOf(readProject(dest), keys, language) : 'merged'
   return { dest, path: dotted ?? '', language: language ?? null, value, source }
@@ -148,7 +158,7 @@ function writeProject(dest, project) {
   const file = path.join(dest, PROJECT_FILE)
   assertInside(dest, file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(project, null, 2) + '\n')
+  writeConfig(file, JSON.stringify(project, null, 2) + '\n')
   return file
 }
 
@@ -163,6 +173,9 @@ export function changeSetting(destInput, { op, path: dotted, value, apply = fals
   if (FIXED_KEYS.includes(keys[0])) throw new Error(`${keys[0]} cannot be changed`)
   if (NEEDS_VALUE.includes(op) && value === undefined) {
     throw new Error(`${op} ${dotted} needs a value`)
+  }
+  if (keys[0] === 'advisor') {
+    return changeAdvisorSetting(dest, { op, keys, value: parseValue(value), apply })
   }
   const effective = loadStandards(dest)
   const before = readProject(dest)
@@ -226,4 +239,9 @@ if (isMain(import.meta.url)) {
     console.error(`devops-config: ${error.message}`)
     process.exitCode = 2
   }
+}
+
+/** How many times a step is retried before the loop stops and reports. */
+export function retryLimit(destInput, { roots } = {}) {
+  return loadStandards(resolveDest(destInput, roots)).retry.limit
 }

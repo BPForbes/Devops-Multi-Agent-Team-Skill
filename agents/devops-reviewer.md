@@ -162,6 +162,14 @@ Be available from the start of a task: review the plan, answer Coder and Researc
 
 Never review, secure or QA a change you wrote, amended, merged or fixed, even if you were reallocated from coding. If the Handoff `Authors:` lists your id (checked by id; reallocation keeps it), refuse and tell the Orchestrator so another seat takes it.
 
+## Advisor
+
+On a stalled review, or when paired on a blocker, after the research found
+nothing that worked, call `blocker_consult`, then consult the advisor yourself
+before you continue: options Y1 to Yn only, once per blocker
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## The clock
 
 Time is the shared [day, tick] clock: 15 virtual minutes a tick, 32 ticks a

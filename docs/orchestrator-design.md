@@ -197,9 +197,83 @@ a handoff or a commit.
   assignment.
 - A lease that expires returns the item to the queue, emits an
   `assignment.expired` event, and triggers a one-on-one (section 5.3).
+- A seat that holds the clock for 3 ticks past its lease (the clock lists it
+  as `delayed`) is fired and replaced in the same `clock-advance`
+  (`references/scrum-meetings.md`, The shared clock); the lead place goes by
+  the rule `fireSeat` uses.
+- The presence tick (`presenceTick`) runs on each advance and each clock
+  advance that lists a delayed seat. It re-issues every planned seat that is
+  missing: fired with no replacement, or absent from its team's file (the
+  seats `seatsNow` uses). The team-file source judges only what it can see: a
+  shared seat (QA, reviewer, security) and a seat of a team with no file always
+  count as live, and the tick judges nothing while no team file lists a seat.
+  A re-issued team seat is added to its team's file, so it is live on the
+  next tick and is not re-issued again. The file is written inside the board change: when that write fails the
+  board is left as it was, no seat is minted, the tick returns `failed` (and
+  `clock-advance` returns `presence_error`) and the next tick tries again. The Business
+  Analyst's log names both hashes, the old and the new, the team, and the ids
+  of the work handed off (`[team T; handed off: w1, w2]`). A missing Business
+  Analyst is never replaced by the loop: replacing it is the person's word.
+  A vacancy that cannot be re-issued is listed in `skipped`; it does not stop
+  the other vacancies or the idle ladder. A re-issue keeps an earlier firing
+  record of the seat under `earlier`.
 - A seat that is still working after its lease expired may not finish
   silently: its later completion is recorded against the old lease and
   refused if a new owner has taken the item.
+
+### 4.1b The idle ladder and the end of the loop
+
+One idle algorithm (`idleLadder`, `scripts/devops-idle.mjs`) serves the
+presence tick, the loop advance's lending (`lendIdle`), `dutyPlan` and the
+staffing report. `IDLE_ORDER` is the order an idle seat looks for work in; the
+first rung that applies is taken, and one task never goes to two seats. A rung
+only offers work the seat may take (`canTake`), and work goes to the team with
+the most goals left per working seat.
+
+1. `own-team`: an unowned task of its role on its own team.
+2. `busiest-team`: the same, on the team with the most work per working seat.
+3. `side-work`: an open refinement or spike item (`openSideWork`): a backlog
+   goal in no sprint, or an idea not yet decided. The board holds no
+   documentation records, so documentation is not a source. The seat is
+   recorded in `board.sideClaims` until the item is no longer open; the item
+   is not given to a second seat, and a seat holds one claim at a time. A
+   claim never keeps a seat from a task of rungs 1, 2 or 4. A claim is released when its seat is fired, re-issued
+   or no longer on the board, and lapses after a day. `limit` counts task moves only.
+4. `new-role`: any unowned task. It is a temporary loan: the seat keeps its
+   role, and the log says so.
+
+`loopDone` ends the loop only when the client has signed, main holds every
+pushed head and no unblocked work is open. Open work (`openUnblockedWork`) is
+the board's `OPEN_WORK_STATES` rows (assigned, accepted) on goals not yet
+done. Work held for a seat move, work on a done goal, and work or a goal with
+an open blocker are parked, so a blocked task never holds the loop. Open goals
+with no work started do not block a signed client, because the person's word
+outranks them. The heads are read from the local
+`origin/main` with read-only
+git (`readGit`: a per-subcommand option allow-list, no `--output`, no
+dash-leading ref) and no fetch is made, so the read may be stale. The wait
+output carries `workOpen`, `missingHeads` and `main` (`tip`, `at`, `stale`);
+`stale` is true when the tip is over a day old or cannot be read. Fetch, then
+advance again. A head merged together with other changes has a different tree
+and reads as missing (the same limit as the chain's `onBase`).
+
+Activity that renews a lease (S-23): the tools in `ACTIVITY_TOOLS` (work,
+thread, hand-off, raise and bug tools) through the server, the typed words in
+`ACTIVITY_WORDS` (`hours`, `comment`, `deadlock-raise`, `blocker-raise`,
+`pass-send`), and a turn that only thinks, through the stop hook
+(`markThinking`). A seat with no task of its role stays idle and is listed in
+`idle`; the ladder never invents work for it.
+
+Deliberate deviations from the plan (S-23, S-59):
+
+- The presence tick runs on each loop advance and on a clock advance that lists
+  a delayed seat, not on every clock tick.
+- The new-role rung is a temporary loan: the seat keeps its role and no team is
+  reorganized.
+- `loopDone` ignores open goals: a signed client ends the loop once main holds
+  the heads, because the person's word outranks them. The plan's "highest-order
+  task done" term holds only for unblocked work in flight
+  (`openUnblockedWork`); a blocked task is parked and the loop moves on.
 
 ### 4.2 Item state machine
 
@@ -687,7 +761,8 @@ These supersede the text they touch. Each one answers a question from section 14
 
 ### 16.1 Task identity (Q3): it already exists
 
-Three identifiers already exist and cover the task identity:
+Three identifiers already exist and cover the task identity. Every id is
+`<kind>-<6 hex>`: six hex digits after a fixed kind word.
 
 - `goal-<6 hex>`: a goal in the goal memory file (`goal-hashes.md`).
 - `item-<6 hex>`: a work item in handoffs, threads and the board.
@@ -824,7 +899,7 @@ same change.
    budget in hours instead, and the assignee then logs hours
    ([work-items.md](../skills/devops-multi-agent-team/references/work-items.md)).
    A budget may also carry a low, likely, high and a confidence; `budget_suggest`
-   (`scripts/devops-confidence.mjs`, PERT) turns them into the `amount` that
+   (`scripts/math-engine/` (docs/math-engine.md), PERT) turns them into the `amount` that
    over-budget checks use.
 3. **Cycles and turns.** A **cycle** runs research to security, once through
    the whole chain. A **turn** is one hand-off hop, for example coder to
@@ -1218,7 +1293,7 @@ nothing, or leaves persistence to the caller.
   command takes a Stop or SubagentStop hook input and appends one record
   (tokens and active time since the session's last record) to
   `.devops/effort.jsonl`.
-- `devops-calibration.mjs`: each closed item's actual ticks beside its
+- `math-engine/calibration.mjs`: each closed item's actual ticks beside its
   estimate, and the figures a retro measures from closed work (f, sigma_C,
   rho, range multipliers, split cutoff), each labelled placeholder or
   measured. Derived from the board on every call.

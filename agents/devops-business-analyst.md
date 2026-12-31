@@ -160,13 +160,21 @@ and carry the client's feedback back as goals.
    other on a feature or bug, they **reproduce** it live
    ([client-and-agile.md](../skills/devops-multi-agent-team/references/client-and-agile.md)).
 
+## Advisor
+
+Consult the advisor before you continue when you are about to put a question to
+the client. Check a signed option with `advice_check` on your own judgement: a
+blocker gets one consult only
+(how to consult: `config_get` path `advisor`;
+[sprint-loop.md](../skills/devops-multi-agent-team/references/sprint-loop.md)).
+
 ## The clock
 
 Orchestration moves the shared [day, tick] clock with `clock_advance`; quote
 `clock_status` for the day and sprint. A seat the rest of the team has worked
-3 ticks past while the clock waited on it comes back in `delayed` with its fire payload: send it with `seat_fire` (kind
-`delayed`), so the seat is replaced and its hash, team and handed-off work are
-logged. At a sprint rollover `carry` lists the unfinished items: bring them to
+3 ticks past while the clock waited on it comes back in `delayed` and is fired
+and replaced in the same step, in your name (`fired`); a stalled Business
+Analyst comes back in `raised` for the person. At a sprint rollover `carry` lists the unfinished items: bring them to
 the next Sprint Planning.
 
 ## Close and archive
