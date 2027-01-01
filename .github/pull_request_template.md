@@ -6,6 +6,7 @@
 
 - [ ] Doc files changed, under the pinned docs folder (`.devops/standards.json`, `docs`): list them, and name the section.
 - [ ] Release note added under the pinned docs folder, if this changes the version.
+- [ ] New doc file, if any: approved in its Push JSON `docs` row (`new` with `team_lead`, `ba`, `items_complete: true`), and a human has approved this PR.
 - [ ] No doc change needed, because: <!-- one line -->
 
 ## Checks

@@ -1,5 +1,11 @@
 # Team roles and specialist agents
 
+**Contents**
+
+- [What each role does](#what-each-role-does)
+- [How the team lead and the Business Analyst work](#how-the-team-lead-and-the-business-analyst-work)
+- [Specialist agents](#specialist-agents)
+
 ## What each role does
 
 Label every substantive reply with the active job and agent hash,
@@ -53,6 +59,38 @@ e.g. `[Planner]`; a spawned seat adds both, e.g.
   Security / Performance** — after Satisfied, Security before QA
   (default). Docs match the implementation. No premature complexity.
   Yield to client orders.
+
+## How the team lead and the Business Analyst work
+
+**Team lead: a paired role.** One seat on the team holds two roles: `manager`
+and a working job such as `coder`, `researcher` or `qa`. It is the team's first
+seat, and its job is the team's main one: `coder` when the team authors goals,
+otherwise the first job the team does. It does that job and, as manager:
+
+- runs the team's meetings, and reallocates seats at the Daily Scrum;
+- tracks the team's budget and removes what blocks it;
+- signs a goal Done after a peer verified it;
+- is responsible for any new doc the team writes
+  ([documentation rules](../../../rules/documentation.md)).
+
+The lead does not judge its own team's work. A team that carries over to the
+next sprint keeps its lead while the lead's job is still needed. A fired lead's
+replacement takes the role. The brief is `agents/devops-team-lead.md`.
+
+**Business Analyst: one fixed agent that moves between teams.** The BA is not a
+seat of any one team and does no team's work. Each team names its BA at Sprint
+Planning; under autopilot that is the loop's one BA for every team. It:
+
+- keeps each team's work aligned with the client's objectives and tracks cost;
+- attends Planning, the Daily Scrum, Refinement and the joint Sprint Review;
+- signs a Done goal twice, after the lead: for the demo list, then for the
+  merge presentation;
+- co-signs any new doc, before the human does on the pull request.
+
+Only the person fires the BA; its replacement takes over. The brief is
+`agents/devops-business-analyst.md`.
+
+A new doc's `team_lead` and `ba` fields carry those two seats' agent ids.
 
 ## Specialist agents
 

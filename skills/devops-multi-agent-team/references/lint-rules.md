@@ -136,7 +136,7 @@ before it is written. Read them with `devops-config get` or `config_get`.
 | `narrative` | State the fact or the reason in one plain sentence. |
 | `docs-candidate` | Move the concept to the interface file or the existing docs; keep a pointer. |
 | `unlisted-doc` | List the doc edit in the Push JSON `docs`, or drop it. |
-| `new-doc` | Update the existing doc, or name the new system in the Push JSON `docs` `new`. |
+| `new-doc` | Update the existing doc. A new doc needs `new` in the Push JSON `docs` row with `system`, `no_existing_doc`, `team_lead`, `ba` and `items_complete: true`; the human approves on the PR. |
 | `repeats-interface` | Delete the copy in the source; the interface file says it once. |
 | `marker-space` | Put one space after the comment marker. |
 | `inline-gap` | Put at least two spaces before an inline comment (PEP 8). |
