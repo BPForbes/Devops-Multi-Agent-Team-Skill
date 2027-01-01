@@ -214,6 +214,7 @@ export const SCRIPT_AREA = new Map(Object.entries({
   'devops-signatures.test.mjs': 'permissions-handoff',
   'devops-standards.mjs': 'setup-config',
   'devops-standards.test.mjs': 'setup-config',
+  'devops-docs-pin.test.mjs': 'setup-config',
   'devops-status.mjs': 'board-state',
   'devops-status.test.mjs': 'board-state',
   'devops-story-gaps.test.mjs': 'words-comms',

@@ -12,6 +12,7 @@ import { isMain } from './devops-main.mjs'
 import { memoryExcludes } from './devops-memory-store.mjs'
 import { agentNameOf, registryError, registryRoles } from './devops-roles.mjs'
 import { writeConfig } from './devops-store.mjs'
+import { docsProblems } from './devops-standards.mjs'
 import {
   agentBody, renderClaudeAgent, renderCodexAgent, renderCursorAgent, tomlString,
 } from './sync-agents.mjs'
@@ -1144,13 +1145,31 @@ function storyCatalog(dest, selected) {
   return { schemaVersion: 1, project, projects: {}, stories: [] }
 }
 
+/** Pins the docs folder in .devops/standards.json and creates the folder if missing. */
+function pinDocs(dest, folder, opts, report) {
+  const [problem] = docsProblems(folder)
+  if (problem !== undefined) throw new Error(problem)
+  const file = path.join(dest, '.devops', 'standards.json')
+  const current = lexists(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { schemaVersion: 1 }
+  writeText(file, `${JSON.stringify({ ...current, docs: folder }, null, 2)}\n`, opts, report)
+  const target = path.join(dest, folder)
+  assertInside(dest, target)
+  if (lexists(target)) return
+  report.created.push(target)
+  if (!opts.dryRun) fs.mkdirSync(target, { recursive: true })
+}
+
 /** The project's own files in .devops/: profile, sandbox doc, standards, local languages, stories. */
 function writeProjectData(dest, choice, { opts, report }) {
   const { config, selected, servicesConfig, services, sandbox } = choice
   const keep = { ...opts, force: false }
   const devops = rel => path.join(dest, '.devops', rel)
   writeText(devops('languages.local.json'), '{\n  "languages": []\n}\n', keep, report)
-  writeText(devops('standards.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
+  if (opts.docs === undefined) {
+    writeText(devops('standards.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
+  } else {
+    pinDocs(dest, opts.docs, { ...opts, force: true }, report)
+  }
   writeText(devops('advisor.json'), '{\n  "schemaVersion": 1\n}\n', keep, report)
   const profile = renderProfile(config, selected, dest, { servicesConfig, services, sandbox })
   writeText(devops('project.md'), profile, opts, report)
@@ -1272,13 +1291,13 @@ function writeHosts(dest, { target, plugin, skipRules, copy }, io) {
 export function install(options) {
   const { dest: destInput, roots, target = 'auto', lang = 'auto', services = 'auto' } = options
   const { sandbox = true, skipRules = [], force = false, dryRun = false, shareConfig } = options
-  const { kit = true, copy = false } = options
+  const { kit = true, copy = false, docs } = options
   const dest = resolveDest(destInput, roots)
   const report = {
     dest, created: [], replaced: [], skipped: [], same: [], warnings: [], commands: [],
     languages: [], services: [], dryRun,
   }
-  const opts = { force, dryRun, root: dest }
+  const opts = { force, dryRun, root: dest, docs }
   const config = loadLanguages(dest)
   const servicesConfig = loadServices(dest)
   const found = walk(dest)
@@ -1644,9 +1663,9 @@ function parseArgs(argv) {
     else if (a === '--npx') args.npx = true
     else if (a === '--share-config') args.shareConfig = true
     else if (a === '--plugin') args.plugin = true
-    else if (a === '--budget') args.budget = Number(own[++i])
-    else if (a.startsWith('--budget=')) args.budget = Number(a.slice('--budget='.length))
+    else if (a.startsWith('--budget')) args.budget = Number(a.split('=')[1] ?? own[++i])
     else if (a === '--copy') args.copy = true
+    else if (a === '--docs') args.docs = own[++i] ?? ''
     else if (a === '--skip-rules') args.skipRules = own[++i].split(',').filter(Boolean)
     else if (a === '--no-sandbox') args.sandbox = false
     else if (a === '--force') args.force = true
@@ -1690,6 +1709,8 @@ options: --dest DIR (default: cwd)
                   all = claude+cursor+codex)
          --lang auto|id,id (default auto)  --services auto|none|id,id (default auto)
          --skip-rules name,name (do not install those rule files; use when the project already has an equivalent)
+         --docs DIR (the folder for project documentation, pinned in .devops/standards.json and
+                     created if missing; default docs/ when the pin is unset)
          --share-config (commit .devops/ so the team shares the profile and standards;
                          default: nothing the install writes is committed)
          --plugin (Claude Code with the plugin installed: write only .devops/, the agent-teams

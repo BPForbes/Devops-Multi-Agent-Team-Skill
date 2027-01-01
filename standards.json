@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "about": "Project standards for devops-multi-agent-team: line lengths, function size, nesting, parameters, duplication, comment density, linter tools, and lint rules. The installer copies this file to .devops/standards.json, where a project edits it. Keys the project does not set keep these defaults. Per-language values go under languages.<id>. Every value is checked by devops-setup's validator, and an unknown key is an error, so a typo cannot pass silently.",
+  "docs": "docs/",
   "defaults": {
     "lineLength": {
       "comment": 80,

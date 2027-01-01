@@ -99,6 +99,9 @@ block (`npm run rules`); edit it here.
 Run the comment audit before handing off (`comment_audit` or
 `scripts/devops-comments.mjs audit --staged`) and list every comment you keep in
 the Push JSON `comments` with the reason the code cannot say it.
+
+The documentation rules (the pinned docs folder, and updating the existing doc in the same
+change) are in `rules/documentation.md`.
 <!-- rules:end -->
 
 ## 0. A comment is never a deliverable

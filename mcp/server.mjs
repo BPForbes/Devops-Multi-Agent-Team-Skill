@@ -710,6 +710,7 @@ function installAndProvision(args) {
     services: idList(args.services, 'services', { allow: ['auto', 'none'] }),
     sandbox: optionalBool(args, 'sandbox', true),
     skipRules: idList(args.skipRules ?? [], 'skipRules', { allow: [] }),
+    docs: args.docs === undefined ? undefined : String(args.docs),
     force: optionalBool(args, 'force', false), dryRun,
   })
   const options = { budget: args.budget, dryRun, roots, languages: report.languages }
@@ -879,6 +880,11 @@ export const TOOLS = [
         type: 'array', items: { type: 'string' },
         description: 'Rule files not to install (reuse-before-implement, comments) because the '
           + 'project already has an equivalent.',
+      },
+      docs: {
+        type: 'string',
+        description: 'The folder for project documentation, pinned in .devops/standards.json and '
+          + 'created if missing (for example docs/ or doc/). Default docs/.',
       },
       force: { type: 'boolean', description: 'Overwrite files that differ (default false).' },
       copy: {

@@ -72,6 +72,10 @@ and edited by hand afterwards.
   runs in. Read [services-and-sandbox.md](references/services-and-sandbox.md);
   a seat never runs a cloud, Kubernetes or deploy command that changes
   something, and never runs project commands on the host when an image exists.
+- **Docs folder:** at setup, ask the human which folder holds the project's documentation
+  (`docs/` by default, or for example `doc/`). Pass the answer as `docs` to
+  `install_devops_team`, or `--docs DIR` to `devops-setup.mjs`. Setup pins it in
+  `.devops/standards.json` and creates it if missing; every role reads and writes docs there.
 - **Setup from chat:** with the `devops-multi-agent-team` MCP server
   connected, the human can ask for the setup ("set up the team for this
   project with Rust, TypeScript and Docker"); use `detect_project`, plan with
