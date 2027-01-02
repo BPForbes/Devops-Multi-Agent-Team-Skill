@@ -130,8 +130,10 @@ const SAY = {
   docNarrative: 'this doc line tells a story. State the fact plainly (comment-standards.md 5).',
   unlistedDoc: 'this doc change is not in the Push JSON `docs` list. Add it with why it is shared, '
     + `durable knowledge, or drop it if it only restates the code ${GUIDE}.`,
-  newDoc: 'a new doc file. Update the existing docs instead; a new file is only for a new system '
-    + `or module, named in the Push JSON \`docs\` row as \`new\` ${GUIDE}.`,
+  newDoc: 'a new doc file needs approval. It is allowed only when every item is done and '
+    + 'no existing doc can hold it. Name it in the Push JSON `docs` row as `new` with `system`, '
+    + '`no_existing_doc`, `team_lead`, `ba` and `items_complete: true`; the human signs on '
+    + `the PR ${GUIDE}.`,
   interfaceConcept: 'an interface may describe its implementation, but if this concept spans more '
     + `than this module, it belongs once in the existing docs ${GUIDE}.`,
   sourceConcept: 'this explains a concept, a flow or usage. Put it in the interface file (.h, '
@@ -588,20 +590,36 @@ function longCodeLines(rows, limits, syntax, interior) {
     })
 }
 
-const NEW_DOC_MARK = /docs-new:\s*\S/
-const NEW_DOC_HEAD_LINES = 10
 const HOST_ADAPTER_COPY = /^\.(?:cursor|claude|codex)\/(?:agents|commands|rules|skills)\//
+/** GitHub's own pull request and issue templates: repository settings, not documentation. */
+const GITHUB_TEMPLATE =
+  /^\.github\/(?:pull_request_template(?:\.md|\/.+)|issue_template\/.+)$/i
+/** Fields a Push JSON `docs` row's `new` object must carry; a bare string is not an approval. */
+const NEW_DOC_FIELDS = ['system', 'no_existing_doc', 'team_lead', 'ba']
+
+/**
+ * A new doc file needs an approval the author cannot write into a free string: `new` is an
+ * object with every field filled and `items_complete: true`. The team lead and the BA are
+ * named; the human co-signature is a GitHub review on the PR, checked at merge.
+ */
+export function newDocApproved(entry) {
+  const approval = entry?.new
+  if (!approval || typeof approval !== 'object' || Array.isArray(approval)) return false
+  if (approval.items_complete !== true) return false
+  const filled = value => typeof value === 'string' && value.trim() !== ''
+  return NEW_DOC_FIELDS.every(key => filled(approval[key]))
+}
 
 function docFindings(file, rows, { created, docs }) {
   const out = rows.filter(row => NARRATIVE.test(unquoted(row.text)))
     .map(row => blockingIssue(file, row.line, 'narrative', SAY.docNarrative))
+  if (GITHUB_TEMPLATE.test(file)) return out
   const entry = (docs ?? []).find(e => e.file === file)
   const first = rows[0].line
   if (docs && !entry) out.push(blockingIssue(file, first, 'unlisted-doc', SAY.unlistedDoc))
-  const head = rows.slice(0, NEW_DOC_HEAD_LINES)
-  const declared = head.some(row => NEW_DOC_MARK.test(row.text))
-  const named = declared || (typeof entry?.new === 'string' && entry.new.trim() !== '')
-  if (created.has(file) && !named) out.push(blockingIssue(file, first, 'new-doc', SAY.newDoc))
+  if (created.has(file) && !newDocApproved(entry)) {
+    out.push(blockingIssue(file, first, 'new-doc', SAY.newDoc))
+  }
   return out
 }
 

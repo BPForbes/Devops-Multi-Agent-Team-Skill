@@ -324,12 +324,9 @@ export function splitArgs(args: string): { word: string; rest: string } {
   return space === -1 ? { word: trimmed, rest: '' } : { word: trimmed.slice(0, space), rest: trimmed.slice(space).trim() }
 }
 
-/** Words the person can type in chat to authorize one push on the current tree. */
-const CHAT_PUSH_WORDS = new Set(['push', 'push it', 'push now'])
-
-/** True when the person's own chat message is a push approval. */
+/** True when the person's own chat message holds "push" anywhere, in any case. */
 export function chatAuthorizesPush(text: string, origin: string | undefined): boolean {
-  return origin === 'composer' && CHAT_PUSH_WORDS.has(text.trim().toLowerCase())
+  return origin === 'composer' && /push/i.test(text)
 }
 
 const BRANCH_INTENT = /^(allow-branch|branch|cut(?:\s+a)?\s+branch)\s+/i

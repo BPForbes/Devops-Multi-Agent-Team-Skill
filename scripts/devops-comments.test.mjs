@@ -189,14 +189,47 @@ test('a generated host adapter copy is not a new doc file', () => {
   assert.ok(!rules(commentAudit(dir, { staged: true })).includes('new-doc'))
 })
 
-test('a new doc file blocks unless the docs row names the new system', () => {
-  const dir = repo({ 'docs/queue.md': lines('# Queue', '', 'Workers pull from one queue.') })
+const QUEUE_DOC = lines('# Queue', '', 'Workers pull from one queue.')
+const QUEUE_ROW = { file: 'docs/queue.md', section: 'Queue', from: null, why: 'new queue system' }
+const APPROVAL = {
+  system: 'job queue', no_existing_doc: 'no doc covers the queue',
+  team_lead: 'lead-1', ba: 'ba-1', items_complete: true,
+}
+
+/** Whether a new doc file is refused when its docs row carries `approval` as `new`. */
+function refusedNewDoc(dir, approval) {
+  const docs = [{ ...QUEUE_ROW, new: approval }]
+  return rules(commentAudit(dir, { staged: true, docs })).includes('new-doc')
+}
+
+test('a new doc file blocks unless the docs row carries a full approval', () => {
+  const dir = repo({ 'docs/queue.md': QUEUE_DOC })
   assert.ok(rules(commentAudit(dir, { staged: true })).includes('new-doc'))
-  const row = {
-    file: 'docs/queue.md', section: 'Queue', from: null, why: 'new queue system', new: 'job queue',
-  }
-  const named = commentAudit(dir, { staged: true, docs: [row] })
-  assert.ok(!rules(named).includes('new-doc'))
+  assert.ok(!refusedNewDoc(dir, APPROVAL))
+})
+
+test('a GitHub template needs no docs row or approval; other .github prose does', () => {
+  const dir = repo({
+    '.github/pull_request_template.md': lines('## Summary', '', '- [ ] Tests pass.'),
+    '.github/ISSUE_TEMPLATE/bug.md': lines('## Steps', '', 'What you did.'),
+    '.github/notes.md': QUEUE_DOC,
+  })
+  const audit = commentAudit(dir, { staged: true, docs: [] })
+  assert.deepEqual(filesWith(audit, 'new-doc'), ['.github/notes.md'])
+  assert.deepEqual(filesWith(audit, 'unlisted-doc'), ['.github/notes.md'])
+})
+
+test('a bare string in `new` is not an approval', () => {
+  assert.ok(refusedNewDoc(repo({ 'docs/queue.md': QUEUE_DOC }), 'job queue'))
+})
+
+test('an approval missing a signer or with unfinished items is refused', () => {
+  const dir = repo({ 'docs/queue.md': QUEUE_DOC })
+  const refused = change => refusedNewDoc(dir, { ...APPROVAL, ...change })
+  assert.ok(refused({ ba: '' }), 'the BA must be named')
+  assert.ok(refused({ team_lead: undefined }), 'the team lead must be named')
+  assert.ok(refused({ items_complete: false }), 'every item must be done')
+  assert.ok(refused({ no_existing_doc: '  ' }), 'why no existing doc holds it is required')
 })
 
 test('style checks: marker space, PEP 8, Go docs, Rust SAFETY, JSDoc types, C#, Terraform', () => {
@@ -346,8 +379,8 @@ test('a line comment inside a block comment does not hide its closer', () => {
   assert.ok(rules(commentAudit(dir, { staged: true })).includes('long-code-line'))
 })
 
-test('a new doc names its new system with a docs-new marker, no docs row needed', () => {
+test('a docs-new marker in the file is not an approval', () => {
   const body = lines('<!-- docs-new: job queue -->', '# Queue', '', 'Workers pull from one queue.')
   const dir = repo({ 'docs/queue.md': body })
-  assert.ok(!rules(commentAudit(dir, { staged: true })).includes('new-doc'))
+  assert.ok(rules(commentAudit(dir, { staged: true })).includes('new-doc'))
 })

@@ -18,7 +18,8 @@ every finding with its rule and its fix. The Reviewer does not pick a few.
    run on the lines the change adds. They cover every comment rule
    ([comment-standards.md](comment-standards.md)), code line length, function
    size, unused symbols, security patterns, outdated APIs and debug leftovers.
-   Limits come from `.devops/standards.json`.
+   Limits come from `.devops/standards.json`. This repository's CI compares a pull
+   request with the branch it merges into, also when it is part of a stack.
 2. **Open-source linters** (`lint_commands`): ruff, ESLint, golangci-lint,
    clippy, shellcheck, hadolint and others per language, plus semgrep
    (security), gitleaks (secrets) and osv-scanner (vulnerable or outdated
@@ -136,7 +137,7 @@ before it is written. Read them with `devops-config get` or `config_get`.
 | `narrative` | State the fact or the reason in one plain sentence. |
 | `docs-candidate` | Move the concept to the interface file or the existing docs; keep a pointer. |
 | `unlisted-doc` | List the doc edit in the Push JSON `docs`, or drop it. |
-| `new-doc` | Update the existing doc, or name the new system in the Push JSON `docs` `new`. |
+| `new-doc` | Update the existing doc. A new doc needs `new` in the Push JSON `docs` row with `system`, `no_existing_doc`, `team_lead`, `ba` and `items_complete: true`; the human approves on the PR. |
 | `repeats-interface` | Delete the copy in the source; the interface file says it once. |
 | `marker-space` | Put one space after the comment marker. |
 | `inline-gap` | Put at least two spaces before an inline comment (PEP 8). |

@@ -46,8 +46,9 @@ report (work held past a seat's limit) with
 when `devops-setup setup claude` turned it on there). `/devops skill on|off NAME`
 and `/devops skills` manage `skillOverrides` (bare skill names).
 One-shot gates such as `/devops push-ok` take no `on|off` parameter.
-Aliases (`push`, `go`, `publish`) and chat `push` / `push it` count
-the same. Default path still wants QA PASS and Security CLEAR; the
+Aliases (`push`, `go`, `publish`) count the same, and so does any
+chat message from the person that holds "push", in any case: push first,
+then do the rest of the message. Default path still wants QA PASS and Security CLEAR; the
 person's push-ok alone is final and records an override when those are
 missing. After PASS: one compressed push that keeps approved Coder
 commits. The same person-only push-ok may add `--risk REASON` and

@@ -99,6 +99,9 @@ block (`npm run rules`); edit it here.
 Run the comment audit before handing off (`comment_audit` or
 `scripts/devops-comments.mjs audit --staged`) and list every comment you keep in
 the Push JSON `comments` with the reason the code cannot say it.
+
+The documentation rules (the pinned docs folder, and updating the existing doc in the same
+change) are in `rules/documentation.md`.
 <!-- rules:end -->
 
 ## 0. A comment is never a deliverable
@@ -401,9 +404,15 @@ first**:
   the sentence or table row that is now wrong, add the one paragraph that is
   missing. Do not restructure, reword or reformat a doc you were not asked to
   change.
-- **A new doc file only for a new system or module** that no existing doc
-  covers. The Push JSON `docs` row names that system in `new`; a new doc file
-  without it is a blocking finding (`new-doc`).
+- **A new doc file only when every item is done and no existing doc can hold
+  it.** It needs approval: the Push JSON `docs` row's `new` object names the
+  `system`, the `no_existing_doc` reason, the `team_lead` and the `ba`, with
+  `items_complete: true`. The team lead is responsible for the doc, co-signed by
+  the BA. A human co-signs on the PR as a GitHub review before it merges. A new
+  doc without that approval is a blocking finding (`new-doc`), and during sprint
+  work its item goes back through the same resend path as reviews. Who the team
+  lead and the BA are: [team-roles.md](team-roles.md). GitHub's pull request
+  and issue templates under `.github/` are not docs and need neither.
 - Document only what is **durable and shared**: a concept many places rely on,
   a workflow people run, a decision people will ask about again. One function's
   detail does not get a doc page. No doc per change, no doc per function, no

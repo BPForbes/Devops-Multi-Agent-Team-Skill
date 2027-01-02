@@ -9,7 +9,7 @@ import {
   acceptWork, assignWork, completeWork, emptyBoard, leadReviewDecision, sendHandoff,
 } from './devops-board.mjs'
 import {
-  CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, policyCheck, setClosure,
+  CLOSURE_LEVELS, closeFor, closeGoal, closureOf, closureView, docsMatcher, policyCheck, setClosure,
 } from './devops-closure.mjs'
 import { makeHandoff } from './devops-handoff.mjs'
 import { REVIEW_FIXTURE, securityReviewOf } from './devops-review-fixture.mjs'
@@ -614,4 +614,16 @@ test('a profile that is a symlink, a directory or oversize makes every path sens
   assert.throws(refused, /sensitive path/, 'over the size cap')
   writeFileSync(file, 'Sensitive paths: `^never`\n')
   assert.equal(refused().goals[GOAL].closed.by, 'policy')
+})
+
+test('a pinned documentation folder replaces docs/ in the policy', () => {
+  const pinned = docsMatcher('doc/')
+  const close = paths => closeGoal(board(), {
+    goal: GOAL, level: 'basic-evidenced', evidence: [CHECK], paths, current: TREE, at: 1,
+    docs: pinned,
+  })
+  assert.equal(close(['doc/a.md', 'doc/guide/b.md', 'README.md']).goals[GOAL].closed.by, 'policy')
+  assert.throws(() => close(['docs/a.md']), /outside/)
+  assert.equal(docsMatcher()('docs/a.md'), true)
+  assert.equal(docsMatcher()('doc/a.md'), false)
 })

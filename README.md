@@ -96,6 +96,7 @@ first sprint ([What setup leaves ready](#what-setup-leaves-ready)):
 
 ```bash
 node scripts/devops-setup.mjs setup --dest ~/my-project       # or name one: setup claude | cursor | codex
+node scripts/devops-setup.mjs setup --dest ~/my-project --docs doc/   # pin the documentation folder (default docs/)
 ```
 
 `init` (also `scripts/install.sh`) does the same but only prints the `claude plugin` commands.

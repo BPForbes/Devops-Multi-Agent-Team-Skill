@@ -23,8 +23,8 @@
   reports wait; the approval lets virtual history move into real history
   (compressed on the PR branch), and the temporary side branches are
   deleted after the real PR merges ([virtual-git.md](virtual-git.md)). Person-typed
-  aliases (`push`, `go`, `publish`, chat `push` / `push it`) map onto
-  `push-ok`. Agents cannot flip gates. One-shot `push-ok` takes no
+  aliases (`push`, `go`, `publish`, a chat message holding `push`) map
+  onto `push-ok`. Agents cannot flip gates. One-shot `push-ok` takes no
   `on|off` parameter and is final ([SKILL.md](../SKILL.md), Client authority).
 - **`/devops on|off` and `/devops enable|disable`.** The skill-wide
   switch. Turns the whole skill on or off in this session **and**

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DevOps Multi-Agent Team 0.4.0: one-command team setup</title>
+</head>
+<body>
+<h1>Set up a whole team in one command</h1>
+
+<p>Version 0.4.0 sets up whole teams on Claude Code, Cursor or Codex in one command.</p>
+
+<h2>Upgrade</h2>
+
+<p>In Claude Code:</p>
+
+<pre data-lang="bash">
+/plugin install devops-multi-agent-team --marketplace BPForbes/Devops-Multi-Agent-Team-Skill
+</pre>
+
+<h2>A math engine for the plan</h2>
+
+<p>It <a data-code="scripts/math-engine/range.mjs#L22-L27">estimates work</a> as <a data-define="A
+likely low and a likely high, given instead of a single number">ranges</a>, simulates each plan
+and learns from past sprints.</p>
+
+<h2>Work that keeps going</h2>
+
+<p>The team plans its meetings, works through blockers and keeps going until done, pausing only
+for you.</p>
+
+<pre data-lang="mermaid">
+flowchart TB
+  accTitle: How a request moves through the team
+  accDescr {
+    A request is planned, built and checked. A problem goes back to be fixed. Work that
+    passes waits for your approval.
+  }
+  Request --&gt; Plan --&gt; Build --&gt; Check
+  Check -- problem --&gt; Build
+  Check -- passes --&gt; You[Your approval]
+</pre>
+
+<p>To approve a push, say "push" anywhere in your message. It used to work only when the whole
+message was "push", "push it" or "push now".</p>
+
+<div data-include="hooks/guard.ts#L327-L330" data-from="v0.3.0"></div>
+
+<h2>Documentation in one place</h2>
+
+<p>You pick the documentation folder during setup, and every role reads from it and writes to it.
+A new document needs your approval.</p>
+
+<p><a class="button" href="https://github.com/BPForbes/Devops-Multi-Agent-Team-Skill">See the
+project</a></p>
+</body>
+</html>

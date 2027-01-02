@@ -111,13 +111,16 @@ test('free-form gate aliases map so the person\'s word is final', () => {
   expect(interpretDevopsIntent('how does total work')).toBeUndefined()
 })
 
-test('chat "push" authorizes only from the person, and only as the whole message', () => {
+test('chat "push" anywhere authorizes, and only from the person', () => {
   expect(chatAuthorizesPush('push', 'composer')).toBe(true)
   expect(chatAuthorizesPush('  Push it ', 'composer')).toBe(true)
   expect(chatAuthorizesPush('push', 'peer')).toBe(false)
   expect(chatAuthorizesPush('push', undefined)).toBe(false)
-  expect(chatAuthorizesPush('please push the fix', 'composer')).toBe(false)
-  expect(chatAuthorizesPush('go ahead and push', 'composer')).toBe(false)
+  expect(chatAuthorizesPush('PUSH, then fix the bug', 'composer')).toBe(true)
+  expect(chatAuthorizesPush('go ahead and Push', 'composer')).toBe(true)
+  expect(chatAuthorizesPush('do not push yet', 'composer')).toBe(true)
+  expect(chatAuthorizesPush('fix the bug', 'composer')).toBe(false)
+  expect(chatAuthorizesPush('please push', 'peer')).toBe(false)
 })
 
 test('a QA note names the tree it approved', () => {

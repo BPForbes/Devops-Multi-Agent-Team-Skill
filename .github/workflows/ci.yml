@@ -69,10 +69,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2
         with:
           node-version: 26
+      # In a stack, github.base_ref is the branch under the whole stack,
+      # not the one this pull request merges into.
       - name: Built-in rules on every line the pull request adds
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: >-
           node scripts/devops-lint.mjs check
-          --base "origin/${{ github.base_ref }}" --head HEAD
+          --base "origin/$BASE_REF" --head "$HEAD_SHA"
 
   plugin:
     name: Claude Code plugin (manifest, mod tests, plugin MCP server)

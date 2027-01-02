@@ -7,6 +7,7 @@ import {
   changedPaths, choiceOf, commitOf, mergeBase, publicationOf, setChoice, treeOf,
 } from './devops-publication.mjs'
 import { reportedBugs, verdictGaps } from './devops-scrum.mjs'
+import { DOCS_DEFAULT, loadStandards } from './devops-standards.mjs'
 import { filled } from './devops-store.mjs'
 
 export const CLOSURE_KEY = 'devops.closure'
@@ -27,10 +28,14 @@ const SENSITIVE_PATHS = Object.freeze([
   /^scripts\/devops-(signatures|chain|identity|permissions|token|closure|publication|concerns)/i,
   /^docs\/schemas\//i,
 ])
-const ALLOWED_PATHS = Object.freeze([
-  /\.test\.(mjs|js|ts)$/i, /^docs\//i, /^(README|CHANGELOG)[^/]*\.md$/i,
-])
-const DOCS_PATH = /^docs\/|^(README|CHANGELOG)[^/]*\.md$/i
+const TESTS_PATH = /\.test\.(mjs|js|ts)$/i
+const ROOT_DOCS = /^(README|CHANGELOG)[^/]*\.md$/i
+const escapeRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Whether a path is documentation: inside the pinned folder, or the root README or CHANGELOG. */
+export function docsMatcher(folder = DOCS_DEFAULT) {
+  const prefix = new RegExp(`^${escapeRe(folder.replace(/\/+$/, ''))}/`, 'i')
+  return p => prefix.test(p) || ROOT_DOCS.test(p)
+}
 const MAX_PATH_LENGTH = 512
 const MAX_PATTERN_LENGTH = 200
 const MAX_PROFILE_LINE = 2000
@@ -317,10 +322,10 @@ function evidenceGaps(row, found) {
     ? [...gaps, 'no fixed-in commit recorded'] : gaps
 }
 
-const isDocsOnly = paths => paths.length > 0 && paths.every(p => DOCS_PATH.test(p))
+const isDocsOnly = (paths, docs) => paths.length > 0 && paths.every(docs)
 const KINDS_BY_LEVEL = Object.freeze({
   'bugs-evidenced': row => row.kind === 'bug',
-  'basic-evidenced': (row, paths) => row.kind === 'bug' || isDocsOnly(paths),
+  'basic-evidenced': (row, paths, docs) => row.kind === 'bug' || isDocsOnly(paths, docs),
   'all-but-risky': () => true,
 })
 
@@ -344,14 +349,15 @@ function pushedGaps(board, goal) {
 }
 
 /** Reasons a goal is never closed by policy: security, paths, overrides, risks, open bugs. */
-function riskGaps(board, goal, { paths, sensitive }) {
+function riskGaps(board, goal, { paths, sensitive, docs }) {
   const row = board.goals[goal]
   const floor = [...SENSITIVE_PATHS, ...sensitive]
   const guarded = p => p.length > MAX_PATH_LENGTH || floor.some(re => re.test(p))
+  const covered = p => TESTS_PATH.test(p) || docs(p)
   const reasons = [
     ...paths.filter(guarded).map(p => `touches a sensitive path: ${p}`),
-    ...paths.filter(p => !guarded(p) && !ALLOWED_PATHS.some(re => re.test(p)))
-      .map(p => `outside what a policy close covers (tests, docs/, README, CHANGELOG): ${p}`),
+    ...paths.filter(p => !guarded(p) && !covered(p))
+      .map(p => `outside what a policy close covers (tests, docs, README, CHANGELOG): ${p}`),
   ]
   const signed = row.signoffs ?? []
   const waived = signed.some(s => s.override !== undefined || s.risk !== undefined)
@@ -381,7 +387,9 @@ function staleGaps(row, current) {
 }
 
 /** What the policy finds against closing `goal` at `level` with `evidence` and the `paths` its chang... */
-export function policyCheck(board, { goal, level, evidence, paths, current, sensitive = [] }) {
+export function policyCheck(board, {
+  goal, level, evidence, paths, current, sensitive = [], docs = docsMatcher(),
+}) {
   const row = board.goals[goal]
   const rule = KINDS_BY_LEVEL[level]
   const stop = reasons => ({ reasons, evidence: [] })
@@ -390,10 +398,10 @@ export function policyCheck(board, { goal, level, evidence, paths, current, sens
   if (normal === undefined) return stop(['the changed paths are not known'])
   const found = [...fixedIn(row), ...supplied(board, goal, evidence)]
   const reasons = [
-    ...riskGaps(board, goal, { paths: normal, sensitive }), ...evidenceGaps(row, found),
+    ...riskGaps(board, goal, { paths: normal, sensitive, docs }), ...evidenceGaps(row, found),
     ...staleGaps(row, current),
   ]
-  if (!rule(row, normal)) reasons.push(`level ${level} does not cover this goal`)
+  if (!rule(row, normal, docs)) reasons.push(`level ${level} does not cover this goal`)
   return { reasons, evidence: found }
 }
 
@@ -405,7 +413,9 @@ function liveReportOf(board, goal) {
 }
 
 /** Closes a goal: with the person's client sign-off (`by: 'client'`). */
-export function closeGoal(board, { goal, level, evidence, paths, current, sensitive, at }) {
+export function closeGoal(board, {
+  goal, level, evidence, paths, current, sensitive, at, docs,
+}) {
   const next = normalizeBoard(structuredClone(board))
   const row = next.goals[goal]
   need(row !== undefined, `unknown goal: ${goal}`)
@@ -416,7 +426,9 @@ export function closeGoal(board, { goal, level, evidence, paths, current, sensit
     row.archived = true
     return next
   }
-  const found = policyCheck(next, { goal, level: stored, evidence, paths, current, sensitive })
+  const found = policyCheck(next, {
+    goal, level: stored, evidence, paths, current, sensitive, docs,
+  })
   need(found.reasons.length === 0, `${goal} needs the person: ${found.reasons.join('; ')}`)
   row.closed = {
     at, by: 'policy', level: stored, evidence: found.evidence, ...liveReportOf(next, goal),
@@ -431,6 +443,7 @@ export function closeFor(dest, board, { goal, evidence, paths, at }) {
   const needsPaths = level !== FALLBACK && row !== undefined && !clientSigned(row)
   return closeGoal(board, {
     goal, level, evidence, at, sensitive: profileSensitive(dest),
+    docs: docsMatcher(loadStandards(dest).docs),
     paths: needsPaths ? derivedPaths(dest, row, paths) : undefined,
     current: needsPaths ? currentTreeOf(dest, row) : undefined,
   })

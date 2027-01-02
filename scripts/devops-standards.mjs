@@ -39,8 +39,12 @@ const RETRY_SHAPE = { limit: INT }
 const MEMORY_SHAPE = { share: BOOL, maxBytes: INT, briefChars: INT, falsePositiveMin: INT }
 const TOP_LEVEL = [
   'schemaVersion', 'about', 'defaults', 'interface', 'languages', 'linters', 'lint', 'map',
-  'memory', 'advisor', 'retry',
+  'memory', 'advisor', 'retry', 'docs',
 ]
+export const DOCS_DEFAULT = 'docs/'
+const DOCS_MAX_CHARS = 100
+const DOCS_RESERVED = new Set(['.git', '.devops'])
+const FIRST_PRINTABLE_CODE = 32
 const LINTER_KEYS = ['tool', 'command', 'configFile', 'options']
 const LINT_KEYS = ['rules', 'exclude', 'exemptPublic']
 const LEVELS = ['error', 'off']
@@ -156,6 +160,21 @@ function languagesProblems(languages, languageIds) {
   ])
 }
 
+/** Problems with the pinned documentation directory: a relative folder inside the repository. */
+export function docsProblems(value) {
+  if (value === undefined) return []
+  const text = typeof value === 'string' ? value : ''
+  const trimmed = text.replace(/\/+$/, '')
+  const parts = trimmed.split('/')
+  const control = [...text].some(c => c.charCodeAt(0) < FIRST_PRINTABLE_CODE)
+  const unsafe = text.length === 0 || text.length > DOCS_MAX_CHARS || control
+    || text.includes('\\') || text.startsWith('/')
+  const reserved = parts.some(part => part === '' || part === '.' || part === '..'
+    || DOCS_RESERVED.has(part))
+  const shape = 'docs must be a relative folder inside the repository (for example docs/ or doc/)'
+  return unsafe || reserved ? [shape] : []
+}
+
 function topLevelProblems(standards) {
   const version = standards.schemaVersion === 1 ? [] : ['schemaVersion must be 1']
   const unknown = Object.keys(standards)
@@ -186,6 +205,7 @@ export function validateStandards(standards, { languageIds = [], partial = false
     ...checkShape(standards.memory ?? {}, MEMORY_SHAPE, 'memory', mode),
     ...checkShape(standards.advisor ?? {}, ADVISOR_SHAPE, 'advisor', 'partial'),
     ...checkShape(standards.retry ?? {}, RETRY_SHAPE, 'retry', mode),
+    ...docsProblems(standards.docs),
   ]
   return partial ? problems : [...problems, ...orderProblems(standards)]
 }
