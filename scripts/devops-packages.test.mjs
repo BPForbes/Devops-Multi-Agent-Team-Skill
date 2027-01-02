@@ -174,3 +174,13 @@ test('the pinned install lines are the ones CI runs, with no @latest', () => {
   assert.ok(tsc.install.npm.includes(`${tsc.npmName}@`), 'the line installs the npm name')
   assert.ok(!ci.includes('@latest'))
 })
+
+test('the lint gate compares a pull request with the branch it merges into', () => {
+  const ci = fs.readFileSync(path.join(HERE, '..', '.github', 'workflows', 'ci.yml'), 'utf8')
+  const gate = ci.slice(ci.indexOf('\n  lint-gate:'), ci.indexOf('\n  plugin:'))
+  const command = gate.slice(gate.lastIndexOf('run:'))
+  assert.match(gate, /BASE_REF: \$\{\{ github\.event\.pull_request\.base\.ref \}\}/)
+  assert.match(gate, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/)
+  assert.match(command, /--base "origin\/\$BASE_REF" --head "\$HEAD_SHA"/)
+  assert.ok(!command.includes('${{'), 'no branch name is pasted into the shell command')
+})

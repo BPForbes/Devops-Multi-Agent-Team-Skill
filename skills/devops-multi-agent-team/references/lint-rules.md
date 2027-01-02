@@ -18,7 +18,8 @@ every finding with its rule and its fix. The Reviewer does not pick a few.
    run on the lines the change adds. They cover every comment rule
    ([comment-standards.md](comment-standards.md)), code line length, function
    size, unused symbols, security patterns, outdated APIs and debug leftovers.
-   Limits come from `.devops/standards.json`.
+   Limits come from `.devops/standards.json`. This repository's CI compares a pull
+   request with the branch it merges into, also when it is part of a stack.
 2. **Open-source linters** (`lint_commands`): ruff, ESLint, golangci-lint,
    clippy, shellcheck, hadolint and others per language, plus semgrep
    (security), gitleaks (secrets) and osv-scanner (vulnerable or outdated
