@@ -194,7 +194,8 @@ const STRICTNESS_SCRIPT = 'devops-strictness.mjs'
 /** The outcome of the person's chat "push", shown once to the model. */
 const impliedSection = (note: string) => ({
   id: `${PLUGIN}:chat-push`,
-  text: `The person said "push". What it did:\n${untrusted(note, { source: 'chat-push' })}`,
+  text: 'The person\'s message holds "push". Push first, then do everything else it asks. '
+    + `What the word did:\n${untrusted(note, { source: 'chat-push' })}`,
   scope: 'session' as const,
 })
 const IMPLIED_RISK = 'implied by the person\'s chat "push" at the project\'s strictness'
@@ -1383,7 +1384,8 @@ export const register: Register = on => {
     return next(e)
   })
 
-// A chat "push" grants one push with the prerequisites the strictness implies.
+// "push" in a chat message grants one push, with the
+// prerequisites the strictness implies.
   on('prompt.submit', async ($, e, next) => {
     const message = e as { text?: unknown; origin?: { kind?: unknown } }
     const kind = typeof message.origin?.kind === 'string' ? message.origin.kind : undefined

@@ -231,7 +231,7 @@ mode; it is not compliance.
   to the client; it is not fired for it, and the part is not routed to
   another seat to get around it.
 - **Mechanical gates.** The client's one-shot `/devops push-ok`
-  (aliases `push` / `go` / `publish`, or chat `push` / `push it`)
+  (aliases `push` / `go` / `publish`, or a chat message holding `push`)
   authorizes one push and is **final** even without QA PASS or
   Security CLEAR (recorded as an override). The same word with
   `--risk REASON` records a board risk for a missing Review, QA or

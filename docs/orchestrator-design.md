@@ -1037,7 +1037,7 @@ evidence (a test, a lint, a build). It is a gate, but not the push gate.
 ### 16.16 Human in the loop: a typed push-ok
 
 The person authorizes a push by typing /devops push-ok (aliases push / go /
-publish, or chat "push" / "push it") on the current tree. That grant is
+publish, or a chat message holding "push") on the current tree. That grant is
 final: it authorizes one push even when QA PASS or Security CLEAR is
 missing, and the miss is recorded as an override so development is not
 deadlocked. Agents cannot flip gates. If the human's order conflicts with
